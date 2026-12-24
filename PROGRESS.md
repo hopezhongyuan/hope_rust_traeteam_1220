@@ -25,7 +25,7 @@
 | 内部契约 lock/deduct/release/initial-stock 与幂等/并发防超卖 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [internal.rs](crates/infra/src/inventory/internal.rs)、[api internal](crates/api/src/inventory/internal.rs) |
 | 01 `InventoryGateway` 真实实现替换桩 + AC-N-25/E-25 联调测试 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [gateway.rs](crates/infra/src/inventory/gateway.rs)、[inventory_gateway_tests.rs](crates/api/tests/inventory_gateway_tests.rs) |
 | §8 断言测试（正常 15 / 异常 21）与迁移/约束/并发测试 | 03 Rust 架构与数据库 | 已实现（08 新增 33 项，自检 88 项全过），待独立验收 | [inventory_tests.rs](crates/api/tests/inventory_tests.rs)、[QUALITY.md](QUALITY.md) |
-| 08 提交推送与远端 CI | 03 Rust 架构与数据库 | 待最终提交核对后回填 | [.github/workflows/ci.yml](.github/workflows/ci.yml) |
+| 08 提交推送与远端 CI | 03 Rust 架构与数据库 | 实现提交 `2a9fccf` 已推送 `main`；CI [run 51597544482](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51597544482) `success`（Format / Clippy / Migration / Test 全绿） | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[QUALITY.md](QUALITY.md) |
 
 ## 2. 业务模块状态
 

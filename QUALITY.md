@@ -142,6 +142,7 @@ F-01 回归测试：
 | 迁移正向 | `MIGRATION_DATABASE_URL=... cargo run --bin migrate`（全新库 `hope_ci`） | 成功；`_sqlx_migrations` 记录 `20261224093000` 与 `20261224120000` 均 `success=t`，共 16 张业务表（01 的 6 张 + 08 的 10 张） |
 | 迁移回退/重放 | `psql -f ...down.sql && psql -f ...up.sql`；集成测试 `inventory_migration_down_then_up_reversible` | 通过（up → down → up 及 down → up 均成功） |
 | 测试 | `DATABASE_URL=... cargo test --workspace` | 88 passed / 0 failed（6 单元 + 82 集成） |
+| 远端 CI | push `main`（实现提交 `2a9fccf`），[run 51597544482](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51597544482) | `success`（Format check / Clippy / Migration forward / Test 全部通过） |
 
 测试分布（08 新增 33 项）：
 
