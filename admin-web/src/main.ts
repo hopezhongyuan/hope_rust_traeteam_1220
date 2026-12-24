@@ -1,7 +1,11 @@
 import { createApp } from 'vue';
 import App from './App.vue';
+import { restoreSession } from './stores/session';
 import './styles/main.css';
 import './styles/inventory.css';
 import './styles/asset.css';
+import './styles/settings.css';
 
-createApp(App).mount('#app');
+restoreSession().finally(() => {
+  createApp(App).mount('#app');
+});

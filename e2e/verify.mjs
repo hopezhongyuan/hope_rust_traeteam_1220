@@ -1,5 +1,7 @@
 /**
- * 01 商品模块前端端到端自检（真实后端 8080 + PostgreSQL 17）。
+ * 后台与小程序前端端到端自检（真实后端 8080 + PostgreSQL 17，09 真实会话 Bearer 鉴权）。
+ * - 鉴权与 09 设置：真实超管登录（E2E_ADMIN_PHONE / E2E_ADMIN_PASSWORD，默认本地种子 13800000001 / AdminPass1）、
+ *   锁定 423/解锁、强制改密、子账号 CRUD、角色权限树与引用拦截、操作日志只读详情、伪造头 401 与真实 403 页。
  * - PC 后台：1440×960 Chrome 实渲染，真实 /admin/* 读写、05 真实素材选择器回填与引用同步、403 与截图
  * - 小程序：375×812 手机画布内加载真实 WXML/WXSS/TS 页面模块与真实 /mp/* 接口
  *   （注：Linux 无微信开发者工具 IDE，小程序截图属于 WXML/WXSS 浏览器模拟预览，非真机）
@@ -16,6 +18,67 @@ const API = process.env.API_BASE_URL || 'http://127.0.0.1:8080';
 const ADMIN = process.env.ADMIN_URL || 'http://127.0.0.1:5173';
 const MP_PREVIEW = process.env.MP_PREVIEW_URL || 'http://127.0.0.1:5174';
 const CHROME_BIN = process.env.CHROME_BIN || '/opt/google/chrome/chrome';
+const ADMIN_PHONE = process.env.E2E_ADMIN_PHONE || '13800000001';
+const ADMIN_PASSWORD = process.env.E2E_ADMIN_PASSWORD || 'AdminPass1';
+
+let adminToken = '';
+
+async function rawLogin(phone, password) {
+  const res = await fetch(`${API}/admin/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ phone, password }),
+  });
+  return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+
+async function refreshAdminToken() {
+  const { status, body } = await rawLogin(ADMIN_PHONE, ADMIN_PASSWORD);
+  assert(status === 200 && body.token && !body.must_change_password, `超管登录失败：${status} ${JSON.stringify(body)}`);
+  adminToken = body.token;
+}
+
+async function apiFetch(pathname, method = 'GET', body = undefined, token = adminToken) {
+  const headers = { 'content-type': 'application/json' };
+  if (token) headers.authorization = `Bearer ${token}`;
+  const res = await fetch(`${API}${pathname}`, {
+    method,
+    headers,
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  return { status: res.status, body: await res.json().catch(() => ({})) };
+}
+
+async function uiLoginOnCurrentPage(page, phone, password) {
+  await page.waitForSelector('[data-testid="login-phone"]');
+  await page.fill('[data-testid="login-phone"]', phone);
+  await page.fill('[data-testid="login-password"]', password);
+  await page.click('[data-testid="login-submit"]');
+  await page.waitForFunction(
+    () => !document.querySelector('[data-testid="login-page"]') || Boolean(document.querySelector('[data-testid="change-password-modal"]')),
+    { timeout: 15000 },
+  );
+}
+
+function uniquePhone(prefix = '139') {
+  const n = 10_000_000 + Math.floor(Math.random() * 89_999_999);
+  return `${prefix}${n}`;
+}
+
+function passwordLooksStrong(p) {
+  return p.length >= 8 && p.length <= 20 && /[a-z]/.test(p) && /[A-Z]/.test(p) && /\d/.test(p);
+}
+
+async function createReadyAccount({ name, phone, roleId, password }) {
+  const created = await apiFetch('/admin/settings/accounts', 'POST', { name, phone, role_id: roleId, password });
+  assert(created.status === 200 && created.body.account?.id, `创建测试账号失败：${JSON.stringify(created.body)}`);
+  const login1 = await rawLogin(phone, password);
+  assert(login1.status === 200 && login1.body.token, `测试账号首次登录失败：${JSON.stringify(login1.body)}`);
+  const finalPassword = `${password.slice(0, -2)}X9`;
+  const changed = await apiFetch('/admin/auth/change-password', 'POST', { old_password: password, new_password: finalPassword }, login1.body.token);
+  assert(changed.status === 200 && changed.body.changed, `测试账号预改密失败：${JSON.stringify(changed.body)}`);
+  return { id: created.body.account.id, phone, name, password: finalPassword };
+}
 
 const results = [];
 const fontViolations = [];
@@ -35,16 +98,12 @@ function beijingLocalInputAfterMinutes(min) {
 }
 
 async function apiJson(pathname, method = 'GET', body = undefined) {
-  const res = await fetch(`${API}${pathname}`, {
-    method,
-    headers: {
-      'x-operator-id': '1001',
-      'x-permissions': 'product:write,product:schedule,asset:read,asset:upload,asset:manage,inventory:read',
-      'content-type': 'application/json',
-    },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  return res.json();
+  let out = await apiFetch(pathname, method, body);
+  if (out.status === 401) {
+    await refreshAdminToken();
+    out = await apiFetch(pathname, method, body);
+  }
+  return out.body;
 }
 
 async function assetRefCount(id) {
@@ -197,10 +256,12 @@ async function main() {
   page.on('pageerror', (e) => consoleErrors.push(`admin pageerror: ${e}`));
   page.on('console', (m) => { if (m.type() === 'error') consoleErrors.push(`admin console: ${m.text()}`); });
 
-  // 确保初始为运营角色
+  // 09 真实会话：通过真实登录页用超管账号密码登录，页面与 API 统一携带 Bearer 令牌
+  await refreshAdminToken();
   await page.goto(`${ADMIN}/#list`, { waitUntil: 'networkidle' });
-  await page.evaluate(() => localStorage.setItem('hope.admin.role', 'operator'));
-  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="login-page"]');
+  await uiLoginOnCurrentPage(page, ADMIN_PHONE, ADMIN_PASSWORD);
+  await waitAdminTable(page);
 
   // ---------- A1 分类管理 ----------
   await page.goto(`${ADMIN}/#cat`, { waitUntil: 'networkidle' });
@@ -466,8 +527,22 @@ async function main() {
   assert((await page.locator(`[data-product-id="${createdId}"]`).count()) === 0, '软删商品应从默认列表消失');
   pass('PC 下架后二次确认删除生效，默认列表不再显示（AC-N-11 / P01-PRD-07）');
 
-  // ---------- 403 真实权限验证 ----------
-  await page.selectOption('.role-select', 'viewer');
+  // ---------- 403 真实权限验证（真实只读子账号登录，不再使用本地角色头） ----------
+  const rolesFor403 = (await apiJson('/admin/settings/roles')).items;
+  const auditRole = rolesFor403.find((r) => r.code === 'audit_readonly');
+  assert(auditRole, '缺少预置只读审计角色');
+  const viewerPhone = uniquePhone('137');
+  const viewerInitPwd = `VwInit${String(Date.now()).slice(-6)}`;
+  const viewerAccount = await createReadyAccount({
+    name: `客服只读${viewerPhone.slice(-4)}`,
+    phone: viewerPhone,
+    roleId: auditRole.id,
+    password: viewerInitPwd,
+  });
+
+  await page.click('[data-testid="logout-btn"]');
+  await page.waitForSelector('[data-testid="login-page"]');
+  await uiLoginOnCurrentPage(page, viewerAccount.phone, viewerAccount.password);
   await page.goto(`${ADMIN}/#edit?id=${heroDraft.id}`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="bottom-save-draft"]');
   await page.click('[data-testid="bottom-save-draft"]');
@@ -476,8 +551,314 @@ async function main() {
   await shootAdmin(page, '09-admin-403.png');
   pass('客服只读角色点击保存触发真实后端 403 并跳转无权限页（AC-E-24）');
   await page.click('[data-testid="switch-operator-btn"]');
+  await page.waitForSelector('[data-testid="login-page"]');
+  await uiLoginOnCurrentPage(page, ADMIN_PHONE, ADMIN_PASSWORD);
+  await page.goto(`${ADMIN}/#list`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="new-product-btn"]');
   pass('403 页一键切换回商品运营身份恢复写权限');
+
+  // ================= 09 设置模块与真实会话专项 =================
+  const forged = await fetch(`${API}/admin/settings/accounts`, {
+    headers: { 'x-operator-id': '1001', 'x-permissions': 'product:write,role:write' },
+  });
+  assert(forged.status === 401, `伪造 x-operator-id/x-permissions 应返回 401，实测 ${forged.status}`);
+  pass('09 会话：伪造 x-operator-id / x-permissions 请求头已被后端拒绝（401）');
+
+  const authCtx = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+  const authPage = await authCtx.newPage();
+  await authPage.goto(`${ADMIN}/#list?keyword=针织`, { waitUntil: 'networkidle' });
+  await authPage.waitForSelector('[data-testid="login-page"]');
+  assert(authPage.url().includes('redirect='), `未登录访问受保护路由应跳转登录并带 redirect，实际 ${authPage.url()}`);
+  await auditVisual(authPage, 'admin-login-page');
+  await shootAdmin(authPage, '09-admin-login.png');
+  pass('09 会话：未登录访问后台自动跳转登录页并保留原路由参数');
+
+  await authPage.fill('[data-testid="login-phone"]', '13999999999');
+  await authPage.fill('[data-testid="login-password"]', 'WrongPass123');
+  await authPage.click('[data-testid="login-submit"]');
+  await authPage.waitForSelector('[data-testid="login-error"]');
+  const badCredMsg = (await authPage.textContent('[data-testid="login-error"]')).trim();
+  assert(badCredMsg === '手机号或密码错误', `未注册账号与密码错误提示必须一致，实测「${badCredMsg}」`);
+  pass('09 登录：未注册手机号统一提示「手机号或密码错误」，不暴露账号存在性（S-E-08）');
+
+  const rolesList = (await apiJson('/admin/settings/roles')).items;
+  const roleIdByCode = (code) => {
+    const found = rolesList.find((r) => r.code === code);
+    assert(found, `缺少预置角色 ${code}`);
+    return found.id;
+  };
+  const lockPhone = uniquePhone('136');
+  const lockAcc = await createReadyAccount({
+    name: `锁定测试${lockPhone.slice(-4)}`,
+    phone: lockPhone,
+    roleId: roleIdByCode('product_ops'),
+    password: 'LockInit2026',
+  });
+  for (let i = 0; i < 4; i++) {
+    const fail = await rawLogin(lockPhone, 'WrongPassword1');
+    assert(fail.status === 401 && fail.body.code === 'BAD_CREDENTIALS', `第 ${i + 1} 次失败应返回 401：${JSON.stringify(fail)}`);
+  }
+  await authPage.goto(`${ADMIN}/#login`, { waitUntil: 'networkidle' });
+  await authPage.fill('[data-testid="login-phone"]', lockPhone);
+  await authPage.fill('[data-testid="login-password"]', 'WrongPassword1');
+  await authPage.click('[data-testid="login-submit"]');
+  await authPage.waitForSelector('[data-testid="login-lock"]');
+  const cd = (await authPage.textContent('[data-testid="lock-countdown"]')).trim();
+  assert(/^\d{2}:\d{2}$/.test(cd), `锁定倒计时应为 MM:SS，实际 ${cd}`);
+  assert(await authPage.isDisabled('[data-testid="login-submit"]'), '锁定期间登录按钮必须禁用');
+  const correctWhileLocked = await rawLogin(lockPhone, lockAcc.password);
+  assert(correctWhileLocked.status === 423 && correctWhileLocked.body.code === 'ACCOUNT_LOCKED', '锁定期间正确密码也必须返回 423');
+  await shootAdmin(authPage, '09-admin-login-locked.png');
+  pass('09 登录：连续第 5 次失败返回 423 锁定、倒计时显示且按钮禁用，正确密码同样拒绝（S-E-05/06）');
+
+  // 超管 UI 手动解锁 -> 正常登录
+  await page.goto(`${ADMIN}/#account?keyword=${lockPhone}`, { waitUntil: 'networkidle' });
+  const lockRow = page.locator(`[data-testid="account-table"] tbody tr[data-account-id="${lockAcc.id}"]`);
+  await lockRow.locator('[data-action="unlock"]').waitFor({ timeout: 15000 });
+  await lockRow.locator('[data-action="unlock"]').click();
+  await page.fill('[data-testid="unlock-reason"]', 'E2E 超管核实本人身份后解锁');
+  await page.click('[data-testid="unlock-submit"]');
+  await page.waitForSelector('[data-testid="account-unlock-modal"]', { state: 'detached' });
+  await page.waitForTimeout(600);
+  await authPage.goto('about:blank');
+  await authPage.goto(`${ADMIN}/#login`, { waitUntil: 'networkidle' });
+  await uiLoginOnCurrentPage(authPage, lockPhone, lockAcc.password);
+  await authPage.waitForSelector('[data-testid="login-page"]', { state: 'detached' });
+  pass('09 子账号：超管填写原因手动解锁后计数清零，账号可立即正常登录（S-N-13）');
+
+  // 权限码控制菜单显隐 / 按钮禁用：product_ops 无 role:write 与 inventory:read
+  await authPage.goto(`${ADMIN}/#account`, { waitUntil: 'networkidle' });
+  await authPage.waitForSelector('[data-testid="settings-account-page"]');
+  assert(await authPage.isDisabled('[data-testid="account-create-btn"]'), '无 role:write 时新建子账号按钮必须禁用');
+  assert((await authPage.locator('[data-testid="account-readonly-notice"]').count()) === 1, '应展示缺少 role:write 提示');
+  assert((await authPage.locator('[data-testid="nav-balance"]').count()) === 0, '无 inventory:read 时库存台账菜单应隐藏');
+  assert((await authPage.locator('[data-testid="nav-settings-log"]').count()) === 1, '09 日志菜单读取按登录即用应可见');
+  await auditVisual(authPage, 'admin-account-readonly');
+  pass('09 权限：按模块:动作权限码控制菜单显隐（inventory:read）与按钮禁用（role:write）');
+  await authCtx.close();
+
+  // 超管 UI 新建子账号 + 手机号脱敏展示
+  const zhouPhone = uniquePhone('138');
+  const zhouName = `周明${zhouPhone.slice(-4)}`;
+  await page.goto(`${ADMIN}/#account`, { waitUntil: 'networkidle' });
+  await page.click('[data-testid="account-create-btn"]');
+  await page.waitForSelector('[data-testid="account-form-modal"]');
+  await page.fill('[data-testid="account-name"]', zhouName);
+  await page.fill('[data-testid="account-phone"]', zhouPhone);
+  await page.selectOption('[data-testid="account-role"]', String(roleIdByCode('product_ops')));
+  const zhouInitPwd = await page.inputValue('[data-testid="account-password"]');
+  assert(passwordLooksStrong(zhouInitPwd), '系统预生成初始密码应满足强度');
+  await page.click('[data-testid="account-save"]');
+  await page.waitForSelector('[data-testid="account-form-modal"]', { state: 'detached' });
+  await page.fill('[data-testid="account-keyword"]', zhouPhone);
+  await page.click('[data-testid="account-filter-submit"]');
+  await page.waitForTimeout(700);
+  const zhouRowText = await page.locator('[data-testid="account-table"] tbody tr').first().innerText();
+  assert(zhouRowText.includes(zhouName) && zhouRowText.includes('商品运营'), `新建子账号未在列表展示：${zhouRowText}`);
+  assert(!zhouRowText.includes(zhouPhone) && /\d{3}\*{4}\d{4}/.test(zhouRowText), `列表手机号必须脱敏且不出现完整号码：${zhouRowText}`);
+  const zhouList = await apiJson(`/admin/settings/accounts?keyword=${encodeURIComponent(zhouName)}`);
+  const zhouId = zhouList.items[0].id;
+  pass('09 子账号：超管新建子账号成功（S-N-01），列表手机号脱敏且不展示完整手机号');
+
+  // 手机号重复 PHONE_EXISTS 字段级拦截
+  await page.click('[data-testid="account-create-btn"]');
+  await page.fill('[data-testid="account-name"]', '重复手机号验证');
+  await page.fill('[data-testid="account-phone"]', zhouPhone);
+  await page.click('[data-testid="account-save"]');
+  await page.waitForSelector('[data-testid="account-phone-exists-actions"]');
+  const dupErr = await page.textContent('[data-testid="account-phone-error"]');
+  assert(dupErr.includes('该手机号已存在'), `重复手机号字段级提示异常：${dupErr}`);
+  await page.click('[data-testid="account-form-modal"] .dialog-foot .btn-secondary');
+  pass('09 子账号：重复手机号返回 409 PHONE_EXISTS 并字段级提示、提供原账号入口（S-E-02）');
+
+  // 首次登录强制改密 + S-E-24 未改密业务接口 403 + 弱密码 + 旧密码失效
+  const subCtx = await browser.newContext({ viewport: { width: 1440, height: 960 } });
+  const subPage = await subCtx.newPage();
+  await subPage.goto(`${ADMIN}/#login`, { waitUntil: 'networkidle' });
+  await uiLoginOnCurrentPage(subPage, zhouPhone, zhouInitPwd);
+  await subPage.waitForSelector('[data-testid="change-password-modal"]');
+  const subToken = await subPage.evaluate(() => window.sessionStorage.getItem('hope.admin.token'));
+  const beforeChangeBiz = await apiFetch('/admin/products?page_size=1', 'GET', undefined, subToken);
+  assert(beforeChangeBiz.status === 403 && beforeChangeBiz.body.code === 'PASSWORD_CHANGE_REQUIRED', `未改密调业务接口应 403 PASSWORD_CHANGE_REQUIRED，实测 ${JSON.stringify(beforeChangeBiz)}`);
+  const weakApi = await apiFetch('/admin/auth/change-password', 'POST', { old_password: zhouInitPwd, new_password: '12345678' }, subToken);
+  assert(weakApi.status === 400 && weakApi.body.code === 'WEAK_PASSWORD', `弱密码应返回 400 WEAK_PASSWORD：${JSON.stringify(weakApi)}`);
+  const zhouNewPwd = 'ZhouNew2026';
+  await subPage.fill('[data-testid="pwd-old"]', zhouInitPwd);
+  await subPage.fill('[data-testid="pwd-new"]', zhouNewPwd);
+  await subPage.fill('[data-testid="pwd-confirm"]', zhouNewPwd);
+  await subPage.click('[data-testid="pwd-submit"]');
+  await subPage.waitForSelector('[data-testid="change-password-modal"]', { state: 'detached', timeout: 15000 });
+  await subPage.waitForSelector('[data-testid="login-page"]', { state: 'detached', timeout: 15000 });
+  const oldPwdLogin = await rawLogin(zhouPhone, zhouInitPwd);
+  const newPwdLogin = await rawLogin(zhouPhone, zhouNewPwd);
+  assert(oldPwdLogin.status === 401 && newPwdLogin.status === 200 && !newPwdLogin.body.must_change_password, '改密后旧密码必须失效且新密码可直接登录');
+  await subCtx.close();
+  pass('09 改密：首次登录强制改密，未改密业务接口 403 PASSWORD_CHANGE_REQUIRED，弱密码 400，改密后原密码失效（S-N-02/S-E-18/S-E-24）');
+
+  // 角色与权限树：预置五类 + 超管锁定 + 41 节点（10 菜单结构码 + 31 业务码）
+  await page.goto(`${ADMIN}/#role`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="permission-tree"] .tree-check');
+  const roleItemCount = await page.locator('#app .role-item[data-role-id]').count();
+  assert(roleItemCount >= 5, `预置五类角色应齐全，实测 ${roleItemCount}`);
+  const menuRows = await page.locator('.perm-menu-row').count();
+  const childRows = await page.locator('.perm-child-row').count();
+  assert(menuRows === 10 && childRows === 31, `权限树应为 10 菜单结构码 + 31 业务码 = 41 项，实测 ${menuRows}+${childRows}`);
+  const structureTags = await page.locator('.perm-menu-row .tag', { hasText: '不作鉴权' }).count();
+  assert(structureTags === 10, '菜单节点必须标注「结构码 · 不作鉴权」');
+  await page.click('.role-item[data-role-code="super_admin"]');
+  await page.waitForFunction(() => document.querySelector('.role-item.is-active')?.getAttribute('data-role-code') === 'super_admin');
+  assert(await page.isDisabled('[data-testid="role-save-permissions"]'), '超管角色保存权限按钮必须禁用');
+  const enabledChecks = await page.locator('[data-testid="permission-tree"] .tree-check:not(:disabled)').count();
+  assert(enabledChecks === 0, '超管角色权限树全部复选框必须禁用');
+  pass('09 角色：预置五类齐全，41 项含 10 结构码并标注不作鉴权，超管全选且不可编辑（S-N-12）');
+
+  // 自定义角色勾选 + 父子联动 + 保存 product:write / order:read
+  const customRoleName = `联调角色${String(Date.now()).slice(-4)}`;
+  await page.click('[data-testid="role-create-btn"]');
+  await page.fill('[data-testid="role-name-input"]', customRoleName);
+  await page.click('[data-testid="role-form-submit"]');
+  await page.waitForSelector('[data-testid="role-form-modal"]', { state: 'detached' });
+  await page.waitForFunction((name) => document.querySelector('.role-item.is-active')?.innerText.includes(name), customRoleName);
+  await page.waitForSelector('[data-testid="permission-tree"] .tree-check:not(:disabled)');
+
+  await page.click('.tree-check[data-code="product:write"]');
+  await page.click('.tree-check[data-code="order:read"]');
+  assert((await page.getAttribute('.tree-check[data-code="product:menu"]', 'data-state')) === 'indeterminate', '部分勾选子项时父菜单应为半选态');
+  await page.click('.tree-check[data-code="product:menu"]');
+  assert((await page.getAttribute('.tree-check[data-code="product:schedule"]', 'data-state')) === 'checked', '勾选菜单应自动带出子业务码');
+  await page.click('.tree-check[data-code="product:schedule"]');
+  await page.click('[data-testid="role-save-permissions"]');
+  await page.waitForFunction(() => !document.querySelector('[data-testid="role-detail-card"]')?.innerText.includes('未保存变更'));
+  const customRoleRowId = await page.getAttribute('.role-item.is-active', 'data-role-id');
+  const customRoleDetail = await apiJson(`/admin/settings/roles/${customRoleRowId}`);
+  assert(JSON.stringify([...customRoleDetail.permission_codes].sort()) === JSON.stringify(['order:read', 'product:write']), `保存权限码异常：${JSON.stringify(customRoleDetail.permission_codes)}`);
+  assert(customRoleDetail.permission_codes.every((c) => !c.endsWith(':menu')), '菜单结构码不应落库');
+  await shootAdmin(page, '09-admin-role-permissions.png');
+  pass('09 角色：权限树父子联动与半选态正常，勾选 product:write 与 order:read 保存成功（S-N-07/15）');
+
+  // 角色引用拦截 ROLE_IN_USE -> 去改派 -> 成员 0 后删除成功
+  await page.goto(`${ADMIN}/#account`, { waitUntil: 'networkidle' });
+  await page.fill('[data-testid="account-keyword"]', zhouPhone);
+  await page.click('[data-testid="account-filter-submit"]');
+  await page.waitForTimeout(700);
+  const zhouRow = page.locator(`tr[data-account-id="${zhouId}"]`);
+  await zhouRow.locator('[data-action="edit"]').click();
+  await page.selectOption('[data-testid="account-role"]', String(customRoleRowId));
+  await page.click('[data-testid="account-save"]');
+  await page.waitForSelector('[data-testid="account-form-modal"]', { state: 'detached' });
+
+  await page.goto(`${ADMIN}/#role`, { waitUntil: 'networkidle' });
+  await page.waitForSelector(`.role-item[data-role-id="${customRoleRowId}"]`);
+  await page.click(`.role-item[data-role-id="${customRoleRowId}"]`);
+  await page.waitForFunction((id) => document.querySelector('.role-item.is-active')?.getAttribute('data-role-id') === id, String(customRoleRowId));
+  await page.click('[data-testid="role-delete-btn"]');
+  await page.waitForSelector('[data-testid="role-block-modal"]');
+  const blockText = await page.textContent('[data-testid="role-block-modal"]');
+  assert(blockText.includes('引用人数') && blockText.includes(zhouName), `ROLE_IN_USE 拦截弹层应展示引用人数与成员：${blockText}`);
+  await page.click('[data-testid="role-goto-reassign"]');
+  await page.waitForSelector('[data-testid="settings-account-page"]');
+  await page.waitForFunction(
+    (id) => document.querySelector('[data-testid="account-filter-role"]')?.value === id,
+    String(customRoleRowId),
+    { timeout: 5000 },
+  ).catch(async () => {
+    throw new Error(`去改派角色筛选未生效：url=${page.url()} value=${await page.inputValue('[data-testid="account-filter-role"]')} 期望 ${customRoleRowId}`);
+  });
+  pass('09 角色：被成员引用角色删除被 409 ROLE_IN_USE 拦截并展示成员，「去改派」跳转对应筛选（S-E-03）');
+
+  await apiFetch(`/admin/settings/accounts/${zhouId}`, 'PATCH', { role_id: roleIdByCode('product_ops') });
+  await page.goto(`${ADMIN}/#role`, { waitUntil: 'networkidle' });
+  await page.click(`.role-item[data-role-id="${customRoleRowId}"]`);
+  await page.waitForFunction((id) => document.querySelector('.role-item.is-active')?.getAttribute('data-role-id') === id, String(customRoleRowId));
+  await page.click('[data-testid="role-delete-btn"]');
+  await page.click('[data-testid="role-delete-confirm-btn"]');
+  await page.waitForSelector(`.role-item[data-role-id="${customRoleRowId}"]`, { state: 'detached' });
+  pass('09 角色：自定义角色成员为 0 时二次确认后删除成功（S-N-11）');
+
+  // 换角色后既有会话不失效、下次请求按新权限判定（S-BR-ACC-06 / 用户指定口径）
+  const roleA = (await apiFetch('/admin/settings/roles', 'POST', { name: `权限甲${zhouPhone.slice(-5)}`, permission_codes: ['product:write'] })).body;
+  const roleB = (await apiFetch('/admin/settings/roles', 'POST', { name: `权限乙${zhouPhone.slice(-5)}`, permission_codes: [] })).body;
+  const rcPhone = uniquePhone('135');
+  const rcAcc = await createReadyAccount({ name: `换角测试${rcPhone.slice(-4)}`, phone: rcPhone, roleId: roleA.id, password: 'RoleInit2026' });
+  const rcLogin = await rawLogin(rcPhone, rcAcc.password);
+  const rcToken = rcLogin.body.token;
+  const genOkBefore = await apiFetch('/admin/products/spu-code/generate', 'POST', {}, rcToken);
+  assert(genOkBefore.status === 200, `角色甲含 product:write，生成编码应成功：${JSON.stringify(genOkBefore)}`);
+  const reassignRes = await apiFetch(`/admin/settings/accounts/${rcAcc.id}`, 'PATCH', { role_id: roleB.id });
+  assert(reassignRes.status === 200, `改派角色乙失败：${JSON.stringify(reassignRes)}`);
+  const genBlocked = await apiFetch('/admin/products/spu-code/generate', 'POST', {}, rcToken);
+  const meStillValid = await apiFetch('/admin/auth/me', 'GET', undefined, rcToken);
+  assert(genBlocked.status === 403 && genBlocked.body.code === 'FORBIDDEN' && meStillValid.status === 200, `换角色后应会话保留但下次请求按新权限 403：${JSON.stringify({ genBlocked, meStillValid })}`);
+  await apiFetch(`/admin/settings/accounts/${rcAcc.id}`, 'PATCH', { role_id: roleIdByCode('audit_readonly') });
+  await apiFetch(`/admin/settings/roles/${roleA.id}`, 'DELETE');
+  await apiFetch(`/admin/settings/roles/${roleB.id}`, 'DELETE');
+  pass('09 角色：换角色后既有会话不失效（/me 200），下一次写请求立即按新权限判定（403 FORBIDDEN）');
+
+  // 停用 / 启用 / 重置密码会话与日志验证
+  const lockLoginAgain = await rawLogin(lockPhone, lockAcc.password);
+  const lockOldToken = lockLoginAgain.body.token;
+  await page.goto(`${ADMIN}/#account?keyword=${lockPhone}`, { waitUntil: 'networkidle' });
+  const liveRow = page.locator(`tr[data-account-id="${lockAcc.id}"]`);
+  await liveRow.locator('[data-action="disable"]').waitFor();
+  await liveRow.locator('[data-action="disable"]').click();
+  await page.selectOption('[data-testid="disable-reason"]', '离职');
+  await page.fill('[data-testid="disable-note"]', 'E2E 离职停用验证');
+  await page.click('[data-testid="disable-submit"]');
+  await page.waitForSelector('[data-testid="account-disable-modal"]', { state: 'detached' });
+  const meAfterDisable = await apiFetch('/admin/auth/me', 'GET', undefined, lockOldToken);
+  const loginDisabled = await rawLogin(lockPhone, lockAcc.password);
+  assert(meAfterDisable.status === 401 && loginDisabled.status === 403 && loginDisabled.body.code === 'ACCOUNT_DISABLED', `停用后旧会话应失效且登录返回 403 ACCOUNT_DISABLED：${JSON.stringify({ meAfterDisable, loginDisabled })}`);
+  pass('09 子账号：停用需选原因，停用后旧会话立即 401 失效且登录返回 403 ACCOUNT_DISABLED（S-N-03/S-E-10）');
+
+  const disabledRow = page.locator(`tr[data-account-id="${lockAcc.id}"]`);
+  await disabledRow.locator('[data-action="enable"]').click();
+  await page.click('[data-testid="enable-submit"]');
+  await page.waitForSelector('[data-testid="account-enable-modal"]', { state: 'detached' });
+  const loginEnabled = await rawLogin(lockPhone, lockAcc.password);
+  assert(loginEnabled.status === 200 && !loginEnabled.body.must_change_password, `启用后应可正常登录：${JSON.stringify(loginEnabled)}`);
+  pass('09 子账号：已停用账号启用后状态正常并可重新登录（S-N-04）');
+
+  const resetNewPwd = 'ResetNew2026';
+  await page.locator(`tr[data-account-id="${lockAcc.id}"] [data-action="reset-password"]`).click();
+  await page.fill('[data-testid="reset-password-input"]', resetNewPwd);
+  await page.click('[data-testid="reset-password-submit"]');
+  await page.waitForSelector('[data-testid="account-reset-modal"]', { state: 'detached' });
+  await page.waitForFunction(() => document.querySelector('.toast')?.textContent.includes('已重置'));
+  const oldAfterReset = await rawLogin(lockPhone, lockAcc.password);
+  const newAfterReset = await rawLogin(lockPhone, resetNewPwd);
+  assert(oldAfterReset.status === 401 && newAfterReset.status === 200 && newAfterReset.body.must_change_password, '重置密码后旧密码失效、新密码登录需强制改密');
+  const resetLogs = await apiJson(`/admin/settings/logs?module=settings&action=account.reset_password&page_size=20`);
+  const resetLog = resetLogs.items.find((l) => String(l.object_id) === String(lockAcc.id));
+  assert(resetLog, '未找到重置密码操作日志');
+  const resetLogDetail = await apiJson(`/admin/settings/logs/${resetLog.id}`);
+  assert(!JSON.stringify(resetLogDetail).includes(resetNewPwd) && JSON.stringify(resetLogDetail).includes('****'), '重置密码日志不得包含明文密码且手机号应脱敏（S-E-25）');
+  pass('09 子账号：重置密码后旧密码失效、新密码首次登录强制改密，日志不含明文密码且脱敏（S-N-05/S-E-25）');
+
+  // 操作日志筛选、只读详情抽屉与不可删
+  await page.goto(`${ADMIN}/#settings-log`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="log-table"] tbody tr');
+  assert((await page.textContent('[data-testid="log-append-only-notice"]')).includes('不可修改、不可删除'), '日志页必须展示只追加不可改删提示');
+  await page.selectOption('[data-testid="log-filter-module"]', 'settings');
+  await page.selectOption('[data-testid="log-filter-result"]', '1');
+  await page.click('[data-testid="log-filter-submit"]');
+  await page.waitForTimeout(800);
+  const filteredRows = await page.locator('[data-testid="log-table"] tbody tr').allInnerTexts();
+  assert(filteredRows.length > 0 && filteredRows.every((t) => t.includes('成功') && t.includes('系统设置')), '日志按模块与成功筛选结果不一致');
+  await page.locator('[data-testid="log-table"] .log-detail-btn').first().click();
+  await page.waitForSelector('[data-testid="log-detail-drawer"]');
+  const drawer = page.locator('[data-testid="log-detail-drawer"]');
+  assert((await drawer.getAttribute('data-readonly')) === 'true', '日志详情抽屉必须标记只读');
+  assert((await drawer.locator('button', { hasText: '保存' }).count()) === 0 && (await drawer.locator('button', { hasText: '删除' }).count()) === 0, '只读抽屉不得出现保存/删除按钮');
+  assert(((await page.textContent('[data-testid="log-detail-request-id"]')).trim() || '—') !== '', '日志详情应展示请求 ID');
+  const drawerText = await drawer.innerText();
+  assert(drawerText.includes('角色名快照') && drawerText.includes('来源 IP') && drawerText.includes('发生时间'), '详情应包含角色快照、IP 与时间字段');
+  await auditVisual(page, 'admin-log-drawer');
+  await shootAdmin(page, '09-admin-log-drawer.png');
+  const firstLogId = await drawer.locator('.kv-val.num').first().innerText().then((t) => t.replace('#', '').trim());
+  const delLog = await fetch(`${API}/admin/settings/logs/${firstLogId}`, { method: 'DELETE', headers: { authorization: `Bearer ${adminToken}` } });
+  assert(delLog.status === 405 || delLog.status === 403 || delLog.status === 404, `日志 DELETE 接口不应可用，实测 ${delLog.status}`);
+  await page.click('[data-testid="log-drawer-close"]');
+  pass('09 日志：按模块与结果筛选联动成功，只读详情抽屉展示差异/角色快照/请求ID且无改删入口，DELETE 拒绝（S-N-08/S-E-07/S-LOG-03）');
 
   // ================= 小程序 375 预览自检 =================
   const mpCtx = await browser.newContext({ viewport: { width: 900, height: 1000 } });

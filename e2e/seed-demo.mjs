@@ -8,11 +8,25 @@ import path from 'node:path';
 
 const API = process.env.API_BASE_URL || 'http://127.0.0.1:8080';
 const WEB_ORIGIN = process.env.WEB_ORIGIN || 'http://127.0.0.1:5173';
-const headers = {
-  'content-type': 'application/json',
-  'x-operator-id': '1001',
-  'x-permissions': 'product:write,product:schedule',
-};
+const ADMIN_PHONE = process.env.ADMIN_PHONE || process.env.E2E_ADMIN_PHONE || '13800000001';
+const ADMIN_PASSWORD = process.env.ADMIN_PASSWORD || process.env.E2E_ADMIN_PASSWORD || 'AdminPass1';
+let headers = { 'content-type': 'application/json' };
+
+async function loginAdmin() {
+  const res = await fetch(`${API}/admin/auth/login`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ phone: ADMIN_PHONE, password: ADMIN_PASSWORD }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data.token) {
+    throw new Error(`管理员登录失败：${res.status} ${JSON.stringify(data)}`);
+  }
+  if (data.must_change_password) {
+    throw new Error('种子超管仍处于首次登录强制改密状态，请先通过改密接口修改密码后再执行 seed-demo');
+  }
+  headers = { 'content-type': 'application/json', authorization: `Bearer ${data.token}` };
+}
 
 async function req(method, pathname, body) {
   const res = await fetch(`${API}${pathname}`, {
@@ -40,6 +54,7 @@ function seedImage(name) {
 }
 
 async function main() {
+  await loginAdmin();
   let catRes = await req('GET', '/admin/categories');
   const cats = catRes.items;
 

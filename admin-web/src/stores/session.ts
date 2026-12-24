@@ -1,137 +1,256 @@
 import { computed, reactive } from 'vue';
+import type { AdminProfile, LoginResponse, MeResponse } from '../api/types';
 
-export interface RolePreset {
-  key: string;
-  operatorId: number;
-  name: string;
-  roleLabel: string;
-  avatar: string;
+const TOKEN_KEY = 'hope.admin.token';
+const PROFILE_KEY = 'hope.admin.profile';
+
+interface StoredProfile {
+  user: AdminProfile;
   permissions: string[];
+  expiresAt: string;
+  mustChangePassword: boolean;
 }
 
-export const ROLE_PRESETS: RolePreset[] = [
-  {
-    key: 'operator',
-    operatorId: 1001,
-    name: '林一',
-    roleLabel: '运营 · 商品/素材/库存',
-    avatar: '林',
-    permissions: [
-      'product:write',
-      'product:schedule',
-      'inventory:read',
-      'inventory:in',
-      'inventory:out',
-      'inventory:stocktake',
-      'asset:read',
-      'asset:upload',
-      'asset:manage',
-    ],
-  },
-  {
-    key: 'asset_readonly',
-    operatorId: 1004,
-    name: '许知',
-    roleLabel: '素材只读 · asset:read',
-    avatar: '许',
-    permissions: ['asset:read'],
-  },
-  {
-    key: 'asset_uploader',
-    operatorId: 1005,
-    name: '陈屿',
-    roleLabel: '素材上传 · read/upload',
-    avatar: '陈',
-    permissions: ['asset:read', 'asset:upload'],
-  },
-  {
-    key: 'viewer',
-    operatorId: 1002,
-    name: '陈客服',
-    roleLabel: '客服 · 无写权限',
-    avatar: '陈',
-    permissions: [],
-  },
-  {
-    key: 'schedule_only',
-    operatorId: 1003,
-    name: '周排期',
-    roleLabel: '排期专员',
-    avatar: '周',
-    permissions: ['product:schedule'],
-  },
-  {
-    key: 'inventory_admin',
-    operatorId: 1011,
-    name: '赵库管',
-    roleLabel: '库存管理员',
-    avatar: '赵',
-    permissions: ['inventory:read', 'inventory:in', 'inventory:out', 'inventory:stocktake'],
-  },
-  {
-    key: 'inventory_readonly',
-    operatorId: 1012,
-    name: '钱审计',
-    roleLabel: '库存只读',
-    avatar: '钱',
-    permissions: ['inventory:read'],
-  },
-  {
-    key: 'inventory_out_only',
-    operatorId: 1013,
-    name: '孙出库',
-    roleLabel: '出库专员',
-    avatar: '孙',
-    permissions: ['inventory:read', 'inventory:out'],
-  },
-];
-
-const STORAGE_KEY = 'hope.admin.role';
-
-function initialRoleKey(): string {
+function readStorage(key: string): string | null {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved && ROLE_PRESETS.some((r) => r.key === saved)) return saved;
+    return window.sessionStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key: string, value: string): void {
+  try {
+    window.sessionStorage.setItem(key, value);
   } catch {
     // ignore storage failures
   }
-  return 'operator';
 }
 
+function removeStorage(key: string): void {
+  try {
+    window.sessionStorage.removeItem(key);
+  } catch {
+    // ignore storage failures
+  }
+}
+
+function readStoredProfile(): StoredProfile | null {
+  const raw = readStorage(PROFILE_KEY);
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw) as StoredProfile;
+    if (parsed && parsed.user && Array.isArray(parsed.permissions)) return parsed;
+  } catch {
+    // ignore malformed cache
+  }
+  return null;
+}
+
+const cached = readStoredProfile();
+
 const baseState = reactive({
-  roleKey: initialRoleKey(),
-  role: ROLE_PRESETS.find((r) => r.key === initialRoleKey()) || ROLE_PRESETS[0],
+  token: readStorage(TOKEN_KEY) || '',
+  expiresAt: cached?.expiresAt || '',
+  user: (cached?.user ?? null) as AdminProfile | null,
+  permissions: (cached?.permissions ? [...cached.permissions] : []) as string[],
+  mustChangePassword: cached?.mustChangePassword ?? false,
+  roleKey: 'anon',
+  role: {
+    operatorId: 0,
+    name: '未登录',
+    roleLabel: '未登录',
+    avatar: '—',
+    permissions: [] as string[],
+  },
 });
 
+function syncDerived(): void {
+  const user = baseState.user;
+  baseState.roleKey = user ? `${user.id}:${user.role_id}` : 'anon';
+  baseState.role = {
+    operatorId: user?.id || 0,
+    name: user?.name || '未登录',
+    roleLabel: user ? (user.is_super ? '超管 · 全权限' : user.role_name) : '未登录',
+    avatar: user ? user.name.trim().slice(0, 1) || '管' : '—',
+    permissions: [...baseState.permissions],
+  };
+  if (baseState.user) {
+    writeStorage(PROFILE_KEY, JSON.stringify({
+      user: baseState.user,
+      permissions: baseState.permissions,
+      expiresAt: baseState.expiresAt,
+      mustChangePassword: baseState.mustChangePassword,
+    } satisfies StoredProfile));
+  } else {
+    removeStorage(PROFILE_KEY);
+  }
+}
+
+syncDerived();
+
+export interface PasswordModalState {
+  open: boolean;
+  forced: boolean;
+  redirectPath: string | null;
+}
+
+export const passwordModalState = reactive<PasswordModalState>({
+  open: false,
+  forced: false,
+  redirectPath: null,
+});
+
+export function openChangePassword(forced = false, redirectPath: string | null = null): void {
+  passwordModalState.open = true;
+  passwordModalState.forced = forced || baseState.mustChangePassword;
+  passwordModalState.redirectPath = redirectPath;
+}
+
+export function closeChangePassword(): void {
+  if (passwordModalState.forced || baseState.mustChangePassword) return;
+  passwordModalState.open = false;
+}
+
+function persistToken(token: string): void {
+  baseState.token = token;
+  if (token) writeStorage(TOKEN_KEY, token);
+  else removeStorage(TOKEN_KEY);
+}
+
+export function clearSessionLocal(): void {
+  persistToken('');
+  baseState.expiresAt = '';
+  baseState.user = null;
+  baseState.permissions = [];
+  baseState.mustChangePassword = false;
+  passwordModalState.open = false;
+  passwordModalState.forced = false;
+  passwordModalState.redirectPath = null;
+  syncDerived();
+}
+
+interface AuthErrorBody {
+  code?: string;
+  message?: string;
+  field?: string | null;
+  details?: Record<string, unknown> | null;
+}
+
+export class SessionApiError extends Error {
+  status: number;
+  code: string;
+  field?: string | null;
+  details?: AuthErrorBody['details'];
+
+  constructor(status: number, body: AuthErrorBody) {
+    super(body.message || `请求失败（HTTP ${status}）`);
+    this.status = status;
+    this.code = body.code || 'UNKNOWN_ERROR';
+    this.field = body.field;
+    this.details = body.details;
+  }
+}
+
+async function authFetch<T>(path: string, method: string, body?: unknown, withAuth = true): Promise<T> {
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (withAuth && baseState.token) headers.Authorization = `Bearer ${baseState.token}`;
+  let res: Response;
+  try {
+    res = await fetch(path, {
+      method,
+      headers,
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch {
+    throw new SessionApiError(0, { code: 'NETWORK_ERROR', message: '网络连接失败，请稍后重试' });
+  }
+  const data = (await res.json().catch(() => ({}))) as T & AuthErrorBody;
+  if (!res.ok) throw new SessionApiError(res.status, data || {});
+  return data;
+}
+
+function applyProfile(user: AdminProfile, permissions: string[], mustChange: boolean): void {
+  baseState.user = user;
+  baseState.permissions = [...permissions];
+  baseState.mustChangePassword = mustChange || Boolean(user.must_change_password);
+  syncDerived();
+}
+
+function hasPermissionCode(permission: string): boolean {
+  if (!baseState.user || !baseState.token) return false;
+  if (baseState.user.is_super) return true;
+  return baseState.permissions.includes(permission);
+}
+
 export const session = Object.assign(baseState, {
-  canWrite: computed(() => baseState.role.permissions.includes('product:write')),
-  canSchedule: computed(() => baseState.role.permissions.includes('product:schedule')),
-  canInventoryRead: computed(() => baseState.role.permissions.includes('inventory:read')),
-  canInventoryIn: computed(() => baseState.role.permissions.includes('inventory:in')),
-  canInventoryOut: computed(() => baseState.role.permissions.includes('inventory:out')),
-  canInventoryStocktake: computed(() => baseState.role.permissions.includes('inventory:stocktake')),
-  canAssetRead: computed(() => baseState.role.permissions.includes('asset:read')),
-  canAssetUpload: computed(() => baseState.role.permissions.includes('asset:upload')),
-  canAssetManage: computed(() => baseState.role.permissions.includes('asset:manage')),
+  isAuthenticated: computed<boolean>(() => Boolean(baseState.token && baseState.user)),
+  isSuperAdmin: computed<boolean>(() => Boolean(baseState.user?.is_super)),
+  canWrite: computed<boolean>(() => hasPermissionCode('product:write')),
+  canSchedule: computed<boolean>(() => hasPermissionCode('product:schedule')),
+  canRoleWrite: computed<boolean>(() => hasPermissionCode('role:write')),
+  canInventoryRead: computed<boolean>(() => hasPermissionCode('inventory:read')),
+  canInventoryIn: computed<boolean>(() => hasPermissionCode('inventory:in')),
+  canInventoryOut: computed<boolean>(() => hasPermissionCode('inventory:out')),
+  canInventoryStocktake: computed<boolean>(() => hasPermissionCode('inventory:stocktake')),
+  canAssetRead: computed<boolean>(() => hasPermissionCode('asset:read')),
+  canAssetUpload: computed<boolean>(() => hasPermissionCode('asset:upload')),
+  canAssetManage: computed<boolean>(() => hasPermissionCode('asset:manage')),
   hasPermission(permission: string): boolean {
-    return baseState.role.permissions.includes(permission);
+    return hasPermissionCode(permission);
   },
-  setRole(key: string): void {
-    const found = ROLE_PRESETS.find((r) => r.key === key);
-    if (!found) return;
-    baseState.roleKey = found.key;
-    baseState.role = found;
-    try {
-      localStorage.setItem(STORAGE_KEY, found.key);
-    } catch {
-      // ignore storage failures
+  applyLogin(resp: LoginResponse): void {
+    persistToken(resp.token);
+    baseState.expiresAt = resp.expires_at;
+    applyProfile(resp.user, resp.permissions, resp.must_change_password);
+  },
+  applyMe(resp: MeResponse): void {
+    applyProfile(resp.user, resp.permissions, resp.user.must_change_password);
+  },
+  async fetchMe(): Promise<void> {
+    const me = await authFetch<MeResponse>('/admin/auth/me', 'GET', undefined, true);
+    applyProfile(me.user, me.permissions, me.user.must_change_password);
+  },
+  async login(phone: string, password: string): Promise<LoginResponse> {
+    const resp = await authFetch<LoginResponse>('/admin/auth/login', 'POST', { phone, password }, false);
+    session.applyLogin(resp);
+    return resp;
+  },
+  async logout(): Promise<void> {
+    const token = baseState.token;
+    clearSessionLocal();
+    if (token) {
+      try {
+        await fetch('/admin/auth/logout', {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+        });
+      } catch {
+        // local session already cleared; backend session expiry will clean up
+      }
     }
   },
 });
 
 export function authHeaders(): Record<string, string> {
-  return {
-    'x-operator-id': String(session.role.operatorId),
-    'x-permissions': session.role.permissions.join(','),
-  };
+  if (!baseState.token) return {};
+  return { Authorization: `Bearer ${baseState.token}` };
+}
+
+export async function restoreSession(): Promise<void> {
+  if (!baseState.token) return;
+  try {
+    await session.fetchMe();
+  } catch (err) {
+    const code = err instanceof SessionApiError ? err.code : '';
+    const status = err instanceof SessionApiError ? err.status : 0;
+    if (code === 'PASSWORD_CHANGE_REQUIRED' && baseState.user) {
+      baseState.mustChangePassword = true;
+      syncDerived();
+      return;
+    }
+    if (status === 401 || status === 403) {
+      clearSessionLocal();
+    }
+  }
 }

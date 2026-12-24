@@ -204,6 +204,181 @@ export interface ApiErrorPayload {
   } | null;
 }
 
+// ---------- 09 设置模块 DTO（与 /admin/auth/*、/admin/settings/* 对齐） ----------
+
+export interface AdminProfile {
+  id: number;
+  name: string;
+  phone_masked: string;
+  role_id: number;
+  role_code: string;
+  role_name: string;
+  is_super: boolean;
+  status: number;
+  must_change_password: boolean;
+  last_login_at: string | null;
+  last_login_ip: string | null;
+}
+
+export interface LoginResponse {
+  token: string;
+  expires_at: string;
+  must_change_password: boolean;
+  user: AdminProfile;
+  permissions: string[];
+}
+
+export interface MeResponse {
+  user: AdminProfile;
+  permissions: string[];
+}
+
+export interface ChangePasswordResponse {
+  changed: boolean;
+}
+
+export interface LogoutResponse {
+  logged_out: boolean;
+}
+
+export interface AdminAccountItem {
+  id: number;
+  name: string;
+  phone_masked: string;
+  role_id: number;
+  role_code: string;
+  role_name: string;
+  is_super: boolean;
+  status: number;
+  must_change_password: boolean;
+  failed_count: number;
+  locked_until: string | null;
+  last_login_at: string | null;
+  last_login_ip: string | null;
+  remark: string | null;
+  disabled_at: string | null;
+  disabled_reason: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AccountListResponse {
+  items: AdminAccountItem[];
+  total: number;
+  page: number;
+  page_size: number;
+}
+
+export interface AccountCreateRequest {
+  name: string;
+  phone: string;
+  role_id: number;
+  password?: string;
+  remark?: string;
+}
+
+export interface AccountCreateResponse {
+  account: AdminAccountItem;
+  generated_password: string | null;
+}
+
+export interface AccountUpdateRequest {
+  name?: string;
+  role_id?: number;
+  remark?: string;
+}
+
+export interface ResetPasswordResponse {
+  account_id: number;
+  generated_password: string | null;
+}
+
+export interface RoleItem {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  is_preset: boolean;
+  is_system: boolean;
+  member_count: number;
+  permission_count: number;
+  updated_at: string;
+}
+
+export interface RoleListResponse {
+  items: RoleItem[];
+}
+
+export interface RoleDetail {
+  id: number;
+  code: string;
+  name: string;
+  description: string;
+  is_preset: boolean;
+  is_system: boolean;
+  member_count: number;
+  permission_count: number;
+  permission_codes: string[];
+  updated_at: string;
+}
+
+export interface PermissionNode {
+  code: string;
+  name: string;
+  type: string;
+  module: string;
+  children: PermissionNode[];
+}
+
+export interface PermissionTreeResponse {
+  items: PermissionNode[];
+  total: number;
+}
+
+export interface OperationLogItem {
+  id: number;
+  actor_id: number | null;
+  actor_name: string;
+  actor_role: string;
+  module: string;
+  action: string;
+  object_type: string;
+  object_id: string | null;
+  object_label: string | null;
+  result: number;
+  error_code: string | null;
+  ip: string | null;
+  created_at: string;
+}
+
+export interface OperationLogDetail {
+  id: number;
+  actor_id: number | null;
+  actor_name: string;
+  actor_role: string;
+  module: string;
+  action: string;
+  object_type: string;
+  object_id: string | null;
+  object_label: string | null;
+  before_json: Record<string, unknown> | unknown[] | string | number | boolean | null;
+  after_json: Record<string, unknown> | unknown[] | string | number | boolean | null;
+  result: number;
+  error_code: string | null;
+  request_id: string | null;
+  ip: string | null;
+  user_agent: string | null;
+  created_at: string;
+}
+
+export interface OperationLogListResponse {
+  items: OperationLogItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  retention_notice?: string;
+}
+
 // ---------- 08 库存模块 DTO（与 /admin/inventory/* 对齐） ----------
 
 export type StockStatus = 'in_stock' | 'low_stock' | 'zero_stock';
