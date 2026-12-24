@@ -233,6 +233,8 @@ F-01 回归测试：
 
 05 新增测试：`crates/api/tests/asset_tests.rs` 34 项、`crates/api/tests/asset_gateway_tests.rs` 6 项、domain 单元 3 项、infra OSS 单元 2 项。
 
+远端 CI：实现提交 `d87d066` 已推送 `main`，[run 51603046384](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51603046384) `success`（Format / Clippy / Migration forward / Test 全绿；PostgreSQL 17 service）。
+
 ## 8.1 正常路径（12 条）
 
 | ID | 状态 | 测试 / 证据 |

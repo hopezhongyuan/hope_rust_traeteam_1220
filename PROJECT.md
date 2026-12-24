@@ -44,7 +44,7 @@
 - 数据库：`migrations/20261224093000_create_product_module.{up,down}.sql`（01，6 张表）、`migrations/20261224120000_create_inventory_module.{up,down}.sql`（08，10 张表含实现辅助表 `inventory_doc_seq`）与 `migrations/20261224150000_create_asset_module.{up,down}.sql`（05，4 张表）；迁移正向与回退已验证（up → down → up）。
 - 外部依赖：08 库存与 05 素材已接真实实现，01 `InventoryGateway` 默认走 `SqlInventoryGateway`、`AssetGateway` 默认走 `SqlAssetGateway`（同库进程内）；05 默认 `RealOssGateway`（未配置时上传返回 503 `OSS_NOT_CONFIGURED`）；站内消息、09 操作日志仍为 trait 隔离的未联通桩/适配层。
 - 鉴权：09 未实现，暂用 `x-operator-id` / `x-permissions` 请求头适配（含 `inventory:*`、`asset:read/upload/manage/internal` 与 `super_admin`），生产须替换。
-- 测试：11 单元 + 122 PostgreSQL 集成测试通过（本地自检，含 05 的 40 项集成 + 5 项单元与 08 的 33 项）；断言覆盖与未覆盖项见 [QUALITY.md](QUALITY.md)。
+- 测试：11 单元 + 122 PostgreSQL 集成测试通过（本地自检，含 05 的 40 项集成 + 5 项单元与 08 的 33 项）；05 实现提交 `d87d066` 远端 CI [run 51603046384](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51603046384) 全绿；断言覆盖与未覆盖项见 [QUALITY.md](QUALITY.md)。
 - CI：[.github/workflows/ci.yml](.github/workflows/ci.yml) 使用 PostgreSQL 17 service 执行 fmt、clippy、migrate、test。
 - 冻结文档：`docs/product/` 23 份未修改；未触碰 1224 / 1221。
 
