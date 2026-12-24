@@ -1,0 +1,2781 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>01 商品模块 · 设计稿（PC 后台 1440 / 微信小程序 375）</title>
+<style>
+:root{
+  --bg:#f5f5f7;
+  --surface:#ffffff;
+  --surface-2:#fbfbfd;
+  --text:#1d1d1f;
+  --text-2:#6e6e73;
+  --text-3:#8e8e93;
+  --line:#ebebf0;
+  --line-2:#d6d6dc;
+  --blue:#0071e3;
+  --blue-deep:#0062c4;
+  --blue-soft:#eaf1fd;
+  --green:#1a7f45;
+  --green-soft:#e8f7ee;
+  --amber:#a05a00;
+  --amber-soft:#fff5e6;
+  --red:#c8102e;
+  --red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;
+  --r-ctrl:10px;
+  --r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  background:#e9e9ec;
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;
+  font-size:13.5px;
+  line-height:1.45;
+  -webkit-font-smoothing:antialiased;
+  text-rendering:optimizeLegibility;
+}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.hint{font-size:12px;color:var(--text-3);line-height:1.5}
+.is-hidden{display:none !important}
+
+/* ---------- review bar ---------- */
+.reviewbar{
+  position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;
+  gap:24px;padding:0 24px;background:rgba(250,250,252,.86);backdrop-filter:saturate(180%) blur(20px);
+  border-bottom:1px solid rgba(0,0,0,.07);
+}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+.seg{display:flex;padding:3px;gap:2px;background:#e8e8ed;border-radius:var(--r-pill)}
+.seg-btn{height:30px;padding:0 14px;border-radius:var(--r-pill);font-size:12.5px;color:#4a4a4f;white-space:nowrap;transition:.16s}
+.seg-btn.is-active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.04)}
+
+/* ---------- stages ---------- */
+.stage{padding:26px 32px 64px}
+.stage-head{width:1440px;max-width:100%;margin:0 auto 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.stage-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:6px}
+.stage-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.stage-desc{font-size:12.5px;color:var(--text-2);margin:6px 0 0;max-width:720px}
+.page-switch{display:flex;gap:4px;padding:3px;background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);border-radius:var(--r-pill);backdrop-filter:blur(12px)}
+.page-switch button{height:30px;padding:0 13px;border-radius:var(--r-pill);font-size:12.5px;color:var(--text-2);white-space:nowrap;transition:.16s}
+.page-switch button.is-active{background:var(--text);color:#fff;font-weight:500}
+.stage-note{width:1440px;max-width:100%;margin:14px auto 0;font-size:11.5px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+#stage-admin{padding-left:0;padding-right:0}
+#stage-admin .stage-head,#stage-admin .stage-note{padding-left:6px;padding-right:6px}
+.cat-layout .card + .card{margin-top:0}
+body.solo{background:#fff}
+body.solo .reviewbar{display:none}
+body.solo .mini-stage{padding:0}
+body.solo .mini-head,body.solo .mini-foot{display:none}
+body.solo .phones{display:block}
+body.solo .phone-wrap{display:none;width:375px}
+body.solo .phone-wrap.solo-on{display:flex;gap:0}
+body.solo .phone-cap{display:none}
+body.solo .phone{box-shadow:none;border-radius:0}
+body.states-only .mini-head{display:none}
+body.states-only .phones{display:none}
+body.states-only .mini-foot{width:1200px;max-width:100%;margin:0 auto}
+
+/* ---------- admin shell ---------- */
+.admin-shell{
+  width:1440px;max-width:100%;margin:0 auto;background:var(--surface);border-radius:24px;overflow:hidden;position:relative;
+  border:1px solid rgba(0,0,0,.06);box-shadow:0 2px 6px rgba(0,0,0,.04),0 40px 90px -50px rgba(0,0,0,.35);
+}
+.admin-top{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2)}
+.crumb b{font-weight:500;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--text-2)}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11.5px}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600}
+.admin-body{display:flex;min-height:840px;background:var(--bg);position:relative}
+.sidebar{width:232px;flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:16px 14px 18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13.5px;font-weight:600;letter-spacing:-.01em;line-height:1.2}
+.brand-sub{font-size:10.5px;color:var(--text-3);margin-top:1px}
+.nav-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);padding:14px 12px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;cursor:pointer;transition:.14s;white-space:nowrap}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:.9}
+.nav-item.is-sub{height:32px;padding-left:36px;font-size:12.5px}
+.nav-item.is-sub.is-active{background:#f2f7ff;font-weight:600}
+.nav-pending{opacity:.42}
+.nav-pending:hover{background:transparent}
+.nav-tail{font-size:10px;color:var(--text-3);margin-left:auto}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.side-foot .avatar{width:26px;height:26px;font-size:10.5px}
+.side-name{font-size:12px;font-weight:500}
+.side-role{font-size:10.5px;color:var(--text-3)}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.page{display:none;padding:24px 32px 36px}
+.page.is-active{display:block}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:18px}
+.page-title{font-size:26px;font-weight:600;letter-spacing:-.022em;line-height:1.2;margin:0}
+.page-sub{font-size:12.5px;color:var(--text-2);margin:5px 0 0;max-width:760px}
+.page-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+
+/* ---------- controls ---------- */
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn .i{width:14px;height:14px}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-ghost{background:transparent;color:var(--blue);padding:0 8px}
+.btn-ghost:hover{background:var(--blue-soft)}
+.btn-danger{background:#fff;border-color:#f0c9cf;color:var(--red)}
+.btn-danger:hover{background:#fff6f7}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn-sm .i{width:13px;height:13px}
+.btn-link{font-size:12.5px;color:var(--blue);padding:0 2px;white-space:nowrap}
+.btn-link:hover{text-decoration:underline}
+.btn-link.danger{color:var(--red)}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed;pointer-events:none}
+.btn.is-loading{opacity:.7;pointer-events:none}
+
+.input,.select{height:36px;width:100%;min-width:0;border:1px solid var(--line-2); border-radius:var(--r-ctrl);background:#fff;padding:0 11px;font-size:13px;color:var(--text);outline:none;transition:.16s}
+.input::placeholder{color:#b0b0b8}
+.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 3.5px rgba(0,113,227,.13)}
+.select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%238e8e93' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px;cursor:pointer}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field > label{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.req{color:var(--red);font-size:11px}
+.field-hint{font-size:11.5px;color:var(--text-3);line-height:1.5}
+.input-affix{position:relative;display:flex;align-items:center}
+.input-affix .i{position:absolute;left:10px;width:14px;height:14px;color:var(--text-3);pointer-events:none}
+.input-affix .input{padding-left:31px}
+.counter{font-size:11px;color:var(--text-3);margin-left:auto}
+
+.switch{width:40px;height:24px;border-radius:999px;background:#e2e2e8;position:relative;flex:0 0 auto;cursor:pointer;transition:.2s var(--ease)}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.22);transition:.2s var(--ease)}
+.switch.is-on{background:#34c759}
+.switch.is-on::after{transform:translateX(16px)}
+.switch.sm{width:34px;height:20px}
+.switch.sm::after{width:16px;height:16px}
+.switch.sm.is-on::after{transform:translateX(14px)}
+
+.chip{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;font-size:11px;background:#f5f5f7;color:#6e6e73;white-space:nowrap}
+
+.card{background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);box-shadow:0 1px 2px rgba(0,0,0,.025)}
+.card + .card{margin-top:16px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 20px;border-bottom:1px solid var(--line)}
+.card-title{font-size:14.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.card-sub{font-size:11.5px;color:var(--text-3);font-weight:400;letter-spacing:0}
+.card-body{padding:20px}
+.card-foot{padding:12px 20px;border-top:1px solid var(--line);background:var(--surface-2);border-radius:0 0 var(--r-card) var(--r-card);font-size:11.5px;color:var(--text-3)}
+.sec-index{display:inline-grid;place-items:center;width:20px;height:20px;border-radius:6px;background:var(--gray-soft);color:#6e6e73;font-size:11px;font-weight:600;margin-right:2px}
+
+/* ---------- tables ---------- */
+.tbl-wrap{overflow-x:auto;border-radius:0 0 var(--r-card) var(--r-card)}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;min-width:1040px}
+.tbl th{font-size:11.5px;font-weight:500;color:var(--text-3);text-align:left;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:12px 14px;border-bottom:1px solid #f2f2f5;font-size:13px;vertical-align:middle}
+.tbl tbody tr{transition:background .12s}
+.tbl tbody tr:hover{background:#fcfcfe}
+.tbl tbody tr:last-child td{border-bottom:none}
+.tbl .th-right,.tbl .td-right{text-align:right}
+.tbl .th-center,.tbl .td-center{text-align:center}
+.cat-tbl{min-width:0}
+.cat-tbl th,.cat-tbl td{padding:9px 10px}
+.cat-tbl .cell-sub{font-size:10.5px}
+.cat-name-cell{display:flex;align-items:center;gap:10px;min-width:0}
+.cat-name-main{min-width:0}
+.cat-name-line{font-size:13px;font-weight:500;display:flex;align-items:center;gap:7px;white-space:nowrap}
+.cat-thumb{width:34px;height:34px;border-radius:8px;font-size:9px;background:linear-gradient(140deg,#e6eaf3,#d7dde9);border:1px solid rgba(0,0,0,.05);flex:0 0 auto;display:grid;place-items:center;color:#7c7c85;overflow:hidden}
+.level-tag{font-size:10px;font-weight:500;color:var(--blue-deep);background:var(--blue-soft);border-radius:5px;height:17px;padding:0 5px;display:inline-flex;align-items:center;white-space:nowrap;flex:0 0 auto}
+.cat-child{padding-left:26px;position:relative}
+.cat-child::before{content:"";position:absolute;left:11px;top:50%;width:11px;height:1px;background:#dcdce2}
+.cat-child .cat-thumb{width:30px;height:30px;border-radius:7px}
+.cat-lv1 td{border-top:1px solid #ececf1}
+.cat-lv1:first-child td{border-top:none}
+.cell-name{font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:240px}
+.cell-sub{font-size:11px;color:var(--text-3);margin-top:2px;white-space:nowrap}
+.cell-ellipsis{max-width:190px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row-actions{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.thumb{width:44px;height:44px;border-radius:10px;background:linear-gradient(140deg,#ececf1,#f8f8fa);border:1px solid rgba(0,0,0,.045);display:grid;place-items:center;color:#b4b4bc;font-size:9.5px;letter-spacing:.02em;flex:0 0 auto}
+.thumb.lg{width:56px;height:56px;border-radius:12px;font-size:10.5px}
+.prod-cell{display:flex;align-items:center;gap:12px;min-width:0}
+.prod-meta{min-width:0}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--text-2)}
+.pager-pages{display:flex;align-items:center;gap:4px}
+.pg{min-width:28px;height:28px;padding:0 8px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:#4a4a4f}
+.pg:hover{background:#f2f2f5}
+.pg.is-active{background:var(--text);color:#fff;font-weight:500}
+.pg .i{width:13px;height:13px}
+
+/* ---------- category page ---------- */
+.cat-layout{display:grid;grid-template-columns:296px 1fr;gap:16px;align-items:start}
+.cat-list{padding:8px}
+.cat-row{display:flex;align-items:center;gap:8px;padding:10px 10px;border-radius:11px;cursor:pointer;transition:.14s}
+.cat-row:hover{background:#f7f7fa}
+.cat-row.is-active{background:var(--blue-soft)}
+.cat-row-main{min-width:0;flex:1}
+.cat-row-name{font-size:13px;font-weight:500;display:flex;align-items:center;gap:6px;white-space:nowrap}
+.cat-row-meta{font-size:10.5px;color:var(--text-3);margin-top:2px;white-space:nowrap}
+.cat-row.is-active .cat-row-meta{color:#5b86c8}
+.cat-foot{padding:10px 16px 14px;font-size:11px;color:var(--text-3);line-height:1.5}
+.sort-cell{display:flex;align-items:center;gap:4px}
+.sort-input{width:48px;height:28px;border:1px solid var(--line-2);border-radius:7px;text-align:center;font-size:12px;color:var(--text);background:#fff;outline:none;font-variant-numeric:tabular-nums}
+.sort-input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,113,227,.12)}
+.sort-btns{display:flex;flex-direction:column;gap:1px}
+.sort-btn{width:16px;height:12px;display:grid;place-items:center;color:var(--text-3);border-radius:3px}
+.sort-btn:hover{background:var(--gray-soft);color:var(--text)}
+.sort-btn .i{width:10px;height:10px;stroke-width:2.2}
+.notice{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--blue-soft);color:#28527f;font-size:11.5px;line-height:1.5}
+.notice .i{width:14px;height:14px;margin-top:1px;flex:0 0 auto;color:#4c7db3}
+
+/* ---------- product list ---------- */
+.filter{display:grid;grid-template-columns:minmax(190px,1.35fr) 1fr 1fr 1fr minmax(230px,1.45fr) auto;gap:12px;align-items:end}
+.list-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 20px;border-bottom:1px solid var(--line)}
+.list-count{font-size:12.5px;color:var(--text-2);display:flex;align-items:center;gap:10px;white-space:nowrap}
+.list-count b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.list-tools{display:flex;align-items:center;gap:8px}
+.checkbox{width:16px;height:16px;border-radius:5px;border:1px solid #c7c7ce;background:#fff;appearance:none;margin:0;cursor:pointer;position:relative;flex:0 0 auto}
+.checkbox:checked{background:var(--blue);border-color:var(--blue)}
+.checkbox:checked::after{content:"";position:absolute;left:4.6px;top:1.4px;width:4px;height:8px;border:solid #fff;border-width:0 1.6px 1.6px 0;transform:rotate(43deg)}
+.price-range{font-size:12.5px;font-weight:500;font-variant-numeric:tabular-nums;white-space:nowrap}
+.price-range small{font-size:10.5px;font-weight:400;color:var(--text-3);margin-left:2px}
+.sku-meta{font-size:11px;color:var(--text-3);margin-top:2px;white-space:nowrap}
+.status-cell{display:flex;flex-direction:column;gap:4px;align-items:flex-start}
+.status-row{display:flex;align-items:center;gap:5px}
+
+/* ---------- editor ---------- */
+.edit-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:16px}
+.edit-title-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.back-link{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-2);margin-bottom:7px}
+.back-link:hover{color:var(--text)}
+.back-link .i{width:13px;height:13px}
+.edit-title{font-size:23px;font-weight:600;letter-spacing:-.02em;margin:0;line-height:1.25;max-width:620px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.edit-sub{font-size:11.5px;color:var(--text-3);margin-top:6px;display:flex;gap:14px;flex-wrap:wrap}
+.form-grid{display:grid;grid-template-columns:1.15fr .85fr;gap:18px 24px}
+.form-grid.cols-2{grid-template-columns:1fr 1fr}
+.span-2{grid-column:1/-1}
+.readonly-line{height:36px;display:flex;align-items:center;gap:8px;padding:0 11px;border:1px dashed var(--line-2);border-radius:var(--r-ctrl);background:#fbfbfd;color:var(--text-2);font-size:12.5px}
+.upload-row{display:flex;gap:10px;flex-wrap:wrap}
+.upload-tile{width:96px;height:96px;border-radius:12px;border:1px dashed #cfcfd6;background:#fbfbfd;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--text-3);font-size:10.5px;cursor:pointer;transition:.15s}
+.upload-tile:hover{border-color:var(--blue);color:var(--blue);background:#f7fbff}
+.upload-tile .i{width:17px;height:17px}
+.upload-fill{width:96px;height:96px;border-radius:12px;border:1px solid rgba(0,0,0,.05);background:linear-gradient(145deg,#e9e9ef,#f7f7fa);position:relative;overflow:hidden;display:grid;place-items:center;color:#a8a8b2;font-size:10px;letter-spacing:.03em}
+.upload-fill .fill-tag{position:absolute;left:6px;top:6px;height:18px;padding:0 6px;border-radius:5px;background:rgba(255,255,255,.86);color:#5b5b60;font-size:9.5px;display:inline-flex;align-items:center;gap:3px}
+.upload-fill .fill-del{position:absolute;right:6px;top:6px;width:18px;height:18px;border-radius:50%;background:rgba(29,29,31,.55);color:#fff;display:grid;place-items:center;opacity:0;transition:.15s}
+.upload-fill:hover .fill-del{opacity:1}
+.upload-fill .fill-del .i{width:9px;height:9px;stroke-width:2.4}
+.upload-fill.is-main{box-shadow:inset 0 0 0 1.5px rgba(0,113,227,.35)}
+.rich{min-height:150px;border:1px solid var(--line-2);border-radius:12px;overflow:hidden}
+.rich-bar{display:flex;align-items:center;gap:2px;padding:6px 8px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+.rich-tool{height:26px;min-width:26px;padding:0 7px;border-radius:6px;font-size:12px;color:#4a4a4f;display:inline-flex;align-items:center;justify-content:center;gap:4px}
+.rich-tool:hover{background:#ececf1}
+.rich-tool .i{width:13px;height:13px}
+.rich-body{padding:14px 16px;font-size:13px;color:#3c3c41;line-height:1.75;min-height:106px;background:#fff}
+.rich-body p{margin:0 0 8px}
+.rich-ph{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 9px;border-radius:6px;background:var(--gray-soft);color:var(--text-3);font-size:11px;margin-top:6px}
+.spec-groups{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.spec-box{border:1px solid var(--line);border-radius:12px;padding:13px 14px;background:var(--surface-2)}
+.spec-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.spec-name-input{height:30px;width:110px;border:1px solid transparent;border-radius:7px;background:#fff;padding:0 8px;font-size:12.5px;font-weight:600;outline:none}
+.spec-name-input:hover{border-color:var(--line-2)}
+.spec-name-input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,113,227,.12)}
+.value-chips{display:flex;flex-wrap:wrap;gap:6px}
+.value-chip{display:inline-flex;align-items:center;gap:5px;height:28px;padding:0 8px 0 10px;border-radius:7px;background:#fff;border:1px solid var(--line-2);font-size:12px;color:var(--text);cursor:pointer;transition:.14s}
+.value-chip.is-off{color:#b0b0b8;background:#f7f7fa;border-style:dashed;text-decoration:line-through}
+.value-chip .x{width:13px;height:13px;border-radius:50%;display:grid;place-items:center;color:var(--text-3)}
+.value-chip:hover .x{background:#f0f0f3;color:var(--text)}
+.value-chip .x .i{width:9px;height:9px;stroke-width:2.2}
+.value-add{display:inline-flex;align-items:center;gap:4px;height:28px;padding:0 9px;border-radius:7px;border:1px dashed #cfcfd6;color:var(--text-2);font-size:11.5px;background:transparent}
+.value-add:hover{border-color:var(--blue);color:var(--blue)}
+.value-add .i{width:11px;height:11px}
+.add-spec{width:100%;margin-top:10px;border:1px dashed #cfcfd6;border-radius:10px;height:34px;color:var(--text-2);font-size:12px;display:flex;align-items:center;justify-content:center;gap:5px;background:var(--surface-2)}
+.add-spec:hover{border-color:var(--blue);color:var(--blue)}
+.sku-summary{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 20px;border-top:1px solid var(--line);background:var(--surface-2)}
+.sku-summary-left{display:flex;align-items:center;gap:18px;font-size:12px;color:var(--text-2);flex-wrap:wrap}
+.sku-summary b{font-weight:600;color:var(--text);font-variant-numeric:tabular-nums}
+.sku-table{min-width:860px}
+.sku-table td{padding:9px 12px}
+.sku-table .input{height:30px;font-size:12px}
+.sku-combo{display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}
+.sku-combo .sep{color:#9a9aa1;font-size:10px}
+.stock-ro{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-2);font-variant-numeric:tabular-nums;white-space:nowrap}
+.stock-ro .i{width:11px;height:11px;color:#b0b0b8}
+.check-list{display:flex;flex-direction:column;gap:11px}
+.check-item{display:flex;align-items:flex-start;gap:9px;font-size:12.5px}
+.check-ico{width:17px;height:17px;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;margin-top:1px}
+.check-ico .i{width:10px;height:10px;stroke-width:2.4}
+.check-ok{background:var(--green-soft);color:var(--green)}
+.check-warn{background:var(--amber-soft);color:var(--amber)}
+.check-item .ci-text{min-width:0}
+.check-item .ci-title{line-height:1.45}
+.check-item .ci-sub{font-size:11px;color:var(--text-3);margin-top:1px;line-height:1.5}
+.schedule-box{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 14px;border-radius:11px;background:var(--surface-2);border:1px solid var(--line)}
+.schedule-box .sb-label{font-size:11.5px;color:var(--text-3)}
+.schedule-box .sb-value{font-size:13px;font-weight:500;margin-top:3px;font-variant-numeric:tabular-nums}
+.edit-actions{position:sticky;bottom:14px;z-index:20;margin-top:16px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 16px 12px 20px;background:rgba(255,255,255,.86);backdrop-filter:saturate(180%) blur(18px);border:1px solid rgba(0,0,0,.07);border-radius:16px;box-shadow:0 12px 36px -18px rgba(0,0,0,.3)}
+.edit-actions .ea-hint{font-size:11.5px;color:var(--text-3);display:flex;align-items:center;gap:6px}
+.edit-actions .ea-btns{display:flex;align-items:center;gap:9px}
+
+/* ---------- dialog / toast ---------- */
+.modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(20,20,22,.34);backdrop-filter:blur(3px)}
+.modal.is-open{display:flex}
+.dialog{width:520px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 50px 110px -40px rgba(0,0,0,.55);overflow:hidden;animation:pop .22s var(--ease)}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.dialog-head{position:relative;padding:20px 22px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.dialog-title{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.dialog-sub{font-size:11.5px;color:var(--text-3);margin-top:4px;line-height:1.5}
+.dialog-close{width:28px;height:28px;border-radius:50%;background:var(--gray-soft);display:grid;place-items:center;color:var(--text-2);flex:0 0 auto}
+.dialog-close:hover{background:#e6e6eb}
+.dialog-close .i{width:12px;height:12px}
+.dialog-body{padding:18px 22px 20px;display:flex;flex-direction:column;gap:14px}
+.dialog-foot{padding:13px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:9px;background:var(--surface-2)}
+.opt-row{display:flex;gap:8px}
+.opt{flex:1;height:40px;border-radius:10px;border:1px solid var(--line-2);background:#fff;font-size:13px;display:flex;align-items:center;justify-content:center;gap:6px;color:var(--text-2);transition:.15s}
+.opt .i{width:14px;height:14px}
+.opt.is-active{border-color:var(--blue);background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.quick{display:flex;gap:6px;flex-wrap:wrap}
+.quick button{height:26px;padding:0 10px;border-radius:7px;background:var(--gray-soft);font-size:11.5px;color:var(--text-2)}
+.quick button:hover{background:#e8e8ed}
+.danger-box{display:flex;gap:9px;padding:12px;background:var(--red-soft);border-radius:10px;color:#8f1d2c;font-size:11.5px;line-height:1.55}
+.danger-box .i{width:14px;height:14px;flex:0 0 auto;margin-top:1px}
+.dialog .field-hint{display:flex;justify-content:space-between;gap:10px}
+.toast{position:fixed;left:50%;bottom:42px;transform:translate(-50%,14px);z-index:120;max-width:78vw;padding:10px 16px;border-radius:999px;background:rgba(29,29,31,.93);color:#fff;font-size:12.5px;opacity:0;pointer-events:none;transition:.24s var(--ease);backdrop-filter:blur(10px);box-shadow:0 12px 30px -12px rgba(0,0,0,.5)}
+.toast.is-show{opacity:1;transform:translate(-50%,0)}
+
+/* ---------- mini program stage ---------- */
+.mini-stage{padding:26px 32px 56px;display:flex;flex-direction:column;align-items:center}
+.mini-head{width:100%;max-width:830px;margin:0 auto 20px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.phones{display:grid;grid-template-columns:repeat(2,375px);gap:34px 44px;justify-content:center}
+.phone-wrap{display:flex;flex-direction:column;gap:10px;width:375px}
+.phone-cap{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--text-3)}
+.phone-cap b{color:var(--text);font-size:12.5px;font-weight:600;margin-right:6px}
+.phone{width:375px;height:812px;border-radius:46px;background:#fff;position:relative;display:flex;flex-direction:column;overflow:hidden;isolation:isolate;box-shadow:0 0 0 9px #1c1c1e,0 0 0 10px #3d3d40,0 34px 70px -26px rgba(0,0,0,.5)}
+.statusbar{height:44px;flex:0 0 44px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 24px 7px;font-size:12.5px;font-weight:600;letter-spacing:.01em;position:relative;z-index:5;color:#1d1d1f;background:transparent}
+.statusbar.on-dark{color:#fff;text-shadow:0 1px 2px rgba(0,0,0,.18)}
+.sig{display:flex;align-items:flex-end;gap:2px;height:10px}
+.sig i{width:2.5px;background:currentColor;border-radius:1px}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:8px}.sig i:nth-child(4){height:10px}
+.bat{width:20px;height:10px;border:1px solid currentColor;border-radius:3px;position:relative;margin-left:7px;opacity:.85}
+.bat::before{content:"";position:absolute;left:1.5px;top:1.5px;bottom:1.5px;width:12px;background:currentColor;border-radius:1.5px}
+.bat::after{content:"";position:absolute;right:-3.5px;top:3px;width:2px;height:4px;background:currentColor;border-radius:0 2px 2px 0;opacity:.55}
+.sb-right{display:flex;align-items:center;gap:2px}
+.mnav{height:44px;flex:0 0 44px;display:flex;align-items:center;justify-content:center;position:relative;font-size:16px;font-weight:600;letter-spacing:-.01em;background:#fff;color:#1d1d1f;z-index:4}
+.mnav.over{position:absolute;top:44px;left:0;right:0;background:transparent;color:#fff}
+.mnav .mback{position:absolute;left:6px;top:0;width:34px;height:44px;display:grid;place-items:center}
+.mnav .mback .i{width:19px;height:19px;stroke-width:2}
+.mbody{flex:1;min-height:0;overflow:auto;background:#fff;position:relative;scrollbar-width:none}
+.mbody::-webkit-scrollbar{display:none}
+.mtab{height:62px;flex:0 0 62px;display:flex;align-items:flex-start;padding:7px 0 0;border-top:1px solid #ededf1;background:rgba(255,255,255,.97)}
+.mtab-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:#a1a1a6;padding-bottom:6px}
+.mtab-item .i{width:21px;height:21px;stroke-width:1.6}
+.mtab-item.is-active{color:#1d1d1f;font-weight:500}
+
+/* mini category */
+.mcat{display:flex;height:100%;min-height:0}
+.rail{width:94px;flex:0 0 94px;background:#f5f5f7;padding:6px 0 24px;overflow:auto}
+.rail::-webkit-scrollbar{display:none}
+.rail-item{min-height:50px;padding:9px 10px;font-size:12.5px;color:#5b5b60;display:flex;align-items:center;gap:8px;position:relative;line-height:1.35}
+.rail-img{width:26px;height:26px;flex:0 0 auto;border-radius:8px;background:linear-gradient(140deg,#e8ebf3,#f7f8fc);border:1px solid rgba(0,0,0,.045);display:grid;place-items:center;font-size:9px;color:#b3b3bc}
+.rail-item.is-active .rail-img{background:linear-gradient(140deg,#e1e9f7,#f3f7ff)}
+.rail-item.is-active{background:#fff;color:#1d1d1f;font-weight:600}
+.rail-item.is-active::before{content:"";position:absolute;left:0;top:15px;bottom:15px;width:3px;border-radius:0 3px 3px 0;background:var(--blue)}
+.mcat-panel{flex:1;min-width:0;overflow:auto;padding:14px 14px 24px;scrollbar-width:none}
+.mcat-panel::-webkit-scrollbar{display:none}
+.mcat-head{display:flex;align-items:baseline;justify-content:space-between;margin-bottom:11px}
+.mcat-title{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.mcat-count{font-size:10.5px;color:var(--text-3)}
+.mcat-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.mcat-tile{background:#fff;border-radius:12px;overflow:hidden;border:1px solid rgba(0,0,0,.045);box-shadow:0 1px 2px rgba(0,0,0,.02)}
+.mcat-img{aspect-ratio:1/1;height:auto;background:linear-gradient(140deg,#ececf2,#f9f9fb);display:grid;place-items:center;color:#b3b3bc;font-size:9px;letter-spacing:.02em}
+.mcat-name{padding:7px 8px 8px;font-size:12px;font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mcat-n{font-size:9.5px;color:var(--text-3);margin-top:2px;font-weight:400}
+
+/* mini list */
+/* mini list search + sort */
+.msearch{display:flex;align-items:center;gap:8px;height:36px;margin:9px 14px 0;padding:0 10px;background:#f5f5f7;border-radius:10px}
+.msearch .i{width:15px;height:15px;color:#a1a1a6;flex:0 0 auto}
+.msearch input{flex:1;min-width:0;border:none;background:transparent;outline:none;font-size:12.5px;color:#1d1d1f}
+.msearch input::placeholder{color:#b0b0b8}
+.msearch input::-webkit-search-cancel-button{-webkit-appearance:none;appearance:none}
+.msearch-clear{font-size:11px;color:var(--text-3);white-space:nowrap}
+.msort{display:flex;align-items:center;gap:20px;padding:9px 16px 7px}
+.msort button{display:inline-flex;align-items:center;gap:3px;height:24px;font-size:12.5px;color:#6e6e73;transition:.14s}
+.msort button.is-active{color:#1d1d1f;font-weight:600}
+.msort .i{width:10px;height:10px;stroke-width:2.2}
+.sort-tag{font-size:9px;line-height:1;padding:2px 4px;border-radius:3px;background:#fff5e6;color:#a05a00;font-weight:400;white-space:nowrap}
+.msort-note{margin:0 14px 7px;padding:7px 9px;border-radius:8px;background:#fff9ef;color:#8a5a10;font-size:10.5px;line-height:1.5}
+.mchips{display:flex;gap:7px;padding:6px 14px 9px;overflow-x:auto;background:rgba(255,255,255,.96);border-bottom:1px solid #f2f2f5;position:sticky;top:0;z-index:3;scrollbar-width:none}
+.mchips::-webkit-scrollbar{display:none}
+.mchip{height:28px;padding:0 12px;border-radius:999px;background:#f5f5f7;font-size:12px;color:#5b5b60;white-space:nowrap;flex:0 0 auto;display:inline-flex;align-items:center;transition:.14s}
+.mchip.is-active{background:#1d1d1f;color:#fff;font-weight:500}
+.mcount{font-size:10.5px;color:var(--text-3);padding:10px 14px 0;display:flex;justify-content:space-between}
+.mlist{padding:2px 14px 10px}
+.mcard{display:flex;gap:12px;padding:12px 0;border-bottom:1px solid #f1f1f4}
+.mcard-img{width:100px;height:100px;flex:0 0 100px;border-radius:12px;background:linear-gradient(145deg,#ebebf1,#f8f8fa);display:grid;place-items:center;color:#b3b3bc;font-size:9px;border:1px solid rgba(0,0,0,.03)}
+.mcard-body{flex:1;min-width:0;display:flex;flex-direction:column}
+.mcard-name{font-size:13.5px;line-height:1.4;color:#1d1d1f;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:38px}
+.mcard-tags{display:flex;gap:5px;margin-top:5px;flex-wrap:wrap}
+.mtag{height:18px;padding:0 6px;border-radius:4px;background:#f5f5f7;color:#78787e;font-size:9.5px;display:inline-flex;align-items:center;white-space:nowrap}
+.mtag.warn{background:#fff5e6;color:#a05a00}
+.mcard-foot{margin-top:auto;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;padding-top:6px}
+.mprice{font-size:16px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;line-height:1.1;white-space:nowrap}
+.mprice .rmb{font-size:11px;font-weight:500;margin-right:1px}
+.mprice .from{font-size:9.5px;color:var(--text-3);font-weight:400;margin-left:3px}
+.mstock{font-size:9.5px;color:var(--text-3);white-space:nowrap}
+.mmore{padding:15px 0 9px;text-align:center;font-size:11px;color:var(--text-3)}
+.mempty{padding:60px 24px;text-align:center}
+.mempty-ico{width:64px;height:64px;border-radius:20px;background:#f5f5f7;margin:0 auto 14px;display:grid;place-items:center;color:#c2c2ca}
+.mempty-ico .i{width:26px;height:26px;stroke-width:1.4}
+.mempty-t{font-size:13.5px;font-weight:500}
+.mempty-s{font-size:11px;color:var(--text-3);margin-top:5px;line-height:1.55}
+.mempty .btn{margin-top:16px;height:34px;font-size:12px;background:#1d1d1f;color:#fff}
+.mempty .btn:disabled{opacity:.4}
+
+/* mini detail */
+.mdetail{background:#fff}
+.mswiper{height:375px;position:relative;background:linear-gradient(150deg,#e6e6ee,#f9f9fb 60%,#efeff5);display:grid;place-items:center;color:#b0b0b8;font-size:10.5px;letter-spacing:.04em}
+.mswiper::after{content:"";position:absolute;left:50%;top:50%;width:150px;height:150px;transform:translate(-50%,-50%);border-radius:50%;background:radial-gradient(circle at 35% 30%,rgba(255,255,255,.85),rgba(255,255,255,0) 70%)}
+.mfloat-nav{position:absolute;top:44px;left:0;right:0;height:44px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;z-index:6}
+.mfbtn{width:30px;height:30px;border-radius:50%;background:rgba(255,255,255,.8);backdrop-filter:blur(10px);display:grid;place-items:center;color:#1d1d1f;border:1px solid rgba(255,255,255,.7)}
+.mfbtn .i{width:16px;height:16px;stroke-width:2}
+.mdots{position:absolute;bottom:14px;left:0;right:0;display:flex;justify-content:center;gap:5px}
+.mdots i{width:5px;height:5px;border-radius:50%;background:rgba(29,29,31,.18)}
+.mdots i.on{background:rgba(29,29,31,.72);width:14px;border-radius:3px}
+.mdetail-body{padding:15px 16px 18px}
+.mprice-lg{font-size:26px;font-weight:600;letter-spacing:-.03em;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:2px;line-height:1.15;white-space:nowrap}
+.mprice-lg .cur{font-size:15px;font-weight:500;margin-right:1px}
+.mprice-lg .dash{font-size:15px;font-weight:400;color:#9a9aa1;margin:0 3px}
+.mprice-lg .tag{margin-left:8px;align-self:center}
+.mname{font-size:16px;line-height:1.42;margin:9px 0 0;font-weight:500;letter-spacing:-.01em}
+.mmeta{display:flex;gap:12px;margin-top:8px;font-size:11px;color:var(--text-3);flex-wrap:wrap}
+.mrow{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 14px;background:#f8f8fa;border-radius:12px;margin-top:14px}
+.mrow-label{font-size:10.5px;color:var(--text-3)}
+.mrow-value{font-size:12.5px;font-weight:500;margin-top:2px;display:flex;align-items:center;gap:6px}
+.mrow .i{width:13px;height:13px;color:#a1a1a6}
+.mdetail-title{display:flex;align-items:center;gap:7px;margin:20px 0 10px;font-size:12.5px;font-weight:600}
+.mdetail-title::before{content:"";width:3px;height:11px;border-radius:2px;background:#1d1d1f}
+.md-img{height:196px;border-radius:12px;background:linear-gradient(140deg,#ececf2,#fafafc);display:grid;place-items:center;color:#b3b3bc;font-size:10px;letter-spacing:.03em}
+.md-text{font-size:11.5px;color:#77777d;line-height:1.8;margin-top:10px}
+.mbar{flex:0 0 66px;display:flex;align-items:center;gap:8px;padding:8px 14px 12px;border-top:1px solid #f0f0f3;background:#fff}
+.mbar-icons{display:flex;gap:2px;flex:0 0 auto}
+.mbar-ico{width:42px;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:9px;color:#6e6e73}
+.mbar-ico .i{width:19px;height:19px;stroke-width:1.6}
+.mbar .btn-primary{flex:1;height:42px;border-radius:999px;font-size:14px;background:#1d1d1f;box-shadow:none}
+.mbar .btn-primary:hover{background:#000}
+.mbar .btn-primary.soldout{background:#ececf0;color:#a1a1a6}
+
+/* spec sheet */
+.msheet-mask{position:absolute;inset:0;background:rgba(0,0,0,.34);opacity:0;pointer-events:none;transition:.25s;z-index:8}
+.msheet-mask.is-open{opacity:1;pointer-events:auto}
+.msheet{position:absolute;left:0;right:0;bottom:0;z-index:9;background:#fff;border-radius:20px 20px 0 0;transform:translateY(102%);transition:transform .32s var(--ease);max-height:88%;display:flex;flex-direction:column;box-shadow:0 -20px 50px -20px rgba(0,0,0,.3)}
+.msheet.is-open{transform:none}
+.msheet-head{position:relative;padding:15px 16px 0;display:flex;gap:12px}
+.msheet-img{width:82px;height:82px;flex:0 0 82px;border-radius:12px;background:linear-gradient(145deg,#e9e9ef,#f8f8fa);display:grid;place-items:center;color:#b3b3bc;font-size:9px;border:1px solid rgba(0,0,0,.03)}
+.msheet-price{font-size:21px;font-weight:600;letter-spacing:-.025em;font-variant-numeric:tabular-nums;margin-top:3px;line-height:1.2}
+.msheet-price .cur{font-size:12px;font-weight:500;margin-right:1px}
+.msheet-stock{font-size:10.5px;color:var(--text-3);margin-top:5px}
+.msheet-stock b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.msheet-close{position:absolute;right:12px;top:12px;width:26px;height:26px;border-radius:50%;background:#f2f2f5;display:grid;place-items:center;color:#6e6e73}
+.msheet-close .i{width:11px;height:11px;stroke-width:2.2}
+.msheet-body{padding:12px 16px 4px;overflow:auto;scrollbar-width:none}
+.msheet-body::-webkit-scrollbar{display:none}
+.msheet-sel{font-size:11.5px;color:var(--text-3);margin:2px 0 13px;display:flex;align-items:center;gap:6px}
+.msheet-sel b{color:var(--text);font-weight:500}
+.mgroup{margin-bottom:15px}
+.mgroup-name{font-size:11.5px;color:var(--text-2);margin-bottom:8px;display:flex;align-items:center;justify-content:space-between}
+.mgroup-name span{font-size:10px;color:var(--text-3);font-weight:400}
+.mvals{display:flex;flex-wrap:wrap;gap:8px}
+.mval{height:33px;padding:0 12px;border-radius:9px;background:#f5f5f7;font-size:12px;color:#3c3c41;display:inline-flex;align-items:center;gap:5px;border:1px solid transparent;transition:.14s;white-space:nowrap}
+.mval.is-active{background:#1d1d1f;color:#fff;font-weight:500}
+.mval.is-sold{color:#adaab0;background:#fafafc;border:1px dashed #e2e2e7;text-decoration:line-through}
+.mval.is-sold .sold{text-decoration:none;font-size:9px;padding:1px 4px;border-radius:3px;background:#f0f0f3;color:#96969c}
+.mval.is-active.is-sold{background:#f0f0f3;color:#6e6e73;border-color:#dcdce1}
+.msheet-alert{margin:0 0 10px;display:flex;gap:7px;padding:9px 10px;border-radius:9px;background:var(--amber-soft);color:#8a5a10;font-size:11px;line-height:1.5}
+.msheet-alert .i{width:13px;height:13px;flex:0 0 auto;margin-top:1px}
+.msheet-foot{padding:9px 16px 24px;border-top:1px solid #f3f3f6;display:flex;gap:9px;background:#fff;border-radius:0 0 0 0}
+.msheet-foot .btn{height:44px;flex:1;font-size:14px;border-radius:999px}
+.msheet-foot .btn-primary{background:#1d1d1f;box-shadow:none}
+.msheet-foot .btn-primary:disabled{background:#ececf0;color:#86868b}
+
+/* state wall + annotations */
+.mini-foot{width:100%;max-width:830px;margin:32px auto 0}
+.state-wall{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-top:12px}
+.state-card{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.06);padding:15px 15px 16px}
+.state-kicker{font-size:10px;letter-spacing:.08em;color:var(--text-3);font-weight:600}
+.state-title{font-size:13px;font-weight:600;margin-top:5px}
+.state-desc{font-size:11px;color:var(--text-2);line-height:1.6;margin-top:5px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2);margin-top:14px;line-height:1.6}
+.legend b{color:var(--text);font-weight:600}
+.input.is-error{border-color:#e7a6b0;background:#fffafb;box-shadow:0 0 0 3px rgba(200,16,46,.07)}
+.cell-error{font-size:10.5px;color:var(--red);margin-top:4px;white-space:nowrap}
+.alert-banner{display:flex;gap:9px;align-items:flex-start;padding:11px 13px;border-radius:10px;background:var(--red-soft);color:#8f1d2c;font-size:11.5px;line-height:1.55;margin:0 20px 12px}
+.alert-banner .i{width:14px;height:14px;flex:0 0 auto;margin-top:1px}
+.price-input{position:relative;display:flex;align-items:center}
+.price-input .cur{position:absolute;left:9px;font-size:11.5px;color:var(--text-3);pointer-events:none}
+.price-input .input{padding-left:22px;text-align:left;font-variant-numeric:tabular-nums}
+.stock-input{position:relative;display:flex;align-items:center}
+.stock-input .input{padding-right:24px;text-align:right;font-variant-numeric:tabular-nums}
+.stock-input .unit{position:absolute;right:9px;font-size:10.5px;color:var(--text-3);pointer-events:none}
+.sku-note{margin:0 20px 14px;padding:9px 11px;border-radius:9px;background:var(--surface-2);border:1px solid var(--line);font-size:11px;color:var(--text-2);line-height:1.6;display:flex;gap:8px}
+.sku-note .i{width:13px;height:13px;flex:0 0 auto;margin-top:1px;color:var(--text-3)}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.2l8.2 14.6H3.8z"/><path d="M12 9.6v4.2M12 16.8v.4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.4 10.5V8a3.6 3.6 0 017.2 0v2.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4V12l3.2 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="M16 16l4.2 4.2"/></symbol>
+  <symbol id="i-img" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="3"/><path d="M4.5 16.2l4.3-4.3 3.1 3.1 3-3 4.6 4.6"/><circle cx="9" cy="9.4" r="1.3"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M6 14.5L12 8.5l6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M6 9.5l6 6 6-6"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.4L12 4l8 6.4V19a1.2 1.2 0 01-1.2 1.2h-4.3v-5.4H9.5v5.4H5.2A1.2 1.2 0 014 19z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.6" height="6.6" rx="1.8"/><rect x="13.4" y="4" width="6.6" height="6.6" rx="1.8"/><rect x="4" y="13.4" width="6.6" height="6.6" rx="1.8"/><rect x="13.4" y="13.4" width="6.6" height="6.6" rx="1.8"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5.4 8.2h13.2l-1 11.6H6.4z"/><path d="M9 8.2V6.4a3 3 0 016 0v1.8"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.5"/><path d="M5 20c1.3-3.6 4-5.4 7-5.4s5.7 1.8 7 5.4"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 5.5h7.6L20 14l-6 6-8.4-8.4z"/><circle cx="8.2" cy="9.4" r="1.2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.8 4.5v4.2h-4.2"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4.2h4"/></symbol>
+  <symbol id="i-shop" viewBox="0 0 24 24"><path d="M4 9.5V20h16V9.5"/><path d="M3.4 9.5L5.6 4h12.8l2.2 5.5"/><path d="M9.6 20v-5.6h4.8V20"/></symbol>
+</svg>
+
+<div class="reviewbar">
+  <div class="rb-left">
+    <span class="rb-dot"></span>
+    <span class="rb-title">01 商品模块 · 设计稿 v0.5</span>
+    <span class="rb-sub">Apple 风格 · 后台 1440 · 小程序 375 · 分类图 / SPU 编码 / 搜索排序 / 08 库存唯一源</span>
+  </div>
+  <div class="seg">
+    <button class="seg-btn is-active" data-view="admin">PC 后台 · 1440</button>
+    <button class="seg-btn" data-view="mini">微信小程序 · 375</button>
+  </div>
+  <div class="rb-right">设计定稿 · 待开发</div>
+</div>
+
+<main id="stage-admin" class="stage">
+  <div class="stage-head">
+    <div>
+      <div class="stage-kicker">Admin · Desktop 1440</div>
+      <h1 class="stage-title">管理后台</h1>
+      <p class="stage-desc">分类固定两级、一二级同表并配 1:1 分类图；商品含全局唯一 SPU 编码；规格笛卡尔积生成 SKU。表格与表单按 1440 宽度呈现，不做响应式。</p>
+    </div>
+    <div class="page-switch" id="adminTabs">
+      <button data-page="cat">分类管理</button>
+      <button data-page="list" class="is-active">商品列表</button>
+      <button data-page="edit">商品编辑</button>
+    </div>
+  </div>
+
+  <div class="admin-shell">
+    <div class="admin-body">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">HP</div>
+          <div>
+            <div class="brand-name">HOPE 商城</div>
+            <div class="brand-sub">管理后台 · 商品</div>
+          </div>
+        </div>
+        <div class="nav-label">概览</div>
+        <div class="nav-item"><svg class="i"><use href="#i-home"/></svg>工作台</div>
+        <div class="nav-label">商品</div>
+        <div class="nav-item is-sub is-active" data-goto="list"><svg class="i"><use href="#i-bag"/></svg>商品列表</div>
+        <div class="nav-item is-sub" data-goto="cat"><svg class="i"><use href="#i-grid"/></svg>分类管理</div>
+        <div class="nav-label">经营</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-doc"/></svg>订单<span class="nav-tail">03</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-refresh"/></svg>售后<span class="nav-tail">02+</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-tag"/></svg>库存<span class="nav-tail">08</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-user"/></svg>分销<span class="nav-tail">04</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-img"/></svg>素材<span class="nav-tail">05</span></div>
+        <div class="side-foot">
+          <div class="avatar">林</div>
+          <div>
+            <div class="side-name">林一</div>
+            <div class="side-role">商品运营</div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="admin-main">
+        <div class="admin-top">
+          <div class="crumb">
+            <span>商品</span><span class="sep">/</span><b id="crumbNow">商品列表</b>
+          </div>
+          <div class="top-right">
+            <span class="top-chip"><svg class="i" style="width:12px;height:12px"><use href="#i-clock"/></svg>定时任务 2</span>
+            <span>2026-12-19 14:32</span>
+            <div class="avatar">林</div>
+          </div>
+        </div>
+<!--PAGES-->
+
+        <section class="page" data-page="cat">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">分类管理</h2>
+              <p class="page-sub">一二级同表展示，二级缩进显示归属；排序按同级生效，一级整组移动。分类图在编辑弹层内 OSS 直传，小程序一级导轨显示小图、二级宫格显示方图。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-primary" data-modal="modal-cat" data-cat-mode="create"><svg class="i"><use href="#i-plus"/></svg>新建一级分类</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div>
+                <div class="card-title">分类列表</div>
+                <div class="card-sub">一级 5 个 · 二级 11 个 · 商品 85 件 · 二级缩进 24px</div>
+              </div>
+              <span class="hint">排序值越小越靠前；同级重复时按创建顺序兜底</span>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl cat-tbl">
+                <thead>
+                  <tr>
+                    <th style="width:96px">排序</th>
+                    <th>分类名称 / 1:1 分类图</th>
+                    <th style="width:76px">商品数</th>
+                    <th style="width:64px">状态</th>
+                    <th style="width:104px">更新时间</th>
+                    <th style="width:156px" class="th-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="catRows">
+                    <tr class="cat-lv1" data-parent="c1">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="10" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">女装<span class="level-tag">一级</span></div>
+                            <div class="cell-sub">6 个二级 · ID 10100</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">38</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-18 14:22</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat" data-cat-mode="sub">添加二级</button>
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「女装」下还有 6 个二级，请先删除或迁移二级分类">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c1">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="10" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">连衣裙</div>
+                            <div class="cell-sub">女装 · 二级 · ID 10101</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">18</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-18 14:22</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「连衣裙」下还有 18 个商品，请先移除或删除商品">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c1">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="20" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">针织衫</div>
+                            <div class="cell-sub">女装 · 二级 · ID 10102</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">9</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-18 11:06</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「针织衫」下还有 9 个商品，请先移除或删除商品">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c1">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="30" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">外套</div>
+                            <div class="cell-sub">女装 · 二级 · ID 10103</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">6</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-17 16:40</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「外套」下还有 6 个商品，请先移除或删除商品">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c1">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="40" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">半身裙</div>
+                            <div class="cell-sub">女装 · 二级 · ID 10104</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">5</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-16 10:12</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「半身裙」下还有 5 个商品，请先移除或删除商品">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c1">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="50" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">衬衫</div>
+                            <div class="cell-sub">女装 · 二级 · ID 10105</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">0</td>
+                      <td><div class="switch" title="启停"></div></td>
+                      <td class="muted num">12-10 09:40</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-confirm-cat="衬衫">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c1">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="60" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">配饰</div>
+                            <div class="cell-sub">女装 · 二级 · ID 10106</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">0</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-12 15:20</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-confirm-cat="配饰">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv1" data-parent="c2">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="20" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">男装<span class="level-tag">一级</span></div>
+                            <div class="cell-sub">2 个二级 · ID 10200</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">21</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-18 09:10</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat" data-cat-mode="sub">添加二级</button>
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「男装」下还有 2 个二级，请先删除或迁移二级分类">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c2">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="10" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">T 恤</div>
+                            <div class="cell-sub">男装 · 二级 · ID 10201</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">12</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-18 09:10</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「T 恤」下还有 12 个商品，请先移除或删除商品">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c2">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="20" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">裤装</div>
+                            <div class="cell-sub">男装 · 二级 · ID 10202</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">9</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-17 14:00</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「裤装」下还有 9 个商品，请先移除或删除商品">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv1" data-parent="c3">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="30" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">鞋包<span class="level-tag">一级</span></div>
+                            <div class="cell-sub">1 个二级 · ID 10300</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">17</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-17 10:30</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat" data-cat-mode="sub">添加二级</button>
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「鞋包」下还有 1 个二级，请先删除或迁移二级分类">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c3">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="10" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">运动鞋</div>
+                            <div class="cell-sub">鞋包 · 二级 · ID 10301</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">17</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-17 10:30</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「运动鞋」下还有 17 个商品，请先移除或删除商品">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv1" data-parent="c4">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="40" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">家居<span class="level-tag">一级</span></div>
+                            <div class="cell-sub">1 个二级 · ID 10400</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">0</td>
+                      <td><div class="switch" title="启停"></div></td>
+                      <td class="muted num">12-11 11:22</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat" data-cat-mode="sub">添加二级</button>
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「家居」下还有 1 个二级，请先删除或迁移二级分类">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c4">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="10" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">床品</div>
+                            <div class="cell-sub">家居 · 二级 · ID 10401</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">0</td>
+                      <td><div class="switch" title="启停"></div></td>
+                      <td class="muted num">12-11 11:22</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-confirm-cat="床品">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv1" data-parent="c5">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="50" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">美妆<span class="level-tag">一级</span></div>
+                            <div class="cell-sub">1 个二级 · ID 10500</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">9</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-15 16:08</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat" data-cat-mode="sub">添加二级</button>
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「美妆」下还有 1 个二级，请先删除或迁移二级分类">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                    <tr class="cat-lv2" data-parent="c5">
+                      <td>
+                        <div class="sort-cell">
+                          <input class="sort-input" value="10" aria-label="排序值">
+                          <div class="sort-btns">
+                            <button class="sort-btn" data-sort="up" aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button>
+                            <button class="sort-btn" data-sort="down" aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button>
+                          </div>
+                        </div>
+                      </td>
+                      <td>
+                        <div class="cat-name-cell cat-child">
+                          <div class="thumb cat-thumb">1:1</div>
+                          <div class="cat-name-main">
+                            <div class="cat-name-line">护肤</div>
+                            <div class="cell-sub">美妆 · 二级 · ID 10501</div>
+                          </div>
+                        </div>
+                      </td>
+                      <td class="num">9</td>
+                      <td><div class="switch is-on" title="启停"></div></td>
+                      <td class="muted num">12-15 16:08</td>
+                      <td class="td-right">
+                        <div class="row-actions" style="justify-content:flex-end">
+                          <button class="btn-link" data-modal="modal-cat">编辑</button>
+                          <button class="btn-link danger" data-blocked="「护肤」下还有 9 个商品，请先移除或删除商品">删除</button>
+                        </div>
+                      </td>
+                    </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card-foot">删除校验：一级下有未删除二级 → 拒绝；二级下有未删除商品 → 拒绝；通过后软删。分类停用只隐藏小程序入口，已上架商品不受影响（Q-02）。</div>
+          </div>
+
+          <div class="notice" style="margin-top:14px">
+            <svg class="i"><use href="#i-check"/></svg>
+            <div>分类图（Q-04 已确认）：一级、二级各 1 张 1:1 图，≥600×600、≤2MB，弹层内经 05 素材选择器选择或本地上传，并登记 asset_id。缺失时小程序用占位图，不阻断分类展示。</div>
+          </div>
+        </section>
+<!--PAGES2-->
+
+        <section class="page is-active" data-page="list">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">商品列表</h2>
+              <p class="page-sub">上下架只做草稿 / 上架 / 下架 + 定时；已上架商品需先下架才能删除。08 台账为唯一库存源，本页只读可用库存；初始库存在提交时于 08 生成初始入库单。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" data-goto="edit"><svg class="i"><use href="#i-plus"/></svg>新建商品</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter">
+                <div class="field">
+                  <label>关键词</label>
+                  <div class="input-affix">
+                    <svg class="i"><use href="#i-search"/></svg>
+                    <input class="input" placeholder="商品名称 / SPU 编码">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>一级分类</label>
+                  <select class="select"><option>全部</option><option selected>女装</option><option>男装</option><option>鞋包</option><option>家居</option></select>
+                </div>
+                <div class="field">
+                  <label>二级分类</label>
+                  <select class="select"><option>全部</option><option>连衣裙</option><option selected>针织衫</option><option>外套</option><option>衬衫</option></select>
+                </div>
+                <div class="field">
+                  <label>商品状态</label>
+                  <select class="select"><option>全部</option><option>草稿</option><option>已上架</option><option>已下架</option><option>定时中</option></select>
+                </div>
+                <div class="field">
+                  <label>更新时间</label>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <input class="input num" value="2026-12-01" style="min-width:0">
+                    <span class="muted" style="font-size:11px">至</span>
+                    <input class="input num" value="2026-12-19" style="min-width:0">
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px">
+                  <button class="btn btn-primary">查询</button>
+                  <button class="btn btn-secondary">重置</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="list-toolbar">
+              <div class="list-count">共 <b>85</b> 件商品<span class="muted">· 已选 0 件</span></div>
+              <div class="list-tools">
+                <span class="hint">默认按更新时间倒序</span>
+                <button class="btn btn-secondary btn-sm" data-modal="modal-schedule"><svg class="i"><use href="#i-clock"/></svg>定时任务 2</button>
+              </div>
+            </div>
+
+            <div class="tbl-wrap">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th style="width:40px"><input type="checkbox" class="checkbox" aria-label="全选"></th>
+                    <th style="width:296px">商品</th>
+                    <th style="width:120px">分类</th>
+                    <th style="width:142px">价格</th>
+                    <th style="width:104px">SKU / 库存</th>
+                    <th style="width:178px">状态</th>
+                    <th style="width:112px">更新时间</th>
+                    <th style="width:186px" class="th-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td><input type="checkbox" class="checkbox" aria-label="选择"></td>
+                    <td>
+                      <div class="prod-cell">
+                        <div class="thumb lg">1:1</div>
+                        <div class="prod-meta">
+                          <div class="cell-name">云感圆领针织衫</div>
+                          <div class="cell-sub">SPU-20261219-001 · 6 个 SKU</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>女装 / 针织衫</td>
+                    <td><div class="price-range">¥89.00–¥129.00</div><div class="sku-meta">最低 ¥89.00 起</div></td>
+                    <td><div class="num" style="font-size:12.5px">6 / 43</div></td>
+                    <td><div class="status-cell"><div class="status-row"><span class="chip chip-green"><span class="dot"></span>已上架</span></div></div></td>
+                    <td class="muted num">12-19 14:22</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="edit">编辑</button>
+                        <button class="btn-link" data-toast="已下架：小程序 5 秒内不可见">下架</button>
+                        <button class="btn-link" data-modal="modal-schedule">定时</button>
+                        <button class="btn-link"><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><input type="checkbox" class="checkbox" aria-label="选择"></td>
+                    <td>
+                      <div class="prod-cell">
+                        <div class="thumb lg">1:1</div>
+                        <div class="prod-meta">
+                          <div class="cell-name">轻盈羽绒短外套</div>
+                          <div class="cell-sub">SPU-20261219-002 · 4 个 SKU</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>女装 / 外套</td>
+                    <td><div class="price-range">¥399.00</div><div class="sku-meta">单价格</div></td>
+                    <td><div class="num" style="font-size:12.5px">4 / 0</div></td>
+                    <td>
+                      <div class="status-cell">
+                        <div class="status-row"><span class="chip chip-green"><span class="dot"></span>已上架</span><span class="chip chip-gray">全部售罄</span></div>
+                        <span class="chip chip-blue"><svg class="i" style="width:10px;height:10px"><use href="#i-clock"/></svg>定时下架 12-20 00:00</span>
+                      </div>
+                    </td>
+                    <td class="muted num">12-19 11:08</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="edit">编辑</button>
+                        <button class="btn-link" data-toast="已下架：小程序 5 秒内不可见">下架</button>
+                        <button class="btn-link" data-modal="modal-schedule">改期</button>
+                        <button class="btn-link"><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><input type="checkbox" class="checkbox" aria-label="选择"></td>
+                    <td>
+                      <div class="prod-cell">
+                        <div class="thumb lg">1:1</div>
+                        <div class="prod-meta">
+                          <div class="cell-name">高腰直筒牛仔裤</div>
+                          <div class="cell-sub">SPU-20261219-003 · 8 个 SKU</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>男装 / 裤装</td>
+                    <td><div class="price-range">¥159.00–¥189.00</div><div class="sku-meta">最低 ¥159.00 起</div></td>
+                    <td><div class="num" style="font-size:12.5px">8 / 126</div></td>
+                    <td><div class="status-cell"><div class="status-row"><span class="chip chip-gray"><span class="dot"></span>草稿</span></div></div></td>
+                    <td class="muted num">12-19 09:10</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="edit">编辑</button>
+                        <button class="btn-link" data-toast="上架成功：小程序 60 秒内可见">上架</button>
+                        <button class="btn-link" data-modal="modal-schedule">定时</button>
+                        <button class="btn-link danger" data-toast="已删除（软删）：编码仍被占用">删除</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><input type="checkbox" class="checkbox" aria-label="选择"></td>
+                    <td>
+                      <div class="prod-cell">
+                        <div class="thumb lg">1:1</div>
+                        <div class="prod-meta">
+                          <div class="cell-name">羊毛混纺半身裙</div>
+                          <div class="cell-sub">SPU-20261219-004 · 3 个 SKU</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>女装 / 半身裙</td>
+                    <td><div class="price-range">¥229.00</div><div class="sku-meta">单价格</div></td>
+                    <td><div class="num" style="font-size:12.5px">3 / 12</div></td>
+                    <td><div class="status-cell"><div class="status-row"><span class="chip chip-gray"><span class="dot"></span>已下架</span></div></div></td>
+                    <td class="muted num">12-17 18:40</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="edit">编辑</button>
+                        <button class="btn-link" data-toast="上架成功：小程序 60 秒内可见">上架</button>
+                        <button class="btn-link" data-modal="modal-schedule">定时</button>
+                        <button class="btn-link danger" data-confirm-product="羊毛混纺半身裙">删除</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><input type="checkbox" class="checkbox" aria-label="选择"></td>
+                    <td>
+                      <div class="prod-cell">
+                        <div class="thumb lg">1:1</div>
+                        <div class="prod-meta">
+                          <div class="cell-name">云朵针织开衫</div>
+                          <div class="cell-sub">SPU-20261219-005 · 6 个 SKU</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>女装 / 针织衫</td>
+                    <td><div class="price-range">¥169.00</div><div class="sku-meta">单价格</div></td>
+                    <td><div class="num" style="font-size:12.5px">6 / 0</div></td>
+                    <td>
+                      <div class="status-cell">
+                        <div class="status-row"><span class="chip chip-gray"><span class="dot"></span>草稿</span></div>
+                        <span class="chip chip-blue"><svg class="i" style="width:10px;height:10px"><use href="#i-clock"/></svg>定时上架 12-20 10:00</span>
+                      </div>
+                    </td>
+                    <td class="muted num">12-18 20:02</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="edit">编辑</button>
+                        <button class="btn-link" data-toast="草稿不能直接上架：请先补全主图与详情">上架</button>
+                        <button class="btn-link" data-modal="modal-schedule">改期</button>
+                        <button class="btn-link danger" data-toast="已删除（软删）">删除</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td><input type="checkbox" class="checkbox" aria-label="选择"></td>
+                    <td>
+                      <div class="prod-cell">
+                        <div class="thumb lg">1:1</div>
+                        <div class="prod-meta">
+                          <div class="cell-name">轻薄防晒衬衫</div>
+                          <div class="cell-sub">SPU-20261219-006 · 2 个 SKU</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td>女装 / 衬衫</td>
+                    <td><div class="price-range">¥99.00</div><div class="sku-meta">单价格</div></td>
+                    <td><div class="num" style="font-size:12.5px">2 / 48</div></td>
+                    <td><div class="status-cell"><div class="status-row"><span class="chip chip-green"><span class="dot"></span>已上架</span></div></div></td>
+                    <td class="muted num">12-16 15:36</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="edit">编辑</button>
+                        <button class="btn-link" data-toast="已下架：小程序 5 秒内不可见">下架</button>
+                        <button class="btn-link" data-modal="modal-schedule">定时</button>
+                        <button class="btn-link"><svg class="i" style="width:14px;height:14px"><use href="#i-more"/></svg></button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pager">
+              <span>共 85 条 · 每页 20 条</span>
+              <div class="pager-pages">
+                <button class="pg" aria-label="上一页"><svg class="i"><use href="#i-back"/></svg></button>
+                <button class="pg is-active">1</button>
+                <button class="pg">2</button>
+                <button class="pg">3</button>
+                <button class="pg">…</button>
+                <button class="pg">5</button>
+                <button class="pg" aria-label="下一页"><svg class="i"><use href="#i-chev"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+<!--PAGES3-->
+
+        <section class="page" data-page="edit">
+          <div class="edit-head">
+            <div>
+              <div class="back-link" data-goto="list"><svg class="i"><use href="#i-back"/></svg>返回商品列表</div>
+              <div class="edit-title-line">
+                <h2 class="edit-title">云感圆领针织衫</h2>
+                <span class="chip chip-gray"><span class="dot"></span>草稿</span>
+                <span class="chip chip-blue"><svg class="i" style="width:10px;height:10px"><use href="#i-clock"/></svg>未设置定时</span>
+              </div>
+              <div class="edit-sub">
+                <span>SPU-20261219-001</span>
+                <span>最后保存 2026-12-19 14:22 · 林一</span>
+                <span>版本 v3</span>
+              </div>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="预览需连接测试环境，本轮仅设计稿">预览小程序</button>
+              <button class="btn btn-secondary" data-toast="草稿已保存：名称与分类校验通过">保存草稿</button>
+              <button class="btn btn-primary" data-toast="无法上架：请先修正 P1001-02 编码冲突">保存并上架</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="sec-index">01</span>基本信息</div>
+              <span class="hint">草稿保存只校验名称与分类层级，其余可在上架前补齐</span>
+            </div>
+            <div class="card-body">
+              <div class="form-grid">
+                <div class="field">
+                  <label>商品名称 <span class="req">*</span></label>
+                  <input class="input" value="云感圆领针织衫" maxlength="60">
+                  <div class="field-hint" style="display:flex;justify-content:space-between"><span>2–60 字，前端与服务端同时校验</span><span class="num">9 / 60</span></div>
+                </div>
+                <div class="field">
+                  <label>SPU 编码 <span class="req">*</span></label>
+                  <div style="display:flex;gap:8px">
+                    <input class="input num" id="spuInput" value="SPU-20261219-001" maxlength="32" aria-label="SPU 编码">
+                    <button class="btn btn-secondary" id="genSpu" style="flex:0 0 auto">生成</button>
+                  </div>
+                  <div class="field-hint" id="spuHint">必填 · 全局唯一 · 上架后只读 · 软删后仍占用；可手填或生成</div>
+                </div>
+                <div class="field">
+                  <label>末级分类 <span class="req">*</span></label>
+                  <div style="display:flex;gap:8px">
+                    <select class="select"><option selected>女装</option><option>男装</option><option>鞋包</option><option>家居</option></select>
+                    <select class="select"><option>连衣裙</option><option selected>针织衫</option><option>外套</option><option>半身裙</option><option>衬衫</option></select>
+                  </div>
+                  <div class="field-hint">只能挂在二级分类；一级分类仅用于分组，不参与商品归属</div>
+                </div>
+                <div class="field">
+                  <label>当前状态</label>
+                  <div class="readonly-line"><span class="chip chip-gray" style="height:20px">草稿</span>由保存 / 上架 / 下架操作驱动，不可直接编辑</div>
+                  <div class="field-hint">上架前校验主图、详情、SKU 价格与编码</div>
+                </div>
+                <div class="field">
+                  <label>会员折扣</label>
+                  <label class="readonly-line" style="gap:8px;cursor:pointer"><input type="checkbox" class="checkbox" aria-label="不参与会员折扣"> 不参与会员折扣（默认参与）</label>
+                  <div class="field-hint">勾选后 10 会员折扣计算跳过该商品；草稿与编辑页可改</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="sec-index">02</span>图片与详情</div>
+              <span class="hint">经 05 素材选择器选择或本地上传；落库登记 asset_id</span>
+            </div>
+            <div class="card-body">
+              <div class="form-grid">
+                <div class="field">
+                  <label>主图 <span class="req">*</span></label>
+                  <div class="upload-row">
+                    <div class="upload-fill is-main">
+                      <span class="fill-tag"><svg class="i" style="width:9px;height:9px"><use href="#i-check"/></svg>主图</span>
+                      <span style="font-size:9px;line-height:1.4;text-align:center">1200 × 1200<br>JPG · 486KB</span>
+                      <button class="fill-del" aria-label="移除主图"><svg class="i"><use href="#i-close"/></svg></button>
+                    </div>
+                  </div>
+                  <div class="field-hint">1 张，1:1，≥ 800×800，≤ 5MB；列表与详情首图使用</div>
+                </div>
+                <div class="field">
+                  <label>轮播图 <span class="req">*</span></label>
+                  <div class="upload-row">
+                    <div class="upload-fill"><span>1:1</span><button class="fill-del" aria-label="移除"><svg class="i"><use href="#i-close"/></svg></button></div>
+                    <div class="upload-fill"><span>1:1</span><button class="fill-del" aria-label="移除"><svg class="i"><use href="#i-close"/></svg></button></div>
+                    <div class="upload-fill"><span>1:1</span><button class="fill-del" aria-label="移除"><svg class="i"><use href="#i-close"/></svg></button></div>
+                    <button class="upload-tile" data-toast="原型演示：OSS 直传后回填，5 张上限 9 张">
+                      <svg class="i"><use href="#i-plus"/></svg>
+                      <span>添加 4/9</span>
+                    </button>
+                  </div>
+                  <div class="field-hint">1–9 张，1:1；小程序详情顶部轮播，含角标与圆点指示</div>
+                </div>
+                <div class="field span-2">
+                  <label>商品详情 <span class="req">*</span></label>
+                  <div class="rich">
+                    <div class="rich-bar">
+                      <button class="rich-tool" style="font-weight:700">B</button>
+                      <button class="rich-tool" style="font-style:italic;font-family:Georgia,serif">I</button>
+                      <button class="rich-tool" style="text-decoration:underline">U</button>
+                      <span style="width:1px;height:16px;background:var(--line-2);margin:0 4px"></span>
+                      <button class="rich-tool" data-toast="原型演示：插入 OSS 图片"><svg class="i"><use href="#i-img"/></svg>图片</button>
+                      <button class="rich-tool">H2</button>
+                      <button class="rich-tool">列表</button>
+                    </div>
+                    <div class="rich-body">
+                      <p><b>面料与版型</b><br>48% 羊毛混纺，云感柔软；圆领落肩版型，内搭外穿皆可。</p>
+                      <p>洗涤建议：30℃ 以下手洗，平铺晾干，避免暴晒。</p>
+                      <span class="rich-ph"><svg class="i" style="width:12px;height:12px"><use href="#i-img"/></svg>详情图 1 张（750 × 1000）· OSS</span>
+                    </div>
+                  </div>
+                  <div class="field-hint">富文本（Q-08）；图片走 OSS，小程序按 100% 宽度渲染；05 接入素材中心选择器</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="sec-index">03</span>规格与 SKU</div>
+              <span class="hint">最多 3 个规格 · 组合数 ≤ 200 · 价格与编码在 SKU 层</span>
+            </div>
+            <div class="card-body">
+              <div class="spec-groups">
+                <div class="spec-box">
+                  <div class="spec-head">
+                    <span class="tag">规格 1</span>
+                    <input class="spec-name-input" value="颜色" aria-label="规格名称">
+                    <span class="hint" style="margin-left:auto">3 个值</span>
+                  </div>
+                  <div class="value-chips">
+                    <button class="value-chip" data-spec="color" data-val="云白">云白<span class="x"><svg class="i"><use href="#i-close"/></svg></span></button>
+                    <button class="value-chip" data-spec="color" data-val="曜石黑">曜石黑<span class="x"><svg class="i"><use href="#i-close"/></svg></span></button>
+                    <button class="value-chip is-off" data-spec="color" data-val="松针绿">松针绿<span class="x"><svg class="i"><use href="#i-close"/></svg></span></button>
+                    <button class="value-add" data-toast="原型演示：最多 20 个规格值"><svg class="i"><use href="#i-plus"/></svg>添加值</button>
+                  </div>
+                </div>
+                <div class="spec-box">
+                  <div class="spec-head">
+                    <span class="tag">规格 2</span>
+                    <input class="spec-name-input" value="尺码" aria-label="规格名称">
+                    <span class="hint" style="margin-left:auto">3 个值</span>
+                  </div>
+                  <div class="value-chips">
+                    <button class="value-chip" data-spec="size" data-val="S">S<span class="x"><svg class="i"><use href="#i-close"/></svg></span></button>
+                    <button class="value-chip" data-spec="size" data-val="M">M<span class="x"><svg class="i"><use href="#i-close"/></svg></span></button>
+                    <button class="value-chip" data-spec="size" data-val="L">L<span class="x"><svg class="i"><use href="#i-close"/></svg></span></button>
+                    <button class="value-add" data-toast="原型演示：规格值 1–12 字"><svg class="i"><use href="#i-plus"/></svg>添加值</button>
+                  </div>
+                </div>
+              </div>
+              <button class="add-spec" data-toast="原型仅演示 2 个规格；第 3 个规格上限 200 个组合"><svg class="i" style="width:12px;height:12px"><use href="#i-plus"/></svg>添加规格（2/3）</button>
+              <div class="field-hint" style="margin-top:9px">无规格商品将生成 1 个默认 SKU，编码与价格仍需必填（Q-03）。</div>
+            </div>
+
+            <div class="alert-banner" id="skuAlert">
+              <svg class="i"><use href="#i-alert"/></svg>
+              <div><b>编码重复：</b>存在 1 个重复编码。SKU 编码全局唯一且软删后不可复用，请修改后再保存。</div>
+            </div>
+
+            <div class="tbl-wrap">
+              <table class="tbl sku-table" id="skuTable">
+                <thead>
+                  <tr>
+                    <th style="width:190px">规格组合</th>
+                    <th style="width:236px">SKU 编码 <span class="hint">唯一 · 不复用</span></th>
+                    <th style="width:150px">价格（元）</th>
+                    <th style="width:138px">初始库存 <span class="hint">草稿可填</span></th>
+                    <th style="width:110px">可售状态</th>
+                    <th style="width:64px" class="th-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody id="skuRows">
+                  <tr>
+                    <td><div class="sku-combo"><span>云白</span><span class="sep">/</span><span>S</span></div></td>
+                    <td><input class="input" value="P1001-01" aria-label="SKU 编码"></td>
+                    <td><div class="price-input"><span class="cur">¥</span><input class="input" value="89.00" aria-label="价格"></div></td>
+                    <td><div class="stock-input"><input class="input" value="12" aria-label="初始库存"><span class="unit">件</span></div></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>可售</span></td>
+                    <td class="td-right"><button class="btn-link danger" data-toast="库存 12 件，需先在库存模块处理（08）">删除</button></td>
+                  </tr>
+                  <tr>
+                    <td><div class="sku-combo"><span>云白</span><span class="sep">/</span><span>M</span></div></td>
+                    <td><input class="input" value="P1001-02" aria-label="SKU 编码"></td>
+                    <td><div class="price-input"><span class="cur">¥</span><input class="input" value="89.00" aria-label="价格"></div></td>
+                    <td><div class="stock-input"><input class="input" value="8" aria-label="初始库存"><span class="unit">件</span></div></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>可售</span></td>
+                    <td class="td-right"><button class="btn-link danger" data-toast="库存 8 件，需先在库存模块处理（08）">删除</button></td>
+                  </tr>
+                  <tr>
+                    <td><div class="sku-combo"><span>云白</span><span class="sep">/</span><span>L</span></div></td>
+                    <td><input class="input" value="P1001-03" aria-label="SKU 编码"></td>
+                    <td><div class="price-input"><span class="cur">¥</span><input class="input" value="99.00" aria-label="价格"></div></td>
+                    <td><div class="stock-input"><input class="input" value="0" aria-label="初始库存"><span class="unit">件</span></div></td>
+                    <td><span class="chip chip-gray"><span class="dot"></span>售罄</span></td>
+                    <td class="td-right"><button class="btn-link danger" data-toast="已移除该 SKU（软删），编码仍占用">删除</button></td>
+                  </tr>
+                  <tr>
+                    <td><div class="sku-combo"><span>曜石黑</span><span class="sep">/</span><span>S</span></div></td>
+                    <td><input class="input" value="P1001-04" aria-label="SKU 编码"></td>
+                    <td><div class="price-input"><span class="cur">¥</span><input class="input" value="99.00" aria-label="价格"></div></td>
+                    <td><div class="stock-input"><input class="input" value="21" aria-label="初始库存"><span class="unit">件</span></div></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>可售</span></td>
+                    <td class="td-right"><button class="btn-link danger" data-toast="库存 21 件，需先在库存模块处理（08）">删除</button></td>
+                  </tr>
+                  <tr>
+                    <td><div class="sku-combo"><span>曜石黑</span><span class="sep">/</span><span>M</span></div></td>
+                    <td><input class="input" value="P1001-05" aria-label="SKU 编码"></td>
+                    <td><div class="price-input"><span class="cur">¥</span><input class="input" value="129.00" aria-label="价格"></div></td>
+                    <td><div class="stock-input"><input class="input" value="2" aria-label="初始库存"><span class="unit">件</span></div></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>可售</span></td>
+                    <td class="td-right"><button class="btn-link danger" data-toast="库存 2 件，需先在库存模块处理（08）">删除</button></td>
+                  </tr>
+                  <tr>
+                    <td><div class="sku-combo"><span>曜石黑</span><span class="sep">/</span><span>L</span></div></td>
+                    <td>
+                      <input class="input is-error" value="P1001-02" aria-label="SKU 编码">
+                      <div class="cell-error">编码已被占用（含已删除 SKU）</div>
+                    </td>
+                    <td><div class="price-input"><span class="cur">¥</span><input class="input" value="129.00" aria-label="价格"></div></td>
+                    <td><div class="stock-input"><input class="input" value="0" aria-label="初始库存"><span class="unit">件</span></div></td>
+                    <td><span class="chip chip-gray"><span class="dot"></span>售罄</span></td>
+                    <td class="td-right"><button class="btn-link danger" data-toast="已移除该 SKU（软删），编码仍占用">删除</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="sku-summary">
+              <div class="sku-summary-left">
+                <span>SKU <b>6</b> / 200</span>
+                <span>价格区间 <b>¥89.00–¥129.00</b></span>
+                <span>总库存 <b>43</b> 件</span>
+                <span class="chip chip-gray">2 个售罄</span>
+              </div>
+              <span class="hint">库存读 08 可用库存；初始库存提交时在 08 生成「初始入库」单</span>
+            </div>
+            <div class="sku-note">
+              <svg class="i"><use href="#i-alert"/></svg>
+              <div>取消规格值会移除对应 SKU；SKU 可用库存（08）&gt; 0 时禁止移除。已软删 SKU 的编码继续占用，不可复用。草稿态可填一次初始库存，提交时在 08 生成「初始入库」单，上架后只读（Q-01/B-04）。</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">
+              <div class="card-title"><span class="sec-index">04</span>上架校验与定时</div>
+              <span class="hint">校验通过才可上架；定时到点执行失败将保留原状态</span>
+            </div>
+            <div class="card-body" style="display:grid;grid-template-columns:1.25fr .75fr;gap:26px">
+              <div>
+                <div class="check-list">
+                  <div class="check-item">
+                    <span class="check-ico check-ok"><svg class="i"><use href="#i-check"/></svg></span>
+                    <div class="ci-text"><div class="ci-title">商品名称：云感圆领针织衫（9 字）</div><div class="ci-sub">2–60 字</div></div>
+                  </div>
+                  <div class="check-item">
+                    <span class="check-ico check-ok"><svg class="i"><use href="#i-check"/></svg></span>
+                    <div class="ci-text"><div class="ci-title">SPU 编码：SPU-20261219-001</div><div class="ci-sub">全局唯一，上架后只读</div></div>
+                  </div>
+                  <div class="check-item">
+                    <span class="check-ico check-ok"><svg class="i"><use href="#i-check"/></svg></span>
+                    <div class="ci-text"><div class="ci-title">末级分类：女装 / 针织衫</div><div class="ci-sub">二级分类，未停用</div></div>
+                  </div>
+                  <div class="check-item">
+                    <span class="check-ico check-ok"><svg class="i"><use href="#i-check"/></svg></span>
+                    <div class="ci-text"><div class="ci-title">主图 1 张 · 轮播 3 张</div><div class="ci-sub">1:1，1200×1200</div></div>
+                  </div>
+                  <div class="check-item">
+                    <span class="check-ico check-ok"><svg class="i"><use href="#i-check"/></svg></span>
+                    <div class="ci-text"><div class="ci-title">商品详情已填写</div><div class="ci-sub">富文本 2 段 + 1 张详情图</div></div>
+                  </div>
+                  <div class="check-item">
+                    <span class="check-ico check-warn"><svg class="i"><use href="#i-alert"/></svg></span>
+                    <div class="ci-text"><div class="ci-title">SKU 6 个，其中 1 个编码重复</div><div class="ci-sub">修改为唯一编码后才能保存并上架</div></div>
+                  </div>
+                  <div class="check-item">
+                    <span class="check-ico check-ok"><svg class="i"><use href="#i-check"/></svg></span>
+                    <div class="ci-text"><div class="ci-title">价格区间 ¥89.00–¥129.00，均为正整数分</div><div class="ci-sub">总库存 43 件，可售 4 个 SKU</div></div>
+                  </div>
+                </div>
+              </div>
+              <div>
+                <div class="schedule-box">
+                  <div>
+                    <div class="sb-label">定时任务</div>
+                    <div class="sb-value">未设置</div>
+                  </div>
+                  <button class="btn btn-secondary btn-sm" data-modal="modal-schedule"><svg class="i"><use href="#i-clock"/></svg>设置</button>
+                </div>
+                <div class="field-hint" style="margin-top:10px">已上架可设定时下架，草稿 / 已下架可设定时上架；每商品最多 1 条待执行任务，重复设置覆盖旧值。</div>
+                <div class="notice" style="margin-top:12px">
+                  <svg class="i"><use href="#i-alert"/></svg>
+                  <div>库存为 0 不阻止上架，但小程序会标记「全部售罄」；建议先由 08 完成入库再上架。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="edit-actions">
+            <div class="ea-hint"><svg class="i" style="width:12px;height:12px"><use href="#i-lock"/></svg>草稿自动保存于 14:22 · 当前 1 个编码冲突阻止上架</div>
+            <div class="ea-btns">
+              <button class="btn btn-secondary" data-goto="list">取消</button>
+              <button class="btn btn-secondary" data-modal="modal-schedule"><svg class="i"><use href="#i-clock"/></svg>定时上下架</button>
+              <button class="btn btn-secondary" data-toast="草稿已保存：名称与分类校验通过">保存草稿</button>
+              <button class="btn btn-primary" data-toast="无法上架：请先修正 P1001-02 编码冲突">保存并上架</button>
+            </div>
+          </div>
+        </section>
+<!-- /admin pages -->
+
+
+
+      </div>
+    </div>
+  </div>
+  <div class="stage-note">
+    <span>画布 1440：侧栏 232 + 内容 1208（内边距 32，内容区 1144）</span>
+    <span>字号阶梯 34 / 28 / 22 / 17 / 15 / 13 / 12 / 11</span>
+    <span>图标为内联 SVG，无 emoji、无外部图片与字体</span>
+  </div>
+</main>
+
+<!-- ---------- 后台弹层 ---------- -->
+<div class="modal" id="modal-cat">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="catDialogTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="catDialogTitle">编辑分类</div>
+        <div class="dialog-sub" id="catDialogSub">女装 / 连衣裙 · 二级分类 · 未删除</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label>上级分类</label>
+        <select class="select" id="catParent">
+          <option>无（一级分类）</option>
+          <option selected>女装</option>
+          <option>男装</option>
+          <option>鞋包</option>
+          <option>家居</option>
+        </select>
+        <div class="field-hint">固定两级：二级分类不可再创建下级</div>
+      </div>
+      <div class="field">
+        <label>分类图 <span class="req">*</span></label>
+        <div class="upload-row">
+          <div class="upload-fill is-main">
+            <span class="fill-tag">1:1</span>
+            <span style="font-size:9px;line-height:1.4;text-align:center">600 × 600<br>JPG · 92KB</span>
+            <button class="fill-del" aria-label="移除分类图"><svg class="i"><use href="#i-close"/></svg></button>
+          </div>
+          <button class="upload-tile" style="width:96px;height:96px" data-toast="原型演示：分类图 OSS 直传，05 接入素材选择器">
+            <svg class="i"><use href="#i-img"/></svg>
+            <span>更换</span>
+          </button>
+        </div>
+        <div class="field-hint">1:1，≥600×600，≤2MB；一级图用于小程序导轨小图，二级图用于宫格方图</div>
+      </div>
+      <div class="field">
+        <label>分类名称 <span class="req">*</span></label>
+        <input class="input" id="catName" value="连衣裙" maxlength="20">
+        <div class="field-hint">1–20 字；同一父级下不可重名（如「男装 / 连衣裙」可共存）</div>
+      </div>
+      <div class="form-grid cols-2">
+        <div class="field">
+          <label>排序值</label>
+          <input class="input num" id="catSort" value="10">
+          <div class="field-hint">越小越靠前，建议步长 10</div>
+        </div>
+        <div class="field">
+          <label>状态</label>
+          <div class="readonly-line" style="justify-content:space-between">启用中<div class="switch is-on"></div></div>
+          <div class="field-hint">停用仅隐藏小程序分类入口</div>
+        </div>
+      </div>
+      <div class="notice">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>停用或删除分类不会改变已上架商品的状态，商品可见性只由商品自身状态决定（Q-02）。</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="分类已保存：小程序分类树将在 60 秒内刷新">保存</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-schedule">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="schDialogTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="schDialogTitle">定时上下架</div>
+        <div class="dialog-sub">云感圆领针织衫 · 当前状态：草稿 · 可设置定时上架</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label>执行动作</label>
+        <div class="opt-row">
+          <button class="opt is-active" data-sch-action="up"><svg class="i"><use href="#i-up"/></svg>定时上架</button>
+          <button class="opt" data-sch-action="down" aria-disabled="true" style="opacity:.45"><svg class="i"><use href="#i-down"/></svg>定时下架</button>
+        </div>
+        <div class="field-hint">草稿仅可定时上架；已上架仅可定时下架</div>
+      </div>
+      <div class="field">
+        <label>执行时间 <span class="req">*</span></label>
+        <input class="input num" type="datetime-local" value="2026-12-20T10:00">
+        <div class="field-hint"><span>需晚于当前时间 5 分钟以上（当前 2026-12-19 14:32）</span><span>北京时间</span></div>
+      </div>
+      <div class="quick">
+        <button data-time="2026-12-19T20:00">今天 20:00</button>
+        <button data-time="2026-12-20T10:00">明早 10:00</button>
+        <button data-time="2026-12-31T23:59">12-31 23:59</button>
+      </div>
+      <div class="notice">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>到点自动执行；校验失败时保留原状态，并在列表标记「定时失败」。每商品最多 1 条待执行任务，重复设置会覆盖旧值。</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="已设置：2026-12-20 10:00 自动上架">确定设置</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-confirm">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="confirmTitle">删除商品？</div>
+        <div class="dialog-sub" id="confirmSub">软删后不可在列表中直接恢复</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="danger-box">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div id="confirmBody">删除后商品从所有列表与小程序隐藏，SKU 编码仍被占用、不可复用。已上架商品需先下架才能删除。</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-danger" data-close data-toast="已删除（软删）：编码仍占用">确认删除</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- ---------- 小程序 ---------- -->
+<main id="stage-mini" class="stage mini-stage is-hidden">
+  <div class="mini-head">
+    <div>
+      <div class="stage-kicker">WeChat Mini Program · 375</div>
+      <h2 class="stage-title">微信小程序</h2>
+      <p class="stage-desc">分类 → 列表（名称搜索 + 综合/价格/销量排序）→ 详情 → 选规格；售罄与下架均给出可读原因。</p>
+    </div>
+    <div class="page-switch">
+      <button data-view="admin">PC 后台</button>
+      <button class="is-active">小程序</button>
+    </div>
+  </div>
+
+  <div class="phones">
+    <figure class="phone-wrap" id="m1" style="margin:0">
+      <figcaption class="phone-cap"><span><b>M1</b>分类页</span><span>一级导轨 · 二级宫格</span></figcaption>
+      <div class="phone">
+        <div class="statusbar">
+          <span class="num">9:41</span>
+          <span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span>
+        </div>
+        <div class="mnav">分类</div>
+        <div class="mbody">
+          <div class="mcat">
+            <div class="rail" id="catRail">
+              <div class="rail-item is-active" data-cat="0"><span class="rail-img">1:1</span><span>女装</span></div>
+              <div class="rail-item" data-cat="1"><span class="rail-img">1:1</span><span>男装</span></div>
+              <div class="rail-item" data-cat="2"><span class="rail-img">1:1</span><span>鞋包</span></div>
+              <div class="rail-item" data-cat="3"><span class="rail-img">1:1</span><span>家居</span></div>
+              <div class="rail-item" data-cat="4"><span class="rail-img">1:1</span><span>美妆</span></div>
+            </div>
+            <div class="mcat-panel">
+              <div class="mcat-head">
+                <span class="mcat-title" id="mcatTitle">女装</span>
+                <span class="mcat-count" id="mcatCount">6 个分类</span>
+              </div>
+              <div class="mcat-grid" id="mcatGrid"></div>
+              <div class="hint" style="margin-top:14px;line-height:1.6">仅展示启用分类；停用分类隐藏入口，其下已上架商品不受影响。</div>
+            </div>
+          </div>
+        </div>
+        <div class="mtab">
+          <div class="mtab-item"><svg class="i"><use href="#i-home"/></svg><span>首页</span></div>
+          <div class="mtab-item is-active"><svg class="i"><use href="#i-grid"/></svg><span>分类</span></div>
+          <div class="mtab-item"><svg class="i"><use href="#i-bag"/></svg><span>购物车</span></div>
+          <div class="mtab-item"><svg class="i"><use href="#i-user"/></svg><span>我的</span></div>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="phone-wrap" id="m2" style="margin:0">
+      <figcaption class="phone-cap"><span><b>M2</b>商品列表</span><span>搜索 · 排序 · 空态</span></figcaption>
+      <div class="phone">
+        <div class="statusbar">
+          <span class="num">9:41</span>
+          <span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span>
+        </div>
+        <div class="mnav"><button class="mback" aria-label="返回"><svg class="i"><use href="#i-back"/></svg></button>女装</div>
+        <div class="mbody">
+          <div class="msearch">
+            <svg class="i"><use href="#i-search"/></svg>
+            <input id="mSearch" type="search" placeholder="搜索商品名称" aria-label="搜索商品名称">
+            <button class="msearch-clear is-hidden" id="mSearchClear">清除</button>
+          </div>
+          <div class="msort" id="mSort">
+            <button class="is-active" data-sortby="default">综合</button>
+            <button data-sortby="price">价格<svg class="i" id="priceArrow"><use href="#i-up"/></svg></button>
+            <button data-sortby="sales">销量<span class="sort-tag">待接入</span></button>
+          </div>
+          <div class="msort-note is-hidden" id="sortNote">销量按近 30 天支付件数排序，本期数据待接入，暂按综合展示</div>
+          <div class="mchips" id="listChips">
+            <button class="mchip is-active" data-filter="all">全部</button>
+            <button class="mchip" data-filter="knit">针织衫</button>
+            <button class="mchip" data-filter="dress">连衣裙</button>
+            <button class="mchip" data-filter="coat">外套</button>
+            <button class="mchip" data-filter="acc">配饰</button>
+          </div>
+          <div class="mcount"><span id="listCount">共 5 件在售</span><span>仅展示已上架</span></div>
+          <div class="mlist" id="listItems">
+            <div class="mcard" data-price="89" data-cat="knit">
+              <div class="mcard-img">1:1</div>
+              <div class="mcard-body">
+                <div class="mcard-name">云感圆领针织衫 柔软羊毛混纺</div>
+                <div class="mcard-tags"><span class="mtag">2 个规格</span><span class="mtag">7 天无理由</span></div>
+                <div class="mcard-foot">
+                  <div class="mprice"><span class="rmb">¥</span>89.00<span class="from">起</span></div>
+                  <span class="mstock">可售 43 件</span>
+                </div>
+              </div>
+            </div>
+            <div class="mcard" data-price="169" data-cat="knit">
+              <div class="mcard-img">1:1</div>
+              <div class="mcard-body">
+                <div class="mcard-name">云朵针织开衫 慵懒落肩版型</div>
+                <div class="mcard-tags"><span class="mtag">2 个规格</span></div>
+                <div class="mcard-foot">
+                  <div class="mprice"><span class="rmb">¥</span>169.00</div>
+                  <span class="mstock">可售 18 件</span>
+                </div>
+              </div>
+            </div>
+            <div class="mcard" data-price="139" data-cat="knit">
+              <div class="mcard-img">1:1</div>
+              <div class="mcard-body">
+                <div class="mcard-name">慵懒风宽松毛衣 落肩显瘦</div>
+                <div class="mcard-tags"><span class="mtag">4 个规格</span><span class="mtag warn">部分售罄</span></div>
+                <div class="mcard-foot">
+                  <div class="mprice"><span class="rmb">¥</span>139.00<span class="from">起</span></div>
+                  <span class="mstock">可售 5 件</span>
+                </div>
+              </div>
+            </div>
+            <div class="mcard" data-price="259" data-cat="dress">
+              <div class="mcard-img">1:1</div>
+              <div class="mcard-body">
+                <div class="mcard-name">法式方领连衣裙 收腰长裙</div>
+                <div class="mcard-tags"><span class="mtag">3 个规格</span></div>
+                <div class="mcard-foot">
+                  <div class="mprice"><span class="rmb">¥</span>259.00</div>
+                  <span class="mstock">可售 24 件</span>
+                </div>
+              </div>
+            </div>
+            <div class="mcard" data-price="399" data-cat="coat">
+              <div class="mcard-img">1:1</div>
+              <div class="mcard-body">
+                <div class="mcard-name">轻盈羽绒短外套 90 白鸭绒</div>
+                <div class="mcard-tags"><span class="mtag">4 个规格</span><span class="mtag warn">全部售罄</span></div>
+                <div class="mcard-foot">
+                  <div class="mprice"><span class="rmb">¥</span>399.00</div>
+                  <span class="mstock">可售 0 件</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="mempty is-hidden" id="listEmpty">
+            <div class="mempty-ico"><svg class="i"><use href="#i-bag"/></svg></div>
+            <div class="mempty-t" id="emptyTitle">该分类暂无在售商品</div>
+            <div class="mempty-s" id="emptyDesc">商品下架或售罄后会从列表移除，看看其他分类吧。</div>
+            <button class="btn" id="emptyBtn">看看其他分类</button>
+          </div>
+          <div class="mmore" id="listMore">上拉加载更多 · 第 1 / 2 页</div>
+        </div>
+        <div class="mtab">
+          <div class="mtab-item"><svg class="i"><use href="#i-home"/></svg><span>首页</span></div>
+          <div class="mtab-item is-active"><svg class="i"><use href="#i-grid"/></svg><span>分类</span></div>
+          <div class="mtab-item"><svg class="i"><use href="#i-bag"/></svg><span>购物车</span></div>
+          <div class="mtab-item"><svg class="i"><use href="#i-user"/></svg><span>我的</span></div>
+        </div>
+      </div>
+    </figure>
+<!--PHONES2-->
+    <figure class="phone-wrap" id="m3" style="margin:0">
+      <figcaption class="phone-cap"><span><b>M3</b>商品详情</span><span>价格区间 · 进入选规格</span></figcaption>
+      <div class="phone">
+        <div class="statusbar">
+          <span class="num">9:41</span>
+          <span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span>
+        </div>
+        <div class="mbody">
+          <div class="mswiper">
+            <span>主图 375 × 375 · 1:1</span>
+            <div class="mdots"><i class="on"></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="mdetail-body">
+            <div class="mprice-lg">
+              <span class="cur">¥</span>89.00<span class="dash">–</span><span class="cur">¥</span>129.00
+              <span class="tag">多规格</span>
+            </div>
+            <h3 class="mname">云感圆领针织衫 柔软羊毛混纺 落肩显瘦</h3>
+            <div class="mmeta"><span>库存 43 件</span><span>女装 / 针织衫</span><span>48 小时内发货</span></div>
+            <button class="mrow" style="width:100%;text-align:left" id="openSheet">
+              <div>
+                <div class="mrow-label">已选</div>
+                <div class="mrow-value" id="mSelected">云白 / M · 库存 8 件</div>
+              </div>
+              <span class="mrow-value" style="font-weight:400;color:var(--text-3)">选规格<svg class="i"><use href="#i-chev"/></svg></span>
+            </button>
+            <div class="mdetail-title">商品详情</div>
+            <div class="md-img">详情图占位 · 750 × 1000 · OSS</div>
+            <div class="md-text">48% 羊毛混纺，云感柔软；圆领落肩版型，内搭外穿皆可。30℃ 以下手洗，平铺晾干，避免暴晒。</div>
+          </div>
+        </div>
+        <div class="mfloat-nav">
+          <button class="mfbtn" aria-label="返回"><svg class="i"><use href="#i-back"/></svg></button>
+          <button class="mfbtn" aria-label="分享"><svg class="i"><use href="#i-more"/></svg></button>
+        </div>
+        <div class="mbar">
+          <div class="mbar-icons">
+            <button class="mbar-ico"><svg class="i"><use href="#i-shop"/></svg><span>店铺</span></button>
+            <button class="mbar-ico"><svg class="i"><use href="#i-user"/></svg><span>客服</span></button>
+          </div>
+          <button class="btn btn-primary" id="openSheet2">选规格</button>
+        </div>
+        <div class="msheet-mask" id="maskM3"></div>
+        <div class="msheet" id="sheetM3">
+          <div class="msheet-head">
+            <div class="msheet-img">1:1</div>
+            <div>
+              <div class="msheet-price"><span class="cur">¥</span><span id="sheetPrice">89.00</span></div>
+              <div class="msheet-stock">库存 <b id="sheetStock">8</b> 件</div>
+            </div>
+            <button class="msheet-close" id="closeSheet" aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="msheet-body">
+            <div class="msheet-sel">已选 <b id="sheetSel">云白 / M</b></div>
+            <div class="mgroup">
+              <div class="mgroup-name">颜色 <span>2 个</span></div>
+              <div class="mvals" id="colorVals">
+                <button class="mval is-active" data-color="云白">云白</button>
+                <button class="mval" data-color="曜石黑">曜石黑</button>
+              </div>
+            </div>
+            <div class="mgroup">
+              <div class="mgroup-name">尺码 <span>3 个</span></div>
+              <div class="mvals" id="sizeVals">
+                <button class="mval" data-size="S">S</button>
+                <button class="mval is-active" data-size="M">M</button>
+                <button class="mval" data-size="L">L</button>
+              </div>
+            </div>
+            <div class="msheet-alert is-hidden" id="sheetAlert">
+              <svg class="i"><use href="#i-alert"/></svg>
+              <div>该规格组合已售罄，请选择其他规格。</div>
+            </div>
+          </div>
+          <div class="msheet-foot">
+            <button class="btn btn-primary" id="sheetConfirm">确定</button>
+          </div>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="phone-wrap" id="m4" style="margin:0">
+      <figcaption class="phone-cap"><span><b>M4</b>选规格 · 售罄态</span><span>规格值标售罄 · 确认禁用</span></figcaption>
+      <div class="phone">
+        <div class="statusbar">
+          <span class="num">9:41</span>
+          <span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span>
+        </div>
+        <div class="mbody">
+          <div class="mswiper" style="height:300px">
+            <span>主图 375 × 375 · 1:1</span>
+            <div class="mdots"><i class="on"></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="mdetail-body">
+            <div class="mprice-lg"><span class="cur">¥</span>89.00<span class="dash">–</span><span class="cur">¥</span>129.00</div>
+            <h3 class="mname">云感圆领针织衫 柔软羊毛混纺 落肩显瘦</h3>
+            <div class="mrow">
+              <div>
+                <div class="mrow-label">已选</div>
+                <div class="mrow-value">曜石黑 / L<svg class="i"><use href="#i-alert"/></svg>售罄</div>
+              </div>
+              <span class="mrow-value" style="font-weight:400;color:var(--text-3)">选规格<svg class="i"><use href="#i-chev"/></svg></span>
+            </div>
+          </div>
+        </div>
+        <div class="mfloat-nav">
+          <button class="mfbtn" aria-label="返回"><svg class="i"><use href="#i-back"/></svg></button>
+          <button class="mfbtn" aria-label="分享"><svg class="i"><use href="#i-more"/></svg></button>
+        </div>
+        <div class="mbar">
+          <div class="mbar-icons">
+            <button class="mbar-ico"><svg class="i"><use href="#i-shop"/></svg><span>店铺</span></button>
+            <button class="mbar-ico"><svg class="i"><use href="#i-user"/></svg><span>客服</span></button>
+          </div>
+          <button class="btn btn-primary soldout">选规格</button>
+        </div>
+        <div class="msheet-mask is-open"></div>
+        <div class="msheet is-open">
+          <div class="msheet-head">
+            <div class="msheet-img">1:1</div>
+            <div>
+              <div class="msheet-price"><span class="cur">¥</span>129.00</div>
+              <div class="msheet-stock">库存 <b>0</b> 件</div>
+            </div>
+            <button class="msheet-close" aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+          </div>
+          <div class="msheet-body">
+            <div class="msheet-sel">已选 <b>曜石黑 / L</b></div>
+            <div class="mgroup">
+              <div class="mgroup-name">颜色 <span>2 个</span></div>
+              <div class="mvals">
+                <button class="mval">云白</button>
+                <button class="mval is-active">曜石黑</button>
+              </div>
+            </div>
+            <div class="mgroup">
+              <div class="mgroup-name">尺码 <span>3 个</span></div>
+              <div class="mvals">
+                <button class="mval">S</button>
+                <button class="mval">M</button>
+                <button class="mval is-active is-sold">L<span class="sold">售罄</span></button>
+              </div>
+            </div>
+            <div class="msheet-alert">
+              <svg class="i"><use href="#i-alert"/></svg>
+              <div>该规格组合已售罄，请选择其他规格；库存与可售状态以 SKU 为准。</div>
+            </div>
+          </div>
+          <div class="msheet-foot">
+            <button class="btn btn-primary" disabled>该规格已售罄</button>
+          </div>
+        </div>
+      </div>
+    </figure>
+
+  </div>
+<!--MINIFOOT-->
+  <div class="mini-foot">
+    <div class="mini-head" style="margin-bottom:0">
+      <div>
+        <div class="stage-kicker">States</div>
+        <h3 class="stage-title" style="font-size:20px">异常与边界态</h3>
+      </div>
+      <span class="hint">均为设计稿说明，不含业务逻辑</span>
+    </div>
+    <div class="state-wall" id="stateWall">
+      <div class="state-card">
+        <div class="state-kicker">LOADING</div>
+        <div class="state-title">首屏骨架</div>
+        <div class="state-desc">列表 3 行灰块占位，高度与真实卡片一致，加载完成不跳动。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">EMPTY</div>
+        <div class="state-title">分类无在售商品</div>
+        <div class="state-desc">分类为空或搜索无结果时给出对应文案与清除入口，不显示「加载更多」。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">ERROR</div>
+        <div class="state-title">请求失败</div>
+        <div class="state-desc">保留已加载内容，底部显示「加载失败，点击重试」，不整页白屏。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">INVALID</div>
+        <div class="state-title">商品已下架</div>
+        <div class="state-desc">详情返回失效提示与「返回分类」，分享链接打开同样生效。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">403 FORBIDDEN</div>
+        <div class="state-title">无权限操作</div>
+        <div class="state-desc">缺少 product:write 时后端返回 403，页面保留只读内容并提示申请权限。</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><b>可交互：</b>M1 点击左侧一级分类切换</span>
+      <span>M2 搜索名称、切换综合 / 价格 / 销量排序</span>
+      <span>M3 点「选规格」打开弹层，已售罄规格值不可选</span>
+      <span>M4 为库存售罄后的确认禁用态</span>
+    </div>
+  </div>
+</main>
+
+<script>
+(function(){
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+
+  var toastEl = $('#toast');
+  var toastTimer = null;
+  function toast(msg){
+    if(!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function(){ toastEl.classList.remove('is-show'); }, 2400);
+  }
+
+  /* 端切换 */
+  var stageAdmin = $('#stage-admin');
+  var stageMini = $('#stage-mini');
+  $$('[data-view]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var v = btn.getAttribute('data-view');
+      $$('[data-view]').forEach(function(b){ b.classList.toggle('is-active', b === btn); });
+      document.body.classList.remove('solo');
+      document.body.classList.remove('states-only');
+      $$('.phone-wrap').forEach(function(f){ f.classList.remove('solo-on'); });
+      stageAdmin.classList.toggle('is-hidden', v !== 'admin');
+      stageMini.classList.toggle('is-hidden', v !== 'mini');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+
+  /* 后台页面切换 */
+  var pageNames = { cat: '分类管理', list: '商品列表', edit: '商品编辑' };
+  var adminTabs = $$('#adminTabs button');
+  var crumb = $('#crumbNow');
+  function setPage(name){
+    $$('.page').forEach(function(p){ p.classList.toggle('is-active', p.getAttribute('data-page') === name); });
+    adminTabs.forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === name); });
+    if(crumb) crumb.textContent = pageNames[name] || '商品列表';
+    $$('.nav-item[data-goto]').forEach(function(n){ n.classList.toggle('is-active', n.getAttribute('data-goto') === name); });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  adminTabs.forEach(function(b){ b.addEventListener('click', function(){ setPage(b.getAttribute('data-page')); }); });
+  $$('[data-goto]').forEach(function(b){
+    b.addEventListener('click', function(e){ e.preventDefault(); setPage(b.getAttribute('data-goto')); });
+  });
+
+  /* 弹层 */
+  function openModal(id, trigger){
+    var m = document.getElementById(id);
+    if(!m) return;
+    if(id === 'modal-cat' && trigger){
+      var mode = trigger.getAttribute('data-cat-mode');
+      var title = $('#catDialogTitle');
+      var sub = $('#catDialogSub');
+      var nameInput = $('#catName');
+      var sortInput = $('#catSort');
+      var parentSel = $('#catParent');
+      if(mode === 'create'){
+        title.textContent = '新建一级分类';
+        sub.textContent = '上级：无 · 同级名称不可重复';
+        nameInput.value = '';
+        nameInput.placeholder = '如：童装';
+        sortInput.value = '100';
+        parentSel.selectedIndex = 0;
+      } else if(mode === 'sub'){
+        var rowSub = trigger.closest('tr');
+        var pName = '女装';
+        if(rowSub && rowSub.classList.contains('cat-lv2')){
+          var prev = rowSub.previousElementSibling;
+          while(prev && !prev.classList.contains('cat-lv1')) prev = prev.previousElementSibling;
+          if(prev) pName = $('.cat-name-line', prev).firstChild.textContent.trim();
+        } else if(rowSub) {
+          pName = $('.cat-name-line', rowSub).firstChild.textContent.trim();
+        }
+        title.textContent = '新建二级分类';
+        sub.textContent = '上级：' + pName + ' · 二级分类将出现在小程序分类页';
+        nameInput.value = '';
+        nameInput.placeholder = '如：配饰';
+        sortInput.value = '60';
+        parentSel.selectedIndex = Math.max(0, ['女装','男装','鞋包','家居'].indexOf(pName) + 1);
+      } else {
+        var row = trigger.closest('tr');
+        title.textContent = '编辑分类';
+        nameInput.placeholder = '';
+        if(row){
+          var nameEl = $('.cat-name-line', row);
+          var sortEl = $('.sort-input', row);
+          nameInput.value = nameEl ? nameEl.firstChild.textContent.trim() : '连衣裙';
+          sortInput.value = sortEl ? sortEl.value : '10';
+          if(row.classList.contains('cat-lv1')){
+            title.textContent = '编辑一级分类';
+            sub.textContent = '一级分类 · 未删除 · 分类图用于小程序导轨小图';
+            parentSel.selectedIndex = 0;
+          } else {
+            var pv = row.previousElementSibling;
+            while(pv && !pv.classList.contains('cat-lv1')) pv = pv.previousElementSibling;
+            var pnm = pv ? $('.cat-name-line', pv).firstChild.textContent.trim() : '女装';
+            sub.textContent = pnm + ' / ' + nameInput.value + ' · 二级分类 · 分类图用于宫格方图';
+            parentSel.selectedIndex = Math.max(0, ['女装','男装','鞋包','家居'].indexOf(pnm) + 1);
+          }
+        }
+      }
+    }
+    if(id === 'modal-confirm' && trigger){
+      var cat = trigger.getAttribute('data-confirm-cat');
+      var prod = trigger.getAttribute('data-confirm-product');
+      if(cat){
+        $('#confirmTitle').textContent = '删除分类「' + cat + '」？';
+        $('#confirmSub').textContent = '该分类下暂无商品，删除后不可在小程序展示';
+        $('#confirmBody').textContent = '删除为软删：分类将从所有选择器与小程序分类树消失，名称保留用于历史数据追溯。一级分类需先删除全部二级才能删除。';
+      } else if(prod){
+        $('#confirmTitle').textContent = '删除商品「' + prod + '」？';
+        $('#confirmSub').textContent = '当前为已下架状态，可执行软删';
+        $('#confirmBody').textContent = '删除后商品从后台列表与小程序隐藏，SKU 编码继续占用、不可复用；已上架商品需先下架才能删除。';
+      }
+    }
+    m.classList.add('is-open');
+  }
+  function closeModal(m){ if(m) m.classList.remove('is-open'); }
+  $$('[data-modal]').forEach(function(b){
+    b.addEventListener('click', function(){ openModal(b.getAttribute('data-modal'), b); });
+  });
+  $$('[data-close]').forEach(function(b){
+    b.addEventListener('click', function(){ closeModal(b.closest('.modal')); });
+  });
+  $$('.modal').forEach(function(m){
+    m.addEventListener('click', function(e){ if(e.target === m) closeModal(m); });
+  });
+
+  /* 轻提示 / 占用拦截 */
+  document.addEventListener('click', function(e){
+    var blocked = e.target.closest('[data-blocked]');
+    if(blocked){ toast(blocked.getAttribute('data-blocked')); return; }
+    var t = e.target.closest('[data-toast]');
+    if(t){ toast(t.getAttribute('data-toast')); }
+  });
+
+  /* 开关 */
+  document.addEventListener('click', function(e){
+    var sw = e.target.closest('.switch');
+    if(sw){ sw.classList.toggle('is-on'); }
+  });
+
+  /* 分类排序：一级整组移动，二级同级移动 */
+  function catGroupRows(tr){
+    var rows = $$('#catRows tr');
+    var parent = tr.getAttribute('data-parent');
+    var arr = [];
+    if(tr.classList.contains('cat-lv1')){
+      arr.push(tr);
+      var n = tr.nextElementSibling;
+      while(n && n.classList.contains('cat-lv2') && n.getAttribute('data-parent') === parent){
+        arr.push(n); n = n.nextElementSibling;
+      }
+      return arr;
+    }
+    var i = rows.indexOf(tr);
+    while(i > 0 && rows[i-1].classList.contains('cat-lv2') && rows[i-1].getAttribute('data-parent') === parent){ i--; }
+    while(i < rows.length && rows[i].classList.contains('cat-lv2') && rows[i].getAttribute('data-parent') === parent){
+      arr.push(rows[i]); i++;
+    }
+    return arr;
+  }
+  function moveCatRow(tr, dir){
+    var tbody = tr.parentNode;
+    var rows = $$('#catRows tr');
+    var group = catGroupRows(tr);
+    var target = null;
+    if(tr.classList.contains('cat-lv1')){
+      var lv1 = rows.filter(function(r){ return r.classList.contains('cat-lv1'); });
+      var idx = lv1.indexOf(tr);
+      target = lv1[idx + (dir === 'up' ? -1 : 1)];
+      if(!target) return false;
+      target = dir === 'up' ? target : catGroupRows(target).slice(-1)[0].nextSibling;
+    } else {
+      var idx2 = group.indexOf(tr);
+      target = group[idx2 + (dir === 'up' ? -1 : 1)];
+      if(!target) return false;
+      if(dir === 'down') target = target.nextSibling;
+    }
+    var frag = document.createDocumentFragment();
+    group.forEach(function(r){ frag.appendChild(r); });
+    tbody.insertBefore(frag, target);
+    return true;
+  }
+  $$('.sort-btn').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var row = btn.closest('tr');
+      if(moveCatRow(row, btn.getAttribute('data-sort'))){
+        renumberSort();
+        toast('排序已调整，保存后小程序 60 秒内生效');
+      }
+    });
+  });
+  function renumberSort(){
+    var c1 = 0;
+    var c2 = {};
+    $$('#catRows tr').forEach(function(tr){
+      var input = $('.sort-input', tr);
+      if(!input) return;
+      if(tr.classList.contains('cat-lv1')){
+        c1 += 10;
+        input.value = c1;
+      } else {
+        var p = tr.getAttribute('data-parent');
+        c2[p] = (c2[p] || 0) + 10;
+        input.value = c2[p];
+      }
+    });
+  }
+
+  /* SPU 编码生成 */
+  var genSpu = $('#genSpu');
+  if(genSpu){
+    genSpu.addEventListener('click', function(){
+      var d = new Date();
+      var ymd = '' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0');
+      var input = $('#spuInput');
+      var prefix = 'SPU-' + ymd + '-';
+      var n = 1;
+      var m = input.value.match(new RegExp('^' + prefix + '(\\d{3})$'));
+      if(m) n = parseInt(m[1], 10) + 1;
+      input.value = prefix + String(n).padStart(3, '0');
+      toast('已生成 SPU 编码：' + input.value);
+    });
+  }
+  var spuInput = $('#spuInput');
+  var spuHint = $('#spuHint');
+  if(spuInput && spuHint){
+    spuInput.addEventListener('blur', function(){
+      var v = spuInput.value.trim();
+      var dup = /^SPU-20261219-00[2-6]$/.test(v);
+      spuInput.classList.toggle('is-error', dup);
+      spuHint.textContent = dup ? 'SPU 编码已被占用（含已删除商品），请更换或点「生成」' : '必填 · 全局唯一 · 上架后只读 · 软删后仍占用；可手填或生成';
+      spuHint.style.color = dup ? 'var(--red)' : '';
+    });
+  }
+
+  /* 定时弹层 */
+  $$('[data-sch-action]').forEach(function(b){
+    b.addEventListener('click', function(){
+      if(b.getAttribute('aria-disabled') === 'true') return;
+      $$('[data-sch-action]').forEach(function(x){ x.classList.toggle('is-active', x === b); });
+    });
+  });
+  $$('.quick button').forEach(function(b){
+    b.addEventListener('click', function(){
+      var input = $('#modal-schedule input[type="datetime-local"]');
+      if(input) input.value = b.getAttribute('data-time');
+    });
+  });
+
+  /* 后台规格与 SKU */
+  var specState = { color: ['云白', '曜石黑'], size: ['S', 'M', 'L'] };
+  var allColors = ['云白', '曜石黑', '松针绿'];
+  var allSizes = ['S', 'M', 'L'];
+  var priceMap = {
+    '云白/S': 89, '云白/M': 89, '云白/L': 99,
+    '曜石黑/S': 99, '曜石黑/M': 129, '曜石黑/L': 129,
+    '松针绿/S': 129, '松针绿/M': 129, '松针绿/L': 129
+  };
+  var stockMap = {
+    '云白/S': 12, '云白/M': 8, '云白/L': 0,
+    '曜石黑/S': 21, '曜石黑/M': 2, '曜石黑/L': 0,
+    '松针绿/S': 4, '松针绿/M': 0, '松针绿/L': 0
+  };
+
+  function renderSku(){
+    var rows = [];
+    specState.color.forEach(function(c){
+      specState.size.forEach(function(s){
+        var key = c + '/' + s;
+        var stock = stockMap[key] === undefined ? 0 : stockMap[key];
+        rows.push({ c: c, s: s, price: priceMap[key] || 0, stock: stock });
+      });
+    });
+    var tbody = $('#skuRows');
+    if(!tbody) return;
+    if(rows.length > 200){
+      alert('当前组合 ' + rows.length + ' 个，超过上限 200，请减少规格值');
+      return;
+    }
+    tbody.innerHTML = rows.map(function(r, i){
+      var dup = i === rows.length - 1 && rows.length > 1 && i > 0;
+      var code = 'P1001-' + String(i + 1).padStart(2, '0');
+      if(dup) code = 'P1001-02';
+      var sold = r.stock === 0;
+      return '<tr>' +
+        '<td><div class="sku-combo"><span>' + r.c + '</span><span class="sep">/</span><span>' + r.s + '</span></div></td>' +
+        '<td><input class="input' + (dup ? ' is-error' : '') + '" value="' + code + '" aria-label="SKU 编码">' +
+          (dup ? '<div class="cell-error">编码已被占用（含已删除 SKU）</div>' : '') + '</td>' +
+        '<td><div class="price-input"><span class="cur">¥</span><input class="input num" value="' + r.price.toFixed(2) + '" aria-label="价格"></div></td>' +
+        '<td><div class="stock-input"><input class="input num" value="' + r.stock + '" aria-label="初始库存"><span class="unit">件</span></div></td>' +
+        '<td>' + (sold ? '<span class="chip chip-gray"><span class="dot"></span>售罄</span>' : '<span class="chip chip-green"><span class="dot"></span>可售</span>') + '</td>' +
+        '<td class="td-right"><button class="btn-link danger" data-toast="' + (sold ? '已移除该 SKU（软删），编码仍占用' : '库存 ' + r.stock + ' 件，需先在库存模块处理（08）') + '">删除</button></td>' +
+      '</tr>';
+    }).join('');
+
+    var prices = rows.map(function(r){ return r.price; }).filter(function(p){ return p > 0; });
+    var min = prices.length ? Math.min.apply(null, prices) : 0;
+    var max = prices.length ? Math.max.apply(null, prices) : 0;
+    var total = rows.reduce(function(sum, r){ return sum + r.stock; }, 0);
+    var soldCount = rows.filter(function(r){ return r.stock === 0; }).length;
+    var summary = $('.sku-summary-left');
+    if(summary){
+      summary.innerHTML = '<span>SKU <b>' + rows.length + '</b> / 200</span>' +
+        '<span>价格区间 <b>¥' + min.toFixed(2) + '–¥' + max.toFixed(2) + '</b></span>' +
+        '<span>总库存 <b>' + total + '</b> 件</span>' +
+        '<span class="chip chip-gray">' + soldCount + ' 个售罄</span>';
+    }
+    var alertBox = $('#skuAlert');
+    if(alertBox) alertBox.style.display = rows.length > 1 ? 'flex' : 'none';
+    $$('.spec-box').forEach(function(box, gi){
+      var h = $('.hint', box);
+      if(h) h.textContent = (gi === 0 ? specState.color.length : specState.size.length) + ' 个值';
+    });
+  }
+
+  $$('.value-chip').forEach(function(chip){
+    chip.addEventListener('click', function(){
+      var group = chip.getAttribute('data-spec');
+      var val = chip.getAttribute('data-val');
+      var arr = specState[group];
+      var idx = arr.indexOf(val);
+      if(idx >= 0){
+        if(arr.length <= 1){ toast('每组规格至少保留 1 个值'); return; }
+        arr.splice(idx, 1);
+        chip.classList.add('is-off');
+      } else {
+        arr.push(val);
+        chip.classList.remove('is-off');
+      }
+      renderSku();
+    });
+  });
+
+  /* 小程序分类 */
+  var catData = [
+    { name: '女装', subs: [['连衣裙', 18], ['针织衫', 9], ['外套', 6], ['半身裙', 5], ['衬衫', 0], ['配饰', 0]] },
+    { name: '男装', subs: [['T 恤', 12], ['裤装', 9]] },
+    { name: '鞋包', subs: [['运动鞋', 17]] },
+    { name: '家居', subs: [['床品', 0]] },
+    { name: '美妆', subs: [['护肤', 9]] }
+  ];
+  var railItems = $$('#catRail .rail-item');
+  var gridEl = $('#mcatGrid');
+  function renderCat(i){
+    var data = catData[i];
+    if(!data || !gridEl) return;
+    $('#mcatTitle').textContent = data.name;
+    $('#mcatCount').textContent = data.subs.length + ' 个分类';
+    gridEl.innerHTML = data.subs.map(function(s){
+      return '<div class="mcat-tile"><div class="mcat-img">分类图 1:1</div>' +
+        '<div class="mcat-name">' + s[0] + '<div class="mcat-n">' + s[1] + ' 件在售</div></div></div>';
+    }).join('');
+  }
+  railItems.forEach(function(item, i){
+    item.addEventListener('click', function(){
+      railItems.forEach(function(x){ x.classList.toggle('is-active', x === item); });
+      renderCat(i);
+    });
+  });
+  renderCat(0);
+
+  /* 小程序列表：搜索 + 分类筛选 + 排序 */
+  var chips = $$('#listChips .mchip');
+  var cards = $$('#listItems .mcard');
+  var listWrap = $('#listItems');
+  var emptyEl = $('#listEmpty');
+  var moreEl = $('#listMore');
+  var countEl = $('#listCount');
+  var searchEl = $('#mSearch');
+  var clearEl = $('#mSearchClear');
+  var sortNote = $('#sortNote');
+  var emptyTitle = $('#emptyTitle');
+  var emptyDesc = $('#emptyDesc');
+  var emptyBtn = $('#emptyBtn');
+  var listState = { cat: 'all', q: '', sort: 'default', dir: 'asc' };
+  cards.forEach(function(c, i){ c.setAttribute('data-idx', i); });
+
+  function renderList(){
+    var q = listState.q.trim().toLowerCase();
+    var matched = cards.filter(function(card){
+      var byCat = listState.cat === 'all' || card.getAttribute('data-cat') === listState.cat;
+      var name = $('.mcard-name', card).textContent.toLowerCase();
+      var byQ = !q || name.indexOf(q) >= 0;
+      return byCat && byQ;
+    });
+    cards.forEach(function(c){ c.classList.toggle('is-hidden', matched.indexOf(c) < 0); });
+    if(listState.sort === 'price'){
+      matched.sort(function(a, b){
+        var d = (+a.getAttribute('data-price')) - (+b.getAttribute('data-price'));
+        return listState.dir === 'asc' ? d : -d;
+      });
+    } else {
+      matched.sort(function(a, b){ return (+a.getAttribute('data-idx')) - (+b.getAttribute('data-idx')); });
+    }
+    matched.forEach(function(c){ listWrap.appendChild(c); });
+
+    countEl.textContent = '共 ' + matched.length + ' 件在售';
+    clearEl.classList.toggle('is-hidden', !listState.q);
+    var isEmpty = matched.length === 0;
+    emptyEl.classList.toggle('is-hidden', !isEmpty);
+    moreEl.classList.toggle('is-hidden', isEmpty);
+    if(isEmpty){
+      if(q){
+        emptyTitle.textContent = '未找到相关商品';
+        emptyDesc.textContent = '没有名称包含「' + listState.q.trim() + '」的在售商品，试试其他关键词。';
+        emptyBtn.textContent = '清除搜索';
+      } else {
+        emptyTitle.textContent = '该分类暂无在售商品';
+        emptyDesc.textContent = '商品下架或售罄后会从列表移除，看看其他分类吧。';
+        emptyBtn.textContent = '看看其他分类';
+      }
+    }
+  }
+  chips.forEach(function(chip){
+    chip.addEventListener('click', function(){
+      chips.forEach(function(c){ c.classList.toggle('is-active', c === chip); });
+      listState.cat = chip.getAttribute('data-filter');
+      renderList();
+    });
+  });
+  if(searchEl){
+    searchEl.addEventListener('input', function(){ listState.q = searchEl.value; renderList(); });
+  }
+  if(clearEl){
+    clearEl.addEventListener('click', function(){ searchEl.value = ''; listState.q = ''; searchEl.focus(); renderList(); });
+  }
+  $$('#mSort button').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var v = btn.getAttribute('data-sortby');
+      $$('#mSort button').forEach(function(b){ b.classList.toggle('is-active', b === btn); });
+      var arrow = $('#priceArrow');
+      if(v === 'price'){
+        listState.dir = listState.sort === 'price' && listState.dir === 'asc' ? 'desc' : 'asc';
+        arrow.innerHTML = '<use href="#i-' + (listState.dir === 'asc' ? 'up' : 'down') + '"/>';
+        listState.sort = 'price';
+        sortNote.classList.add('is-hidden');
+      } else if(v === 'sales'){
+        listState.sort = 'sales';
+        sortNote.classList.remove('is-hidden');
+      } else {
+        listState.sort = 'default';
+        sortNote.classList.add('is-hidden');
+      }
+      renderList();
+    });
+  });
+  if(emptyBtn){
+    emptyBtn.addEventListener('click', function(){
+      if(listState.q){ listState.q = ''; searchEl.value = ''; }
+      listState.cat = 'all';
+      chips.forEach(function(c){ c.classList.toggle('is-active', c.getAttribute('data-filter') === 'all'); });
+      renderList();
+    });
+  }
+  renderList();
+
+  /* 小程序选规格 */
+  var sel = { color: '云白', size: 'M' };
+  var sheet = $('#sheetM3');
+  var mask = $('#maskM3');
+  function openSheet(){
+    if(!sheet) return;
+    sheet.classList.add('is-open');
+    mask.classList.add('is-open');
+  }
+  function closeSheet(){
+    if(!sheet) return;
+    sheet.classList.remove('is-open');
+    mask.classList.remove('is-open');
+  }
+  ['#openSheet', '#openSheet2'].forEach(function(s){
+    var el = $(s);
+    if(el) el.addEventListener('click', openSheet);
+  });
+  if($('#closeSheet')) $('#closeSheet').addEventListener('click', closeSheet);
+  if(mask) mask.addEventListener('click', closeSheet);
+
+  function paintSheet(){
+    if(!sheet) return;
+    var key = sel.color + '/' + sel.size;
+    var stock = stockMap[key] || 0;
+    var price = priceMap[key] || 0;
+    $('#sheetPrice').textContent = price.toFixed(2);
+    $('#sheetStock').textContent = stock;
+    $('#sheetSel').textContent = sel.color + ' / ' + sel.size;
+    var alertBox = $('#sheetAlert');
+    var confirmBtn = $('#sheetConfirm');
+    alertBox.classList.toggle('is-hidden', stock !== 0);
+    confirmBtn.disabled = stock === 0;
+    confirmBtn.textContent = stock === 0 ? '该规格已售罄' : '确定';
+    $$('#colorVals .mval').forEach(function(b){
+      b.classList.toggle('is-active', b.getAttribute('data-color') === sel.color);
+    });
+    $$('#sizeVals .mval').forEach(function(b){
+      var s = b.getAttribute('data-size');
+      var st = stockMap[sel.color + '/' + s] || 0;
+      b.classList.toggle('is-active', s === sel.size);
+      b.classList.toggle('is-sold', st === 0);
+      b.innerHTML = st === 0 ? s + '<span class="sold">售罄</span>' : s;
+    });
+  }
+  $$('#colorVals .mval').forEach(function(b){
+    b.addEventListener('click', function(){
+      sel.color = b.getAttribute('data-color');
+      var sizes = $$('#sizeVals .mval');
+      if((stockMap[sel.color + '/' + sel.size] || 0) === 0){
+        for(var i = 0; i < sizes.length; i++){
+          var s = sizes[i].getAttribute('data-size');
+          if((stockMap[sel.color + '/' + s] || 0) > 0){ sel.size = s; break; }
+        }
+      }
+      paintSheet();
+    });
+  });
+  $$('#sizeVals .mval').forEach(function(b){
+    b.addEventListener('click', function(){
+      if(b.classList.contains('is-sold')) return;
+      sel.size = b.getAttribute('data-size');
+      paintSheet();
+    });
+  });
+  paintSheet();
+
+  /* 深链：后台页面 / 单帧小程序预览 */
+  function applyHash(){
+    var h = (location.hash || '').replace('#', '');
+    document.body.classList.remove('solo');
+    document.body.classList.remove('states-only');
+    $$('.phone-wrap').forEach(function(f){ f.classList.remove('solo-on'); });
+    if(/^m[1-4]$/i.test(h)){
+      document.body.classList.add('solo');
+      document.body.classList.remove('states-only');
+      stageAdmin.classList.add('is-hidden');
+      stageMini.classList.remove('is-hidden');
+      $$('.phone-wrap').forEach(function(f){ f.classList.toggle('solo-on', f.id === h.toLowerCase()); });
+    } else if(h === 'mini'){
+      document.body.classList.remove('solo');
+      document.body.classList.remove('states-only');
+      $$('.phone-wrap').forEach(function(f){ f.classList.remove('solo-on'); });
+      stageAdmin.classList.add('is-hidden');
+      stageMini.classList.remove('is-hidden');
+    } else if(h === 'states'){
+      document.body.classList.remove('solo');
+      document.body.classList.add('states-only');
+      $$('.phone-wrap').forEach(function(f){ f.classList.remove('solo-on'); });
+      stageAdmin.classList.add('is-hidden');
+      stageMini.classList.remove('is-hidden');
+      window.scrollTo(0, 0);
+    } else if(h === 'schedule'){
+      setPage('list');
+      openModal('modal-schedule');
+    } else if(h === 'catmodal'){
+      setPage('cat');
+      openModal('modal-cat');
+    } else if(pageNames[h]){
+      setPage(h);
+    }
+  }
+  applyHash();
+
+  /* 切换后重绘一次，保证 SKU 表格与汇总一致 */
+  renderSku();
+})();
+</script>
+</body>
+</html>

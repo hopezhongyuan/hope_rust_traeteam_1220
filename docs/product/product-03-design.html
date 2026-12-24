@@ -1,0 +1,1484 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>03 订单模块 · 设计稿（微信小程序 375 / PC 后台 1440）</title>
+<style>
+:root{
+  --bg:#f5f5f7;
+  --surface:#ffffff;
+  --surface-2:#fbfbfd;
+  --text:#1d1d1f;
+  --text-2:#6e6e73;
+  --text-3:#8e8e93;
+  --line:#ebebf0;
+  --line-2:#d6d6dc;
+  --blue:#0071e3;
+  --blue-deep:#0062c4;
+  --blue-soft:#eaf1fd;
+  --green:#1a7f45;
+  --green-soft:#e8f7ee;
+  --wechat:#07c160;
+  --amber:#a05a00;
+  --amber-soft:#fff5e6;
+  --red:#c8102e;
+  --red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;
+  --r-ctrl:10px;
+  --r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#e9e9ec;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.hint{font-size:12px;color:var(--text-3);line-height:1.5}
+.is-hidden{display:none !important}
+
+/* review bar */
+.reviewbar{position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 24px;background:rgba(250,250,252,.86);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.07)}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+.seg{display:flex;padding:3px;gap:2px;background:#e8e8ed;border-radius:var(--r-pill)}
+.seg-btn{height:30px;padding:0 14px;border-radius:var(--r-pill);font-size:12.5px;color:#4a4a4f;white-space:nowrap;transition:.16s}
+.seg-btn.is-active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.04)}
+
+/* stages */
+.stage{padding:26px 32px 64px}
+#stage-admin{padding-left:0;padding-right:0}
+.stage-head{width:1440px;max-width:100%;margin:0 auto 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 6px}
+.stage-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:6px}
+.stage-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.stage-desc{font-size:12.5px;color:var(--text-2);margin:6px 0 0;max-width:760px}
+.page-switch{display:flex;gap:4px;padding:3px;background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);border-radius:var(--r-pill);backdrop-filter:blur(12px)}
+.page-switch button{height:30px;padding:0 13px;border-radius:var(--r-pill);font-size:12.5px;color:var(--text-2);white-space:nowrap;transition:.16s}
+.page-switch button.is-active{background:var(--text);color:#fff;font-weight:500}
+.stage-note{width:1440px;max-width:100%;margin:14px auto 0;padding:0 6px;font-size:11.5px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+
+/* admin shell */
+.admin-shell{width:1440px;max-width:100%;margin:0 auto;background:var(--surface);border-radius:24px;overflow:hidden;position:relative;border:1px solid rgba(0,0,0,.06);box-shadow:0 2px 6px rgba(0,0,0,.04),0 40px 90px -50px rgba(0,0,0,.35)}
+.admin-body{display:flex;min-height:840px;background:var(--bg);position:relative}
+.sidebar{width:232px;flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:16px 14px 18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13.5px;font-weight:600;line-height:1.2}
+.brand-sub{font-size:10.5px;color:var(--text-3);margin-top:1px}
+.nav-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);padding:14px 12px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;cursor:pointer;transition:.14s;white-space:nowrap}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:.9}
+.nav-item.is-sub{height:32px;padding-left:36px;font-size:12.5px}
+.nav-item.is-sub.is-active{background:#f2f7ff;font-weight:600}
+.nav-pending{opacity:.42}
+.nav-pending:hover{background:transparent}
+.nav-tail{font-size:10px;color:var(--text-3);margin-left:auto}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.side-name{font-size:12px;font-weight:500}
+.side-role{font-size:10.5px;color:var(--text-3)}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.admin-top{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2)}
+.crumb b{font-weight:500;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--text-2)}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11.5px}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto}
+.avatar.lg{width:56px;height:56px;font-size:17px;background:linear-gradient(145deg,#b9d4f8,#7fb0ec)}
+.avatar.sm{width:32px;height:32px;font-size:11px}
+.page{display:none;padding:24px 32px 36px}
+.page.is-active{display:block}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:18px}
+.page-title{font-size:26px;font-weight:600;letter-spacing:-.022em;line-height:1.2;margin:0}
+.page-sub{font-size:12.5px;color:var(--text-2);margin:5px 0 0;max-width:780px}
+.page-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+
+/* controls */
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn .i{width:14px;height:14px}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-ghost{background:transparent;color:var(--blue);padding:0 8px}
+.btn-danger{background:#fff;border-color:#f0c9cf;color:var(--red)}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn-sm .i{width:13px;height:13px}
+.btn-link{font-size:12.5px;color:var(--blue);padding:0 2px;white-space:nowrap}
+.btn-link:hover{text-decoration:underline}
+.btn-link.danger{color:var(--red)}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed;pointer-events:none}
+
+.input,.select{height:36px;width:100%;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-ctrl);background:#fff;padding:0 11px;font-size:13px;color:var(--text);outline:none;transition:.16s}
+.input::placeholder{color:#b0b0b8}
+.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 3.5px rgba(0,113,227,.13)}
+.select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%238e8e93' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px;cursor:pointer}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.field-hint{font-size:11.5px;color:var(--text-3);line-height:1.5}
+.req{color:var(--red);font-size:11px}
+.input-affix{position:relative;display:flex;align-items:center}
+.input-affix .i{position:absolute;left:10px;width:14px;height:14px;color:var(--text-3);pointer-events:none}
+.input-affix .input{padding-left:31px}
+
+.chip{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;font-size:11px;background:#f5f5f7;color:#6e6e73;white-space:nowrap}
+
+.card{background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);box-shadow:0 1px 2px rgba(0,0,0,.025)}
+.card+.card{margin-top:16px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 20px;border-bottom:1px solid var(--line)}
+.card-title{font-size:14.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.card-sub{font-size:11.5px;color:var(--text-3);font-weight:400}
+.card-body{padding:20px}
+.card-foot{padding:12px 20px;border-top:1px solid var(--line);background:var(--surface-2);border-radius:0 0 var(--r-card) var(--r-card);font-size:11.5px;color:var(--text-3)}
+
+.tbl-wrap{overflow-x:auto;border-radius:0 0 var(--r-card) var(--r-card)}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;min-width:1040px}
+.tbl th{font-size:11.5px;font-weight:500;color:var(--text-3);text-align:left;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:12px 14px;border-bottom:1px solid #f2f2f5;font-size:13px;vertical-align:middle}
+.tbl tbody tr:hover{background:#fcfcfe}
+.tbl tbody tr:last-child td{border-bottom:none}
+.tbl .th-right,.tbl .td-right{text-align:right}
+.cell-name{font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.cell-sub{font-size:11px;color:var(--text-3);margin-top:2px;white-space:nowrap}
+.row-actions{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.user-cell{display:flex;align-items:center;gap:11px;min-width:0}
+.avatar-tile{width:36px;height:36px;border-radius:50%;background:linear-gradient(145deg,#c7defa,#8fb8e8);display:grid;place-items:center;color:#fff;font-size:12px;font-weight:600;flex:0 0 auto}
+.avatar-tile.a2{background:linear-gradient(145deg,#f7d9c4,#e6ab7f)}
+.avatar-tile.a3{background:linear-gradient(145deg,#d8d3f3,#a89bda)}
+.avatar-tile.a4{background:linear-gradient(145deg,#cfead9,#8fc9a8)}
+.avatar-tile.a5{background:linear-gradient(145deg,#f3d3d9,#d99aa8)}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--text-2)}
+.pager-pages{display:flex;align-items:center;gap:4px}
+.pg{min-width:28px;height:28px;padding:0 8px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:#4a4a4f}
+.pg:hover{background:#f2f2f5}
+.pg.is-active{background:var(--text);color:#fff;font-weight:500}
+.pg .i{width:13px;height:13px}
+
+.filter{display:grid;grid-template-columns:minmax(200px,1.4fr) 1fr 1fr minmax(240px,1.5fr) auto;gap:12px;align-items:end}
+.list-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 20px;border-bottom:1px solid var(--line)}
+.list-count{font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.list-count b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+
+/* detail */
+.back-link{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-2);margin-bottom:8px}
+.back-link:hover{color:var(--text)}
+.back-link .i{width:13px;height:13px}
+.detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:16px}
+.detail-id{display:flex;align-items:flex-start;gap:14px}
+.detail-name{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.25;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.detail-meta{font-size:11.5px;color:var(--text-3);margin-top:6px;display:flex;gap:14px;flex-wrap:wrap}
+.stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+.stat{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.05);padding:14px 16px}
+.stat-label{font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:5px}
+.stat-value{font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:7px;font-variant-numeric:tabular-nums;line-height:1.1}
+.stat-value small{font-size:11px;font-weight:400;color:var(--text-3);margin-left:2px}
+.stat-sub{font-size:10.5px;color:var(--text-3);margin-top:5px}
+.detail-grid{display:grid;grid-template-columns:1.4fr .6fr;gap:16px;align-items:start}
+.kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px}
+.kv{min-width:0}
+.kv-label{font-size:11px;color:var(--text-3)}
+.kv-value{font-size:12.5px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kv-value.mono{font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:18px;padding:12px 20px 0;border-bottom:1px solid var(--line)}
+.tab{height:34px;font-size:12.5px;color:var(--text-2);position:relative;padding:0 2px}
+.tab.is-active{color:var(--text);font-weight:600}
+.tab.is-active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:var(--text)}
+.tab-body{display:none}
+.tab-body.is-active{display:block}
+.mini-tbl td{padding:10px 14px;font-size:12.5px}
+.mini-tbl th{padding:9px 14px}
+.money{font-variant-numeric:tabular-nums;font-weight:500}
+.status-box{display:flex;flex-direction:column;gap:12px}
+.status-line{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12.5px}
+.status-line .k{color:var(--text-3);font-size:11.5px}
+.reason-box{padding:11px 12px;border-radius:10px;background:var(--red-soft);color:#8f1d2c;font-size:11.5px;line-height:1.55}
+.notice{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--blue-soft);color:#28527f;font-size:11.5px;line-height:1.5}
+.notice .i{width:14px;height:14px;margin-top:1px;flex:0 0 auto;color:#4c7db3}
+
+/* modal */
+.modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(20,20,22,.34);backdrop-filter:blur(3px)}
+.modal.is-open{display:flex}
+.dialog{width:520px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 50px 110px -40px rgba(0,0,0,.55);overflow:hidden;animation:pop .22s var(--ease)}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.dialog-head{position:relative;padding:20px 22px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.dialog-title{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.dialog-sub{font-size:11.5px;color:var(--text-3);margin-top:4px}
+.dialog-close{width:28px;height:28px;border-radius:50%;background:var(--gray-soft);display:grid;place-items:center;color:var(--text-2);flex:0 0 auto}
+.dialog-close .i{width:12px;height:12px}
+.dialog-body{padding:18px 22px 20px;display:flex;flex-direction:column;gap:14px}
+.dialog-foot{padding:13px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:9px;background:var(--surface-2)}
+.danger-box{display:flex;gap:9px;padding:12px;background:var(--red-soft);border-radius:10px;color:#8f1d2c;font-size:11.5px;line-height:1.55}
+.danger-box .i{width:14px;height:14px;flex:0 0 auto;margin-top:1px}
+.dialog .field-hint{display:flex;justify-content:space-between;gap:10px}
+.toast{position:fixed;left:50%;bottom:42px;transform:translate(-50%,14px);z-index:120;max-width:78vw;padding:10px 16px;border-radius:999px;background:rgba(29,29,31,.93);color:#fff;font-size:12.5px;opacity:0;pointer-events:none;transition:.24s var(--ease);backdrop-filter:blur(10px);box-shadow:0 12px 30px -12px rgba(0,0,0,.5)}
+.toast.is-show{opacity:1;transform:translate(-50%,0)}
+
+/* mini stage */
+.mini-stage{padding:26px 32px 56px;display:flex;flex-direction:column;align-items:center}
+.mini-head{width:100%;max-width:1200px;margin:0 auto 20px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.phone-wrap{margin:0}
+.phones{display:grid;grid-template-columns:repeat(auto-fit,375px);gap:34px 40px;justify-content:center;width:100%}
+.phone-wrap{display:flex;flex-direction:column;gap:10px;width:375px}
+.phone-cap{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--text-3)}
+.phone-cap b{color:var(--text);font-size:12.5px;font-weight:600;margin-right:6px}
+.phone{width:375px;height:812px;border-radius:46px;background:#fff;position:relative;display:flex;flex-direction:column;overflow:hidden;isolation:isolate;box-shadow:0 0 0 9px #1c1c1e,0 0 0 10px #3d3d40,0 34px 70px -26px rgba(0,0,0,.5)}
+.statusbar{height:44px;flex:0 0 44px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 24px 7px;font-size:12.5px;font-weight:600;position:relative;z-index:5;color:#1d1d1f}
+.sig{display:flex;align-items:flex-end;gap:2px;height:10px}
+.sig i{width:2.5px;background:currentColor;border-radius:1px}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:8px}.sig i:nth-child(4){height:10px}
+.bat{width:20px;height:10px;border:1px solid currentColor;border-radius:3px;position:relative;margin-left:7px;opacity:.85}
+.bat::before{content:"";position:absolute;left:1.5px;top:1.5px;bottom:1.5px;width:12px;background:currentColor;border-radius:1.5px}
+.bat::after{content:"";position:absolute;right:-3.5px;top:3px;width:2px;height:4px;background:currentColor;border-radius:0 2px 2px 0;opacity:.55}
+.sb-right{display:flex;align-items:center;gap:2px}
+.mnav{height:44px;flex:0 0 44px;display:flex;align-items:center;justify-content:center;position:relative;font-size:16px;font-weight:600;letter-spacing:-.01em;background:#fff;color:#1d1d1f;z-index:4}
+.mnav .mback{position:absolute;left:6px;top:0;width:34px;height:44px;display:grid;place-items:center}
+.mnav .mback .i{width:19px;height:19px;stroke-width:2}
+.mnav .mright{position:absolute;right:14px;top:0;height:44px;display:flex;align-items:center;font-size:11.5px;color:var(--text-3);font-weight:400}
+.mbody{flex:1;min-height:0;overflow:auto;background:var(--bg);position:relative;scrollbar-width:none}
+.mbody::-webkit-scrollbar{display:none}
+.mtab{height:62px;flex:0 0 62px;display:flex;align-items:flex-start;padding:7px 0 0;border-top:1px solid #ededf1;background:rgba(255,255,255,.97)}
+.mtab-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:#a1a1a6;padding-bottom:6px}
+.mtab-item .i{width:21px;height:21px;stroke-width:1.6}
+.mtab-item.is-active{color:#1d1d1f;font-weight:500}
+
+/* mini login */
+.login{flex:1;min-height:0;background:#fff;display:flex;flex-direction:column;padding:0 26px 30px;position:relative;overflow:hidden}
+.login-glow{position:absolute;right:-80px;top:40px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle at 40% 40%,rgba(0,113,227,.14),rgba(0,113,227,0) 68%)}
+.login-brand{width:56px;height:56px;border-radius:17px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:19px;font-weight:700;letter-spacing:.03em;box-shadow:0 12px 26px -12px rgba(0,82,189,.6);position:relative}
+.login-copy{margin-top:26px;position:relative}
+.login-title{font-size:27px;font-weight:600;letter-spacing:-.025em;line-height:1.22;margin:0}
+.login-sub{font-size:12.5px;color:var(--text-2);line-height:1.65;margin:10px 0 0}
+.login-actions{margin-top:auto;position:relative}
+.wx-btn{width:100%;height:48px;border-radius:999px;background:#1d1d1f;color:#fff;font-size:14.5px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 10px 26px -14px rgba(0,0,0,.5)}
+.wx-btn .wx-ico{width:22px;height:22px;border-radius:50%;background:var(--wechat);display:grid;place-items:center;color:#fff;flex:0 0 auto}
+.wx-btn .wx-ico .i{width:13px;height:13px;stroke-width:2}
+.agree{display:flex;align-items:flex-start;gap:8px;margin-top:14px;font-size:10.5px;color:var(--text-3);line-height:1.6}
+.agree .checkbox{width:15px;height:15px;border-radius:5px;border:1px solid #c7c7ce;background:#fff;appearance:none;margin:0;cursor:pointer;position:relative;flex:0 0 auto;margin-top:1px}
+.agree .checkbox:checked{background:var(--blue);border-color:var(--blue)}
+.agree .checkbox:checked::after{content:"";position:absolute;left:4.2px;top:1.2px;width:3.5px;height:7px;border:solid #fff;border-width:0 1.5px 1.5px 0;transform:rotate(43deg)}
+.agree a{color:#4a4a4f;text-decoration:none;border-bottom:1px solid #d6d6dc}
+.login-foot{margin-top:14px;text-align:center;font-size:10px;color:#b0b0b8;line-height:1.6}
+.login-perks{margin-top:22px;background:#f8f8fa;border-radius:14px;padding:2px 13px;position:relative}
+.perk{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f0f0f4}
+.perk:last-child{border-bottom:none}
+.perk-ico{width:28px;height:28px;border-radius:9px;background:#fff;display:grid;place-items:center;color:#6e6e73;border:1px solid #efeff3;flex:0 0 auto}
+.perk-ico .i{width:13px;height:13px}
+.perk .t{font-size:11.5px;font-weight:500;line-height:1.3}
+.perk .s{font-size:9.5px;color:#a1a1a6;margin-top:2px;line-height:1.4}
+.login-badge{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;background:#f5f5f7;color:#6e6e73;font-size:10px;margin-top:18px}
+
+/* mini forms */
+.setup{padding:22px 20px 30px;min-height:100%;background:#fff}
+.avatar-pick{display:flex;flex-direction:column;align-items:center;gap:10px;margin:8px 0 24px}
+.avatar-big{width:92px;height:92px;border-radius:50%;background:linear-gradient(145deg,#dbe9fb,#a9c9ee);display:grid;place-items:center;color:#fff;font-size:30px;font-weight:600;position:relative;border:3px solid #fff;box-shadow:0 6px 18px -8px rgba(0,0,0,.25)}
+.avatar-big .edit-dot{position:absolute;right:-1px;bottom:-1px;width:26px;height:26px;border-radius:50%;background:#1d1d1f;color:#fff;display:grid;place-items:center;border:2px solid #fff}
+.avatar-big .edit-dot .i{width:12px;height:12px;stroke-width:2.2}
+.avatar-pick .t{font-size:12px;color:var(--text-2)}
+.mcard-form{background:#f8f8fa;border-radius:14px;padding:14px 14px 4px}
+.mfield{padding-bottom:14px}
+.mfield label{display:block;font-size:10.5px;color:var(--text-3);margin-bottom:6px}
+.mfield input{width:100%;height:38px;border:1px solid #e6e6eb;border-radius:9px;background:#fff;padding:0 11px;font-size:13px;outline:none}
+.mfield input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,113,227,.12)}
+.mfield .row{display:flex;gap:8px}
+.mfield .row input{flex:1}
+.link-btn{font-size:10.5px;color:var(--blue);white-space:nowrap;padding:0 2px}
+.form-note{font-size:10px;color:var(--text-3);line-height:1.65;margin:12px 2px 0}
+.actions-stack{margin-top:22px;display:flex;flex-direction:column;gap:10px}
+.btn-wide{width:100%;height:44px;border-radius:999px;font-size:14px;font-weight:500;display:flex;align-items:center;justify-content:center;background:#1d1d1f;color:#fff}
+.btn-text{height:38px;font-size:12px;color:var(--text-3);width:100%}
+
+/* mini profile */
+.profile{padding:0 0 24px}
+.profile-hero{padding:14px 18px 18px;background:linear-gradient(180deg,#eef4fd,#f8fbff 70%,#f5f5f7)}
+.profile-top{display:flex;align-items:center;gap:13px}
+.p-avatar{width:62px;height:62px;border-radius:50%;background:linear-gradient(145deg,#c7defa,#8fb8e8);display:grid;place-items:center;color:#fff;font-size:21px;font-weight:600;border:2px solid #fff;box-shadow:0 4px 14px -6px rgba(0,0,0,.2)}
+.p-name{font-size:18px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:7px}
+.p-level{height:19px;padding:0 6px;border-radius:5px;background:#1d1d1f;color:#f7e2b0;font-size:9.5px;font-weight:500;display:inline-flex;align-items:center;gap:3px}
+.p-phone{font-size:11.5px;color:var(--text-2);margin-top:6px;display:flex;align-items:center;gap:8px}
+.p-id{font-size:9.5px;color:var(--text-3);margin-top:4px}
+.profile-stats{display:grid;grid-template-columns:1fr 1fr;background:#fff;border-radius:14px;margin:14px 0 0;box-shadow:0 2px 10px -6px rgba(0,0,0,.12)}
+.pstat{padding:14px 16px;position:relative;text-align:left;display:block;width:100%}
+.pstat+.pstat::before{content:"";position:absolute;left:0;top:16px;bottom:16px;width:1px;background:#f0f0f4}
+.pstat .l{font-size:10px;color:var(--text-3);display:flex;align-items:center;gap:4px}
+.pstat .v{font-size:21px;font-weight:600;letter-spacing:-.02em;margin-top:4px;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:3px}
+.pstat .v small{font-size:10px;color:var(--text-3);font-weight:400}
+.pstat .chev{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:#c2c2ca}
+.pstat .chev .i{width:13px;height:13px}
+.pmenu{margin:14px 14px 0;background:#fff;border-radius:14px;overflow:hidden}
+.pmenu-item{height:50px;padding:0 14px;display:flex;align-items:center;gap:10px;font-size:13px;border-bottom:1px solid #f4f4f7}
+.pmenu-item:last-child{border-bottom:none}
+.pmenu-item .i{width:17px;height:17px;color:#6e6e73}
+.pmenu-item .tail{margin-left:auto;font-size:10px;color:#b0b0b8;display:flex;align-items:center;gap:4px}
+.pmenu-item .tail .i{width:12px;height:12px;color:#c7c7cc}
+.profile-note{margin:14px 18px 0;font-size:10px;color:var(--text-3);line-height:1.7}
+.bind-line{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:var(--text-3)}
+.bind-dot{width:5px;height:5px;border-radius:50%;background:var(--green)}
+
+/* mini ledger */
+.ledger{padding:0 0 24px}
+.balance-card{margin:14px 14px 0;padding:18px 18px;border-radius:16px;background:linear-gradient(145deg,#1d1d1f,#3a3a3e);color:#fff;position:relative;overflow:hidden}
+.balance-card::after{content:"";position:absolute;right:-40px;top:-50px;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.12),rgba(255,255,255,0) 70%)}
+.bc-label{font-size:10.5px;color:rgba(255,255,255,.62);display:flex;align-items:center;gap:5px}
+.bc-value{font-size:32px;font-weight:600;letter-spacing:-.03em;margin-top:6px;font-variant-numeric:tabular-nums;line-height:1.1}
+.bc-value small{font-size:12px;font-weight:400;color:rgba(255,255,255,.6);margin-left:4px}
+.bc-sub{font-size:9.5px;color:rgba(255,255,255,.5);margin-top:8px;line-height:1.5}
+.lchips{display:flex;gap:7px;padding:14px 14px 4px}
+.lchip{height:28px;padding:0 13px;border-radius:999px;background:#fff;border:1px solid #ececf1;font-size:11.5px;color:#5b5b60;display:inline-flex;align-items:center}
+.lchip.is-active{background:#1d1d1f;border-color:#1d1d1f;color:#fff;font-weight:500}
+.llist{margin:8px 14px 0;background:#fff;border-radius:14px;overflow:hidden}
+.lrow{display:flex;align-items:center;gap:11px;padding:12px 14px;border-bottom:1px solid #f4f4f7}
+.lrow:last-child{border-bottom:none}
+.lico{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;flex:0 0 auto;background:var(--green-soft);color:var(--green)}
+.lico.minus{background:#fff3f0;color:#c26a4a}
+.lico .i{width:14px;height:14px;stroke-width:2.2}
+.lmain{min-width:0;flex:1}
+.ltitle{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lsub{font-size:9.5px;color:var(--text-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lamt{text-align:right;flex:0 0 auto}
+.lamt .v{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.lamt .v.plus{color:#1a7f45}
+.lamt .v.minus{color:#c26a4a}
+.lamt .b{font-size:9px;color:var(--text-3);margin-top:3px;font-variant-numeric:tabular-nums}
+.lmore{padding:16px 0 10px;text-align:center;font-size:10.5px;color:#b0b0b8}
+.lnote{margin:10px 16px 0;font-size:9.5px;color:var(--text-3);line-height:1.6;display:flex;gap:6px}
+.lnote .i{width:11px;height:11px;margin-top:1px;flex:0 0 auto;color:#b0b0b8}
+
+/* state wall */
+.mini-foot{width:100%;max-width:1200px;margin:32px auto 0}
+.state-wall{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.state-card{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.06);padding:15px}
+.state-kicker{font-size:10px;letter-spacing:.08em;color:var(--text-3);font-weight:600}
+.state-title{font-size:13px;font-weight:600;margin-top:5px}
+.state-desc{font-size:11px;color:var(--text-2);line-height:1.6;margin-top:5px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2);margin-top:14px;line-height:1.6}
+.legend b{color:var(--text);font-weight:600}
+
+body.solo{background:#fff}
+body.solo .reviewbar{display:none}
+body.solo .mini-stage{padding:0}
+body.solo .mini-head,body.solo .mini-foot{display:none}
+body.solo .phones{display:block}
+body.solo .phone-wrap{display:none;width:375px}
+body.solo .phone-wrap.solo-on{display:flex;gap:0}
+body.solo .phone-cap{display:none}
+body.solo .phone{box-shadow:none;border-radius:0}
+body.states-only .mini-head{display:none}
+body.states-only .phones{display:none}
+body.states-only .mini-foot{width:1200px;max-width:100%;margin:0 auto}
+</style>
+<style>
+/* ---- 03 order ---- */
+.o-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:15px}
+.o-stat{background:#fff;border:1px solid rgba(0,0,0,.05);border-radius:14px;padding:12px 14px}
+.o-stat .k{font-size:10.5px;color:var(--text-3);display:flex;align-items:center;gap:5px}
+.o-stat .v{font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:5px;line-height:1.1;font-variant-numeric:tabular-nums}
+.o-stat .v small{font-size:10.5px;font-weight:400;color:var(--text-3);margin-left:2px}
+.o-detail{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:14px;align-items:start}
+.o-detail>div{min-width:0}
+.o-detail .tbl-wrap{overflow-x:auto}
+.o-detail .tbl{min-width:0}
+.date-range{display:flex;align-items:center;gap:6px}
+.date-range .input{flex:1 1 0;min-width:0;width:auto}
+.date-range span{flex:0 0 auto;font-size:11px;color:var(--text-3);white-space:nowrap}
+.o-sum .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #f4f4f7;font-size:12.5px}
+.o-sum .row:last-child{border-bottom:none}
+.o-sum .row .k{color:var(--text-3);font-size:11.5px}
+.o-sum .row .v{font-variant-numeric:tabular-nums;font-weight:500}
+.o-sum .row.total .v{font-size:18px;font-weight:600;color:var(--text)}
+.o-addr{font-size:12.5px;line-height:1.7}
+.o-addr b{font-weight:500}
+.o-addr .sub{color:var(--text-3);font-size:11.5px}
+.o-items td{padding:11px 12px}
+.o-thumb{width:38px;height:38px;border-radius:8px;flex:0 0 auto;display:grid;place-items:center;font-size:9px;color:#9a9aa2;background:linear-gradient(145deg,#e9edf6,#f3f6fb);border:1px solid #ececf2;overflow:hidden}
+.o-thumb.lg{width:56px;height:56px;border-radius:12px;font-size:9.5px}
+.o-detail .thumb{flex:0 0 auto;display:grid;place-items:center;width:44px;height:44px;border-radius:10px;background:linear-gradient(145deg,#eceef3,#f8f9fb);border:1px solid #f0f0f4;color:#b0b0b8;font-size:9px}
+.o-detail .thumb.lg{width:56px;height:56px;border-radius:12px;font-size:9.5px}
+.o-items .thumb{width:38px;height:38px;border-radius:8px;font-size:9px;flex:0 0 auto;display:grid;place-items:center;background:linear-gradient(145deg,#eceef3,#f8f9fb);border:1px solid #f0f0f4;color:#b0b0b8}
+.o-timeline{position:relative;padding-left:18px}
+.o-timeline::before{content:"";position:absolute;left:4px;top:6px;bottom:8px;width:1px;background:var(--line)}
+.o-tl{position:relative;padding:0 0 14px}
+.o-tl:last-child{padding-bottom:0}
+.o-tl::before{content:"";position:absolute;left:-18px;top:4px;width:9px;height:9px;border-radius:50%;background:#d6d6dc;border:2px solid #fff;box-shadow:0 0 0 1px #e2e2e8}
+.o-tl.done::before{background:var(--blue);box-shadow:0 0 0 1px #bcd7f6}
+.o-tl .t{font-size:12.5px;font-weight:500}
+.o-tl .s{font-size:11px;color:var(--text-3);margin-top:2px;line-height:1.6}
+.status-hero{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:16px 20px;border-radius:14px;background:linear-gradient(135deg,#eef5ff,#f7fbff);border:1px solid #dfeafa;margin-bottom:14px}
+.status-hero .tt{font-size:16px;font-weight:600;letter-spacing:-.01em}
+.status-hero .ts{font-size:11.5px;color:var(--text-2);margin-top:4px}
+/* mini */
+.m-seg{display:flex;gap:2px;padding:8px 14px 0;background:#fff}
+.m-seg button{flex:1;height:34px;font-size:12px;color:#6e6e73;position:relative;white-space:nowrap}
+.m-seg button.is-active{color:#1d1d1f;font-weight:600}
+.m-seg button.is-active::after{content:"";position:absolute;left:50%;bottom:0;width:18px;height:2px;border-radius:1px;background:#1d1d1f;transform:translateX(-50%)}
+.m-card{background:#fff;border-radius:14px;margin:10px 14px 0;padding:13px 14px;border:1px solid #f0f0f4}
+.m-card.tight{padding:12px 14px}
+.m-card .h{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:#8e8e93}
+.m-card .h b{font-size:12px;color:#1d1d1f;font-weight:600}
+.m-addr{display:flex;align-items:flex-start;gap:10px}
+.m-addr .pin{width:30px;height:30px;border-radius:9px;background:#eef4ff;color:#0062c4;display:grid;place-items:center;flex:0 0 auto}
+.m-addr .pin .i{width:15px;height:15px}
+.m-addr .name{font-size:13px;font-weight:600;display:flex;align-items:center;gap:6px}
+.m-addr .detail{font-size:10.5px;color:#8e8e93;margin-top:3px;line-height:1.55}
+.m-item{display:flex;gap:10px;margin-top:11px}
+.m-item .ph{width:62px;height:62px;border-radius:10px;background:linear-gradient(145deg,#eceef3,#f8f9fb);border:1px solid #f0f0f4;flex:0 0 auto;display:grid;place-items:center;font-size:9px;color:#b0b0b8}
+.m-item .nm{font-size:12.5px;font-weight:500;line-height:1.4}
+.m-item .sp{font-size:10px;color:#a1a1a6;margin-top:3px}
+.m-item .pr{font-size:12.5px;font-weight:600;margin-top:5px;font-variant-numeric:tabular-nums}
+.m-item .q{font-size:10.5px;color:#8e8e93}
+.m-line{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:7px 0;font-size:12px}
+.m-line .k{color:#6e6e73;font-size:11.5px}
+.m-line .v{font-variant-numeric:tabular-nums;font-weight:500}
+.m-line.total{border-top:1px solid #f0f0f4;margin-top:4px;padding-top:10px}
+.m-line.total .v{font-size:15px;font-weight:600}
+.m-paybar{flex:0 0 64px;display:flex;align-items:center;justify-content:space-between;gap:12px;padding:0 16px;background:rgba(255,255,255,.98);border-top:1px solid #ededf1}
+.m-paybar .amt{font-size:11px;color:#8e8e93}
+.m-paybar .amt b{display:block;font-size:17px;color:#1d1d1f;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.m-btn{height:40px;padding:0 20px;border-radius:999px;background:#0071e3;color:#fff;font-size:13px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.m-btn.block{width:100%}
+.m-btn.ghost{background:#fff;color:#1d1d1f;border:1px solid #d6d6dc}
+.m-btn.gray{background:#f0f0f3;color:#6e6e73}
+.m-btn.sm{height:30px;padding:0 13px;font-size:11.5px}
+.m-btn:disabled{opacity:.45}
+.m-status{font-size:11px;font-weight:500}
+.m-status.pay{color:#a05a00}.m-status.send{color:#0062c4}.m-status.done{color:#1a7f45}.m-status.off{color:#8e8e93}.m-status.refund{color:#c8102e}
+.m-order{background:#fff;border-radius:14px;margin:10px 14px 0;border:1px solid #f0f0f4;overflow:hidden}
+.m-order .top{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 13px;border-bottom:1px solid #f6f6f8;font-size:10.5px;color:#8e8e93}
+.m-order .body{display:flex;gap:10px;padding:11px 13px}
+.m-order .ph{width:54px;height:54px;border-radius:9px;background:linear-gradient(145deg,#eceef3,#f8f9fb);border:1px solid #f0f0f4;flex:0 0 auto}
+.m-order .nm{font-size:12px;font-weight:500;line-height:1.4}
+.m-order .sp{font-size:9.5px;color:#a1a1a6;margin-top:2px}
+.m-order .foot{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:9px 13px;background:#fbfbfd;border-top:1px solid #f6f6f8;font-size:10.5px;color:#8e8e93}
+.m-order .foot .amt{font-size:12px;color:#1d1d1f;font-weight:600;font-variant-numeric:tabular-nums}
+.m-order .acts{display:flex;gap:7px}
+.m-order .btn-mini{height:27px;padding:0 11px;border-radius:999px;border:1px solid #d6d6dc;background:#fff;font-size:10.5px;color:#3c3c41}
+.m-order .btn-mini.primary{background:#0071e3;border-color:#0071e3;color:#fff}
+.m-empty{display:flex;flex-direction:column;align-items:center;gap:9px;padding:56px 20px;color:#a1a1a6;font-size:11.5px}
+.m-empty .ico{width:44px;height:44px;border-radius:14px;background:#f2f2f5;display:grid;place-items:center}
+.m-steps{display:flex;gap:0;margin-top:10px}
+.m-step{flex:1;text-align:center;position:relative}
+.m-step::before{content:"";position:absolute;top:6px;left:0;right:0;height:1px;background:#ededf1}
+.m-step .dot{width:13px;height:13px;border-radius:50%;border:2px solid #d6d6dc;background:#fff;margin:0 auto;position:relative;z-index:1}
+.m-step.done .dot{border-color:#0071e3;background:#0071e3}
+.m-step .l{font-size:9.5px;color:#a1a1a6;margin-top:5px}
+.m-step.done .l{color:#1d1d1f}
+.m-upload{display:flex;gap:8px;margin-top:9px}
+.m-upload .u{width:64px;height:64px;border-radius:10px;border:1px dashed #d6d6dc;display:grid;place-items:center;color:#b0b0b8;background:#fbfbfd;font-size:9px;flex:0 0 auto}
+.m-form{background:#fff;border-radius:14px;margin:10px 14px 0;padding:2px 14px}
+.m-field{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 0;border-bottom:1px solid #f5f5f8;font-size:12.5px}
+.m-field:last-child{border-bottom:none}
+.m-field .k{font-size:12px;color:#3c3c41;flex:0 0 auto}
+.m-field .v{font-size:11.5px;color:#8e8e93;text-align:right;display:flex;align-items:center;gap:4px}
+.m-field input{border:none;outline:none;text-align:right;font-size:12px;color:#1d1d1f;background:transparent;width:100%}
+.m-note{padding:10px 18px 20px;font-size:9.5px;color:#b0b0b8;line-height:1.6}
+.m-time{display:flex;align-items:center;justify-content:center;gap:6px;height:29px;border-radius:999px;background:#fff5e6;color:#a05a00;font-size:10.5px;margin:10px 14px 0}
+</style>
+<style>
+.as-pick{display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#8e8e93;margin-bottom:2px}
+.as-line{display:flex;align-items:center;gap:9px;padding:8px 0;border-top:1px solid #f3f3f6}
+.as-line:first-of-type{border-top:0}
+.as-line .ph{width:38px;height:38px;border-radius:8px;flex:0 0 auto}
+.as-line .nm{font-size:11px;font-weight:500;line-height:1.3}
+.as-line .sp{font-size:9px;color:#a1a1a6;margin-top:2px;line-height:1.4}
+.as-line.off{opacity:.5}
+.as-check{width:16px;height:16px;border-radius:5px;border:1px solid #d6d6dc;flex:0 0 auto;display:grid;place-items:center;color:#fff}
+.as-line.on .as-check{background:var(--blue);border-color:var(--blue)}
+.as-step{display:inline-flex;align-items:center;height:24px;border:1px solid #e5e5ea;border-radius:7px;margin-left:auto;flex:0 0 auto}
+.as-step span{width:22px;text-align:center;font-size:11px;color:#8e8e93}
+.as-step b{width:22px;text-align:center;font-size:11px;font-weight:600}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.2l8.2 14.6H3.8z"/><path d="M12 9.6v4.2M12 16.8v.4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.4 10.5V8a3.6 3.6 0 017.2 0v2.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4V12l3.2 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="M16 16l4.2 4.2"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.4L12 4l8 6.4V19a1.2 1.2 0 01-1.2 1.2h-4.3v-5.4H9.5v5.4H5.2A1.2 1.2 0 014 19z"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5.4 8.2h13.2l-1 11.6H6.4z"/><path d="M9 8.2V6.4a3 3 0 016 0v1.8"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.5"/><path d="M5 20c1.3-3.6 4-5.4 7-5.4s5.7 1.8 7 5.4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9.2" cy="8.6" r="3.2"/><path d="M3.4 19.4c1-3.2 3.2-4.8 5.8-4.8s4.8 1.6 5.8 4.8"/><path d="M16 5.8a3 3 0 010 5.8M17.4 14.9c2 .5 3.4 2 4.1 4.5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4.2h4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.6l7 2.6v5.6c0 4.2-2.8 7-7 8.6-4.2-1.6-7-4.4-7-8.6V6.2z"/><path d="M9 12l2.2 2.2L15.4 10"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="12.5" rx="3"/><path d="M3.5 10h17"/><circle cx="17" cy="14.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.6 18.4h2.8"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 5.5h7.6L20 14l-6 6-8.4-8.4z"/><circle cx="8.2" cy="9.4" r="1.2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.8v2.1M12 18.1v2.1M4.8 7.8l1.8 1M17.4 15.2l1.8 1M4.8 16.2l1.8-1M17.4 8.8l1.8-1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.8 4.5v4.2h-4.2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6 6.4 12 6.4 21.2 12 21.2 12 18 17.6 12 17.6 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5l.9-3.9L16 5l3 3-10.6 10.6z"/><path d="M14.2 6.8l3 3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V5.2h5V7M6.5 7l.8 12.3h9.4L17.5 7"/><path d="M10.4 10.5v5.6M13.6 10.5v5.6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.6" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="4.6" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.6" cy="17.5" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-truck" viewBox="0 0 24 24"><path d="M3.5 6.5h9.8v9.2H3.5z"/><path d="M13.3 9.5h4l3.2 3.2v3H13.3z"/><circle cx="7" cy="17.6" r="1.7"/><circle cx="17.4" cy="17.6" r="1.7"/></symbol>
+  <symbol id="i-pin" viewBox="0 0 24 24"><path d="M12 21s6.2-5.4 6.2-10A6.2 6.2 0 005.8 11c0 4.6 6.2 10 6.2 10z"/><circle cx="12" cy="10.8" r="2.3"/></symbol>
+  <symbol id="i-refund" viewBox="0 0 24 24"><path d="M4.5 9.5h9.2a5.3 5.3 0 010 10.6H9"/><path d="M8.2 5.2L4.5 9.5l3.7 4.3"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8.6h3l1.4-2.1h7.2L17 8.6h3v9.4H4z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M4 7.6L12 4l8 3.6v8.8L12 20l-8-3.6z"/><path d="M4 7.6l8 3.6 8-3.6M12 11.2V20"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.1" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="reviewbar">
+  <div class="rb-left">
+    <span class="rb-dot"></span>
+    <span class="rb-title">03 订单模块 · 设计稿 v0.4</span>
+    <span class="rb-sub">小程序下单支付 · 订单售后 · 后台发货退款</span>
+  </div>
+  <div class="page-switch" id="globalTabs">
+    <button data-page="orders" class="is-active">订单</button>
+    <button data-page="aftersale">售后</button>
+    <button data-page="mini">小程序</button>
+    <button data-page="states">异常态</button>
+  </div>
+  <div class="rb-right">设计定稿 · 待开发</div>
+</div>
+
+<main id="stage-admin" class="stage">
+  <div class="stage-head" style="width:1440px;max-width:100%;padding:0 6px">
+    <div>
+      <div class="stage-kicker">Order · Desktop 1440 / Mini 375</div>
+      <h1 class="stage-title">订单与售后</h1>
+      <p class="stage-desc">立即购买、微信 JSAPI 支付、订单与售后主流程；下单按 SKU 锁库、支付扣减、待支付取消释放（幂等键含 sku_id）；金额含会员折扣与券抵扣快照，两级佣金由 04 回写。</p>
+    </div>
+  </div>
+
+  <div class="admin-shell">
+    <div class="admin-body">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">HP</div>
+          <div><div class="brand-name">HOPE 商城</div><div class="brand-sub">管理后台 · 订单</div></div>
+        </div>
+        <div class="nav-label">概览</div>
+        <div class="nav-item"><svg class="i"><use href="#i-home"/></svg>工作台</div>
+        <div class="nav-label">经营</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-bag"/></svg>商品<span class="nav-tail">01</span></div>
+        <div class="nav-item is-active" data-page="orders"><svg class="i"><use href="#i-doc"/></svg>订单<span class="nav-tail">03</span></div>
+        <div class="nav-item" data-page="aftersale"><svg class="i"><use href="#i-refund"/></svg>售后<span class="nav-tail">03</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-wallet"/></svg>佣金<span class="nav-tail">04</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-users"/></svg>用户<span class="nav-tail">02</span></div>
+        <div class="nav-label">系统</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-box"/></svg>库存<span class="nav-tail">08</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-shield"/></svg>设置<span class="nav-tail">09</span></div>
+        <div class="side-foot">
+          <div class="avatar">林</div>
+          <div><div class="side-name">林一</div><div class="side-role">订单运营 · 全量权限</div></div>
+        </div>
+      </aside>
+
+      <div class="admin-main">
+        <div class="admin-top">
+          <div class="crumb"><span>订单</span><span class="sep">/</span><b id="crumbNow">订单列表</b></div>
+          <div class="top-right">
+            <span class="top-chip"><svg class="i" style="width:12px;height:12px"><use href="#i-truck"/></svg>自动确认 10 天</span>
+            <span>2026-12-19 15:40</span>
+            <button class="btn-link" data-toast="已退出：会话立即失效">退出登录</button>
+            <div class="avatar">林</div>
+          </div>
+        </div>
+
+        <section class="page is-active" data-page="orders">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">订单列表</h2>
+              <p class="page-sub">待支付订单 30 分钟自动取消并释放库存；发货后 10 天自动确认收货。后台取消仅限未发货订单。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已刷新：今日 186 笔订单"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+
+          <div class="o-stats">
+            <div class="o-stat"><div class="k">今日订单</div><div class="v">186 <small>笔</small></div></div>
+            <div class="o-stat"><div class="k">待发货</div><div class="v" style="color:var(--blue-deep)">23 <small>笔</small></div></div>
+            <div class="o-stat"><div class="k">待收货</div><div class="v">41 <small>笔</small></div></div>
+            <div class="o-stat"><div class="k">售后待处理</div><div class="v" style="color:var(--amber)">6 <small>笔</small></div></div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter filter-4" style="grid-template-columns:minmax(240px,1.5fr) 1fr minmax(240px,1.3fr) auto">
+                <div class="field">
+                  <label>关键词</label>
+                  <div class="input-affix">
+                    <svg class="i"><use href="#i-search"/></svg>
+                    <input class="input" placeholder="订单号 / 手机号 / 收货人">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>订单状态</label>
+                  <select class="select"><option>全部状态</option><option>待支付</option><option>待发货</option><option>待收货</option><option>已完成</option><option>已取消</option><option>已退款</option></select>
+                </div>
+                <div class="field">
+                  <label>下单时间</label>
+                  <div class="date-range"><input class="input num" value="2026-12-01"><span>至</span><input class="input num" value="2026-12-19"></div>
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn btn-primary" data-toast="已筛选：186 笔订单">查询</button>
+                    <button class="btn btn-secondary">重置</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="list-toolbar">
+              <div class="list-count">共 <b>1,286</b> 笔 · 待发货 <b>23</b> · 有售后 <b>6</b></div>
+              <span class="hint">全场包邮 · 金额单位分</span>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl" style="min-width:1080px">
+                <thead>
+                  <tr>
+                    <th style="width:190px">订单号</th>
+                    <th style="width:150px">用户 / 收货人</th>
+                    <th class="th-right" style="width:100px">实付</th>
+                    <th style="width:80px">商品数</th>
+                    <th style="width:100px">状态</th>
+                    <th style="width:150px">下单时间</th>
+                    <th class="th-right" style="width:170px">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono" style="font-size:12px">HP2026121900000128</td>
+                    <td><div style="font-size:12.5px">林小满</div><div class="cell-sub">138****6621</div></td>
+                    <td class="qty"><b>¥168.20</b></td>
+                    <td>1 件</td>
+                    <td><span class="chip chip-blue">待发货</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-19 14:20</td>
+                    <td class="td-right"><div class="row-actions" style="justify-content:flex-end"><button class="btn-link" data-page="order-detail">详情</button><button class="btn-link" data-modal="modal-ship">发货</button></div></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">HP2026121900000127</td>
+                    <td><div style="font-size:12.5px">周予涵</div><div class="cell-sub">137****0098</div></td>
+                    <td class="qty"><b>¥86.40</b></td>
+                    <td>1 件</td>
+                    <td><span class="chip chip-amber">待支付</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-19 13:05</td>
+                    <td class="td-right"><div class="row-actions" style="justify-content:flex-end"><button class="btn-link" data-page="order-detail">详情</button><button class="btn-link danger" data-modal="modal-cancel">取消</button></div></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">HP2026121900000126</td>
+                    <td><div style="font-size:12.5px">苏禾</div><div class="cell-sub">136****2210</div></td>
+                    <td class="qty"><b>¥540.20</b></td>
+                    <td>1 件</td>
+                    <td><span class="chip chip-blue">待收货</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-18 16:40</td>
+                    <td class="td-right"><button class="btn-link" data-page="order-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">HP2026121800000125</td>
+                    <td><div style="font-size:12.5px">何至</div><div class="cell-sub">135****4432</div></td>
+                    <td class="qty"><b>¥128.00</b></td>
+                    <td>2 件</td>
+                    <td><span class="chip chip-green">已完成</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-18 10:12</td>
+                    <td class="td-right"><button class="btn-link" data-page="order-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">HP2026121800000124</td>
+                    <td><div style="font-size:12.5px">顾清</div><div class="cell-sub">188****7765</div></td>
+                    <td class="qty"><b>¥212.00</b></td>
+                    <td>1 件</td>
+                    <td><span class="chip chip-green">已完成</span> <span class="tag">有售后</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-17 20:31</td>
+                    <td class="td-right"><div class="row-actions" style="justify-content:flex-end"><button class="btn-link" data-page="order-detail">详情</button><button class="btn-link" data-page="aftersale-detail">售后</button></div></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">HP2026121700000123</td>
+                    <td><div style="font-size:12.5px">陈一诺</div><div class="cell-sub">139****1103</div></td>
+                    <td class="qty"><b>¥99.00</b></td>
+                    <td>1 件</td>
+                    <td><span class="chip chip-gray">已取消</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-17 11:02</td>
+                    <td class="td-right"><button class="btn-link" data-page="order-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">HP2026121700000122</td>
+                    <td><div style="font-size:12.5px">林小满</div><div class="cell-sub">138****6621</div></td>
+                    <td class="qty"><b>¥65.90</b></td>
+                    <td>1 件</td>
+                    <td><span class="chip chip-red">已退款</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-17 09:48</td>
+                    <td class="td-right"><button class="btn-link" data-page="order-detail">详情</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>共 1,286 条 · 每页 20 条</span>
+              <div class="pager-pages">
+                <button class="pg" aria-label="上一页"><svg class="i"><use href="#i-back"/></svg></button>
+                <button class="pg is-active">1</button>
+                <button class="pg">2</button>
+                <button class="pg">3</button>
+                <span class="pg" style="color:#b0b0b8">…</span>
+                <button class="pg">65</button>
+                <button class="pg" aria-label="下一页"><svg class="i"><use href="#i-chev"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="order-detail">
+          <div class="page-head">
+            <div>
+              <div class="back-link" data-page="orders"><svg class="i"><use href="#i-back"/></svg>返回订单列表</div>
+              <h2 class="page-title">订单详情</h2>
+              <div class="doc-meta" style="display:flex;gap:18px;font-size:11.5px;color:var(--text-3);margin-top:6px">
+                <span>订单号 <b class="mono" style="font-size:11.5px">HP2026121900000128</b></span>
+                <span>下单时间 <b>2026-12-19 14:20:31</b></span>
+                <span>支付时间 <b>2026-12-19 14:21:06</b></span>
+              </div>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-modal="modal-remark">备注</button>
+              <button class="btn btn-primary" data-modal="modal-ship"><svg class="i"><use href="#i-truck"/></svg>发货</button>
+            </div>
+          </div>
+
+          <div class="status-hero">
+            <div>
+              <div class="tt">待发货</div>
+              <div class="ts">支付成功，等待仓库发货；自动确认收货自发货起 10 天计算</div>
+            </div>
+            <span class="chip chip-blue"><span class="dot"></span>已支付 ¥168.20</span>
+          </div>
+
+          <div class="o-detail">
+            <div>
+              <div class="card">
+                <div class="card-head"><div class="card-title">商品明细<span class="card-sub">下单时快照，不随商品改价变化</span></div></div>
+                <div class="tbl-wrap">
+                  <table class="tbl o-items">
+                    <thead><tr><th>商品 / SKU</th><th class="th-right" style="width:110px">单价</th><th class="th-right" style="width:70px">数量</th><th class="th-right" style="width:110px">小计</th></tr></thead>
+                    <tbody>
+                      <tr>
+                        <td><div style="display:flex;align-items:center;gap:10px"><div class="o-thumb">1:1</div><div><div class="cell-name" style="font-size:12.5px">基础纯棉 T 恤 · 黑 / M</div><div class="cell-sub">HP-TS-001-BLK-M · SPU100238</div></div></div></td>
+                        <td class="qty">¥99.00</td>
+                        <td class="qty">2</td>
+                        <td class="qty"><b>¥198.00</b></td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+                <div class="card-body" style="border-top:1px solid var(--line)">
+                  <div class="o-sum">
+                    <div class="row"><span class="k">商品金额</span><span class="v">¥198.00</span></div>
+                    <div class="row"><span class="k">会员折扣</span><span class="v">−¥19.80</span></div>
+                    <div class="row"><span class="k">优惠券抵扣</span><span class="v">−¥10.00</span></div>
+                    <div class="row"><span class="k">运费</span><span class="v">¥0.00</span></div>
+                    <div class="row total"><span class="k">实付金额</span><span class="v">¥168.20</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="margin-top:14px">
+                <div class="card-head"><div class="card-title">收货地址</div></div>
+                <div class="card-body o-addr">
+                  <b>林小满</b> · 138 6621 8842<br>
+                  <span class="sub">浙江省 杭州市 西湖区 文三路 90 号 3 幢 502</span>
+                  <div class="hint" style="margin-top:6px">地址为下单时快照，后台修改地址簿不影响本单。</div>
+                </div>
+              </div>
+
+              <div class="card" style="margin-top:14px">
+                <div class="card-head"><div class="card-title">支付与物流</div></div>
+                <div class="card-body">
+                  <div class="o-sum">
+                    <div class="row"><span class="k">支付方式</span><span class="v">微信 JSAPI</span></div>
+                    <div class="row"><span class="k">微信交易号</span><span class="v mono" style="font-size:11px">4200002186202612198842</span></div>
+                    <div class="row"><span class="k">支付金额</span><span class="v">¥168.20</span></div>
+                    <div class="row"><span class="k">物流</span><span class="v" style="color:var(--text-3)">待发货</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="margin-top:14px">
+                <div class="card-head"><div class="card-title">订单日志</div></div>
+                <div class="card-body">
+                  <div class="o-timeline">
+                    <div class="o-tl done"><div class="t">支付成功</div><div class="s">2026-12-19 14:21:06 · 系统 · 微信交易号 4200002186202612198842</div></div>
+                    <div class="o-tl done"><div class="t">创建订单</div><div class="s">2026-12-19 14:20:31 · 林小满 · 锁库 2 件</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="card">
+                <div class="card-head"><div class="card-title">订单信息</div></div>
+                <div class="card-body o-sum">
+                  <div class="row"><span class="k">用户</span><span class="v">林小满 · U100428</span></div>
+                  <div class="row"><span class="k">分销员</span><span class="v">周予涵 · D00217</span></div>
+                  <div class="row"><span class="k">一级佣金</span><span class="v">10.00% · ¥16.82</span></div>
+                  <div class="row"><span class="k">二级佣金</span><span class="v">5.00% · ¥8.41</span></div>
+                  <div class="row"><span class="k">订单备注</span><span class="v" style="color:var(--text-3)">—</span></div>
+                </div>
+                <div class="card-foot" style="border-radius:0 0 var(--r-card) var(--r-card)"><span class="hint">两级佣金由 04 计算并回写，03 只保存快照字段</span></div>
+              </div>
+              <div class="card" style="margin-top:14px">
+                <div class="card-head"><div class="card-title">操作</div></div>
+                <div class="card-body" style="display:flex;flex-direction:column;gap:8px">
+                  <button class="btn btn-primary" data-modal="modal-ship">发货</button>
+                  <button class="btn btn-secondary" data-modal="modal-remark">添加备注</button>
+                  <button class="btn btn-danger" data-modal="modal-cancel">取消订单</button>
+                  <div class="hint" style="margin-top:2px">取消未发货订单仅原路退款，不调用 08 release；库存不回补。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="aftersale">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">售后列表</h2>
+              <p class="page-sub">售后仅限已完成订单在 7 天内申请；已发货订单需退货确认后再退款，退款原路退回。</p>
+            </div>
+            <div class="page-actions"><button class="btn btn-secondary" data-toast="已刷新：售后 6 笔待处理"><svg class="i"><use href="#i-refresh"/></svg>刷新</button></div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter filter-4" style="grid-template-columns:minmax(220px,1.4fr) 1fr 1fr auto">
+                <div class="field">
+                  <label>售后单 / 订单号</label>
+                  <div class="input-affix"><svg class="i"><use href="#i-search"/></svg><input class="input" placeholder="AS20261219000021"></div>
+                </div>
+                <div class="field"><label>售后状态</label><select class="select"><option>全部状态</option><option>待处理</option><option>已同意</option><option>退货中</option><option>已完成</option><option>已拒绝</option><option>已关闭</option></select></div>
+                <div class="field"><label>售后类型</label><select class="select"><option>全部类型</option><option>仅退款</option><option>退货退款</option></select></div>
+                <div class="field"><label>&nbsp;</label><div style="display:flex;gap:8px"><button class="btn btn-primary" data-toast="已筛选：28 笔售后">查询</button><button class="btn btn-secondary">重置</button></div></div>
+              </div>
+            </div>
+            <div class="list-toolbar"><div class="list-count">共 <b>28</b> 笔 · 待处理 <b>6</b> · 退货中 <b>3</b> · 本月退款 <b>¥3,842.60</b></div><span class="hint">退款金额不得超过实付</span></div>
+            <div class="tbl-wrap">
+              <table class="tbl" style="min-width:1040px">
+                <thead><tr><th style="width:190px">售后单号</th><th style="width:190px">订单号</th><th style="width:120px">用户</th><th style="width:110px">类型</th><th class="th-right" style="width:100px">退款金额</th><th style="width:100px">状态</th><th style="width:140px">申请时间</th><th class="th-right" style="width:80px">操作</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td class="mono" style="font-size:12px">AS20261219000021</td>
+                    <td class="mono" style="font-size:12px">HP2026121800000124</td>
+                    <td>顾清</td><td><span class="tag">仅退款</span></td><td class="qty"><b>¥212.00</b></td>
+                    <td><span class="chip chip-amber">待处理</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-19 09:12</td>
+                    <td class="td-right"><button class="btn-link" data-page="aftersale-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">AS20261218000020</td>
+                    <td class="mono" style="font-size:12px">HP2026121800000125</td>
+                    <td>何至</td><td><span class="tag">退货退款</span></td><td class="qty"><b>¥50.00</b></td>
+                    <td><span class="chip chip-blue">退货中</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-18 18:20</td>
+                    <td class="td-right"><button class="btn-link" data-page="aftersale-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">AS20261217000019</td>
+                    <td class="mono" style="font-size:12px">HP2026121700000122</td>
+                    <td>林小满</td><td><span class="tag">仅退款</span></td><td class="qty"><b>¥65.90</b></td>
+                    <td><span class="chip chip-green">已完成</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-17 10:40</td>
+                    <td class="td-right"><button class="btn-link" data-page="aftersale-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">AS20261218000017</td>
+                    <td class="mono" style="font-size:12px">HP2026121600000119</td>
+                    <td>何至</td><td><span class="tag">仅退款</span></td><td class="qty"><b>¥39.00</b></td>
+                    <td><span class="chip chip-blue">已同意</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-18 11:05</td>
+                    <td class="td-right"><button class="btn-link" data-page="aftersale-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">AS20261217000016</td>
+                    <td class="mono" style="font-size:12px">HP2026121500000118</td>
+                    <td>小满</td><td><span class="tag">仅退款</span></td><td class="qty"><b>¥59.00</b></td>
+                    <td><span class="chip chip-gray">已关闭</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-17 14:22</td>
+                    <td class="td-right"><button class="btn-link" data-page="aftersale-detail">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12px">AS20261216000018</td>
+                    <td class="mono" style="font-size:12px">HP2026121600000121</td>
+                    <td>陈一诺</td><td><span class="tag">仅退款</span></td><td class="qty"><b>¥99.00</b></td>
+                    <td><span class="chip chip-gray">已拒绝</span></td>
+                    <td class="num" style="font-size:12px;color:var(--text-3)">12-16 15:02</td>
+                    <td class="td-right"><button class="btn-link" data-page="aftersale-detail">详情</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pager"><span>共 28 条 · 每页 20 条</span><div class="pager-pages"><button class="pg"><svg class="i"><use href="#i-back"/></svg></button><button class="pg is-active">1</button><button class="pg">2</button><button class="pg"><svg class="i"><use href="#i-chev"/></svg></button></div></div>
+          </div>
+        </section>
+
+        <section class="page" data-page="aftersale-detail">
+          <div class="page-head">
+            <div>
+              <div class="back-link" data-page="aftersale"><svg class="i"><use href="#i-back"/></svg>返回售后列表</div>
+              <h2 class="page-title">售后详情</h2>
+              <div class="doc-meta" style="display:flex;gap:18px;font-size:11.5px;color:var(--text-3);margin-top:6px">
+                <span>售后单 <b class="mono" style="font-size:11.5px">AS20261219000021</b></span>
+                <span>订单号 <b class="mono" style="font-size:11.5px">HP2026121800000124</b></span>
+                <span>申请时间 <b>2026-12-19 09:12</b></span>
+              </div>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-modal="modal-reject">拒绝</button>
+              <button class="btn btn-primary" data-modal="modal-refund">同意并退款</button>
+            </div>
+          </div>
+
+          <div class="status-hero" style="background:linear-gradient(135deg,#fff8ec,#fffdf8);border-color:#f4e3c8">
+            <div><div class="tt">待处理</div><div class="ts">用户申请仅退款 ¥212.00 · 需在 48 小时内处理</div></div>
+            <span class="chip chip-amber"><span class="dot"></span>仅退款</span>
+          </div>
+
+          <div class="o-detail">
+            <div>
+              <div class="card">
+                <div class="card-head"><div class="card-title">申请信息</div></div>
+                <div class="card-body">
+                  <div class="o-sum">
+                    <div class="row"><span class="k">售后商品</span><span class="v">城市轻跑鞋 · 白/42 ×1 · 按行分摊 ¥212.00</span></div>
+                    <div class="row"><span class="k">售后类型</span><span class="v">仅退款</span></div>
+                    <div class="row"><span class="k">申请原因</span><span class="v">商品与描述不符</span></div>
+                    <div class="row"><span class="k">退款金额</span><span class="v" style="color:var(--red)">¥212.00</span></div>
+                    <div class="row"><span class="k">说明</span><span class="v" style="max-width:420px;text-align:right;font-weight:400">收到后发现有明显色差，与详情页图片不一致，申请退款。</span></div>
+                  </div>
+                  <div class="field" style="margin-top:10px"><label>凭证</label><div style="display:flex;gap:8px"><div class="o-thumb lg">1:1</div><div class="o-thumb lg">1:1</div><span class="hint" style="align-self:center">用户上传 2 张，点击查看原图</span></div></div>
+                </div>
+              </div>
+
+              <div class="card" style="margin-top:14px">
+                <div class="card-head"><div class="card-title">关联订单</div><button class="btn-link" data-page="order-detail">查看订单</button></div>
+                <div class="card-body">
+                  <div style="display:flex;align-items:center;gap:10px"><div class="o-thumb">1:1</div><div><div class="cell-name" style="font-size:12.5px">城市轻跑鞋 · 白 / 42</div><div class="cell-sub">HP-SN-077-WHT-42 · 数量 1 · 实付 ¥212.00</div></div></div>
+                  <div class="o-sum" style="margin-top:8px">
+                    <div class="row"><span class="k">订单状态</span><span class="v">已完成 · 2026-12-18 20:31</span></div>
+                    <div class="row"><span class="k">售后窗口</span><span class="v">剩余 6 天（至 12-25 20:31）</span></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card" style="margin-top:14px">
+                <div class="card-head"><div class="card-title">处理记录</div></div>
+                <div class="card-body">
+                  <div class="o-timeline">
+                    <div class="o-tl done"><div class="t">用户提交售后申请</div><div class="s">2026-12-19 09:12 · 顾清 · 仅退款 ¥212.00</div></div>
+                    <div class="o-tl"><div class="t">等待后台处理</div><div class="s">超过 48 小时未处理将提醒负责人</div></div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="card">
+                <div class="card-head"><div class="card-title">售后信息</div></div>
+                <div class="card-body o-sum">
+                  <div class="row"><span class="k">售后单号</span><span class="v mono" style="font-size:11px">AS20261219000021</span></div>
+                  <div class="row"><span class="k">用户</span><span class="v">顾清 · U100902</span></div>
+                  <div class="row"><span class="k">支付方式</span><span class="v">微信 JSAPI</span></div>
+                  <div class="row"><span class="k">退款路径</span><span class="v">原路退回</span></div>
+                  <div class="row"><span class="k">幂等键</span><span class="v mono" style="font-size:10.5px">refund:AS20261219000021</span></div>
+                </div>
+              </div>
+              <div class="card" style="margin-top:14px">
+                <div class="card-head"><div class="card-title">操作</div></div>
+                <div class="card-body" style="display:flex;flex-direction:column;gap:8px">
+                  <button class="btn btn-primary" data-modal="modal-refund">同意并退款</button>
+                  <button class="btn btn-secondary" data-modal="modal-reject">拒绝申请</button>
+                  <button class="btn btn-secondary" data-toast="已发送提醒：用户将收到售后进度通知">提醒用户</button>
+                  <div class="hint">同意后发起原路退款；并发审核只有一笔成功。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="states">
+          <div class="page-head"><div><h2 class="page-title">异常与边界态</h2><p class="page-sub">支付、库存、超时取消、退款并发与权限拦截的展示说明，均为设计稿。</p></div></div>
+          <div class="state-wall" style="grid-template-columns:repeat(3,1fr)">
+            <div class="state-card"><div class="state-kicker">LOADING</div><div class="state-title">订单与支付结果加载中</div><div class="state-desc">列表保留 5 行骨架，详情保留商品与金额灰块；提交与支付按钮 loading，禁止重复点击。</div></div>
+            <div class="state-card"><div class="state-kicker">409 INSUFFICIENT_STOCK</div><div class="state-title">库存不足下单失败</div><div class="state-desc">可用 1、购买 2：返回 409 并附可用量，订单不创建、不锁库，返回商品详情。</div></div>
+            <div class="state-card"><div class="state-kicker">PAY FAILED</div><div class="state-title">支付失败 / 已取消</div><div class="state-desc">保留订单 30 分钟可重试；已取消订单收到回调记异常并原路退款，不扣库存。</div></div>
+            <div class="state-card"><div class="state-kicker">IDEMPOTENT</div><div class="state-title">重复支付回调</div><div class="state-desc">同一微信交易号推送 3 次只记一次，库存只扣一次，后两次返回成功。</div></div>
+            <div class="state-card"><div class="state-kicker">30 MIN</div><div class="state-title">超时取消释放库存</div><div class="state-desc">待支付 30 分钟自动取消，条件更新仅待支付生效，调用 08 释放锁定库存。</div></div>
+            <div class="state-card"><div class="state-kicker">REFUND_EXCEEDS_PAID</div><div class="state-title">退款超实付被拒</div><div class="state-desc">实付 ¥168.20、申请 ¥170.00：返回 409，售后单不创建，金额字段标红。</div></div>
+            <div class="state-card"><div class="state-kicker">CONCURRENT REFUND</div><div class="state-title">并发退款只退一次</div><div class="state-desc">两个审核请求同时到达：条件更新只有一笔成功，退款记录唯一，另一笔 409。</div></div>
+            <div class="state-card"><div class="state-kicker">7 DAYS</div><div class="state-title">售后超期不可申请</div><div class="state-desc">完成第 8 天入口置灰，直接调用申请接口返回 409 `AFTER_SALE_EXPIRED`。</div></div>
+            <div class="state-card"><div class="state-kicker">403 FORBIDDEN</div><div class="state-title">无权限操作</div><div class="state-desc">缺少 `order:refund` 时审核返回 403，不读取退款数据，失败写操作日志。</div></div>
+            <div class="state-card"><div class="state-kicker">EMPTY / ERROR</div><div class="state-title">空态与加载失败</div><div class="state-desc">订单为空展示「去逛逛」；加载失败保留筛选与已加载内容，底部点击重试。</div></div>
+          </div>
+          <div class="legend" style="margin-top:14px"><span>深链 #orders / #order-detail / #aftersale / #aftersale-detail / #states / #mini，以及 #m1–#m8 与 #ship / #refund / #cancel / #remark / #reject</span></div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<main id="stage-mini" class="stage mini-stage is-hidden">
+  <div class="mini-head">
+    <div>
+      <div class="stage-kicker">WeChat Mini Program · 375</div>
+      <h2 class="stage-title">下单、支付、订单与售后</h2>
+      <p class="stage-desc">仅支持商品详情立即购买；待支付 30 分钟自动取消，发货后 10 天自动确认收货，完成后 7 天内可申请售后。</p>
+    </div>
+    <div class="page-switch" id="viewSwitch">
+      <button data-page="orders">PC 后台 · 1440</button>
+      <button class="is-active" data-page="mini">小程序 · 375</button>
+    </div>
+  </div>
+
+  <div class="phones">
+    <div class="phone-wrap" id="m1">
+      <div class="phone-cap"><span><b>M1</b>确认订单</span><span>#m1</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav"><span class="mback"><svg class="i"><use href="#i-back"/></svg></span>确认订单</div>
+        <div class="mbody">
+          <div class="m-card">
+            <div class="m-addr">
+              <div class="pin"><svg class="i"><use href="#i-pin"/></svg></div>
+              <div style="flex:1;min-width:0">
+                <div class="name">林小满 <span style="font-size:11px;color:#8e8e93;font-weight:400">138 6621 8842</span></div>
+                <div class="detail">浙江省 杭州市 西湖区 文三路 90 号 3 幢 502</div>
+              </div>
+              <svg class="i" style="width:14px;height:14px;color:#c7c7cc;margin-top:8px"><use href="#i-chev"/></svg>
+            </div>
+          </div>
+
+          <div class="m-card">
+            <div class="m-item" style="margin-top:0">
+              <div class="ph">1:1</div>
+              <div style="flex:1;min-width:0">
+                <div class="nm">基础纯棉 T 恤 · 黑 / M</div>
+                <div class="sp">HP-TS-001-BLK-M</div>
+                <div style="display:flex;align-items:flex-end;justify-content:space-between;margin-top:6px">
+                  <div class="pr">¥99.00</div>
+                  <div class="q">× 2</div>
+                </div>
+              </div>
+            </div>
+            <div class="m-line" style="border-top:1px solid #f5f5f8;margin-top:10px"><span class="k">配送方式</span><span class="v">快递 · 全场包邮</span></div>
+            <div class="m-line"><span class="k">订单备注</span><span class="v">选填 <svg class="i" style="width:12px;height:12px"><use href="#i-chev"/></svg></span></div>
+          </div>
+
+          <div class="m-card">
+            <div class="m-line"><span class="k">商品金额</span><span class="v">¥198.00</span></div>
+            <div class="m-line"><span class="k">会员折扣</span><span class="v">−¥19.80</span></div>
+            <div class="m-line"><span class="k">优惠券</span><span class="v">−¥10.00</span></div>
+            <div class="m-line"><span class="k">运费</span><span class="v">¥0.00</span></div>
+            <div class="m-line total"><span class="k">应付</span><span class="v">¥168.20</span></div>
+          </div>
+          <div class="m-time"><svg class="i" style="width:12px;height:12px"><use href="#i-clock"/></svg>提交后 30 分钟内未支付将自动取消</div>
+          <div class="m-note">下单即锁定库存；取消或超时会自动释放，不影响其他用户购买。</div>
+        </div>
+        <div class="m-paybar">
+          <div class="amt">应付<b>¥168.20</b></div>
+          <button class="m-btn">提交订单</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone-wrap" id="m2">
+      <div class="phone-cap"><span><b>M2</b>支付结果</span><span>#m2</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav">支付结果</div>
+        <div class="mbody" style="background:#fff">
+          <div style="display:flex;flex-direction:column;align-items:center;padding:56px 26px 0">
+            <div style="width:64px;height:64px;border-radius:50%;background:#e8f7ee;color:#1a7f45;display:grid;place-items:center"><svg class="i" style="width:30px;height:30px;stroke-width:2.2"><use href="#i-check"/></svg></div>
+            <div style="font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:18px">支付成功</div>
+            <div style="font-size:26px;font-weight:600;letter-spacing:-.03em;margin-top:8px">¥168.20</div>
+            <div style="font-size:10.5px;color:#a1a1a6;margin-top:6px">微信 JSAPI 支付 · 2026-12-19 14:21</div>
+          </div>
+          <div class="m-card" style="margin-top:26px">
+            <div class="m-line"><span class="k">订单号</span><span class="v mono" style="font-size:10px">HP2026121900000128</span></div>
+            <div class="m-line"><span class="k">商品</span><span class="v">基础纯棉 T 恤 · 黑 / M ×2</span></div>
+            <div class="m-line"><span class="k">收货人</span><span class="v">林小满 · 138****8842</span></div>
+            <div class="m-line"><span class="k">状态</span><span class="v" style="color:#0062c4">待发货</span></div>
+          </div>
+          <div style="padding:18px 14px;display:flex;flex-direction:column;gap:9px">
+            <button class="m-btn block">查看订单</button>
+            <button class="m-btn block ghost">返回首页</button>
+          </div>
+          <div class="m-note" style="text-align:center">支付结果以微信回调为准，若状态未更新请稍后刷新</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone-wrap" id="m3">
+      <div class="phone-cap"><span><b>M3</b>订单列表</span><span>#m3</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav">我的订单</div>
+        <div class="m-seg"><button class="is-active">全部</button><button>待支付</button><button>待发货</button><button>待收货</button><button>已完成</button></div>
+        <div class="mbody" style="background:var(--bg)">
+          <div class="m-order">
+            <div class="top"><span class="mono">HP2026121900000128</span><span class="m-status send">待发货</span></div>
+            <div class="body">
+              <div class="ph"></div>
+              <div style="flex:1;min-width:0"><div class="nm">基础纯棉 T 恤 · 黑 / M</div><div class="sp">×2</div></div>
+              <div style="text-align:right"><div style="font-size:12px;font-weight:600">¥168.20</div><div class="sp">共 1 件</div></div>
+            </div>
+            <div class="foot"><span>12-19 14:20</span><div class="acts"><button class="btn-mini">联系客服</button><button class="btn-mini primary">查看详情</button></div></div>
+          </div>
+
+          <div class="m-order">
+            <div class="top"><span class="mono">HP2026121900000127</span><span class="m-status pay">待支付 · 剩余 12:36</span></div>
+            <div class="body">
+              <div class="ph"></div>
+              <div style="flex:1;min-width:0"><div class="nm">轻量通勤双肩包 · 黑</div><div class="sp">×1</div></div>
+              <div style="text-align:right"><div style="font-size:12px;font-weight:600">¥86.40</div><div class="sp">共 1 件</div></div>
+            </div>
+            <div class="foot"><span>12-19 13:05</span><div class="acts"><button class="btn-mini">取消订单</button><button class="btn-mini primary">去支付</button></div></div>
+          </div>
+
+          <div class="m-order">
+            <div class="top"><span class="mono">HP2026121800000126</span><span class="m-status send">待收货</span></div>
+            <div class="body">
+              <div class="ph"></div>
+              <div style="flex:1;min-width:0"><div class="nm">城市轻跑鞋 · 白 / 42</div><div class="sp">×1 · 顺丰 SF1234567890</div></div>
+              <div style="text-align:right"><div style="font-size:12px;font-weight:600">¥540.20</div><div class="sp">共 1 件</div></div>
+            </div>
+            <div class="foot"><span>12-18 16:40</span><div class="acts"><button class="btn-mini">查看物流</button><button class="btn-mini primary">确认收货</button></div></div>
+          </div>
+
+          <div class="m-order">
+            <div class="top"><span class="mono">HP2026121700000122</span><span class="m-status refund">已退款</span></div>
+            <div class="body">
+              <div class="ph"></div>
+              <div style="flex:1;min-width:0"><div class="nm">落肩连帽卫衣 · 灰 / XL</div><div class="sp">×1</div></div>
+              <div style="text-align:right"><div style="font-size:12px;font-weight:600">¥65.90</div><div class="sp">已原路退回</div></div>
+            </div>
+            <div class="foot"><span>12-17 09:48</span><div class="acts"><button class="btn-mini">查看售后</button></div></div>
+          </div>
+          <div style="height:14px"></div>
+        </div>
+        <div class="mtab">
+          <div class="mtab-item"><svg class="i"><use href="#i-home"/></svg>首页</div>
+          <div class="mtab-item"><svg class="i"><use href="#i-list"/></svg>分类</div>
+          <div class="mtab-item is-active"><svg class="i"><use href="#i-doc"/></svg>订单</div>
+          <div class="mtab-item"><svg class="i"><use href="#i-user"/></svg>我的</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone-wrap" id="m4">
+      <div class="phone-cap"><span><b>M4</b>订单详情</span><span>#m4</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav"><span class="mback"><svg class="i"><use href="#i-back"/></svg></span>订单详情</div>
+        <div class="mbody">
+          <div style="background:linear-gradient(135deg,#eef5ff,#f8fbff);padding:16px 18px 18px">
+            <div style="font-size:17px;font-weight:600">待收货</div>
+            <div style="font-size:10.5px;color:#6e6e73;margin-top:4px">商家已发货，请在 9 天 12 小时后确认收货</div>
+            <div class="m-steps"><div class="m-step done"><div class="dot"></div><div class="l">已支付</div></div><div class="m-step done"><div class="dot"></div><div class="l">已发货</div></div><div class="m-step"><div class="dot"></div><div class="l">已收货</div></div><div class="m-step"><div class="dot"></div><div class="l">已完成</div></div></div>
+          </div>
+          <div class="m-card tight">
+            <div class="m-addr"><div class="pin"><svg class="i"><use href="#i-pin"/></svg></div><div><div class="name">林小满 <span style="font-size:10.5px;color:#8e8e93;font-weight:400">138****8842</span></div><div class="detail">浙江省 杭州市 西湖区 文三路 90 号 3 幢 502</div></div></div>
+          </div>
+          <div class="m-card">
+            <div class="m-item" style="margin-top:0"><div class="ph"></div><div style="flex:1;min-width:0"><div class="nm">城市轻跑鞋 · 白 / 42</div><div class="sp">HP-SN-077-WHT-42</div><div style="display:flex;justify-content:space-between;margin-top:6px"><div class="pr">¥540.20</div><div class="q">× 1</div></div></div></div>
+            <div class="m-line" style="border-top:1px solid #f5f5f8;margin-top:10px"><span class="k">运费</span><span class="v">¥0.00</span></div>
+            <div class="m-line total"><span class="k">实付</span><span class="v">¥540.20</span></div>
+          </div>
+          <div class="m-card">
+            <div class="m-line"><span class="k">订单号</span><span class="v mono" style="font-size:10px">HP2026121800000126</span></div>
+            <div class="m-line"><span class="k">支付方式</span><span class="v">微信支付</span></div>
+            <div class="m-line"><span class="k">物流</span><span class="v">顺丰 SF1234567890</span></div>
+            <div class="m-line"><span class="k">下单时间</span><span class="v">2026-12-18 16:40</span></div>
+          </div>
+          <div class="m-note">发货后 10 天自动确认收货；完成后 7 天内可申请售后。</div>
+        </div>
+        <div class="m-paybar"><button class="m-btn ghost sm">申请售后</button><button class="m-btn">确认收货</button></div>
+      </div>
+    </div>
+
+    <div class="phone-wrap" id="m5">
+      <div class="phone-cap"><span><b>M5</b>取消订单</span><span>#m5</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav"><span class="mback"><svg class="i"><use href="#i-back"/></svg></span>取消订单</div>
+        <div class="mbody">
+          <div class="m-card" style="margin-top:14px;background:#fffaf0;border-color:#f4e3c8">
+            <div style="display:flex;gap:9px;font-size:11px;color:#7a4708;line-height:1.6"><svg class="i" style="width:14px;height:14px;flex:0 0 auto;margin-top:1px"><use href="#i-alert"/></svg><div>取消后将释放锁定的 1 件库存，订单不可恢复。待支付订单不会产生退款。</div></div>
+          </div>
+          <div class="m-card">
+            <div style="font-size:11.5px;color:#8e8e93;margin-bottom:4px">请选择取消原因</div>
+            <label class="m-field"><span class="k">不想要了</span><span class="v"><input type="radio" name="cancel" class="cb" checked></span></label>
+            <label class="m-field"><span class="k">地址填写错误</span><span class="v"><input type="radio" name="cancel" class="cb"></span></label>
+            <label class="m-field"><span class="k">重复下单</span><span class="v"><input type="radio" name="cancel" class="cb"></span></label>
+            <label class="m-field"><span class="k">其他原因</span><span class="v"><input type="radio" name="cancel" class="cb"></span></label>
+          </div>
+          <div class="m-card"><div class="m-line"><span class="k">订单号</span><span class="v mono" style="font-size:10px">HP2026121900000127</span></div><div class="m-line"><span class="k">待付金额</span><span class="v">¥86.40</span></div><div class="m-line"><span class="k">锁定库存</span><span class="v">双肩包 ×1</span></div></div>
+          <div style="padding:18px 14px;display:flex;flex-direction:column;gap:9px"><button class="m-btn block gray">确认取消订单</button><button class="m-btn block ghost">暂不取消</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone-wrap" id="m6">
+      <div class="phone-cap"><span><b>M6</b>售后申请</span><span>#m6</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav"><span class="mback"><svg class="i"><use href="#i-back"/></svg></span>申请售后</div>
+        <div class="mbody">
+          <div class="m-card tight" style="padding:11px 14px">
+            <div class="as-pick"><span>选择售后商品</span><span>可退 2 种 · 3 件</span></div>
+            <div class="as-line on">
+              <span class="as-check"><svg class="i" style="width:10px;height:10px;stroke-width:2.6"><use href="#i-check"/></svg></span>
+              <div class="ph"></div>
+              <div style="flex:1;min-width:0"><div class="nm">城市轻跑鞋 · 白 / 42</div><div class="sp">实付 ¥212.00 · 可退 1 件</div></div>
+              <div class="as-step"><span>−</span><b>1</b><span>+</span></div>
+            </div>
+            <div class="as-line off">
+              <span class="as-check"></span>
+              <div class="ph"></div>
+              <div style="flex:1;min-width:0"><div class="nm">基础纯棉 T 恤 · 黑 / M</div><div class="sp">实付 ¥99.00 · 可退 2 件</div></div>
+              <div class="as-step"><span>−</span><b>0</b><span>+</span></div>
+            </div>
+            <div style="font-size:9px;color:#a1a1a6;margin-top:7px;line-height:1.5">按行实付金额分摊退款；剩余数量可在 7 天内再次申请</div>
+          </div>
+          <div class="m-form">
+            <div class="m-field"><span class="k">售后类型</span><span class="v">仅退款 <svg class="i" style="width:12px;height:12px"><use href="#i-chev"/></svg></span></div>
+            <div class="m-field"><span class="k">申请原因</span><span class="v">商品与描述不符 <svg class="i" style="width:12px;height:12px"><use href="#i-chev"/></svg></span></div>
+            <div class="m-field"><span class="k">退款金额</span><span class="v" style="color:#1d1d1f;font-weight:600">¥212.00</span></div>
+          </div>
+          <div class="m-card">
+            <div style="font-size:11px;color:#8e8e93">问题说明</div>
+            <div style="font-size:11.5px;color:#3c3c41;line-height:1.6;margin-top:6px">收到后发现有明显色差，与详情页图片不一致，申请退款。</div>
+            <div class="m-upload"><div class="u">+ 凭证</div><div class="u">1:1</div><div class="u">1:1</div></div>
+            <div style="font-size:9.5px;color:#b0b0b8;margin-top:6px">选填，最多 3 张；退款将原路退回微信支付</div>
+          </div>
+          <div class="m-note">提交后商家将在 48 小时内处理；处理前可撤销申请。</div>
+        </div>
+        <div class="m-paybar"><div class="amt">退款金额<b>¥212.00</b></div><button class="m-btn">提交申请</button></div>
+      </div>
+    </div>
+
+    <div class="phone-wrap" id="m7">
+      <div class="phone-cap"><span><b>M7</b>售后进度</span><span>#m7</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav"><span class="mback"><svg class="i"><use href="#i-back"/></svg></span>售后进度</div>
+        <div class="mbody">
+          <div style="background:linear-gradient(135deg,#fff8ec,#fffdf8);padding:16px 18px 18px">
+            <div style="font-size:17px;font-weight:600">待处理</div>
+            <div style="font-size:10.5px;color:#6e6e73;margin-top:4px">商家将在 48 小时内处理，退款原路退回</div>
+          </div>
+          <div class="m-card">
+            <div class="m-line"><span class="k">售后单号</span><span class="v mono" style="font-size:10px">AS20261219000021</span></div>
+            <div class="m-line"><span class="k">退款金额</span><span class="v" style="color:#c8102e;font-weight:600">¥212.00</span></div>
+            <div class="m-line"><span class="k">申请原因</span><span class="v">商品与描述不符</span></div>
+            <div class="m-line"><span class="k">申请时间</span><span class="v">2026-12-19 09:12</span></div>
+          </div>
+          <div class="m-card">
+            <div style="font-size:11.5px;color:#8e8e93;margin-bottom:10px">处理进度</div>
+            <div class="o-timeline" style="padding-left:17px">
+              <div class="o-tl done"><div class="t">已提交申请</div><div class="s">2026-12-19 09:12</div></div>
+              <div class="o-tl"><div class="t">商家处理中</div><div class="s">预计 48 小时内完成审核</div></div>
+              <div class="o-tl"><div class="t">退款到账</div><div class="s">审核通过后 1–3 个工作日原路退回</div></div>
+            </div>
+          </div>
+          <div style="padding:16px 14px"><button class="m-btn block ghost">撤销申请</button></div>
+          <div class="m-note">撤销后仍可在订单完成 7 天内重新申请，逾期入口关闭。</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="phone-wrap" id="m8">
+      <div class="phone-cap"><span><b>M8</b>地址簿</span><span>#m8</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav"><span class="mback"><svg class="i"><use href="#i-back"/></svg></span>收货地址<span class="mright">管理</span></div>
+        <div class="mbody">
+          <div class="m-card" style="margin-top:12px;border-color:#cfe0f7">
+            <div style="display:flex;align-items:flex-start;gap:10px">
+              <div style="flex:1">
+                <div class="name" style="font-size:13px;font-weight:600">林小满 <span style="font-size:10.5px;color:#8e8e93;font-weight:400">138 6621 8842</span> <span class="tag" style="background:#eaf1fd;color:#0062c4">默认</span></div>
+                <div style="font-size:10.5px;color:#8e8e93;margin-top:4px;line-height:1.6">浙江省 杭州市 西湖区 文三路 90 号 3 幢 502</div>
+              </div>
+              <svg class="i" style="width:14px;height:14px;color:#c7c7cc;margin-top:3px"><use href="#i-edit"/></svg>
+            </div>
+            <div style="display:flex;gap:14px;margin-top:10px;padding-top:9px;border-top:1px solid #f5f5f8;font-size:10.5px;color:#8e8e93">
+              <span style="color:#0062c4">设为默认</span><span>编辑</span><span style="color:#c8102e">删除</span>
+            </div>
+          </div>
+          <div class="m-card">
+            <div style="display:flex;align-items:flex-start;gap:10px">
+              <div style="flex:1">
+                <div style="font-size:13px;font-weight:600">周予涵 <span style="font-size:10.5px;color:#8e8e93;font-weight:400">137 0098 6621</span></div>
+                <div style="font-size:10.5px;color:#8e8e93;margin-top:4px;line-height:1.6">上海市 上海市 徐汇区 漕溪北路 88 号 1201</div>
+              </div>
+              <svg class="i" style="width:14px;height:14px;color:#c7c7cc;margin-top:3px"><use href="#i-edit"/></svg>
+            </div>
+            <div style="display:flex;gap:14px;margin-top:10px;padding-top:9px;border-top:1px solid #f5f5f8;font-size:10.5px;color:#8e8e93"><span style="color:#0062c4">设为默认</span><span>编辑</span><span style="color:#c8102e">删除</span></div>
+          </div>
+          <div class="m-card" style="border-style:dashed;background:#fbfbfd;text-align:center;color:#8e8e93;font-size:11px;padding:16px">+ 新增收货地址</div>
+          <div class="m-note">最多保存 20 条；删除默认地址后需重新选择默认。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="mini-foot"><div class="hint">小程序仅支持微信 JSAPI 支付与立即购买；地址簿随订单保存快照，后台修改不影响历史订单。</div></div>
+</main>
+<div class="modal" id="modal-ship">
+  <div class="dialog">
+    <div class="dialog-head"><div><div class="dialog-title">订单发货</div><div class="dialog-sub">HP2026121900000128 · 林小满 · 实付 ¥168.20</div></div><button class="dialog-close" data-close><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-body">
+      <div class="notice"><svg class="i"><use href="#i-truck"/></svg><div>发货后订单转待收货，10 天后自动确认收货；地址不可修改，运单号 24 小时内可更正一次。</div></div>
+      <div class="field"><label>快递公司 <span class="req">*</span></label><select class="select"><option>顺丰速运</option><option>京东物流</option><option>中通快递</option><option>圆通速递</option></select></div>
+      <div class="field"><label>运单号 <span class="req">*</span></label><input class="input mono" value="SF1234567890"><div class="field-hint">仅支持字母与数字，6–32 位</div></div>
+      <div class="field"><label>发货备注</label><input class="input" placeholder="选填，不展示给用户"></div>
+      <div class="danger-box" style="background:#fffaf0;border-color:#f4e3c8;color:#7a4708"><svg class="i"><use href="#i-alert"/></svg><div>重复发货将被拒绝（409）；请确认运单号无误后再提交。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已发货：订单转待收货，物流信息已记录">确认发货</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-refund">
+  <div class="dialog">
+    <div class="dialog-head"><div><div class="dialog-title">同意退款</div><div class="dialog-sub">AS20261219000021 · 仅退款 · 实付 ¥212.00</div></div><button class="dialog-close" data-close><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-body">
+      <div class="o-sum" style="border:1px solid var(--line);border-radius:12px;padding:2px 14px">
+        <div class="row"><span class="k">订单实付</span><span class="v">¥212.00</span></div>
+        <div class="row"><span class="k">已退款</span><span class="v">¥0.00</span></div>
+        <div class="row"><span class="k">可退上限</span><span class="v">¥212.00</span></div>
+      </div>
+      <div class="field"><label>退款金额 <span class="req">*</span></label><input class="input num" value="212.00"><div class="field-hint">不得超过所选明细行可退金额；超出返回 409 REFUND_EXCEEDS_PAID</div></div>
+      <div class="field"><label>退款方式</label><div class="readonly-line">原路退回 · 微信 JSAPI 支付</div></div>
+      <div class="notice"><svg class="i"><use href="#i-shield"/></svg><div>退款幂等键 <span class="mono">refund:AS20261219000021</span>，并发审核只有一笔成功，重复点击不会重复退款。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已同意：退款 ¥212.00，原路退回中">确认退款</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-cancel">
+  <div class="dialog">
+    <div class="dialog-head"><div><div class="dialog-title">取消订单</div><div class="dialog-sub">HP2026121900000128 · 待发货 · 实付 ¥168.20</div></div><button class="dialog-close" data-close><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-body">
+      <div class="danger-box"><svg class="i"><use href="#i-alert"/></svg><div>该订单已支付，取消后将原路退款 ¥168.20，不调用 release、不回补库存。已发货订单不可取消。</div></div>
+      <div class="field"><label>取消原因 <span class="req">*</span></label><select class="select"><option>库存不足</option><option>用户要求取消</option><option>地址无法配送</option><option>其他</option></select></div>
+      <div class="field"><label>备注</label><input class="input" placeholder="选填，写入订单日志" value="用户联系客服取消"></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>返回</button><button class="btn btn-danger" data-close data-toast="已取消：退款发起，库存已释放">确认取消</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-reject">
+  <div class="dialog">
+    <div class="dialog-head"><div><div class="dialog-title">拒绝售后申请</div><div class="dialog-sub">AS20261219000021 · 顾清 · 申请 ¥212.00</div></div><button class="dialog-close" data-close><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-body">
+      <div class="field"><label>拒绝理由 <span class="req">*</span></label><textarea class="input" style="height:88px;padding:9px 11px;resize:none">商品已正常签收，色差在页面说明范围内，暂不支持退款。</textarea><div class="field-hint">理由将展示给用户，不能为空</div></div>
+      <div class="notice"><svg class="i"><use href="#i-doc"/></svg><div>拒绝后售后关闭，用户仍可在售后窗口内重新申请；请确认窗口剩余时间。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-danger" data-close data-toast="已拒绝：理由已通知用户">确认拒绝</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-remark">
+  <div class="dialog">
+    <div class="dialog-head"><div><div class="dialog-title">添加内部备注</div><div class="dialog-sub">HP2026121900000128</div></div><button class="dialog-close" data-close><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-body">
+      <div class="field"><label>备注内容</label><textarea class="input" style="height:88px;padding:9px 11px;resize:none">用户要求尽快发货，仓库优先处理。</textarea><div class="field-hint">最多 200 字，仅后台可见，不通知用户</div></div>
+      <div class="field"><label>操作人</label><div class="readonly-line">林一 · 订单运营</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="备注已保存，已写入操作日志">保存备注</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var toastEl = $('#toast'), timer = null;
+  function toast(msg){
+    if(!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-show');
+    clearTimeout(timer);
+    timer = setTimeout(function(){ toastEl.classList.remove('is-show'); }, 2600);
+  }
+
+  var stageAdmin = $('#stage-admin'), stageMini = $('#stage-mini');
+  var names = { orders:'订单列表', 'order-detail':'订单详情', aftersale:'售后列表', 'aftersale-detail':'售后详情', states:'异常态', mini:'小程序' };
+  var tabMap = { 'order-detail':'orders', 'aftersale-detail':'aftersale' };
+  var crumb = $('#crumbNow');
+
+  function setPage(name){
+    var isMini = name === 'mini';
+    if(stageAdmin) stageAdmin.classList.toggle('is-hidden', isMini);
+    if(stageMini) stageMini.classList.toggle('is-hidden', !isMini);
+    $$('.page').forEach(function(p){ p.classList.toggle('is-active', p.getAttribute('data-page') === name); });
+    var tab = tabMap[name] || name;
+    $$('#globalTabs button').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === tab); });
+    $$('#viewSwitch button').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === (isMini ? 'mini' : 'orders')); });
+    $$('.sidebar .nav-item[data-page]').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === tab); });
+    if(crumb && names[name] && !isMini) crumb.textContent = names[name];
+    window.scrollTo(0, 0);
+  }
+
+  $$('button[data-page], .nav-item[data-page], .back-link[data-page]').forEach(function(b){
+    b.addEventListener('click', function(){ setPage(b.getAttribute('data-page')); });
+  });
+
+  function openModal(id){ var m = document.getElementById(id); if(m) m.classList.add('is-open'); }
+  function closeModal(m){ if(m) m.classList.remove('is-open'); }
+  $$('[data-modal]').forEach(function(b){ b.addEventListener('click', function(e){ e.preventDefault(); openModal(b.getAttribute('data-modal')); }); });
+  $$('[data-close]').forEach(function(b){ b.addEventListener('click', function(){ closeModal(b.closest('.modal')); }); });
+  $$('.modal').forEach(function(m){ m.addEventListener('click', function(e){ if(e.target === m) closeModal(m); }); });
+  document.addEventListener('keydown', function(e){ if(e.key === 'Escape') $$('.modal.is-open').forEach(closeModal); });
+  document.addEventListener('click', function(e){ var t = e.target.closest('[data-toast]'); if(t) toast(t.getAttribute('data-toast')); });
+
+  var modalMap = { ship:'modal-ship', refund:'modal-refund', cancel:'modal-cancel', reject:'modal-reject', remark:'modal-remark' };
+
+  function applyHash(){
+    var h = (location.hash || '').replace('#','');
+    document.body.classList.remove('solo');
+    $$('.phone-wrap').forEach(function(f){ f.classList.remove('solo-on'); });
+    if(/^m[1-8]$/i.test(h)){
+      document.body.classList.add('solo');
+      stageAdmin.classList.add('is-hidden');
+      stageMini.classList.remove('is-hidden');
+      $$('.phone-wrap').forEach(function(f){ f.classList.toggle('solo-on', f.id === h.toLowerCase()); });
+      return;
+    }
+    if(modalMap[h]){
+      setPage(h === 'reject' || h === 'refund' ? 'aftersale-detail' : (h === 'ship' || h === 'cancel' || h === 'remark' ? 'order-detail' : 'orders'));
+      openModal(modalMap[h]);
+      return;
+    }
+    if(names[h]) setPage(h);
+  }
+  applyHash();
+  window.addEventListener('hashchange', applyHash);
+})();
+</script>
+</body>
+</html>

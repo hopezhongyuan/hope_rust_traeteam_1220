@@ -1,0 +1,2025 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 设置模块 · 设计稿（PC 后台 1440）</title>
+<style>
+:root{
+  --bg:#f5f5f7;
+  --surface:#ffffff;
+  --surface-2:#fbfbfd;
+  --text:#1d1d1f;
+  --text-2:#6e6e73;
+  --text-3:#8e8e93;
+  --line:#ebebf0;
+  --line-2:#d6d6dc;
+  --blue:#0071e3;
+  --blue-deep:#0062c4;
+  --blue-soft:#eaf1fd;
+  --green:#1a7f45;
+  --green-soft:#e8f7ee;
+  --amber:#a05a00;
+  --amber-soft:#fff5e6;
+  --red:#c8102e;
+  --red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;
+  --r-ctrl:10px;
+  --r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#e9e9ec;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.hint{font-size:12px;color:var(--text-3);line-height:1.5}
+.is-hidden{display:none !important}
+
+/* review bar */
+.reviewbar{position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 24px;background:rgba(250,250,252,.86);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.07)}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+
+/* stages */
+.stage{padding:26px 32px 64px}
+#stage-admin{padding-left:0;padding-right:0}
+.stage-head{width:1440px;max-width:100%;margin:0 auto 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 6px}
+.stage-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:6px}
+.stage-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.stage-desc{font-size:12.5px;color:var(--text-2);margin:6px 0 0;max-width:820px}
+.page-switch{display:flex;gap:3px;padding:3px;background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);border-radius:var(--r-pill);backdrop-filter:blur(12px);flex-wrap:wrap;justify-content:flex-end}
+.page-switch button{height:30px;padding:0 12px;border-radius:var(--r-pill);font-size:12.5px;color:var(--text-2);white-space:nowrap;transition:.16s}
+.page-switch button.is-active{background:var(--text);color:#fff;font-weight:500}
+.stage-note{width:1440px;max-width:100%;margin:14px auto 0;padding:0 6px;font-size:11.5px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+
+/* admin shell */
+.admin-shell{width:1440px;max-width:100%;margin:0 auto;background:var(--surface);border-radius:24px;overflow:hidden;position:relative;border:1px solid rgba(0,0,0,.06);box-shadow:0 2px 6px rgba(0,0,0,.04),0 40px 90px -50px rgba(0,0,0,.35)}
+.admin-body{display:flex;min-height:840px;background:var(--bg);position:relative}
+.sidebar{width:232px;flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:16px 14px 18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13.5px;font-weight:600;line-height:1.2}
+.brand-sub{font-size:10.5px;color:var(--text-3);margin-top:1px}
+.nav-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);padding:14px 12px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;cursor:pointer;transition:.14s;white-space:nowrap}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:.9}
+.nav-pending{opacity:.42}
+.nav-pending:hover{background:transparent}
+.nav-tail{font-size:10px;color:var(--text-3);margin-left:auto}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.side-name{font-size:12px;font-weight:500}
+.side-role{font-size:10.5px;color:var(--text-3)}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.admin-top{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2)}
+.crumb b{font-weight:500;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--text-2)}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11.5px}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto}
+.page{display:none;padding:24px 32px 36px}
+.page.is-active{display:block}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:18px}
+.page-title{font-size:26px;font-weight:600;letter-spacing:-.022em;line-height:1.2;margin:0}
+.page-sub{font-size:12.5px;color:var(--text-2);margin:5px 0 0;max-width:820px}
+.page-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+
+/* controls */
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn .i{width:14px;height:14px}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-ghost{background:transparent;color:var(--blue);padding:0 8px}
+.btn-danger{background:#fff;border-color:#f0c9cf;color:var(--red)}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn-sm .i{width:13px;height:13px}
+.btn-link{font-size:12.5px;color:var(--blue);padding:0 2px;white-space:nowrap}
+.btn-link:hover{text-decoration:underline}
+.btn-link.danger{color:var(--red)}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed;pointer-events:none}
+.btn-block{width:100%;height:44px;border-radius:12px;font-size:14px}
+
+.input,.select{height:36px;width:100%;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-ctrl);background:#fff;padding:0 11px;font-size:13px;color:var(--text);outline:none;transition:.16s}
+.input::placeholder{color:#b0b0b8}
+.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 3.5px rgba(0,113,227,.13)}
+.select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%238e8e93' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px;cursor:pointer}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.field-hint{font-size:11.5px;color:var(--text-3);line-height:1.5}
+.dialog .field-hint{display:flex;justify-content:space-between;gap:10px}
+.field-err{font-size:11.5px;color:var(--red);display:flex;align-items:center;gap:5px;line-height:1.5}
+.field-err .i{width:12px;height:12px}
+.req{color:var(--red);font-size:11px}
+.input-affix{position:relative;display:flex;align-items:center}
+.input-affix .i{position:absolute;left:10px;width:14px;height:14px;color:var(--text-3);pointer-events:none}
+.input-affix .input{padding-left:31px}
+.input.is-error,.input.is-error:focus{border-color:#e6a3ad;box-shadow:0 0 0 3.5px rgba(200,16,46,.08)}
+</style>
+<style>
+.chip{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;font-size:11px;background:#f5f5f7;color:#6e6e73;white-space:nowrap}
+
+.card{background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);box-shadow:0 1px 2px rgba(0,0,0,.025)}
+.card+.card{margin-top:16px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 20px;border-bottom:1px solid var(--line)}
+.card-title{font-size:14.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.card-sub{font-size:11.5px;color:var(--text-3);font-weight:400}
+.card-body{padding:20px}
+.card-foot{padding:12px 20px;border-top:1px solid var(--line);background:var(--surface-2);border-radius:0 0 var(--r-card) var(--r-card);font-size:11.5px;color:var(--text-3)}
+
+.tbl-wrap{overflow-x:auto;border-radius:0 0 var(--r-card) var(--r-card)}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;min-width:1060px}
+.tbl th{font-size:11.5px;font-weight:500;color:var(--text-3);text-align:left;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:12px 14px;border-bottom:1px solid #f2f2f5;font-size:13px;vertical-align:middle}
+.tbl tbody tr:hover{background:#fcfcfe}
+.tbl tbody tr:last-child td{border-bottom:none}
+.tbl .th-right,.tbl .td-right{text-align:right}
+.cell-name{font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.cell-sub{font-size:11px;color:var(--text-3);margin-top:2px;white-space:nowrap}
+.row-actions{display:flex;align-items:center;gap:9px;white-space:nowrap}
+.row-actions .btn-link[aria-disabled="true"]{color:#b8b8bf;pointer-events:none}
+.user-cell{display:flex;align-items:center;gap:11px;min-width:0}
+.avatar-tile{width:34px;height:34px;border-radius:50%;background:linear-gradient(145deg,#c7defa,#8fb8e8);display:grid;place-items:center;color:#fff;font-size:12px;font-weight:600;flex:0 0 auto}
+.avatar-tile.a2{background:linear-gradient(145deg,#f7d9c4,#e6ab7f)}
+.avatar-tile.a3{background:linear-gradient(145deg,#d8d3f3,#a89bda)}
+.avatar-tile.a4{background:linear-gradient(145deg,#cfead9,#8fc9a8)}
+.avatar-tile.a5{background:linear-gradient(145deg,#f3d3d9,#d99aa8)}
+.avatar-tile.a6{background:linear-gradient(145deg,#c9d6ea,#93a8c9)}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--text-2)}
+.pager-pages{display:flex;align-items:center;gap:4px}
+.pg{min-width:28px;height:28px;padding:0 8px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:#4a4a4f}
+.pg:hover{background:#f2f2f5}
+.pg.is-active{background:var(--text);color:#fff;font-weight:500}
+.pg .i{width:13px;height:13px}
+
+.filter{display:grid;grid-template-columns:minmax(180px,1.3fr) 1fr 1fr minmax(230px,1.5fr) auto;gap:12px;align-items:end}
+.filter-4{grid-template-columns:minmax(170px,1.2fr) 1fr 1fr 1fr auto}
+.list-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 20px;border-bottom:1px solid var(--line)}
+.list-count{font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.list-count b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.date-range{display:flex;align-items:center;gap:6px}
+.date-range .input{width:auto;flex:1}
+.date-range span{font-size:11.5px;color:var(--text-3);white-space:nowrap}
+
+/* tabs */
+.tabs{display:flex;gap:18px;padding:12px 20px 0;border-bottom:1px solid var(--line)}
+.tab{height:34px;font-size:12.5px;color:var(--text-2);position:relative;padding:0 2px}
+.tab.is-active{color:var(--text);font-weight:600}
+.tab.is-active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:var(--text)}
+.tab-body{display:none}
+.tab-body.is-active{display:block}
+
+/* modal */
+.modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(20,20,22,.34);backdrop-filter:blur(3px)}
+.modal.is-open{display:flex}
+.dialog{width:560px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 50px 110px -40px rgba(0,0,0,.55);overflow:hidden;animation:pop .22s var(--ease)}
+.dialog.wide{width:640px}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.dialog-head{position:relative;padding:20px 22px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.dialog-title{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.dialog-sub{font-size:11.5px;color:var(--text-3);margin-top:4px;line-height:1.55}
+.dialog-close{width:28px;height:28px;border-radius:50%;background:var(--gray-soft);display:grid;place-items:center;color:var(--text-2);flex:0 0 auto}
+.dialog-close .i{width:12px;height:12px}
+.dialog-body{padding:18px 22px 20px;display:flex;flex-direction:column;gap:14px}
+.dialog-foot{padding:13px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:9px;background:var(--surface-2)}
+.danger-box{display:flex;gap:9px;padding:12px;background:var(--red-soft);border-radius:10px;color:#8f1d2c;font-size:11.5px;line-height:1.55}
+.danger-box .i{width:14px;height:14px;flex:0 0 auto;margin-top:1px}
+.notice{display:flex;gap:9px;align-items:flex-start;padding:11px 12px;border-radius:10px;background:var(--blue-soft);color:#28527f;font-size:11.5px;line-height:1.55}
+.notice .i{width:14px;height:14px;margin-top:1px;flex:0 0 auto;color:#4c7db3}
+.notice.warn{background:var(--amber-soft);color:#7a4708}
+.notice.warn .i{color:#b07818}
+.form-2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.readonly-line{height:36px;display:flex;align-items:center;gap:8px;padding:0 11px;border:1px dashed var(--line-2);border-radius:10px;background:#fbfbfd;color:var(--text-2);font-size:12.5px}
+.toast{position:fixed;left:50%;bottom:42px;transform:translate(-50%,14px);z-index:120;max-width:78vw;padding:10px 16px;border-radius:999px;background:rgba(29,29,31,.93);color:#fff;font-size:12.5px;opacity:0;pointer-events:none;transition:.24s var(--ease);backdrop-filter:blur(10px);box-shadow:0 12px 30px -12px rgba(0,0,0,.5)}
+.toast.is-show{opacity:1;transform:translate(-50%,0)}
+
+/* login stage */
+#stage-login{background:radial-gradient(1200px 520px at 50% -8%,#fbfbfd 0%,#eff0f3 55%,#e9e9ec 100%)}
+.login-stage-inner{width:1440px;max-width:100%;margin:0 auto}
+.login-canvas{width:1440px;max-width:100%;margin:0 auto;background:linear-gradient(180deg,#fbfbfd 0%,#f1f1f4 100%);border:1px solid rgba(0,0,0,.06);border-radius:24px;padding:46px 32px 40px;box-shadow:0 40px 90px -60px rgba(0,0,0,.35)}
+.login-brand{display:flex;align-items:center;justify-content:center;gap:11px;margin-bottom:8px}
+.login-brand .brand-mark{width:38px;height:38px;border-radius:11px;font-size:13px}
+.login-brand .t{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.login-brand .s{font-size:11px;color:var(--text-3)}
+.login-lead{text-align:center;margin:0 auto 30px}
+.login-lead h2{font-size:27px;font-weight:600;letter-spacing:-.025em;margin:14px 0 0}
+.login-lead p{font-size:12.5px;color:var(--text-2);margin:7px 0 0}
+.auth-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;align-items:stretch}
+.auth-card{background:#fff;border-radius:20px;border:1px solid rgba(0,0,0,.06);box-shadow:0 1px 2px rgba(0,0,0,.03),0 24px 60px -42px rgba(0,0,0,.3);padding:24px;display:flex;flex-direction:column}
+.auth-card .btn-block{margin-top:auto}
+.auth-card .state-tag{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;background:var(--gray-soft);color:#6e6e73;font-size:10.5px;font-weight:600;letter-spacing:.04em;margin-bottom:14px}
+.auth-card .state-tag.red{background:var(--red-soft);color:var(--red)}
+.auth-card .state-tag.amber{background:var(--amber-soft);color:var(--amber)}
+.auth-card h3{font-size:19px;font-weight:600;letter-spacing:-.02em;margin:0 0 4px}
+.auth-card .sub{font-size:11.5px;color:var(--text-3);margin:0 0 18px;line-height:1.5}
+.auth-card .field+.field{margin-top:12px}
+.auth-card .field>label{font-size:11.5px;color:var(--text-2)}
+.auth-card .input{height:40px}
+.pwd-wrap{position:relative;display:flex;align-items:center}
+.pwd-wrap .input{padding-right:38px}
+.pwd-eye{position:absolute;right:8px;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--text-3)}
+.pwd-eye .i{width:14px;height:14px}
+.auth-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 16px}
+.checkline{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--text-2);cursor:pointer;user-select:none}
+.auth-card .btn-block{margin-top:0}
+.lock-banner{display:flex;gap:9px;padding:11px 12px;border-radius:10px;background:var(--red-soft);color:#8f1d2c;font-size:11.5px;line-height:1.55;margin-bottom:12px}
+.lock-banner .i{width:14px;height:14px;flex:0 0 auto;margin-top:1px}
+.lock-time{font-size:22px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin:2px 0 0}
+.auth-foot{font-size:10.5px;color:var(--text-3);text-align:center;line-height:1.6;margin-top:14px}
+.auth-note{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:22px;font-size:11px;color:var(--text-3)}
+.auth-note .i{width:12px;height:12px}
+.auth-sub{display:flex;align-items:center;gap:14px;margin-top:18px;padding:14px 18px;background:rgba(255,255,255,.72);border:1px solid rgba(0,0,0,.06);border-radius:14px}
+.auth-sub .ico{width:32px;height:32px;border-radius:10px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;color:var(--text-2);flex:0 0 auto}
+.auth-sub .ico .i{width:15px;height:15px}
+.auth-sub .t{font-size:12.5px;font-weight:600}
+.auth-sub .d{font-size:11px;color:var(--text-3);margin-top:2px;line-height:1.5}
+.auth-sub .grow{flex:1;min-width:0}
+.auth-sub .acts{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+
+/* checkbox */
+.cb{appearance:none;width:15px;height:15px;border-radius:5px;border:1px solid #c7c7ce;background:#fff;margin:0;cursor:pointer;position:relative;flex:0 0 auto;transition:.14s}
+.cb:hover{border-color:#a9a9b2}
+.cb:checked{background:var(--blue);border-color:var(--blue)}
+.cb:checked::after{content:"";position:absolute;left:4.4px;top:1.4px;width:3.6px;height:7.2px;border:solid #fff;border-width:0 1.6px 1.6px 0;transform:rotate(43deg)}
+.cb:indeterminate{background:var(--blue);border-color:var(--blue)}
+.cb:indeterminate::after{content:"";position:absolute;left:3px;top:6px;width:7px;height:1.6px;background:#fff;border-radius:1px}
+.cb:disabled{background:#f0f0f3;border-color:#dfdfe4;cursor:not-allowed}
+.cb:disabled:checked{background:#b9c8db;border-color:#b9c8db}
+
+/* role layout */
+.role-layout{display:grid;grid-template-columns:312px 1fr;gap:16px;align-items:stretch}
+.role-layout>.card:first-child{display:flex;flex-direction:column}
+.role-layout>.card:first-child .role-list{flex:1}
+.role-list{padding:8px}
+.role-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:11px;cursor:pointer;transition:.14s}
+.role-item:hover{background:#f7f7fa}
+.role-item.is-active{background:var(--blue-soft)}
+.role-item.is-active .role-name{color:var(--blue-deep);font-weight:600}
+.role-ico{width:30px;height:30px;border-radius:9px;background:var(--gray-soft);display:grid;place-items:center;color:#6e6e73;flex:0 0 auto}
+.role-item.is-active .role-ico{background:#fff;color:var(--blue-deep)}
+.role-ico .i{width:14px;height:14px}
+.role-name{font-size:12.5px;font-weight:500;line-height:1.3}
+.role-meta{font-size:10.5px;color:var(--text-3);margin-top:2px}
+.role-tail{margin-left:auto;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.role-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.role-title{font-size:18px;font-weight:600;letter-spacing:-.02em;display:flex;align-items:center;gap:9px}
+.role-desc{font-size:11.5px;color:var(--text-3);margin-top:5px;line-height:1.5}
+.role-head-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.perm-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 20px;background:var(--surface-2);border-bottom:1px solid var(--line)}
+.perm-toolbar .left{display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--text-2)}
+.perm-toolbar .right{font-size:11.5px;color:var(--text-3)}
+.perm-tree{padding:6px 0}
+.perm-group{border-bottom:1px solid #f4f4f7}
+.perm-group:last-child{border-bottom:none}
+.perm-row{display:flex;align-items:center;gap:10px;padding:9px 20px;font-size:12.5px;min-height:38px}
+.perm-row:hover{background:#fcfcfe}
+.perm-row.lv1{font-weight:600;background:#fdfdfe}
+.perm-row.lv3{padding-left:64px;font-size:12px;color:#5b5b60}
+.perm-row.lv2{padding-left:44px}
+.perm-row .code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--text-3);background:#f7f7fa;padding:1px 6px;border-radius:5px;white-space:nowrap}
+.perm-row .name{white-space:nowrap}
+.perm-row .spacer{margin-left:auto}
+.perm-row.hl{background:#f5f9ff}
+.perm-row.hl:hover{background:#eef5ff}
+.perm-type{font-size:9.5px;letter-spacing:.04em;color:var(--text-3);border:1px solid var(--line-2);border-radius:5px;padding:1px 5px;white-space:nowrap}
+.perm-caret{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--text-3);flex:0 0 auto}
+.perm-caret .i{width:12px;height:12px;transition:.16s}
+.perm-caret.is-open .i{transform:rotate(90deg)}
+.perm-lock{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.perm-lock .i{width:11px;height:11px}
+
+/* log */
+.log-result{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;white-space:nowrap}
+.log-result.ok{color:var(--green)}
+.log-result.bad{color:var(--red)}
+.log-result .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.log-module{font-size:11.5px;color:var(--text-2);white-space:nowrap}
+.log-module b{display:block;color:var(--text);font-weight:500;font-size:12.5px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;font-variant-numeric:tabular-nums}
+.drawer-mask{position:fixed;inset:0;background:rgba(20,20,22,.28);z-index:70;display:none;backdrop-filter:blur(2px)}
+.drawer-mask.is-open{display:block}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:560px;max-width:100%;background:#fff;z-index:75;display:flex;flex-direction:column;box-shadow:-30px 0 80px -40px rgba(0,0,0,.45);transform:translateX(100%);transition:transform .26s var(--ease)}
+.drawer.is-open{transform:none}
+.drawer-head{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.drawer-title{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.drawer-sub{font-size:11.5px;color:var(--text-3);margin-top:4px;line-height:1.5}
+.drawer-body{flex:1;overflow-y:auto;padding:18px 22px 28px;display:flex;flex-direction:column;gap:16px}
+.drawer-foot{padding:12px 22px;border-top:1px solid var(--line);background:var(--surface-2);display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:11px;color:var(--text-3)}
+.section-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);font-weight:600;text-transform:uppercase;margin-bottom:8px}
+.kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px}
+.kv-label{font-size:11px;color:var(--text-3)}
+.kv-value{font-size:12.5px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.diff{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.diff-row{display:grid;grid-template-columns:104px 1fr 1fr;gap:10px;padding:9px 12px;border-bottom:1px solid #f2f2f5;font-size:11.5px;align-items:start}
+.diff-row:last-child{border-bottom:none}
+.diff-row.head{background:var(--surface-2);color:var(--text-3);font-size:10.5px;letter-spacing:.04em}
+.diff-k{color:var(--text-3)}
+.diff-v{line-height:1.5;word-break:break-all}
+.diff-v.old{color:#8f3a25;background:#fff7f4;border-radius:6px;padding:2px 6px;justify-self:start;max-width:100%}
+.diff-v.new{color:#17663a;background:#f3fbf6;border-radius:6px;padding:2px 6px;justify-self:start;max-width:100%}
+.immutable{display:flex;align-items:center;gap:7px;padding:10px 12px;border-radius:10px;background:#f6f6f9;color:#6e6e73;font-size:11.5px;line-height:1.5}
+.immutable .i{width:13px;height:13px;flex:0 0 auto}
+
+/* 403 */
+.forbid-wrap{display:flex;align-items:center;justify-content:center;min-height:640px;padding:40px 20px}
+.forbid-card{width:520px;max-width:100%;text-align:center;background:#fff;border-radius:20px;border:1px solid rgba(0,0,0,.05);box-shadow:0 24px 70px -50px rgba(0,0,0,.3);padding:34px 36px 30px}
+.forbid-ico{width:56px;height:56px;border-radius:50%;background:var(--gray-soft);display:grid;place-items:center;margin:0 auto 16px;color:#6e6e73}
+.forbid-ico .i{width:24px;height:24px}
+.forbid-title{font-size:22px;font-weight:600;letter-spacing:-.02em;margin:0}
+.forbid-desc{font-size:12.5px;color:var(--text-2);line-height:1.65;margin:8px 0 0}
+.forbid-code{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:8px 12px;border-radius:9px;background:#f7f7fa;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:#5b5b60}
+.forbid-actions{display:flex;justify-content:center;gap:9px;margin-top:22px}
+
+/* state wall */
+.state-wall{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.state-card{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.06);padding:15px}
+.state-kicker{font-size:10px;letter-spacing:.08em;color:var(--text-3);font-weight:600}
+.state-title{font-size:13px;font-weight:600;margin-top:5px}
+.state-desc{font-size:11px;color:var(--text-2);line-height:1.65;margin-top:5px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2);margin-top:14px;line-height:1.6}
+.legend b{color:var(--text);font-weight:600}
+</style>
+
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.2l8.2 14.6H3.8z"/><path d="M12 9.6v4.2M12 16.8v.4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.4 10.5V8a3.6 3.6 0 017.2 0v2.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.9h.01"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.4 10.5V8a3.6 3.6 0 016.8-1.7"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.6" cy="15.4" r="3.6"/><path d="M11.2 12.8L19 5m-2.6 2.6L19 10.2M16 8l2.4 2.4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4V12l3.2 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="M16 16l4.2 4.2"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.4L12 4l8 6.4V19a1.2 1.2 0 01-1.2 1.2h-4.3v-5.4H9.5v5.4H5.2A1.2 1.2 0 014 19z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.6" height="6.6" rx="1.8"/><rect x="13.4" y="4" width="6.6" height="6.6" rx="1.8"/><rect x="4" y="13.4" width="6.6" height="6.6" rx="1.8"/><rect x="13.4" y="13.4" width="6.6" height="6.6" rx="1.8"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5.4 8.2h13.2l-1 11.6H6.4z"/><path d="M9 8.2V6.4a3 3 0 016 0v1.8"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.5"/><path d="M5 20c1.3-3.6 4-5.4 7-5.4s5.7 1.8 7 5.4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9.2" cy="8.6" r="3.2"/><path d="M3.4 19.4c1-3.2 3.2-4.8 5.8-4.8s4.8 1.6 5.8 4.8"/><path d="M16 5.8a3 3 0 010 5.8M17.4 14.9c2 .5 3.4 2 4.1 4.5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4.2h4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.6l7 2.6v5.6c0 4.2-2.8 7-7 8.6-4.2-1.6-7-4.4-7-8.6V6.2z"/><path d="M9 12l2.2 2.2L15.4 10"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="12.5" rx="3"/><path d="M3.5 10h17"/><circle cx="17" cy="14.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.6 18.4h2.8"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 5.5h7.6L20 14l-6 6-8.4-8.4z"/><circle cx="8.2" cy="9.4" r="1.2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.8v2.1M12 18.1v2.1M4.8 7.8l1.8 1M17.4 15.2l1.8 1M4.8 16.2l1.8-1M17.4 8.8l1.8-1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.8 4.5v4.2h-4.2"/></symbol>
+  <symbol id="i-login" viewBox="0 0 24 24"><path d="M14 4.5H6.5A1.5 1.5 0 005 6v12a1.5 1.5 0 001.5 1.5H14"/><path d="M11.5 12h8.5m-3.2-3.2L20 12l-3.2 3.2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6 6.4 12 6.4 21.2 12 21.2 12 18 17.6 12 17.6 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5l.9-3.9L16 5l3 3-10.6 10.6z"/><path d="M14.2 6.8l3 3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V5.2h5V7M6.5 7l.8 12.3h9.4L17.5 7"/><path d="M10.4 10.5v5.6M13.6 10.5v5.6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.6" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="4.6" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.6" cy="17.5" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.1" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="reviewbar">
+  <div class="rb-left">
+    <span class="rb-dot"></span>
+    <span class="rb-title">09 设置模块 · 设计稿 v0.4</span>
+    <span class="rb-sub">后台登录 · 子账号 · 角色与权限树 · 操作日志</span>
+  </div>
+  <div class="page-switch" id="globalTabs">
+    <button data-page="login" class="is-active">登录页</button>
+    <button data-page="acc">子账号</button>
+    <button data-page="role">角色权限</button>
+    <button data-page="log">操作日志</button>
+    <button data-page="s403">403 页</button>
+    <button data-page="states">异常态</button>
+  </div>
+  <div class="rb-right">设计定稿 · 待开发</div>
+</div>
+
+<main id="stage-login" class="stage">
+  <div class="login-stage-inner">
+    <div class="stage-head">
+      <div>
+        <div class="stage-kicker">Admin Login · Desktop 1440</div>
+        <h1 class="stage-title">后台登录</h1>
+        <p class="stage-desc">手机号 + 密码，仅限内部员工。连续 5 次失败锁定 15 分钟；账号不存在与密码错误返回同一提示，不暴露账号是否存在。</p>
+      </div>
+    </div>
+
+    <div class="login-canvas">
+      <div class="login-brand">
+        <div class="brand-mark">HP</div>
+        <div>
+          <div class="t">HOPE 商城 · 管理后台</div>
+          <div class="s">Admin Console</div>
+        </div>
+      </div>
+      <div class="login-lead">
+        <h2>登录管理后台</h2>
+        <p>子账号与小程序用户完全隔离，C 端账号无法进入后台</p>
+      </div>
+
+      <div class="auth-grid">
+        <div class="auth-card">
+          <span class="state-tag">DEFAULT</span>
+          <h3>账号密码登录</h3>
+          <p class="sub">首次登录会先跳转改密页，改密后进入工作台</p>
+          <div class="field">
+            <label>手机号</label>
+            <input class="input" value="138 0000 0001" inputmode="numeric">
+          </div>
+          <div class="field">
+            <label>密码</label>
+            <div class="pwd-wrap">
+              <input class="input" type="password" value="Admin@2026">
+              <button class="pwd-eye" aria-label="显示密码"><svg class="i"><use href="#i-eye"/></svg></button>
+            </div>
+          </div>
+          <div class="auth-row">
+            <label class="checkline"><input type="checkbox" class="cb" checked>记住手机号</label>
+            <span style="font-size:12px;color:var(--text-3)">忘密请联系超管</span>
+          </div>
+          <button class="btn btn-primary btn-block" data-toast="登录成功：会话 8 小时，闲置 30 分钟失效">登录</button>
+          <div class="auth-foot">连续 5 次失败锁定 15 分钟<br>登录与失败均写入操作日志</div>
+        </div>
+
+        <div class="auth-card">
+          <span class="state-tag red">401</span>
+          <h3>手机号或密码错误</h3>
+          <p class="sub">账号不存在与密码错误提示完全一致，不暴露账号是否存在</p>
+          <div class="field">
+            <label>手机号</label>
+            <input class="input" value="138 0000 0001" inputmode="numeric">
+          </div>
+          <div class="field">
+            <label>密码</label>
+            <div class="pwd-wrap">
+              <input class="input is-error" type="password" value="Admin@2025">
+              <button class="pwd-eye" aria-label="显示密码"><svg class="i"><use href="#i-eye"/></svg></button>
+            </div>
+            <div class="field-err"><svg class="i"><use href="#i-alert"/></svg>手机号或密码错误，还可尝试 2 次</div>
+          </div>
+          <div class="auth-row">
+            <label class="checkline"><input type="checkbox" class="cb" checked>记住手机号</label>
+            <span style="font-size:12px;color:var(--text-3)">忘密请联系超管</span>
+          </div>
+          <button class="btn btn-primary btn-block" data-toast="已提交：本次失败已写入日志">重新登录</button>
+          <div class="auth-foot">失败计数按账号累计<br>第 5 次失败立即锁定，不等待第 6 次</div>
+        </div>
+
+        <div class="auth-card">
+          <span class="state-tag amber">423 LOCKED</span>
+          <h3>账号已锁定</h3>
+          <p class="sub">连续 5 次密码错误，锁定 15 分钟；期间正确密码同样拒绝</p>
+          <div class="lock-banner">
+            <svg class="i"><use href="#i-lock"/></svg>
+            <div>
+              <div>请稍后再试，或联系超级管理员解锁</div>
+              <div class="lock-time num">14:52</div>
+            </div>
+          </div>
+          <div class="field">
+            <label>手机号</label>
+            <div class="readonly-line num">138****0001</div>
+          </div>
+          <div class="field">
+            <label>密码</label>
+            <input class="input" type="password" value="Admin@2026" disabled>
+          </div>
+          <button class="btn btn-primary btn-block" aria-disabled="true" style="margin-top:16px">登录（14:52 后可试）</button>
+          <div class="auth-foot">锁定到期自动解除，失败计数清零<br>解锁与锁定均写入操作日志</div>
+        </div>
+      </div>
+
+      <div class="auth-sub">
+        <div class="ico"><svg class="i"><use href="#i-key"/></svg></div>
+        <div class="grow">
+          <div class="t">改密与退出</div>
+          <div class="d">登录后可修改密码：校验原密码、8–20 位字母数字、不得与最近 3 次重复；改密或退出后旧会话立即失效。</div>
+        </div>
+        <div class="acts">
+          <button class="btn btn-secondary btn-sm" data-modal="modal-change">修改密码</button>
+          <button class="btn btn-secondary btn-sm" data-toast="已退出：会话立即失效，返回登录页">退出登录</button>
+        </div>
+      </div>
+
+      <div class="auth-note">
+        <svg class="i"><use href="#i-shield"/></svg>
+        登录态 8 小时到期、闲置 30 分钟失效；停用、改密、换角色后旧会话立即失效
+      </div>
+    </div>
+
+    <div class="stage-note">
+      <span>画布 1440</span>
+      <span>三种登录状态：正常 / 密码错误 / 锁定</span>
+      <span>错误提示不区分账号是否存在</span>
+      <span>手机号脱敏仅用于展示</span>
+    </div>
+  </div>
+</main>
+
+<main id="stage-admin" class="stage is-hidden">
+  <div class="stage-head">
+    <div>
+      <div class="stage-kicker">Admin Console · Desktop 1440</div>
+      <h1 class="stage-title">系统设置</h1>
+      <p class="stage-desc">子账号与小程序用户完全隔离。唯一超管不可停用或删除；角色按菜单 / 按钮 / 接口三级授权，接口一律校验权限码。</p>
+    </div>
+  </div>
+
+  <div class="admin-shell">
+    <div class="admin-body">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">HP</div>
+          <div>
+            <div class="brand-name">HOPE 商城</div>
+            <div class="brand-sub">管理后台 · 设置</div>
+          </div>
+        </div>
+        <div class="nav-label">概览</div>
+        <div class="nav-item"><svg class="i"><use href="#i-home"/></svg>工作台</div>
+        <div class="nav-label">经营</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-bag"/></svg>商品<span class="nav-tail">01</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-doc"/></svg>订单<span class="nav-tail">03</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-wallet"/></svg>佣金<span class="nav-tail">04</span></div>
+        <div class="nav-label">用户</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-user"/></svg>用户列表<span class="nav-tail">02</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-star"/></svg>等级<span class="nav-tail">10</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-tag"/></svg>营销<span class="nav-tail">10</span></div>
+        <div class="nav-label">系统</div>
+        <div class="nav-item is-active" data-page="acc"><svg class="i"><use href="#i-users"/></svg>子账号<span class="nav-tail">09</span></div>
+        <div class="nav-item" data-page="role"><svg class="i"><use href="#i-shield"/></svg>角色权限<span class="nav-tail">09</span></div>
+        <div class="nav-item" data-page="log"><svg class="i"><use href="#i-list"/></svg>操作日志<span class="nav-tail">09</span></div>
+        <div class="side-foot">
+          <div class="avatar">林</div>
+          <div>
+            <div class="side-name">林一</div>
+            <div class="side-role">超级管理员</div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="admin-main">
+        <div class="admin-top">
+          <div class="crumb">
+            <span>系统</span><span class="sep">/</span><b id="crumbNow">子账号</b>
+          </div>
+          <div class="top-right">
+            <span class="top-chip"><svg class="i" style="width:12px;height:12px"><use href="#i-shield"/></svg>超管旁路 · 全权限</span>
+            <span>2026-12-19 14:32</span>
+            <button class="btn-link" data-toast="已退出：会话立即失效，返回登录页">退出登录</button>
+            <div class="avatar">林</div>
+          </div>
+        </div>
+
+        <section class="page is-active" data-page="acc">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">子账号</h2>
+              <p class="page-sub">手机号在子账号内唯一；停用或改密后旧会话立即失效。系统仅保留一个超级管理员，不可停用或删除。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已刷新：数据截至 14:32"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" data-modal="modal-account"><svg class="i"><use href="#i-plus"/></svg>新建子账号</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter">
+                <div class="field">
+                  <label>关键词</label>
+                  <div class="input-affix">
+                    <svg class="i"><use href="#i-search"/></svg>
+                    <input class="input" placeholder="姓名 / 手机号">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>角色</label>
+                  <select class="select"><option>全部角色</option><option>超级管理员</option><option>商品运营</option><option>订单客服</option><option>财务</option><option>只读审计</option><option>内容审核</option></select>
+                </div>
+                <div class="field">
+                  <label>状态</label>
+                  <select class="select"><option>全部状态</option><option>正常</option><option>停用</option><option>锁定中</option></select>
+                </div>
+                <div class="field">
+                  <label>排序</label>
+                  <select class="select"><option>最近登录倒序</option><option>创建时间倒序</option><option>姓名升序</option></select>
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn btn-primary" data-toast="已按条件筛选：7 个账号">查询</button>
+                    <button class="btn btn-secondary">重置</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="list-toolbar">
+              <div class="list-count">共 <b>7</b> 个账号 · 超管 <b>1</b> 名 · 今日登录 <b>4</b> 人</div>
+              <span class="hint">手机号默认脱敏 · 完整号码需 <span class="mono">user:phone:read</span></span>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th style="width:262px">子账号</th>
+                    <th style="width:168px">角色</th>
+                    <th style="width:96px">状态</th>
+                    <th style="width:176px">最近登录</th>
+                    <th style="width:132px">创建时间</th>
+                    <th class="th-right" style="width:250px">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile">林</div>
+                        <div>
+                          <div class="cell-name">林一 <span class="tag">唯一超管</span></div>
+                          <div class="cell-sub num">138****0001 · 系统内置</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><span class="chip chip-blue">超级管理员</span></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>正常</span></td>
+                    <td class="num" style="font-size:12.5px">2026-12-19 14:32</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2025-03-02</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-modal="modal-account">编辑</button>
+                        <button class="btn-link" data-modal="modal-pwd">重置密码</button>
+                        <button class="btn-link" aria-disabled="true" title="唯一超管不可停用" data-modal="modal-super" style="pointer-events:auto;color:#b8b8bf">停用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile a2">周</div>
+                        <div>
+                          <div class="cell-name">周明</div>
+                          <div class="cell-sub num">139****1111 · 商品组</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><span class="chip chip-gray">商品运营</span></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>正常</span></td>
+                    <td class="num" style="font-size:12.5px">2026-12-19 13:20</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-11-08</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-modal="modal-account">编辑</button>
+                        <button class="btn-link" data-modal="modal-pwd">重置密码</button>
+                        <button class="btn-link danger" data-modal="modal-stop">停用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile a3">陈</div>
+                        <div>
+                          <div class="cell-name">陈嘉</div>
+                          <div class="cell-sub num">137****6620 · 客服组</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><span class="chip chip-gray">订单客服</span></td>
+                    <td><span class="chip chip-amber"><span class="dot"></span>锁定中</span></td>
+                    <td class="num" style="font-size:12.5px">2026-12-19 12:41</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-10-21</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-modal="modal-unlock">解锁</button>
+                        <button class="btn-link" data-modal="modal-account">编辑</button>
+                        <button class="btn-link" data-modal="modal-pwd">重置密码</button>
+                        <button class="btn-link danger" data-modal="modal-stop">停用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile a4">许</div>
+                        <div>
+                          <div class="cell-name">许岚</div>
+                          <div class="cell-sub num">136****2210 · 财务组</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><span class="chip chip-gray">财务</span></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>正常</span></td>
+                    <td class="num" style="font-size:12.5px">2026-12-18 18:02</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-09-15</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-modal="modal-account">编辑</button>
+                        <button class="btn-link" data-modal="modal-pwd">重置密码</button>
+                        <button class="btn-link danger" data-modal="modal-stop">停用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile a5">苏</div>
+                        <div>
+                          <div class="cell-name">苏禾</div>
+                          <div class="cell-sub num">135****4432 · 财务组</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><span class="chip chip-gray">财务</span></td>
+                    <td><span class="chip chip-red"><span class="dot"></span>停用</span></td>
+                    <td class="num" style="font-size:12.5px">2026-12-11 09:18</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-04-02</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-modal="modal-account">编辑</button>
+                        <button class="btn-link" data-modal="modal-pwd">重置密码</button>
+                        <button class="btn-link" data-toast="已启用：可重新登录，角色与日志不变">启用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile a6">顾</div>
+                        <div>
+                          <div class="cell-name">顾清</div>
+                          <div class="cell-sub num">188****7765 · 审计组</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><span class="chip chip-gray">只读审计</span></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>正常</span></td>
+                    <td class="num" style="font-size:12.5px">2026-12-19 09:30</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-06-19</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-modal="modal-account">编辑</button>
+                        <button class="btn-link" data-modal="modal-pwd">重置密码</button>
+                        <button class="btn-link danger" data-modal="modal-stop">停用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile">罗</div>
+                        <div>
+                          <div class="cell-name">罗一</div>
+                          <div class="cell-sub num">186****3390 · 内容组</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td><span class="chip chip-amber">内容审核 · 自定义</span></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>正常</span></td>
+                    <td class="num" style="font-size:12.5px">2026-12-17 16:22</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-12-01</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-modal="modal-account">编辑</button>
+                        <button class="btn-link" data-modal="modal-pwd">重置密码</button>
+                        <button class="btn-link danger" data-modal="modal-stop">停用</button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>共 7 条 · 每页 20 条</span>
+              <div class="pager-pages">
+                <button class="pg" aria-label="上一页"><svg class="i"><use href="#i-back"/></svg></button>
+                <button class="pg is-active">1</button>
+                <button class="pg" aria-label="下一页"><svg class="i"><use href="#i-chev"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="role">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">角色与权限</h2>
+              <p class="page-sub">预置五类角色可改权限不可删除；超管角色全选且不可编辑。保存为单事务全量覆盖，服务端只认权限码。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已打开新建角色弹层"><svg class="i"><use href="#i-plus"/></svg>新建角色</button>
+              <button class="btn btn-primary" data-toast="已保存：商品运营共 9 个权限点">保存更改</button>
+            </div>
+          </div>
+
+          <div class="role-layout">
+            <div class="card">
+              <div class="card-head" style="padding:13px 16px">
+                <div class="card-title">角色列表<span class="card-sub">6 个</span></div>
+                <span class="hint">预置 5 + 自定义 1</span>
+              </div>
+              <div class="role-list">
+                <div class="role-item" data-role="super">
+                  <div class="role-ico"><svg class="i"><use href="#i-shield"/></svg></div>
+                  <div>
+                    <div class="role-name">超级管理员</div>
+                    <div class="role-meta">系统内置 · 全权限</div>
+                  </div>
+                  <div class="role-tail">1 人</div>
+                </div>
+                <div class="role-item is-active" data-role="product">
+                  <div class="role-ico"><svg class="i"><use href="#i-bag"/></svg></div>
+                  <div>
+                    <div class="role-name">商品运营</div>
+                    <div class="role-meta">预置 · 商品与用户查看</div>
+                  </div>
+                  <div class="role-tail">3 人</div>
+                </div>
+                <div class="role-item" data-role="order">
+                  <div class="role-ico"><svg class="i"><use href="#i-doc"/></svg></div>
+                  <div>
+                    <div class="role-name">订单客服</div>
+                    <div class="role-meta">预置 · 订单与售后</div>
+                  </div>
+                  <div class="role-tail">4 人</div>
+                </div>
+                <div class="role-item" data-role="finance">
+                  <div class="role-ico"><svg class="i"><use href="#i-wallet"/></svg></div>
+                  <div>
+                    <div class="role-name">财务</div>
+                    <div class="role-meta">预置 · 佣金与对账</div>
+                  </div>
+                  <div class="role-tail">2 人</div>
+                </div>
+                <div class="role-item" data-role="audit">
+                  <div class="role-ico"><svg class="i"><use href="#i-eye"/></svg></div>
+                  <div>
+                    <div class="role-name">只读审计</div>
+                    <div class="role-meta">预置 · 仅查看与日志</div>
+                  </div>
+                  <div class="role-tail">2 人</div>
+                </div>
+                <div class="role-item" data-role="content">
+                  <div class="role-ico"><svg class="i"><use href="#i-tag"/></svg></div>
+                  <div>
+                    <div class="role-name">内容审核</div>
+                    <div class="role-meta">自定义 · 素材与评价</div>
+                  </div>
+                  <div class="role-tail">1 人</div>
+                </div>
+              </div>
+              <div class="card-foot">超管角色不可删除、不可裁剪权限；其余预置角色不可删除，可调整权限。</div>
+            </div>
+
+            <div class="card">
+              <div class="role-head">
+                <div>
+                  <div class="role-title">商品运营 <span class="chip chip-gray">预置角色</span></div>
+                  <div class="role-desc">可维护商品与分类、上传素材、查看用户基础资料；不含完整手机号、角色管理与数据导出。</div>
+                </div>
+                <div class="role-head-actions">
+                  <button class="btn btn-danger btn-sm" data-modal="modal-role-del"><svg class="i"><use href="#i-trash"/></svg>删除角色</button>
+                  <button class="btn btn-primary btn-sm" data-toast="已保存：9 个权限点，成员下次请求生效">保存更改</button>
+                </div>
+              </div>
+
+              <div class="perm-toolbar">
+                <div class="left">
+                  <span>权限树</span>
+                  <span class="tag">结构码（菜单节点）</span>
+                  <span class="tag">鉴权码（权威清单）</span>
+                  <button class="btn-link" id="permAll">全选</button>
+                </div>
+                <div class="right">已选 <b class="num" style="color:var(--text)">5</b> / 41 项 · 菜单为结构码不作鉴权，业务码取 §5.4 权威清单</div>
+              </div>
+
+              <div class="perm-tree">
+                <div class="perm-group">
+                  <div class="perm-row lv1">
+                    <button class="perm-caret is-open" aria-label="收起"><svg class="i"><use href="#i-chev"/></svg></button>
+                    <input type="checkbox" class="cb" id="p-user" data-group="user">
+                    <span class="name">用户管理</span>
+                    <span class="code">user:menu</span>
+                    <span class="perm-type">结构码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock">菜单节点 · 不作鉴权</span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" checked data-parent="user">
+                    <span class="name">查看用户</span>
+                    <span class="code">user:read</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="user">
+                    <span class="name">禁用 / 启用用户</span>
+                    <span class="code">user:write</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2 hl">
+                    <input type="checkbox" class="cb" data-parent="user">
+                    <span class="name">查看完整手机号</span>
+                    <span class="code">user:phone:read</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock"><svg class="i"><use href="#i-eye"/></svg>未勾选时手机号始终脱敏</span>
+                  </div>
+                </div>
+                <div class="perm-group">
+                  <div class="perm-row lv1">
+                    <button class="perm-caret is-open" aria-label="收起"><svg class="i"><use href="#i-chev"/></svg></button>
+                    <input type="checkbox" class="cb" id="p-product" data-group="product">
+                    <span class="name">商品管理</span>
+                    <span class="code">product:menu</span>
+                    <span class="perm-type">结构码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock">菜单节点 · 不作鉴权</span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" checked data-parent="product">
+                    <span class="name">编辑商品与 SKU</span>
+                    <span class="code">product:write</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" checked data-parent="product">
+                    <span class="name">定时上下架</span>
+                    <span class="code">product:schedule</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                </div>
+                <div class="perm-group">
+                  <div class="perm-row lv1">
+                    <button class="perm-caret is-open" aria-label="收起"><svg class="i"><use href="#i-chev"/></svg></button>
+                    <input type="checkbox" class="cb" id="p-order" data-group="order">
+                    <span class="name">订单管理</span>
+                    <span class="code">order:menu</span>
+                    <span class="perm-type">结构码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock">菜单节点 · 不作鉴权</span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="order">
+                    <span class="name">查看订单</span>
+                    <span class="code">order:read</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="order">
+                    <span class="name">发货与备注</span>
+                    <span class="code">order:ship</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="order">
+                    <span class="name">退款审核</span>
+                    <span class="code">order:refund</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="order">
+                    <span class="name">售后处理</span>
+                    <span class="code">order:aftersale</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                </div>
+                <div class="perm-group">
+                  <div class="perm-row lv1">
+                    <button class="perm-caret is-open" aria-label="收起"><svg class="i"><use href="#i-chev"/></svg></button>
+                    <input type="checkbox" class="cb" id="p-dist" data-group="dist">
+                    <span class="name">分销管理</span>
+                    <span class="code">distribution:menu</span>
+                    <span class="perm-type">结构码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock">菜单节点 · 不作鉴权</span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="dist">
+                    <span class="name">查看分销数据</span>
+                    <span class="code">distribution:read</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="dist">
+                    <span class="name">佣金规则配置</span>
+                    <span class="code">distribution:config</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="dist">
+                    <span class="name">分销员管理</span>
+                    <span class="code">distribution:manage</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="dist">
+                    <span class="name">提现审核</span>
+                    <span class="code">distribution:withdraw</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                </div>
+                <div class="perm-group">
+                  <div class="perm-row lv1">
+                    <button class="perm-caret is-open" aria-label="收起"><svg class="i"><use href="#i-chev"/></svg></button>
+                    <input type="checkbox" class="cb" id="p-asset" data-group="asset">
+                    <span class="name">素材管理</span>
+                    <span class="code">asset:menu</span>
+                    <span class="perm-type">结构码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock">菜单节点 · 不作鉴权</span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" checked data-parent="asset">
+                    <span class="name">查看素材</span>
+                    <span class="code">asset:read</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" checked data-parent="asset">
+                    <span class="name">上传素材</span>
+                    <span class="code">asset:upload</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="asset">
+                    <span class="name">改名 / 移动 / 删除 / 分组</span>
+                    <span class="code">asset:manage</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                </div>
+                <div class="perm-group">
+                  <div class="perm-row lv1">
+                    <button class="perm-caret is-open" aria-label="收起"><svg class="i"><use href="#i-chev"/></svg></button>
+                    <input type="checkbox" class="cb" id="p-deco" data-group="deco">
+                    <span class="name">装修管理</span>
+                    <span class="code">decoration:menu</span>
+                    <span class="perm-type">结构码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock">菜单节点 · 不作鉴权</span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="deco">
+                    <span class="name">查看装修</span>
+                    <span class="code">decoration:read</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="deco">
+                    <span class="name">编辑草稿</span>
+                    <span class="code">decoration:edit</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="deco">
+                    <span class="name">发布与回滚</span>
+                    <span class="code">decoration:publish</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="deco">
+                    <span class="name">店铺信息与条款</span>
+                    <span class="code">shop:manage</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                </div>
+                <div class="perm-group">
+                  <div class="perm-row lv1">
+                    <button class="perm-caret is-open" aria-label="收起"><svg class="i"><use href="#i-chev"/></svg></button>
+                    <input type="checkbox" class="cb" id="p-analytics" data-group="analytics">
+                    <span class="name">数据分析</span>
+                    <span class="code">analytics:menu</span>
+                    <span class="perm-type">结构码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock">菜单节点 · 不作鉴权</span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="analytics">
+                    <span class="name">查看看板</span>
+                    <span class="code">analytics:read</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="analytics">
+                    <span class="name">导出数据</span>
+                    <span class="code">analytics:export</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                </div>
+                <div class="perm-group">
+                  <div class="perm-row lv1">
+                    <button class="perm-caret is-open" aria-label="收起"><svg class="i"><use href="#i-chev"/></svg></button>
+                    <input type="checkbox" class="cb" id="p-inventory" data-group="inventory">
+                    <span class="name">库存管理</span>
+                    <span class="code">inventory:menu</span>
+                    <span class="perm-type">结构码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock">菜单节点 · 不作鉴权</span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="inventory">
+                    <span class="name">查看台账与流水</span>
+                    <span class="code">inventory:read</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="inventory">
+                    <span class="name">入库</span>
+                    <span class="code">inventory:in</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="inventory">
+                    <span class="name">出库</span>
+                    <span class="code">inventory:out</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="inventory">
+                    <span class="name">盘点</span>
+                    <span class="code">inventory:stocktake</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                </div>
+                <div class="perm-group">
+                  <div class="perm-row lv1">
+                    <button class="perm-caret is-open" aria-label="收起"><svg class="i"><use href="#i-chev"/></svg></button>
+                    <input type="checkbox" class="cb" id="p-setting" data-group="setting">
+                    <span class="name">系统设置</span>
+                    <span class="code">setting:menu</span>
+                    <span class="perm-type">结构码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock">菜单节点 · 不作鉴权</span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="setting">
+                    <span class="name">角色与权限</span>
+                    <span class="code">role:write</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                </div>
+                <div class="perm-group">
+                  <div class="perm-row lv1">
+                    <button class="perm-caret is-open" aria-label="收起"><svg class="i"><use href="#i-chev"/></svg></button>
+                    <input type="checkbox" class="cb" id="p-marketing" data-group="marketing">
+                    <span class="name">营销管理</span>
+                    <span class="code">marketing:menu</span>
+                    <span class="perm-type">结构码</span>
+                    <span class="spacer"></span>
+                    <span class="perm-lock">菜单节点 · 不作鉴权</span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="marketing">
+                    <span class="name">查看营销</span>
+                    <span class="code">marketing:read</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="marketing">
+                    <span class="name">会员与积分配置</span>
+                    <span class="code">marketing:config</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="marketing">
+                    <span class="name">优惠券</span>
+                    <span class="code">marketing:coupon</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                  <div class="perm-row lv2">
+                    <input type="checkbox" class="cb" data-parent="marketing">
+                    <span class="name">社区审核</span>
+                    <span class="code">marketing:community</span>
+                    <span class="perm-type">鉴权码</span>
+                    <span class="spacer"></span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card-foot" style="display:flex;justify-content:space-between;gap:16px;border-radius:0 0 var(--r-card) var(--r-card)">
+                <span>未勾选 <span class="mono">user:phone:read</span> 时，用户列表与详情只返回 <span class="mono">138****6621</span>。</span>
+                <span>保存写入操作日志，含变更前后权限点</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="log">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">操作日志</h2>
+              <p class="page-sub">记录所有写操作与登录失败，含操作人、对象、前后值摘要、IP 与结果。只追加、不可改、不可删，在线保留 1 年。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已刷新：近 7 天共 1,284 条"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter filter-4">
+                <div class="field">
+                  <label>操作人</label>
+                  <div class="input-affix">
+                    <svg class="i"><use href="#i-search"/></svg>
+                    <input class="input" placeholder="姓名 / 手机号">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>模块</label>
+                  <select class="select"><option>全部模块</option><option>登录认证</option><option>子账号</option><option>角色权限</option><option>用户</option><option>商品</option><option>订单</option></select>
+                </div>
+                <div class="field">
+                  <label>时间范围</label>
+                  <div class="date-range">
+                    <input class="input num" value="2026-12-13">
+                    <span>至</span>
+                    <input class="input num" value="2026-12-19">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>结果</label>
+                  <select class="select"><option>全部结果</option><option>成功</option><option>失败</option></select>
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn btn-primary" data-toast="已筛选：1,284 条">查询</button>
+                    <button class="btn btn-secondary">重置</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="list-toolbar">
+              <div class="list-count">共 <b>1,284</b> 条 · 近 7 天 · 失败 <b>12</b> 条</div>
+              <span class="hint">日志只读 · 保留 1 年 · 不提供导出</span>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th style="width:170px">时间</th>
+                    <th style="width:150px">操作人</th>
+                    <th style="width:230px">模块 · 动作</th>
+                    <th style="width:210px">对象</th>
+                    <th style="width:100px">结果</th>
+                    <th style="width:140px">IP</th>
+                    <th class="th-right" style="width:80px">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 14:32:08</td>
+                    <td><div class="cell-name" style="font-size:12.5px">林一</div><div class="cell-sub">超级管理员</div></td>
+                    <td><div class="log-module"><b>子账号</b>停用账号</div></td>
+                    <td><div class="cell-name" style="font-size:12.5px">苏禾</div><div class="cell-sub">135****4432</div></td>
+                    <td><span class="log-result ok"><span class="dot"></span>成功</span></td>
+                    <td class="mono" style="color:var(--text-2)">10.20.8.31</td>
+                    <td class="td-right"><button class="btn-link" data-drawer="logDrawer">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 14:28:44</td>
+                    <td><div class="cell-name" style="font-size:12.5px">林一</div><div class="cell-sub">超级管理员</div></td>
+                    <td><div class="log-module"><b>角色权限</b>保存权限</div></td>
+                    <td><div class="cell-name" style="font-size:12.5px">财务</div><div class="cell-sub">9 → 11 个权限点</div></td>
+                    <td><span class="log-result ok"><span class="dot"></span>成功</span></td>
+                    <td class="mono" style="color:var(--text-2)">10.20.8.31</td>
+                    <td class="td-right"><button class="btn-link" data-drawer="logDrawer">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 14:21:19</td>
+                    <td><div class="cell-name" style="font-size:12.5px">林一</div><div class="cell-sub">超级管理员</div></td>
+                    <td><div class="log-module"><b>子账号</b>创建账号</div></td>
+                    <td><div class="cell-name" style="font-size:12.5px">周明</div><div class="cell-sub">139****1111</div></td>
+                    <td><span class="log-result ok"><span class="dot"></span>成功</span></td>
+                    <td class="mono" style="color:var(--text-2)">10.20.8.31</td>
+                    <td class="td-right"><button class="btn-link" data-drawer="logDrawer">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 14:05:52</td>
+                    <td><div class="cell-name" style="font-size:12.5px">周明</div><div class="cell-sub">商品运营</div></td>
+                    <td><div class="log-module"><b>商品</b>编辑商品</div></td>
+                    <td><div class="cell-name mono" style="font-size:12.5px">SPU100238</div><div class="cell-sub">价格 129.00 → 119.00</div></td>
+                    <td><span class="log-result ok"><span class="dot"></span>成功</span></td>
+                    <td class="mono" style="color:var(--text-2)">10.20.9.14</td>
+                    <td class="td-right"><button class="btn-link" data-drawer="logDrawer">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 13:58:03</td>
+                    <td><div class="cell-name" style="font-size:12.5px">未知</div><div class="cell-sub">未登录</div></td>
+                    <td><div class="log-module"><b>登录认证</b>登录失败</div></td>
+                    <td><div class="cell-name num" style="font-size:12.5px">138****0009</div><div class="cell-sub">账号不存在</div></td>
+                    <td><span class="log-result bad"><span class="dot"></span>失败</span></td>
+                    <td class="mono" style="color:var(--text-2)">116.25.44.7</td>
+                    <td class="td-right"><button class="btn-link" data-drawer="logDrawer">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 13:40:27</td>
+                    <td><div class="cell-name" style="font-size:12.5px">林一</div><div class="cell-sub">超级管理员</div></td>
+                    <td><div class="log-module"><b>子账号</b>重置密码</div></td>
+                    <td><div class="cell-name" style="font-size:12.5px">许岚</div><div class="cell-sub">136****2210</div></td>
+                    <td><span class="log-result ok"><span class="dot"></span>成功</span></td>
+                    <td class="mono" style="color:var(--text-2)">10.20.8.31</td>
+                    <td class="td-right"><button class="btn-link" data-drawer="logDrawer">详情</button></td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 12:19:40</td>
+                    <td><div class="cell-name" style="font-size:12.5px">陈嘉</div><div class="cell-sub">订单客服</div></td>
+                    <td><div class="log-module"><b>订单</b>确认发货</div></td>
+                    <td><div class="cell-name mono" style="font-size:12.5px">SO20261219004</div><div class="cell-sub">顺丰 SF1234567890</div></td>
+                    <td><span class="log-result ok"><span class="dot"></span>成功</span></td>
+                    <td class="mono" style="color:var(--text-2)">10.20.10.6</td>
+                    <td class="td-right"><button class="btn-link" data-drawer="logDrawer">详情</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>共 1,284 条 · 每页 20 条</span>
+              <div class="pager-pages">
+                <button class="pg" aria-label="上一页"><svg class="i"><use href="#i-back"/></svg></button>
+                <button class="pg is-active">1</button>
+                <button class="pg">2</button>
+                <button class="pg">3</button>
+                <span class="pg" style="color:#b0b0b8">…</span>
+                <button class="pg">65</button>
+                <button class="pg" aria-label="下一页"><svg class="i"><use href="#i-chev"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="s403">
+          <div class="forbid-wrap">
+            <div class="forbid-card">
+              <div class="forbid-ico"><svg class="i"><use href="#i-lock"/></svg></div>
+              <h2 class="forbid-title">无权限访问</h2>
+              <p class="forbid-desc">当前角色「商品运营」缺少该操作所需权限。页面与按钮可以隐藏，但接口一律按权限码校验，不返回任何数据。</p>
+              <div class="forbid-code"><span style="color:#8e8e93">缺失权限</span> user:phone:read</div>
+              <div class="forbid-actions">
+                <button class="btn btn-secondary" data-page="acc">返回子账号</button>
+                <button class="btn btn-primary" data-toast="已提交权限申请：等待超管审批">申请权限</button>
+              </div>
+              <div class="auth-foot" style="margin-top:18px">请求 ID 4f8a2c91 · 已写入操作日志（结果：失败）</div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<main id="stage-states" class="stage is-hidden">
+  <div class="stage-head">
+    <div>
+      <div class="stage-kicker">States · Desktop 1440</div>
+      <h1 class="stage-title">异常与边界态</h1>
+      <p class="stage-desc">以下为 09 设置模块的拦截与只读状态说明，均为设计稿展示，不含业务逻辑。</p>
+    </div>
+  </div>
+  <div style="width:1440px;max-width:100%;margin:0 auto">
+    <div class="state-wall">
+      <div class="state-card">
+        <div class="state-kicker">LOADING</div>
+        <div class="state-title">列表与权限树加载中</div>
+        <div class="state-desc">子账号表格保留 6 行骨架，权限树保留 4 组灰块，高度稳定；提交按钮转圈并禁止重复点击。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">EMPTY</div>
+        <div class="state-title">无匹配账号 / 日志</div>
+        <div class="state-desc">筛选无结果时展示空态与「清除筛选」，保留已选条件；不显示分页与总数 0 的空白表格。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">ERROR</div>
+        <div class="state-title">加载失败可重试</div>
+        <div class="state-desc">保留筛选条件与已加载内容，列表底部显示「加载失败，点击重试」；不整页白屏、不清空输入。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">403 FORBIDDEN</div>
+        <div class="state-title">无权限接口被拒</div>
+        <div class="state-desc">商品运营缺少 <span class="mono">user:phone:read</span>，详情接口返回 403 且不返回手机号；列表仍展示 <span class="mono">138****6621</span>，失败写日志。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">423 LOCKED</div>
+        <div class="state-title">连续 5 次失败锁定</div>
+        <div class="state-desc">第 5 次失败即锁定 15 分钟；锁定期间输入正确密码同样返回 423，倒计时结束自动解锁并清零计数。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">409 PHONE_EXISTS</div>
+        <div class="state-title">重复手机号被拒</div>
+        <div class="state-desc">手机号在子账号内唯一；重复时字段级提示「该手机号已存在」，并提供「去启用原账号」，不创建新账号。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">409 ROLE_IN_USE</div>
+        <div class="state-title">被引用角色不可删</div>
+        <div class="state-desc">财务角色被 3 人引用，删除返回 409；弹层展示引用人数与成员，先改派再删除，角色保留不变。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">409 SUPER_ADMIN</div>
+        <div class="state-title">超管自停用拦截</div>
+        <div class="state-desc">唯一超管不可停用、删除或降级；点击自己的「停用」返回 409，状态不变，失败操作同样写日志。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">405 READONLY</div>
+        <div class="state-title">日志不可改不可删</div>
+        <div class="state-desc">日志无编辑与删除接口，数据库账户无 UPDATE / DELETE 权限；详情抽屉只读，仅展示差异与请求标识。</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><b>可交互：</b>顶部切换登录页 / 子账号 / 角色权限 / 操作日志 / 403 / 异常态</span>
+      <span>列表「解锁 / 停用 / 重置密码 / 编辑」打开对应弹层</span>
+      <span>角色切换、权限树勾选、全选</span>
+      <span>日志「详情」打开只读抽屉</span>
+      <span>深链 #login / #acc / #role / #log / #s403 / #states 及 #change / #acc-new / #acc-dup / #acc-pwd / #acc-stop / #unlock / #super / #role-del / #log-detail</span>
+    </div>
+  </div>
+</main>
+<div class="modal" id="modal-change">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="changeTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="changeTitle">修改密码</div>
+        <div class="dialog-sub">林一 · 138****0001 · 超级管理员</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label>原密码 <span class="req">*</span></label>
+        <input class="input" type="password" placeholder="请输入当前密码">
+      </div>
+      <div class="field">
+        <label>新密码 <span class="req">*</span></label>
+        <input class="input" type="password" placeholder="8–20 位，含大小写字母与数字">
+        <div class="field-hint"><span>不得与最近 3 次密码相同</span><span>强度：中等</span></div>
+      </div>
+      <div class="field">
+        <label>确认新密码 <span class="req">*</span></label>
+        <input class="input" type="password" placeholder="再次输入新密码">
+      </div>
+      <div class="notice">
+        <svg class="i"><use href="#i-shield"/></svg>
+        <div>改密成功后，除当前设备外的全部会话立即失效；改密动作写入操作日志，密码不会出现在日志中。</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="已修改密码：其他设备会话已失效">保存新密码</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-account">
+  <div class="dialog wide" role="dialog" aria-modal="true" aria-labelledby="accTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="accTitle">新建子账号</div>
+        <div class="dialog-sub">创建后由本人首次登录修改密码；手机号在子账号内唯一，但与小程序用户无关。</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="form-2">
+        <div class="field">
+          <label>姓名 <span class="req">*</span></label>
+          <input class="input" placeholder="2–20 字">
+          <div class="field-hint">用于列表与日志展示</div>
+        </div>
+        <div class="field">
+          <label>手机号 <span class="req">*</span></label>
+          <input class="input" placeholder="11 位手机号" inputmode="numeric">
+          <div class="field-hint">唯一，停用后不释放</div>
+        </div>
+      </div>
+      <div class="form-2">
+        <div class="field">
+          <label>角色 <span class="req">*</span></label>
+          <select class="select">
+            <option>请选择角色</option>
+            <option selected>商品运营</option>
+            <option>订单客服</option>
+            <option>财务</option>
+            <option>只读审计</option>
+            <option>内容审核（自定义）</option>
+          </select>
+          <div class="field-hint">超管角色仅超管可选，系统仅保留 1 名</div>
+        </div>
+        <div class="field">
+          <label>初始密码 <span class="req">*</span></label>
+          <div class="input-affix">
+            <svg class="i"><use href="#i-key"/></svg>
+            <input class="input num" value="Hp@7391Kx" readonly>
+          </div>
+          <div class="field-hint"><button class="btn-link">重新生成</button> · 8–20 位，含大小写与数字</div>
+        </div>
+      </div>
+      <div class="field">
+        <label>备注</label>
+        <input class="input" placeholder="选填，最多 100 字，例如所属小组">
+        <div class="field-hint">仅后台可见</div>
+      </div>
+      <div class="notice">
+        <svg class="i"><use href="#i-shield"/></svg>
+        <div>账号创建后首次登录强制改密；初始密码不在界面再次回显，请线下告知本人。创建动作写入操作日志。</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="已创建：周明 · 商品运营，首次登录需改密">创建账号</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-dup">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dupTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="dupTitle">手机号已存在</div>
+        <div class="dialog-sub">同一手机号只能绑定一个子账号</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label>手机号</label>
+        <input class="input is-error num" value="138 0000 0001" readonly>
+        <div class="field-err"><svg class="i"><use href="#i-alert"/></svg>该手机号已存在，不能重复创建</div>
+      </div>
+      <div class="notice warn">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>已存在账号「林一 · 超级管理员」。停用账号不释放手机号，如需继续使用请直接启用原账号。</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="已跳转：定位到原账号「林一」">去启用原账号</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-pwd">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="pwdTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="pwdTitle">重置密码</div>
+        <div class="dialog-sub">周明 · 139****1111 · 商品运营</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label>新密码 <span class="req">*</span></label>
+        <div class="input-affix">
+          <svg class="i"><use href="#i-key"/></svg>
+          <input class="input num" value="Hp@7391Kx">
+        </div>
+        <div class="field-hint">8–20 位，含大小写字母与数字，不得与最近 3 次相同</div>
+      </div>
+      <div class="field">
+        <label>确认新密码 <span class="req">*</span></label>
+        <input class="input" type="password" value="Hp@7391Kx">
+      </div>
+      <div class="danger-box">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>重置后该账号全部会话立即失效，下次登录强制修改密码；操作写入日志，密码不会出现在日志中。</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="已重置：旧会话已失效，请线下告知本人">确认重置</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-stop">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="stopTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="stopTitle">停用子账号</div>
+        <div class="dialog-sub">周明 · 139****1111 · 商品运营</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="danger-box">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>停用后该账号全部会话立即失效，无法登录后台；历史操作日志与角色不变，可随时启用。</div>
+      </div>
+      <div class="field">
+        <label>停用原因 <span class="req">*</span></label>
+        <select class="select">
+          <option>请选择原因</option>
+          <option selected>离职</option>
+          <option>岗位调整</option>
+          <option>权限回收</option>
+          <option>安全事件</option>
+          <option>其他</option>
+        </select>
+        <div class="field-hint">原因写入操作日志，并在账号详情展示</div>
+      </div>
+      <div class="field">
+        <label>补充说明</label>
+        <textarea class="input" style="height:74px;padding:9px 11px;resize:none" placeholder="选填，最多 100 字" maxlength="100">已于 12 月 19 日办理离职，账号按流程回收。</textarea>
+        <div class="field-hint"><span>仅管理员可见</span><span class="num">24 / 100</span></div>
+      </div>
+      <div class="field">
+        <label>操作人</label>
+        <div class="readonly-line">林一 · 超级管理员</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-danger" data-close data-toast="已停用：会话立即失效，审计已记录">确认停用</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-unlock">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="unlockTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="unlockTitle">手动解锁账号</div>
+        <div class="dialog-sub">陈嘉 · 137****6620 · 订单客服 · 锁定中</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice">
+        <svg class="i"><use href="#i-info"/></svg>
+        <div>账号因连续 5 次密码错误被锁定 15 分钟；超管可提前解锁，解锁后失败计数清零，并写入操作日志。</div>
+      </div>
+      <div class="field">
+        <label>解锁原因 <span class="req">*</span></label>
+        <textarea class="input" style="height:72px;padding:10px 11px;resize:none">已电话核实本人，提前解锁</textarea>
+        <div class="field-hint">必填，写入操作日志（操作人、时间、原因）</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="已解锁：失败计数清零，记录已写入日志">确认解锁</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-super">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="superTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="superTitle">唯一超管不可停用</div>
+        <div class="dialog-sub">林一 · 138****0001 · 超级管理员</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="danger-box">
+        <svg class="i"><use href="#i-lock"/></svg>
+        <div>系统必须保留唯一超级管理员。停用自己、删除超管、把超管改为其他角色都会被服务端拒绝（409 <span class="mono">SUPER_ADMIN_PROTECTED</span>），状态与权限保持不变。</div>
+      </div>
+      <div class="notice">
+        <svg class="i"><use href="#i-check"/></svg>
+        <div>可以修改自己的姓名与密码；如需移交超管，请先新增一名超管并确认其可登录，再调整原账号角色。</div>
+      </div>
+      <div class="field">
+        <label>本次操作</label>
+        <div class="readonly-line">停用账号 · 已被拦截 · 已写入失败日志</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="已关闭：超管状态未变更">知道了</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-role-del">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="roleDelTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="roleDelTitle">该角色仍被引用，无法删除</div>
+        <div class="dialog-sub">财务 · 预置角色 · 3 名成员 · 9 个权限点</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="danger-box">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>删除前会统计引用；当前有 3 个子账号使用该角色，返回 409 <span class="mono">ROLE_IN_USE</span>，角色与权限保持不变。</div>
+      </div>
+      <div class="field">
+        <label>引用成员</label>
+        <div style="border:1px solid var(--line);border-radius:12px;overflow:hidden">
+          <div style="display:flex;align-items:center;gap:9px;padding:10px 12px;border-bottom:1px solid #f2f2f5">
+            <div class="avatar-tile a4" style="width:26px;height:26px;font-size:10px">许</div>
+            <div class="cell-name" style="font-size:12.5px">许岚</div>
+            <span class="cell-sub num" style="margin:0 0 0 auto">136****2210</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:9px;padding:10px 12px;border-bottom:1px solid #f2f2f5">
+            <div class="avatar-tile a5" style="width:26px;height:26px;font-size:10px">苏</div>
+            <div class="cell-name" style="font-size:12.5px">苏禾</div>
+            <span class="cell-sub num" style="margin:0 0 0 auto">135****4432 · 已停用</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:9px;padding:10px 12px">
+            <div class="avatar-tile a6" style="width:26px;height:26px;font-size:10px">郑</div>
+            <div class="cell-name" style="font-size:12.5px">郑南</div>
+            <span class="cell-sub num" style="margin:0 0 0 auto">133****8871</span>
+          </div>
+        </div>
+        <div class="field-hint">改派完成后可再次删除；预置角色本身不可删除</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="已跳转：财务角色成员筛选">去改派成员</button>
+    </div>
+  </div>
+</div>
+
+<div class="drawer-mask" id="drawerMask"></div>
+<aside class="drawer" id="logDrawer" aria-label="日志详情">
+  <div class="drawer-head">
+    <div>
+      <div class="drawer-title">日志详情</div>
+      <div class="drawer-sub">2026-12-19 14:28:44 · 角色权限 · 保存权限</div>
+    </div>
+    <button class="dialog-close" data-drawer-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+  </div>
+  <div class="drawer-body">
+    <div class="immutable">
+      <svg class="i"><use href="#i-lock"/></svg>
+      <div>日志只读：不提供编辑与删除接口，数据库账户无 UPDATE / DELETE 权限，在线保留 1 年。</div>
+    </div>
+
+    <div>
+      <div class="section-label">基本信息</div>
+      <div class="kv-grid">
+        <div><div class="kv-label">操作人</div><div class="kv-value">林一 · 超级管理员</div></div>
+        <div><div class="kv-label">结果</div><div class="kv-value"><span class="log-result ok"><span class="dot"></span>成功</span></div></div>
+        <div><div class="kv-label">模块 / 动作</div><div class="kv-value">角色权限 / 保存权限</div></div>
+        <div><div class="kv-label">操作对象</div><div class="kv-value">财务（role:finance）</div></div>
+        <div><div class="kv-label">IP</div><div class="kv-value mono">10.20.8.31</div></div>
+        <div><div class="kv-label">请求 ID</div><div class="kv-value mono">req_4f8a2c91d7</div></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">前后值摘要</div>
+      <div class="diff">
+        <div class="diff-row head"><div>字段</div><div>变更前</div><div>变更后</div></div>
+        <div class="diff-row">
+          <div class="diff-k">权限点数量</div>
+          <div class="diff-v old">9</div>
+          <div class="diff-v new">11</div>
+        </div>
+        <div class="diff-row">
+          <div class="diff-k">新增</div>
+          <div class="diff-v old">—</div>
+          <div class="diff-v new">distribution:read, distribution:withdraw</div>
+        </div>
+        <div class="diff-row">
+          <div class="diff-k">移除</div>
+          <div class="diff-v old">—</div>
+          <div class="diff-v new">—</div>
+        </div>
+        <div class="diff-row">
+          <div class="diff-k">角色说明</div>
+          <div class="diff-v old">财务对账</div>
+          <div class="diff-v new">财务对账与佣金查看</div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="section-label">请求环境</div>
+      <div class="kv-grid">
+        <div><div class="kv-label">User-Agent</div><div class="kv-value" style="font-size:11.5px;color:var(--text-2)">Chrome 131 · macOS 14</div></div>
+        <div><div class="kv-label">耗时</div><div class="kv-value num">42 ms</div></div>
+        <div><div class="kv-label">会话</div><div class="kv-value mono">sess_9c31ab</div></div>
+        <div><div class="kv-label">来源</div><div class="kv-value">后台 / 角色权限</div></div>
+      </div>
+    </div>
+
+    <div class="notice warn">
+      <svg class="i"><use href="#i-alert"/></svg>
+      <div>密码与密钥永不记录；手机号等敏感字段以脱敏形式留存，详情不可编辑、不可删除。</div>
+    </div>
+  </div>
+  <div class="drawer-foot">
+    <span>日志 ID 88421903 · 只读</span>
+    <button class="btn btn-secondary btn-sm" data-drawer-close>关闭</button>
+  </div>
+</aside>
+<script>
+(function(){
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var toastEl = $('#toast');
+  var timer = null;
+  function toast(msg){
+    if(!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-show');
+    clearTimeout(timer);
+    timer = setTimeout(function(){ toastEl.classList.remove('is-show'); }, 2600);
+  }
+
+  var stageLogin = $('#stage-login');
+  var stageAdmin = $('#stage-admin');
+  var stageStates = $('#stage-states');
+  var pageNames = { login:'登录页', acc:'子账号', role:'角色权限', log:'操作日志', s403:'403 页', states:'异常态' };
+  var crumb = $('#crumbNow');
+
+  function setPage(name){
+    var isLogin = name === 'login';
+    var isStates = name === 'states';
+    if(stageLogin) stageLogin.classList.toggle('is-hidden', !isLogin);
+    if(stageAdmin) stageAdmin.classList.toggle('is-hidden', isLogin || isStates);
+    if(stageStates) stageStates.classList.toggle('is-hidden', !isStates);
+    $$('.page').forEach(function(p){ p.classList.toggle('is-active', p.getAttribute('data-page') === name); });
+    $$('#globalTabs button').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === name); });
+    $$('.sidebar .nav-item[data-page]').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === name); });
+    if(crumb && pageNames[name] && !isLogin && !isStates) crumb.textContent = pageNames[name];
+    window.scrollTo({ top:0, behavior:'smooth' });
+  }
+
+  $$('button[data-page], .nav-item[data-page]').forEach(function(b){
+    b.addEventListener('click', function(){ setPage(b.getAttribute('data-page')); });
+  });
+
+  function openModal(id){
+    var m = document.getElementById(id);
+    if(m) m.classList.add('is-open');
+  }
+  function closeModal(m){ if(m) m.classList.remove('is-open'); }
+  $$('[data-modal]').forEach(function(b){
+    b.addEventListener('click', function(e){
+      e.preventDefault();
+      openModal(b.getAttribute('data-modal'));
+    });
+  });
+  $$('[data-close]').forEach(function(b){
+    b.addEventListener('click', function(){ closeModal(b.closest('.modal')); });
+  });
+  $$('.modal').forEach(function(m){
+    m.addEventListener('click', function(e){ if(e.target === m) closeModal(m); });
+  });
+
+  var mask = $('#drawerMask');
+  var drawer = $('#logDrawer');
+  function openDrawer(){
+    if(!drawer) return;
+    drawer.classList.add('is-open');
+    if(mask) mask.classList.add('is-open');
+  }
+  function closeDrawer(){
+    if(!drawer) return;
+    drawer.classList.remove('is-open');
+    if(mask) mask.classList.remove('is-open');
+  }
+  $$('[data-drawer]').forEach(function(b){ b.addEventListener('click', openDrawer); });
+  $$('[data-drawer-close]').forEach(function(b){ b.addEventListener('click', closeDrawer); });
+  if(mask) mask.addEventListener('click', closeDrawer);
+
+  document.addEventListener('keydown', function(e){
+    if(e.key !== 'Escape') return;
+    $$('.modal.is-open').forEach(closeModal);
+    closeDrawer();
+  });
+
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('[data-toast]');
+    if(t) toast(t.getAttribute('data-toast'));
+  });
+
+  /* 角色切换 */
+  var roleNames = { super:'超级管理员', product:'商品运营', order:'订单客服', finance:'财务', audit:'只读审计', content:'内容审核' };
+  $$('.role-item').forEach(function(item){
+    item.addEventListener('click', function(){
+      $$('.role-item').forEach(function(i){ i.classList.toggle('is-active', i === item); });
+      var title = $('.role-title');
+      if(title && roleNames[item.getAttribute('data-role')]){
+        title.firstChild.textContent = roleNames[item.getAttribute('data-role')] + ' ';
+      }
+    });
+  });
+
+  /* 权限树父子联动 */
+  var tree = $('.perm-tree');
+  function refreshCount(){
+    var all = $$('.cb', tree);
+    var checked = all.filter(function(c){ return c.checked; }).length;
+    var out = $('.perm-toolbar .right b');
+    if(out) out.textContent = checked;
+  }
+  if(tree){
+    $$('.cb', tree).forEach(function(cb){
+      cb.addEventListener('change', function(){
+        var group = cb.getAttribute('data-group');
+        if(group){
+          $$('.cb[data-parent="' + group + '"]', tree).forEach(function(c){
+            if(!c.disabled) c.checked = cb.checked;
+          });
+        }
+        var key = cb.getAttribute('data-parent');
+        if(key){
+          var parent = $('.cb[data-group="' + key + '"]', tree);
+          if(parent){
+            var kids = $$('.cb[data-parent="' + key + '"]', tree);
+            var on = kids.filter(function(c){ return c.checked; }).length;
+            parent.checked = on === kids.length;
+            parent.indeterminate = on > 0 && on < kids.length;
+          }
+        }
+        refreshCount();
+      });
+    });
+    var allBtn = $('#permAll');
+    $$('.cb[data-group]', tree).forEach(function(parent){
+      var key = parent.getAttribute('data-group');
+      var kids = $$('.cb[data-parent="' + key + '"]', tree);
+      var on = kids.filter(function(c){ return c.checked; }).length;
+      parent.checked = kids.length > 0 && on === kids.length;
+      parent.indeterminate = on > 0 && on < kids.length;
+    });
+    if(allBtn){
+      allBtn.addEventListener('click', function(){
+        var boxes = $$('.cb', tree).filter(function(c){ return !c.disabled; });
+        var target = boxes.some(function(c){ return !c.checked; });
+        boxes.forEach(function(c){ c.checked = target; c.indeterminate = false; });
+        refreshCount();
+        toast(target ? '已全选：保存后生效' : '已取消全选');
+      });
+    }
+    refreshCount();
+  }
+
+  function applyHash(){
+    var h = (location.hash || '').replace('#','');
+    var modalMap = { 'change':'modal-change', 'acc-new':'modal-account', 'acc-dup':'modal-dup', 'acc-pwd':'modal-pwd', 'acc-stop':'modal-stop', 'unlock':'modal-unlock', 'super':'modal-super', 'role-del':'modal-role-del' };
+    if(h === 'log-detail'){
+      setPage('log');
+      openDrawer();
+      return;
+    }
+    if(modalMap[h]){
+      setPage(h === 'role-del' ? 'role' : (h === 'change' ? 'login' : 'acc'));
+      openModal(modalMap[h]);
+      return;
+    }
+    if(pageNames[h]) setPage(h);
+  }
+  applyHash();
+  window.addEventListener('hashchange', applyHash);
+})();
+</script>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+
+</body>
+</html>

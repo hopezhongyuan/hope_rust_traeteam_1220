@@ -1,0 +1,12 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/api",
+    "crates/domain",
+    "crates/infra",
+]
+
+[workspace.package]
+edition = "2021"
+version = "0.1.0"
+publish = false

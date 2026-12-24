@@ -1,0 +1,743 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>10 营销模块 · 设计稿</title>
+<style>
+:root{
+  --bg:#f5f5f7;
+  --surface:#ffffff;
+  --surface-2:#fbfbfd;
+  --text:#1d1d1f;
+  --text-2:#6e6e73;
+  --text-3:#8e8e93;
+  --line:#ebebf0;
+  --line-2:#d6d6dc;
+  --blue:#0071e3;
+  --blue-deep:#0062c4;
+  --blue-soft:#eaf1fd;
+  --green:#1a7f45;
+  --green-soft:#e8f7ee;
+  --wechat:#07c160;
+  --amber:#a05a00;
+  --amber-soft:#fff5e6;
+  --red:#c8102e;
+  --red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;
+  --r-ctrl:10px;
+  --r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#e9e9ec;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.hint{font-size:12px;color:var(--text-3);line-height:1.5}
+.is-hidden{display:none !important}
+
+/* review bar */
+.reviewbar{position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 24px;background:rgba(250,250,252,.86);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.07)}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+.seg{display:flex;padding:3px;gap:2px;background:#e8e8ed;border-radius:var(--r-pill)}
+.seg-btn{height:30px;padding:0 14px;border-radius:var(--r-pill);font-size:12.5px;color:#4a4a4f;white-space:nowrap;transition:.16s}
+.seg-btn.is-active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.04)}
+
+/* stages */
+.stage{padding:26px 32px 64px}
+#stage-admin{padding-left:0;padding-right:0}
+.stage-head{width:1440px;max-width:100%;margin:0 auto 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 6px}
+.stage-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:6px}
+.stage-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.stage-desc{font-size:12.5px;color:var(--text-2);margin:6px 0 0;max-width:760px}
+.page-switch{display:flex;gap:4px;padding:3px;background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);border-radius:var(--r-pill);backdrop-filter:blur(12px)}
+.page-switch button{height:30px;padding:0 13px;border-radius:var(--r-pill);font-size:12.5px;color:var(--text-2);white-space:nowrap;transition:.16s}
+.page-switch button.is-active{background:var(--text);color:#fff;font-weight:500}
+.stage-note{width:1440px;max-width:100%;margin:14px auto 0;padding:0 6px;font-size:11.5px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+
+/* admin shell */
+.admin-shell{width:1440px;max-width:100%;margin:0 auto;background:var(--surface);border-radius:24px;overflow:hidden;position:relative;border:1px solid rgba(0,0,0,.06);box-shadow:0 2px 6px rgba(0,0,0,.04),0 40px 90px -50px rgba(0,0,0,.35)}
+.admin-body{display:flex;min-height:840px;background:var(--bg);position:relative}
+.sidebar{width:232px;flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:16px 14px 18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13.5px;font-weight:600;line-height:1.2}
+.brand-sub{font-size:10.5px;color:var(--text-3);margin-top:1px}
+.nav-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);padding:14px 12px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;cursor:pointer;transition:.14s;white-space:nowrap}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:.9}
+.nav-item.is-sub{height:32px;padding-left:36px;font-size:12.5px}
+.nav-item.is-sub.is-active{background:#f2f7ff;font-weight:600}
+.nav-pending{opacity:.42}
+.nav-pending:hover{background:transparent}
+.nav-tail{font-size:10px;color:var(--text-3);margin-left:auto}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.side-name{font-size:12px;font-weight:500}
+.side-role{font-size:10.5px;color:var(--text-3)}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.admin-top{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2)}
+.crumb b{font-weight:500;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--text-2)}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11.5px}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto}
+.avatar.lg{width:56px;height:56px;font-size:17px;background:linear-gradient(145deg,#b9d4f8,#7fb0ec)}
+.avatar.sm{width:32px;height:32px;font-size:11px}
+.page{display:none;padding:24px 32px 36px}
+.page.is-active{display:block}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:18px}
+.page-title{font-size:26px;font-weight:600;letter-spacing:-.022em;line-height:1.2;margin:0}
+.page-sub{font-size:12.5px;color:var(--text-2);margin:5px 0 0;max-width:780px}
+.page-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+
+/* controls */
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn .i{width:14px;height:14px}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-ghost{background:transparent;color:var(--blue);padding:0 8px}
+.btn-danger{background:#fff;border-color:#f0c9cf;color:var(--red)}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn-sm .i{width:13px;height:13px}
+.btn-link{font-size:12.5px;color:var(--blue);padding:0 2px;white-space:nowrap}
+.btn-link:hover{text-decoration:underline}
+.btn-link.danger{color:var(--red)}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed;pointer-events:none}
+
+.input,.select{height:36px;width:100%;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-ctrl);background:#fff;padding:0 11px;font-size:13px;color:var(--text);outline:none;transition:.16s}
+.input::placeholder{color:#b0b0b8}
+.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 3.5px rgba(0,113,227,.13)}
+.select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%238e8e93' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px;cursor:pointer}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.field-hint{font-size:11.5px;color:var(--text-3);line-height:1.5}
+.req{color:var(--red);font-size:11px}
+.input-affix{position:relative;display:flex;align-items:center}
+.input-affix .i{position:absolute;left:10px;width:14px;height:14px;color:var(--text-3);pointer-events:none}
+.input-affix .input{padding-left:31px}
+
+.chip{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;font-size:11px;background:#f5f5f7;color:#6e6e73;white-space:nowrap}
+
+.card{background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);box-shadow:0 1px 2px rgba(0,0,0,.025)}
+.card+.card{margin-top:16px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 20px;border-bottom:1px solid var(--line)}
+.card-title{font-size:14.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.card-sub{font-size:11.5px;color:var(--text-3);font-weight:400}
+.card-body{padding:20px}
+.card-foot{padding:12px 20px;border-top:1px solid var(--line);background:var(--surface-2);border-radius:0 0 var(--r-card) var(--r-card);font-size:11.5px;color:var(--text-3)}
+
+.tbl-wrap{overflow-x:auto;border-radius:0 0 var(--r-card) var(--r-card)}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;min-width:1040px}
+.tbl th{font-size:11.5px;font-weight:500;color:var(--text-3);text-align:left;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:12px 14px;border-bottom:1px solid #f2f2f5;font-size:13px;vertical-align:middle}
+.tbl tbody tr:hover{background:#fcfcfe}
+.tbl tbody tr:last-child td{border-bottom:none}
+.tbl .th-right,.tbl .td-right{text-align:right}
+.cell-name{font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.cell-sub{font-size:11px;color:var(--text-3);margin-top:2px;white-space:nowrap}
+.row-actions{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.user-cell{display:flex;align-items:center;gap:11px;min-width:0}
+.avatar-tile{width:36px;height:36px;border-radius:50%;background:linear-gradient(145deg,#c7defa,#8fb8e8);display:grid;place-items:center;color:#fff;font-size:12px;font-weight:600;flex:0 0 auto}
+.avatar-tile.a2{background:linear-gradient(145deg,#f7d9c4,#e6ab7f)}
+.avatar-tile.a3{background:linear-gradient(145deg,#d8d3f3,#a89bda)}
+.avatar-tile.a4{background:linear-gradient(145deg,#cfead9,#8fc9a8)}
+.avatar-tile.a5{background:linear-gradient(145deg,#f3d3d9,#d99aa8)}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--text-2)}
+.pager-pages{display:flex;align-items:center;gap:4px}
+.pg{min-width:28px;height:28px;padding:0 8px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:#4a4a4f}
+.pg:hover{background:#f2f2f5}
+.pg.is-active{background:var(--text);color:#fff;font-weight:500}
+.pg .i{width:13px;height:13px}
+
+.filter{display:grid;grid-template-columns:minmax(200px,1.4fr) 1fr 1fr minmax(240px,1.5fr) auto;gap:12px;align-items:end}
+.list-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 20px;border-bottom:1px solid var(--line)}
+.list-count{font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.list-count b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+
+/* detail */
+.back-link{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-2);margin-bottom:8px}
+.back-link:hover{color:var(--text)}
+.back-link .i{width:13px;height:13px}
+.detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:16px}
+.detail-id{display:flex;align-items:flex-start;gap:14px}
+.detail-name{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.25;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.detail-meta{font-size:11.5px;color:var(--text-3);margin-top:6px;display:flex;gap:14px;flex-wrap:wrap}
+.stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+.stat{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.05);padding:14px 16px}
+.stat-label{font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:5px}
+.stat-value{font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:7px;font-variant-numeric:tabular-nums;line-height:1.1}
+.stat-value small{font-size:11px;font-weight:400;color:var(--text-3);margin-left:2px}
+.stat-sub{font-size:10.5px;color:var(--text-3);margin-top:5px}
+.detail-grid{display:grid;grid-template-columns:1.4fr .6fr;gap:16px;align-items:start}
+.kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px}
+.kv{min-width:0}
+.kv-label{font-size:11px;color:var(--text-3)}
+.kv-value{font-size:12.5px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kv-value.mono{font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:18px;padding:12px 20px 0;border-bottom:1px solid var(--line)}
+.tab{height:34px;font-size:12.5px;color:var(--text-2);position:relative;padding:0 2px}
+.tab.is-active{color:var(--text);font-weight:600}
+.tab.is-active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:var(--text)}
+.tab-body{display:none}
+.tab-body.is-active{display:block}
+.mini-tbl td{padding:10px 14px;font-size:12.5px}
+.mini-tbl th{padding:9px 14px}
+.money{font-variant-numeric:tabular-nums;font-weight:500}
+.status-box{display:flex;flex-direction:column;gap:12px}
+.status-line{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12.5px}
+.status-line .k{color:var(--text-3);font-size:11.5px}
+.reason-box{padding:11px 12px;border-radius:10px;background:var(--red-soft);color:#8f1d2c;font-size:11.5px;line-height:1.55}
+.notice{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--blue-soft);color:#28527f;font-size:11.5px;line-height:1.5}
+.notice .i{width:14px;height:14px;margin-top:1px;flex:0 0 auto;color:#4c7db3}
+
+/* modal */
+.modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(20,20,22,.34);backdrop-filter:blur(3px)}
+.modal.is-open{display:flex}
+.dialog{width:520px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 50px 110px -40px rgba(0,0,0,.55);overflow:hidden;animation:pop .22s var(--ease)}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.dialog-head{position:relative;padding:20px 22px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.dialog-title{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.dialog-sub{font-size:11.5px;color:var(--text-3);margin-top:4px}
+.dialog-close{width:28px;height:28px;border-radius:50%;background:var(--gray-soft);display:grid;place-items:center;color:var(--text-2);flex:0 0 auto}
+.dialog-close .i{width:12px;height:12px}
+.dialog-body{padding:18px 22px 20px;display:flex;flex-direction:column;gap:14px}
+.dialog-foot{padding:13px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:9px;background:var(--surface-2)}
+.danger-box{display:flex;gap:9px;padding:12px;background:var(--red-soft);border-radius:10px;color:#8f1d2c;font-size:11.5px;line-height:1.55}
+.danger-box .i{width:14px;height:14px;flex:0 0 auto;margin-top:1px}
+.dialog .field-hint{display:flex;justify-content:space-between;gap:10px}
+.toast{position:fixed;left:50%;bottom:42px;transform:translate(-50%,14px);z-index:120;max-width:78vw;padding:10px 16px;border-radius:999px;background:rgba(29,29,31,.93);color:#fff;font-size:12.5px;opacity:0;pointer-events:none;transition:.24s var(--ease);backdrop-filter:blur(10px);box-shadow:0 12px 30px -12px rgba(0,0,0,.5)}
+.toast.is-show{opacity:1;transform:translate(-50%,0)}
+
+/* mini stage */
+.mini-stage{padding:26px 32px 56px;display:flex;flex-direction:column;align-items:center}
+.mini-head{width:100%;max-width:1200px;margin:0 auto 20px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.phone-wrap{margin:0}
+.phones{display:grid;grid-template-columns:repeat(auto-fit,375px);gap:34px 40px;justify-content:center;width:100%}
+.phone-wrap{display:flex;flex-direction:column;gap:10px;width:375px}
+.phone-cap{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--text-3)}
+.phone-cap b{color:var(--text);font-size:12.5px;font-weight:600;margin-right:6px}
+.phone{width:375px;height:812px;border-radius:46px;background:#fff;position:relative;display:flex;flex-direction:column;overflow:hidden;isolation:isolate;box-shadow:0 0 0 9px #1c1c1e,0 0 0 10px #3d3d40,0 34px 70px -26px rgba(0,0,0,.5)}
+.statusbar{height:44px;flex:0 0 44px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 24px 7px;font-size:12.5px;font-weight:600;position:relative;z-index:5;color:#1d1d1f}
+.sig{display:flex;align-items:flex-end;gap:2px;height:10px}
+.sig i{width:2.5px;background:currentColor;border-radius:1px}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:8px}.sig i:nth-child(4){height:10px}
+.bat{width:20px;height:10px;border:1px solid currentColor;border-radius:3px;position:relative;margin-left:7px;opacity:.85}
+.bat::before{content:"";position:absolute;left:1.5px;top:1.5px;bottom:1.5px;width:12px;background:currentColor;border-radius:1.5px}
+.bat::after{content:"";position:absolute;right:-3.5px;top:3px;width:2px;height:4px;background:currentColor;border-radius:0 2px 2px 0;opacity:.55}
+.sb-right{display:flex;align-items:center;gap:2px}
+.mnav{height:44px;flex:0 0 44px;display:flex;align-items:center;justify-content:center;position:relative;font-size:16px;font-weight:600;letter-spacing:-.01em;background:#fff;color:#1d1d1f;z-index:4}
+.mnav .mback{position:absolute;left:6px;top:0;width:34px;height:44px;display:grid;place-items:center}
+.mnav .mback .i{width:19px;height:19px;stroke-width:2}
+.mnav .mright{position:absolute;right:14px;top:0;height:44px;display:flex;align-items:center;font-size:11.5px;color:var(--text-3);font-weight:400}
+.mbody{flex:1;min-height:0;overflow:auto;background:var(--bg);position:relative;scrollbar-width:none}
+.mbody::-webkit-scrollbar{display:none}
+.mtab{height:62px;flex:0 0 62px;display:flex;align-items:flex-start;padding:7px 0 0;border-top:1px solid #ededf1;background:rgba(255,255,255,.97)}
+.mtab-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:#a1a1a6;padding-bottom:6px}
+.mtab-item .i{width:21px;height:21px;stroke-width:1.6}
+.mtab-item.is-active{color:#1d1d1f;font-weight:500}
+
+/* mini login */
+.login{flex:1;min-height:0;background:#fff;display:flex;flex-direction:column;padding:0 26px 30px;position:relative;overflow:hidden}
+.login-glow{position:absolute;right:-80px;top:40px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle at 40% 40%,rgba(0,113,227,.14),rgba(0,113,227,0) 68%)}
+.login-brand{width:56px;height:56px;border-radius:17px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:19px;font-weight:700;letter-spacing:.03em;box-shadow:0 12px 26px -12px rgba(0,82,189,.6);position:relative}
+.login-copy{margin-top:26px;position:relative}
+.login-title{font-size:27px;font-weight:600;letter-spacing:-.025em;line-height:1.22;margin:0}
+.login-sub{font-size:12.5px;color:var(--text-2);line-height:1.65;margin:10px 0 0}
+.login-actions{margin-top:auto;position:relative}
+.wx-btn{width:100%;height:48px;border-radius:999px;background:#1d1d1f;color:#fff;font-size:14.5px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 10px 26px -14px rgba(0,0,0,.5)}
+.wx-btn .wx-ico{width:22px;height:22px;border-radius:50%;background:var(--wechat);display:grid;place-items:center;color:#fff;flex:0 0 auto}
+.wx-btn .wx-ico .i{width:13px;height:13px;stroke-width:2}
+.agree{display:flex;align-items:flex-start;gap:8px;margin-top:14px;font-size:10.5px;color:var(--text-3);line-height:1.6}
+.agree .checkbox{width:15px;height:15px;border-radius:5px;border:1px solid #c7c7ce;background:#fff;appearance:none;margin:0;cursor:pointer;position:relative;flex:0 0 auto;margin-top:1px}
+.agree .checkbox:checked{background:var(--blue);border-color:var(--blue)}
+.agree .checkbox:checked::after{content:"";position:absolute;left:4.2px;top:1.2px;width:3.5px;height:7px;border:solid #fff;border-width:0 1.5px 1.5px 0;transform:rotate(43deg)}
+.agree a{color:#4a4a4f;text-decoration:none;border-bottom:1px solid #d6d6dc}
+.login-foot{margin-top:14px;text-align:center;font-size:10px;color:#b0b0b8;line-height:1.6}
+.login-perks{margin-top:22px;background:#f8f8fa;border-radius:14px;padding:2px 13px;position:relative}
+.perk{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f0f0f4}
+.perk:last-child{border-bottom:none}
+.perk-ico{width:28px;height:28px;border-radius:9px;background:#fff;display:grid;place-items:center;color:#6e6e73;border:1px solid #efeff3;flex:0 0 auto}
+.perk-ico .i{width:13px;height:13px}
+.perk .t{font-size:11.5px;font-weight:500;line-height:1.3}
+.perk .s{font-size:9.5px;color:#a1a1a6;margin-top:2px;line-height:1.4}
+.login-badge{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;background:#f5f5f7;color:#6e6e73;font-size:10px;margin-top:18px}
+
+/* mini forms */
+.setup{padding:22px 20px 30px;min-height:100%;background:#fff}
+.avatar-pick{display:flex;flex-direction:column;align-items:center;gap:10px;margin:8px 0 24px}
+.avatar-big{width:92px;height:92px;border-radius:50%;background:linear-gradient(145deg,#dbe9fb,#a9c9ee);display:grid;place-items:center;color:#fff;font-size:30px;font-weight:600;position:relative;border:3px solid #fff;box-shadow:0 6px 18px -8px rgba(0,0,0,.25)}
+.avatar-big .edit-dot{position:absolute;right:-1px;bottom:-1px;width:26px;height:26px;border-radius:50%;background:#1d1d1f;color:#fff;display:grid;place-items:center;border:2px solid #fff}
+.avatar-big .edit-dot .i{width:12px;height:12px;stroke-width:2.2}
+.avatar-pick .t{font-size:12px;color:var(--text-2)}
+.mcard-form{background:#f8f8fa;border-radius:14px;padding:14px 14px 4px}
+.mfield{padding-bottom:14px}
+.mfield label{display:block;font-size:10.5px;color:var(--text-3);margin-bottom:6px}
+.mfield input{width:100%;height:38px;border:1px solid #e6e6eb;border-radius:9px;background:#fff;padding:0 11px;font-size:13px;outline:none}
+.mfield input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,113,227,.12)}
+.mfield .row{display:flex;gap:8px}
+.mfield .row input{flex:1}
+.link-btn{font-size:10.5px;color:var(--blue);white-space:nowrap;padding:0 2px}
+.form-note{font-size:10px;color:var(--text-3);line-height:1.65;margin:12px 2px 0}
+.actions-stack{margin-top:22px;display:flex;flex-direction:column;gap:10px}
+.btn-wide{width:100%;height:44px;border-radius:999px;font-size:14px;font-weight:500;display:flex;align-items:center;justify-content:center;background:#1d1d1f;color:#fff}
+.btn-text{height:38px;font-size:12px;color:var(--text-3);width:100%}
+
+/* mini profile */
+.profile{padding:0 0 24px}
+.profile-hero{padding:14px 18px 18px;background:linear-gradient(180deg,#eef4fd,#f8fbff 70%,#f5f5f7)}
+.profile-top{display:flex;align-items:center;gap:13px}
+.p-avatar{width:62px;height:62px;border-radius:50%;background:linear-gradient(145deg,#c7defa,#8fb8e8);display:grid;place-items:center;color:#fff;font-size:21px;font-weight:600;border:2px solid #fff;box-shadow:0 4px 14px -6px rgba(0,0,0,.2)}
+.p-name{font-size:18px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:7px}
+.p-level{height:19px;padding:0 6px;border-radius:5px;background:#1d1d1f;color:#f7e2b0;font-size:9.5px;font-weight:500;display:inline-flex;align-items:center;gap:3px}
+.p-phone{font-size:11.5px;color:var(--text-2);margin-top:6px;display:flex;align-items:center;gap:8px}
+.p-id{font-size:9.5px;color:var(--text-3);margin-top:4px}
+.profile-stats{display:grid;grid-template-columns:1fr 1fr;background:#fff;border-radius:14px;margin:14px 0 0;box-shadow:0 2px 10px -6px rgba(0,0,0,.12)}
+.pstat{padding:14px 16px;position:relative;text-align:left;display:block;width:100%}
+.pstat+.pstat::before{content:"";position:absolute;left:0;top:16px;bottom:16px;width:1px;background:#f0f0f4}
+.pstat .l{font-size:10px;color:var(--text-3);display:flex;align-items:center;gap:4px}
+.pstat .v{font-size:21px;font-weight:600;letter-spacing:-.02em;margin-top:4px;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:3px}
+.pstat .v small{font-size:10px;color:var(--text-3);font-weight:400}
+.pstat .chev{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:#c2c2ca}
+.pstat .chev .i{width:13px;height:13px}
+.pmenu{margin:14px 14px 0;background:#fff;border-radius:14px;overflow:hidden}
+.pmenu-item{height:50px;padding:0 14px;display:flex;align-items:center;gap:10px;font-size:13px;border-bottom:1px solid #f4f4f7}
+.pmenu-item:last-child{border-bottom:none}
+.pmenu-item .i{width:17px;height:17px;color:#6e6e73}
+.pmenu-item .tail{margin-left:auto;font-size:10px;color:#b0b0b8;display:flex;align-items:center;gap:4px}
+.pmenu-item .tail .i{width:12px;height:12px;color:#c7c7cc}
+.profile-note{margin:14px 18px 0;font-size:10px;color:var(--text-3);line-height:1.7}
+.bind-line{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:var(--text-3)}
+.bind-dot{width:5px;height:5px;border-radius:50%;background:var(--green)}
+
+/* mini ledger */
+.ledger{padding:0 0 24px}
+.balance-card{margin:14px 14px 0;padding:18px 18px;border-radius:16px;background:linear-gradient(145deg,#1d1d1f,#3a3a3e);color:#fff;position:relative;overflow:hidden}
+.balance-card::after{content:"";position:absolute;right:-40px;top:-50px;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.12),rgba(255,255,255,0) 70%)}
+.bc-label{font-size:10.5px;color:rgba(255,255,255,.62);display:flex;align-items:center;gap:5px}
+.bc-value{font-size:32px;font-weight:600;letter-spacing:-.03em;margin-top:6px;font-variant-numeric:tabular-nums;line-height:1.1}
+.bc-value small{font-size:12px;font-weight:400;color:rgba(255,255,255,.6);margin-left:4px}
+.bc-sub{font-size:9.5px;color:rgba(255,255,255,.5);margin-top:8px;line-height:1.5}
+.lchips{display:flex;gap:7px;padding:14px 14px 4px}
+.lchip{height:28px;padding:0 13px;border-radius:999px;background:#fff;border:1px solid #ececf1;font-size:11.5px;color:#5b5b60;display:inline-flex;align-items:center}
+.lchip.is-active{background:#1d1d1f;border-color:#1d1d1f;color:#fff;font-weight:500}
+.llist{margin:8px 14px 0;background:#fff;border-radius:14px;overflow:hidden}
+.lrow{display:flex;align-items:center;gap:11px;padding:12px 14px;border-bottom:1px solid #f4f4f7}
+.lrow:last-child{border-bottom:none}
+.lico{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;flex:0 0 auto;background:var(--green-soft);color:var(--green)}
+.lico.minus{background:#fff3f0;color:#c26a4a}
+.lico .i{width:14px;height:14px;stroke-width:2.2}
+.lmain{min-width:0;flex:1}
+.ltitle{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lsub{font-size:9.5px;color:var(--text-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lamt{text-align:right;flex:0 0 auto}
+.lamt .v{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.lamt .v.plus{color:#1a7f45}
+.lamt .v.minus{color:#c26a4a}
+.lamt .b{font-size:9px;color:var(--text-3);margin-top:3px;font-variant-numeric:tabular-nums}
+.lmore{padding:16px 0 10px;text-align:center;font-size:10.5px;color:#b0b0b8}
+.lnote{margin:10px 16px 0;font-size:9.5px;color:var(--text-3);line-height:1.6;display:flex;gap:6px}
+.lnote .i{width:11px;height:11px;margin-top:1px;flex:0 0 auto;color:#b0b0b8}
+
+/* state wall */
+.mini-foot{width:100%;max-width:1200px;margin:32px auto 0}
+.state-wall{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.state-card{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.06);padding:15px}
+.state-kicker{font-size:10px;letter-spacing:.08em;color:var(--text-3);font-weight:600}
+.state-title{font-size:13px;font-weight:600;margin-top:5px}
+.state-desc{font-size:11px;color:var(--text-2);line-height:1.6;margin-top:5px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2);margin-top:14px;line-height:1.6}
+.legend b{color:var(--text);font-weight:600}
+
+body.solo{background:#fff}
+body.solo .reviewbar{display:none}
+body.solo .mini-stage{padding:0}
+body.solo .mini-head,body.solo .mini-foot{display:none}
+body.solo .phones{display:block}
+body.solo .phone-wrap{display:none;width:375px}
+body.solo .phone-wrap.solo-on{display:flex;gap:0}
+body.solo .phone-cap{display:none}
+body.solo .phone{box-shadow:none;border-radius:0}
+body.states-only .mini-head{display:none}
+body.states-only .phones{display:none}
+body.states-only .mini-foot{width:1200px;max-width:100%;margin:0 auto}
+</style>
+<style>
+/* ---- 10 marketing ---- */
+.mk-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin-bottom:15px}
+.mk-stat{background:#fff;border:1px solid rgba(0,0,0,.05);border-radius:14px;padding:12px 14px}
+.mk-stat .k{font-size:10.5px;color:var(--text-3)}
+.mk-stat .v{font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:5px;line-height:1.1;font-variant-numeric:tabular-nums}
+.mk-stat .v small{font-size:10.5px;font-weight:400;color:var(--text-3)}
+.tier{display:inline-flex;align-items:center;height:23px;padding:0 9px;border-radius:7px;font-size:11px;font-weight:600}
+.tier.gold{background:#fff5e6;color:#a05a00}
+.tier.silver{background:#f0f2f7;color:#5b6472}
+.tier.bronze{background:#fbf0e8;color:#8a5a3b}
+.tier.diamond{background:#eef4ff;color:#0062c4}
+.rule-box{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.rule-item{border:1px solid var(--line);border-radius:12px;padding:12px 14px;background:var(--surface-2)}
+.rule-item .k{font-size:11px;color:var(--text-3)}
+.rule-item .v{font-size:18px;font-weight:600;margin-top:5px;font-variant-numeric:tabular-nums}
+.pts-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.pts-card{border:1px solid rgba(0,0,0,.06);border-radius:14px;padding:12px;background:#fff}
+.pts-card .ph{height:88px;border-radius:10px;background:linear-gradient(145deg,#eceef3,#f8f9fb);border:1px solid #f0f0f4;display:grid;place-items:center;font-size:9px;color:#b0b0b8}
+.pts-card .nm{font-size:12.5px;font-weight:500;margin-top:9px;line-height:1.4}
+.pts-card .meta{display:flex;align-items:center;justify-content:space-between;margin-top:6px;font-size:10.5px;color:var(--text-3)}
+.pts-card .p{font-size:14px;font-weight:600;color:var(--amber);font-variant-numeric:tabular-nums}
+.ticket{position:relative;display:flex;align-items:stretch;border:1px solid #f1dfc6;background:#fffaf0;border-radius:12px;overflow:hidden}
+.ticket .amt{width:118px;flex:0 0 118px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-right:1px dashed #eccfa8;padding:12px 6px}
+.ticket .amt b{font-size:22px;font-weight:600;color:#a05a00;letter-spacing:-.02em;font-variant-numeric:tabular-nums}
+.ticket .amt span{font-size:10px;color:#a05a00;margin-top:2px}
+.ticket .info{flex:1;min-width:0;padding:11px 13px}
+.ticket .info .nm{font-size:12.5px;font-weight:600}
+.ticket .info .sm{font-size:10.5px;color:var(--text-3);margin-top:3px;line-height:1.6}
+.ticket.used{background:#f7f7f9;border-color:#e8e8ed}
+.ticket.used .amt b{color:#8e8e93}
+.ticket.expired{opacity:.62}
+.ad-preview{width:300px;border-radius:16px;overflow:hidden;border:1px solid var(--line);background:#fff;box-shadow:var(--shadow)}
+.ad-preview .img{height:200px;background:linear-gradient(145deg,#dfe7f3,#f4f7fb);display:grid;place-items:center;color:#a8adb8;font-size:10px}
+.ad-preview .cap{padding:11px 13px;display:flex;align-items:center;justify-content:space-between;font-size:11.5px;color:var(--text-2)}
+.feed{display:flex;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
+.feed:last-child{border-bottom:none}
+.feed .av{width:34px;height:34px;border-radius:50%;background:linear-gradient(145deg,#d9e4f5,#eef3fb);flex:0 0 auto}
+.feed .nm{font-size:12.5px;font-weight:500}
+.feed .tm{font-size:10.5px;color:var(--text-3);margin-left:7px;font-weight:400}
+.feed .tx{font-size:12px;color:var(--text-2);line-height:1.65;margin-top:5px}
+.feed .tagline{display:flex;gap:6px;margin-top:7px}
+.review{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.review .top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.review .tt{font-size:12.5px;font-weight:600}
+.review .tx{font-size:11.5px;color:var(--text-2);line-height:1.65;margin-top:6px}
+.review .acts{display:flex;gap:8px;margin-top:9px}
+.m-seg{display:flex;gap:2px;padding:8px 14px 0;background:#fff}
+.m-seg button{flex:1;height:34px;font-size:12px;color:#6e6e73;position:relative;white-space:nowrap}
+.m-seg button.is-active{color:#1d1d1f;font-weight:600}
+.m-seg button.is-active::after{content:"";position:absolute;left:50%;bottom:0;width:18px;height:2px;border-radius:1px;background:#1d1d1f;transform:translateX(-50%)}
+.m-card{background:#fff;border-radius:14px;margin:10px 14px 0;padding:13px 14px;border:1px solid #f0f0f4}
+.m-line{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;font-size:12px}
+.m-line .k{color:#6e6e73;font-size:11.5px}
+.m-line .v{font-variant-numeric:tabular-nums;font-weight:500}
+.m-btn{height:40px;padding:0 18px;border-radius:999px;background:#0071e3;color:#fff;font-size:13px;font-weight:500;display:inline-flex;align-items:center;justify-content:center;gap:5px;white-space:nowrap}
+.m-btn.block{width:100%}
+.m-btn.ghost{background:#fff;color:#1d1d1f;border:1px solid #d6d6dc}
+.m-btn.sm{height:30px;padding:0 13px;font-size:11.5px}
+.m-btn:disabled{opacity:.45}
+.m-hero{margin:12px 14px 0;border-radius:18px;padding:18px;background:linear-gradient(135deg,#1d1d1f,#3a3a3e);color:#fff}
+.m-hero .lv{display:inline-flex;align-items:center;gap:6px;height:23px;padding:0 9px;border-radius:999px;background:rgba(255,255,255,.14);font-size:10.5px}
+.m-hero .big{font-size:30px;font-weight:600;letter-spacing:-.03em;margin-top:12px;font-variant-numeric:tabular-nums}
+.m-hero .sub{font-size:10.5px;color:rgba(255,255,255,.62);margin-top:3px}
+.m-hero .bar{height:4px;border-radius:2px;background:rgba(255,255,255,.18);margin-top:13px;overflow:hidden}
+.m-hero .bar i{display:block;height:100%;border-radius:2px;background:#fff}
+.m-hero .nums{display:flex;justify-content:space-between;font-size:9.5px;color:rgba(255,255,255,.55);margin-top:6px}
+.m-pgrid{display:grid;grid-template-columns:1fr 1fr;gap:9px;padding:10px 14px 0}
+.m-pitem{background:#fff;border:1px solid #f0f0f4;border-radius:12px;overflow:hidden}
+.m-pitem .ph{height:104px;background:linear-gradient(145deg,#eceef3,#f8f9fb);display:grid;place-items:center;font-size:9px;color:#b6b6be}
+.m-pitem .cap{padding:9px 10px}
+.m-pitem .nm{font-size:11.5px;font-weight:500;line-height:1.4}
+.m-pitem .row{display:flex;align-items:center;justify-content:space-between;margin-top:6px}
+.m-pitem .p{font-size:13px;font-weight:600;color:#a05a00;font-variant-numeric:tabular-nums}
+.m-ticket{margin:10px 14px 0;border-radius:12px;background:linear-gradient(135deg,#fff7ea,#fffdf8);border:1px solid #f2e2c8;display:flex;overflow:hidden}
+.m-ticket .l{width:96px;flex:0 0 96px;display:flex;flex-direction:column;align-items:center;justify-content:center;border-right:1px dashed #e8cda6;padding:12px 4px}
+.m-ticket .l b{font-size:21px;font-weight:600;color:#a05a00;font-variant-numeric:tabular-nums}
+.m-ticket .l span{font-size:9.5px;color:#a05a00}
+.m-ticket .r{flex:1;min-width:0;padding:11px 12px}
+.m-ticket .nm{font-size:12px;font-weight:600}
+.m-ticket .sm{font-size:9.5px;color:#a1a1a6;margin-top:3px;line-height:1.5}
+.m-ticket .go{height:26px;padding:0 11px;border-radius:999px;background:#a05a00;color:#fff;font-size:10.5px;display:inline-flex;align-items:center;margin-top:7px}
+.m-pop{position:absolute;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:center;justify-content:center;padding:26px;z-index:8}
+.m-pop .box{width:100%;border-radius:18px;overflow:hidden;background:#fff;position:relative}
+.m-pop .img{height:320px;background:linear-gradient(150deg,#dfe8f5,#f3f7fc);display:grid;place-items:center;color:#a8adb8;font-size:10px}
+.m-pop .x{position:absolute;right:9px;top:9px;width:26px;height:26px;border-radius:50%;background:rgba(0,0,0,.4);color:#fff;display:grid;place-items:center}
+.m-pop .cap{padding:12px 14px;font-size:11px;color:#6e6e73;text-align:center}
+.m-feed{background:#fff;border-radius:14px;margin:10px 14px 0;padding:13px 14px;border:1px solid #f0f0f4}
+.m-feed .top{display:flex;align-items:center;gap:8px}
+.m-feed .av{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9e4f5,#eef3fb)}
+.m-feed .nm{font-size:11px;color:#6e6e73}
+.m-feed .tt{font-size:13px;font-weight:600;margin-top:8px;line-height:1.4}
+.m-feed .tx{font-size:10.5px;color:#8e8e93;line-height:1.65;margin-top:4px}
+.m-feed .imgs{display:flex;gap:6px;margin-top:8px}
+.m-feed .imgs .im{width:64px;height:64px;border-radius:9px;background:linear-gradient(145deg,#eceef3,#f8f9fb)}
+.m-textarea{width:100%;height:110px;border:1px solid #e8e8ed;border-radius:11px;padding:10px 12px;font-size:12px;line-height:1.65;resize:none;outline:none;background:#fbfbfd;font-family:inherit}
+.m-textarea:focus{border-color:#0071e3;background:#fff}
+.o-sum .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0;border-bottom:1px solid #f4f4f7;font-size:12px}
+.o-sum .row:last-child{border-bottom:none}
+.o-sum .row .k{color:var(--text-3);font-size:11.5px}
+.o-sum .row .v{font-variant-numeric:tabular-nums;font-weight:500;text-align:right}
+.m-note{padding:10px 18px 20px;font-size:9.5px;color:#b0b0b8;line-height:1.6}
+
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.2l8.2 14.6H3.8z"/><path d="M12 9.6v4.2M12 16.8v.4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.4 10.5V8a3.6 3.6 0 017.2 0v2.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4V12l3.2 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="M16 16l4.2 4.2"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.4L12 4l8 6.4V19a1.2 1.2 0 01-1.2 1.2h-4.3v-5.4H9.5v5.4H5.2A1.2 1.2 0 014 19z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.6" height="6.6" rx="1.8"/><rect x="13.4" y="4" width="6.6" height="6.6" rx="1.8"/><rect x="4" y="13.4" width="6.6" height="6.6" rx="1.8"/><rect x="13.4" y="13.4" width="6.6" height="6.6" rx="1.8"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5.4 8.2h13.2l-1 11.6H6.4z"/><path d="M9 8.2V6.4a3 3 0 016 0v1.8"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.5"/><path d="M5 20c1.3-3.6 4-5.4 7-5.4s5.7 1.8 7 5.4"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4.2h4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.6l7 2.6v5.6c0 4.2-2.8 7-7 8.6-4.2-1.6-7-4.4-7-8.6V6.2z"/><path d="M9 12l2.2 2.2L15.4 10"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="12.5" rx="3"/><path d="M3.5 10h17"/><circle cx="17" cy="14.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.6 18.4h2.8"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 11.2c0-3.5 3.3-6.2 7.4-6.2s7.4 2.7 7.4 6.2-3.3 6.2-7.4 6.2c-.8 0-1.6-.1-2.3-.3L5.4 19l.8-3.1A6.3 6.3 0 014 11.2z"/><circle cx="9.4" cy="11.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.6" cy="11.2" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3.5" y="7.5" width="17" height="12" rx="3"/><circle cx="12" cy="13.5" r="3.2"/><path d="M8.5 7.5l1.2-2h4.6l1.2 2"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 5.5h7.6L20 14l-6 6-8.4-8.4z"/><circle cx="8.2" cy="9.4" r="1.2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.8v2.1M12 18.1v2.1M4.8 7.8l1.8 1M17.4 15.2l1.8 1M4.8 16.2l1.8-1M17.4 8.8l1.8-1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.8 4.5v4.2h-4.2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9.2" cy="8.6" r="3.2"/><path d="M3.4 19.4c1-3.2 3.2-4.8 5.8-4.8s4.8 1.6 5.8 4.8"/><path d="M16 5.8a3 3 0 010 5.8M17.4 14.9c2 .5 3.4 2 4.1 4.5"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.6" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="4.6" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.6" cy="17.5" r="1" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="reviewbar">
+  <div class="rb-left"><span class="rb-dot"></span><span class="rb-title">10 营销 · 券与广告 v0.4</span><span class="rb-sub">券模板 · 定向发放 · 领券中心 · 弹窗</span></div>
+  <div class="page-switch" id="globalTabs">
+    <button data-page="coupons" class="is-active">优惠券</button>
+    <button data-page="issue">发放与领取</button>
+    <button data-page="popup">弹窗广告</button>
+    <button data-page="mini">小程序</button>
+    <button data-page="states">异常态</button>
+  </div>
+  <div class="rb-right"><a href="product-10-design.html" style="color:var(--blue);margin-right:10px">会员与积分</a><a href="product-10-community-design.html" style="color:var(--blue);margin-right:10px">社区</a><span style="color:var(--green)">已定稿</span></div>
+</div>
+
+<main id="stage-admin" class="stage">
+  <div class="stage-head" style="width:1440px;max-width:100%;padding:0 6px"><div><div class="stage-kicker">Marketing · Coupon &amp; Popup</div><h1 class="stage-title">优惠券与弹窗</h1><p class="stage-desc">满减券与无门槛券；一单一张，可与会员折扣叠加、不与其它券叠加；弹窗每天最多一次，可关闭。</p></div></div>
+  <div class="admin-shell"><div class="admin-body">
+    <aside class="sidebar">
+      <div class="brand"><div class="brand-mark">HP</div><div><div class="brand-name">HOPE 商城</div><div class="brand-sub">管理后台 · 营销</div></div></div>
+      <div class="nav-label">营销</div>
+      <div class="nav-item is-active" data-page="coupons"><svg class="i"><use href="#i-tag"/></svg>优惠券</div>
+      <div class="nav-item" data-page="issue"><svg class="i"><use href="#i-users"/></svg>发放与领取</div>
+      <div class="nav-item" data-page="popup"><svg class="i"><use href="#i-bag"/></svg>弹窗广告</div>
+      <div class="nav-item" data-page="states"><svg class="i"><use href="#i-shield"/></svg>异常态</div>
+      <div class="nav-label">其他模块</div>
+      <div class="nav-item nav-pending"><svg class="i"><use href="#i-star"/></svg>会员等级<span class="nav-tail">会员稿</span></div>
+      <div class="nav-item nav-pending"><svg class="i"><use href="#i-doc"/></svg>社区<span class="nav-tail">社区稿</span></div>
+      <div class="side-foot"><div class="avatar">林</div><div><div class="side-name">林一</div><div class="side-role">营销运营 · 全量权限</div></div></div>
+    </aside>
+    <div class="admin-main">
+      <div class="admin-top"><div class="crumb"><span>营销</span><span class="sep">/</span><b id="crumbNow">优惠券</b></div><div class="top-right"><span class="top-chip">一单一张 · 不叠券</span><span>2026-12-19 16:40</span><div class="avatar">林</div></div></div>
+
+      <section class="page is-active" data-page="coupons">
+        <div class="page-head"><div><h2 class="page-title">优惠券模板</h2><p class="page-sub">门槛按商品原价判定，优惠在会员折扣后扣减；券后实付最低 1 分。</p></div><div class="page-actions"><button class="btn btn-primary" data-modal="modal-coupon"><svg class="i"><use href="#i-plus"/></svg>新建优惠券</button></div></div>
+        <div class="mk-stats"><div class="mk-stat"><div class="k">进行中</div><div class="v">6 <small>个</small></div></div><div class="mk-stat"><div class="k">已发放</div><div class="v">12,480 <small>张</small></div></div><div class="mk-stat"><div class="k">已核销</div><div class="v">3,206 <small>张</small></div></div><div class="mk-stat"><div class="k">核销率</div><div class="v">25.7<small>%</small></div></div></div>
+        <div class="card">
+          <div class="card-head"><div class="card-title">全部模板<span class="card-sub">满减 / 无门槛 · 固定日期或领取后 N 天</span></div></div>
+          <div class="tbl-wrap">
+            <table class="tbl" style="min-width:1080px">
+              <thead><tr><th>券名称</th><th style="width:110px">类型</th><th class="th-right" style="width:90px">面额</th><th class="th-right" style="width:100px">门槛</th><th style="width:170px">有效期</th><th style="width:130px">发放 / 上限</th><th style="width:90px">状态</th><th class="th-right" style="width:130px">操作</th></tr></thead>
+              <tbody>
+                <tr><td><b style="font-weight:500">满 100 减 10</b><div class="cell-sub">全场通用 · 每人限领 1 张</div></td><td><span class="tag">满减券</span></td><td class="qty"><b>¥10.00</b></td><td class="qty">¥100.00</td><td class="num" style="font-size:11.5px">12-01 至 12-31</td><td class="qty">8,240 / 10,000</td><td><span class="chip chip-green">进行中</span></td><td class="td-right"><button class="btn-link" data-page="issue">发放</button><button class="btn-link" data-modal="modal-coupon">编辑</button></td></tr>
+                <tr><td><b style="font-weight:500">无门槛 5 元</b><div class="cell-sub">新客专享</div></td><td><span class="tag">无门槛</span></td><td class="qty"><b>¥5.00</b></td><td class="qty">¥0.00</td><td class="num" style="font-size:11.5px">领取后 7 天</td><td class="qty">2,800 / 5,000</td><td><span class="chip chip-green">进行中</span></td><td class="td-right"><button class="btn-link" data-page="issue">发放</button><button class="btn-link" data-modal="modal-coupon">编辑</button></td></tr>
+                <tr><td><b style="font-weight:500">满 200 减 30</b><div class="cell-sub">会员专享</div></td><td><span class="tag">满减券</span></td><td class="qty"><b>¥30.00</b></td><td class="qty">¥200.00</td><td class="num" style="font-size:11.5px">12-15 至 01-15</td><td class="qty">1,440 / 3,000</td><td><span class="chip chip-green">进行中</span></td><td class="td-right"><button class="btn-link" data-page="issue">发放</button><button class="btn-link" data-modal="modal-coupon">编辑</button></td></tr>
+                <tr><td><b style="font-weight:500">双旦 20 元券</b><div class="cell-sub">限时活动</div></td><td><span class="tag">满减券</span></td><td class="qty"><b>¥20.00</b></td><td class="qty">¥150.00</td><td class="num" style="font-size:11.5px">12-24 至 12-26</td><td class="qty">0 / 2,000</td><td><span class="chip chip-amber">未开始</span></td><td class="td-right"><button class="btn-link" data-page="issue">发放</button><button class="btn-link" data-modal="modal-coupon">编辑</button></td></tr>
+                <tr><td><b style="font-weight:500">双十一 15 元券</b><div class="cell-sub">已结束</div></td><td><span class="tag">满减券</span></td><td class="qty"><b>¥15.00</b></td><td class="qty">¥99.00</td><td class="num" style="font-size:11.5px">11-01 至 11-11</td><td class="qty">5,000 / 5,000</td><td><span class="chip chip-gray">已结束</span></td><td class="td-right"><button class="btn-link" data-toast="已复制模板：双十一 15 元券">复制</button></td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card-foot"><span class="hint">已使用券退款时退回原券，有效期不变；已过期券不退。</span></div>
+        </div>
+      </section>
+
+      <section class="page" data-page="issue">
+        <div class="page-head"><div><h2 class="page-title">发放与领取</h2><p class="page-sub">定向发放需选择用户并校验每人限领；发放与领取都生成券实例。</p></div></div>
+        <div class="card">
+          <div class="card-head"><div class="card-title">定向发放</div></div>
+          <div class="card-body">
+            <div class="filter" style="grid-template-columns:1.3fr 1fr 1fr auto">
+              <div class="field"><label>券模板</label><select class="select"><option>满 100 减 10</option><option>无门槛 5 元</option><option>满 200 减 30</option></select></div>
+              <div class="field"><label>发放对象</label><select class="select"><option>指定用户</option><option>全部用户</option><option>按等级</option></select></div>
+              <div class="field"><label>用户</label><input class="input" value="林小满 · U100428"></div>
+              <div class="field"><label>&nbsp;</label><button class="btn btn-primary" data-toast="已发放：林小满获得满 100 减 10">确认发放</button></div>
+            </div>
+          </div>
+        </div>
+        <div class="card" style="margin-top:14px">
+          <div class="card-head"><div class="card-title">领取记录</div><span class="hint">最近 24 小时</span></div>
+          <div class="tbl-wrap">
+            <table class="tbl" style="min-width:980px">
+              <thead><tr><th style="width:170px">用户</th><th>券</th><th style="width:100px">渠道</th><th style="width:160px">领取时间</th><th style="width:100px">状态</th><th style="width:140px">有效期</th></tr></thead>
+              <tbody>
+                <tr><td>林小满 <span class="cell-sub">U100428</span></td><td>满 100 减 10</td><td><span class="tag">领券中心</span></td><td class="num" style="font-size:12px;color:var(--text-3)">12-19 15:22</td><td><span class="chip chip-blue">未使用</span></td><td class="num" style="font-size:11.5px">至 12-31</td></tr>
+                <tr><td>周予涵 <span class="cell-sub">U100517</span></td><td>无门槛 5 元</td><td><span class="tag">定向发放</span></td><td class="num" style="font-size:12px;color:var(--text-3)">12-19 14:08</td><td><span class="chip chip-green">已使用</span></td><td class="num" style="font-size:11.5px">至 12-26</td></tr>
+                <tr><td>苏禾 <span class="cell-sub">U100336</span></td><td>满 200 减 30</td><td><span class="tag">积分兑换</span></td><td class="num" style="font-size:12px;color:var(--text-3)">12-19 11:20</td><td><span class="chip chip-blue">未使用</span></td><td class="num" style="font-size:11.5px">至 01-15</td></tr>
+                <tr><td>何至 <span class="cell-sub">U100881</span></td><td>满 100 减 10</td><td><span class="tag">领券中心</span></td><td class="num" style="font-size:12px;color:var(--text-3)">12-18 20:11</td><td><span class="chip chip-gray">已过期</span></td><td class="num" style="font-size:11.5px">已过期</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" data-page="popup">
+        <div class="page-head"><div><h2 class="page-title">弹窗广告</h2><p class="page-sub">同一用户每天最多展示 1 次，关闭后当天不再展示；按优先级取当前时段最高。</p></div><div class="page-actions"><button class="btn btn-primary" data-modal="modal-ad"><svg class="i"><use href="#i-plus"/></svg>新建弹窗</button></div></div>
+        <div style="display:grid;grid-template-columns:1fr 300px;gap:16px;align-items:start">
+          <div class="card">
+            <div class="card-head"><div class="card-title">配置列表</div><span class="hint">跳转失效自动跳过</span></div>
+            <div class="tbl-wrap">
+              <table class="tbl" style="min-width:760px">
+                <thead><tr><th>名称 / 跳转</th><th style="width:170px">展示时段</th><th style="width:70px">优先级</th><th style="width:80px">频次</th><th style="width:80px">状态</th><th class="th-right" style="width:80px">操作</th></tr></thead>
+                <tbody>
+                  <tr><td><b style="font-weight:500">双旦礼遇</b><div class="cell-sub">商品 · 基础纯棉 T 恤</div></td><td class="num" style="font-size:11.5px">12-20 至 12-26</td><td class="qty">10</td><td>1 次/天</td><td><span class="chip chip-green">启用</span></td><td class="td-right"><button class="btn-link" data-modal="modal-ad">编辑</button></td></tr>
+                  <tr><td><b style="font-weight:500">新客见面礼</b><div class="cell-sub">微页面 · 新人专区</div></td><td class="num" style="font-size:11.5px">长期</td><td class="qty">5</td><td>1 次/天</td><td><span class="chip chip-green">启用</span></td><td class="td-right"><button class="btn-link" data-modal="modal-ad">编辑</button></td></tr>
+                  <tr><td><b style="font-weight:500">夏季清仓</b><div class="cell-sub">分类 · 服饰</div></td><td class="num" style="font-size:11.5px">已结束</td><td class="qty">8</td><td>1 次/天</td><td><span class="chip chip-gray">停用</span></td><td class="td-right"><button class="btn-link" data-modal="modal-ad">编辑</button></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="card-foot"><span class="hint">广告图片由 05 上传；曝光与点击统计归 07。</span></div>
+          </div>
+          <div>
+            <div class="ad-preview"><div class="img">1:1 广告图</div><div class="cap"><span>双旦礼遇 · 满 100 减 10</span><span style="color:#c7c7cc">关闭</span></div></div>
+            <div class="hint" style="margin-top:8px">小程序预览：首次进入展示，关闭后当天不再出现。</div>
+          </div>
+        </div>
+      </section>
+
+      <section class="page" data-page="states">
+        <div class="page-head"><div><h2 class="page-title">异常与边界态</h2><p class="page-sub">券叠加、过期、退款退券、广告频次与权限拦截。</p></div></div>
+        <div class="state-wall" style="grid-template-columns:repeat(3,1fr)">
+          <div class="state-card"><div class="state-kicker">COUPON_STACK_FORBIDDEN</div><div class="state-title">券叠加被拒</div><div class="state-desc">已选一张券再选第二张：409，只保留首张，提示一单一张。</div></div>
+          <div class="state-card"><div class="state-kicker">COUPON_EXPIRED</div><div class="state-title">过期券不可用</div><div class="state-desc">固定日期已过：置灰不可选，直接调用返回 409。</div></div>
+          <div class="state-card"><div class="state-kicker">COUPON_THRESHOLD</div><div class="state-title">未达门槛</div><div class="state-desc">商品 99、门槛 100：不可用并提示还差 1 元。</div></div>
+          <div class="state-card"><div class="state-kicker">REFUND RETURN</div><div class="state-title">退款退券</div><div class="state-desc">已使用券订单退款：退回原券，有效期不变；重复退款不重复退券。</div></div>
+          <div class="state-card"><div class="state-kicker">SOLD OUT</div><div class="state-title">发放量领完</div><div class="state-desc">1,000 张领完：领券中心置灰，已领用户不受影响。</div></div>
+          <div class="state-card"><div class="state-kicker">AD 1 / DAY</div><div class="state-title">广告频次限制</div><div class="state-desc">当天已展示或已关闭：再次进入不弹，跳转失效自动跳过。</div></div>
+          <div class="state-card"><div class="state-kicker">COUPON USED</div><div class="state-title">已使用券</div><div class="state-desc">再次使用返回 409，我的券显示已使用与使用订单。</div></div>
+          <div class="state-card"><div class="state-kicker">403 FORBIDDEN</div><div class="state-title">无权限操作</div><div class="state-desc">缺少 `marketing:coupon`：发券或新建模板返回 403，写失败日志。</div></div>
+          <div class="state-card"><div class="state-kicker">LOADING / EMPTY</div><div class="state-title">加载与空态</div><div class="state-desc">列表骨架；领券中心无券时展示「暂无可用券」。</div></div>
+        </div>
+        <div class="legend" style="margin-top:14px"><span>深链 #coupons / #issue / #popup / #states / #mini / #m1–#m3，以及 #coupon-new / #ad-edit</span></div>
+      </section>
+    </div>
+  </div></div>
+</main>
+
+<main id="stage-mini" class="stage mini-stage is-hidden">
+  <div class="mini-head"><div><div class="stage-kicker">WeChat Mini Program · 375</div><h2 class="stage-title">领券中心、我的券与弹窗</h2><p class="stage-desc">券可与会员折扣叠加、不与其它券叠加；弹窗每天最多一次。</p></div><div class="page-switch" id="viewSwitch"><button data-page="coupons">PC 后台 · 1440</button><button class="is-active" data-page="mini">小程序 · 375</button></div></div>
+  <div class="phones">
+    <div class="phone-wrap" id="m1">
+      <div class="phone-cap"><span><b>M1</b>领券中心</span><span>#m1</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav">领券中心<span class="mright">我的券</span></div>
+        <div class="mbody">
+          <div class="m-ticket"><div class="l"><b>¥10</b><span>满 100 可用</span></div><div class="r"><div class="nm">全场满减券</div><div class="sm">有效期至 2026-12-31 · 每人限领 1 张</div><button class="go">立即领取</button></div></div>
+          <div class="m-ticket"><div class="l"><b>¥5</b><span>无门槛</span></div><div class="r"><div class="nm">新客专享券</div><div class="sm">领取后 7 天内有效 · 限新用户</div><button class="go">立即领取</button></div></div>
+          <div class="m-ticket"><div class="l"><b>¥30</b><span>满 200 可用</span></div><div class="r"><div class="nm">会员专享券</div><div class="sm">金卡及以上可领 · 至 2027-01-15</div><button class="go">立即领取</button></div></div>
+          <div class="m-note">券与会员折扣可叠加；一单仅可使用一张，不与其他券叠加。</div>
+        </div>
+      </div>
+    </div>
+    <div class="phone-wrap" id="m2">
+      <div class="phone-cap"><span><b>M2</b>我的券</span><span>#m2</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav"><span class="mback"><svg class="i"><use href="#i-back"/></svg></span>我的券</div>
+        <div class="m-seg"><button class="is-active">未使用 2</button><button>已使用</button><button>已过期</button></div>
+        <div class="mbody">
+          <div class="m-ticket"><div class="l"><b>¥10</b><span>满 100 可用</span></div><div class="r"><div class="nm">全场满减券</div><div class="sm">至 2026-12-31 · 可与会员折扣叠加</div><button class="go">去使用</button></div></div>
+          <div class="m-ticket"><div class="l"><b>¥5</b><span>无门槛</span></div><div class="r"><div class="nm">新客专享券</div><div class="sm">至 2026-12-26 · 一单仅用一张</div><button class="go">去使用</button></div></div>
+          <div class="m-ticket" style="opacity:.55"><div class="l"><b>¥15</b><span>满 99 可用</span></div><div class="r"><div class="nm">双十一券</div><div class="sm">已过期 · 不可使用</div></div></div>
+          <div class="m-note">退款成功后券会退回未使用，有效期不变；已过期券不退回。</div>
+        </div>
+      </div>
+    </div>
+    <div class="phone-wrap" id="m3">
+      <div class="phone-cap"><span><b>M3</b>弹窗广告</span><span>#m3</span></div>
+      <div class="phone">
+        <div class="statusbar"><span class="num">9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+        <div class="mnav">首页</div>
+        <div class="mbody" style="position:relative;background:#f7f7f9">
+          <div style="padding:14px 14px 0"><div style="height:120px;border-radius:14px;background:linear-gradient(145deg,#eceef3,#f8f9fb)"></div><div style="display:flex;gap:8px;margin-top:10px"><div style="flex:1;height:100px;border-radius:12px;background:#fff"></div><div style="flex:1;height:100px;border-radius:12px;background:#fff"></div></div></div>
+          <div class="m-pop"><div class="box"><div class="img">1:1 广告图</div><button class="x"><svg class="i" style="width:13px;height:13px"><use href="#i-close"/></svg></button><div class="cap">双旦礼遇 · 满 100 减 10</div></div></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="mini-foot"><div class="hint">弹窗每天最多一次，关闭后当天不再展示；广告图片与素材归 05，效果统计归 07。</div></div>
+</main>
+
+<div class="modal" id="modal-coupon">
+  <div class="dialog">
+    <div class="dialog-head"><div><div class="dialog-title">新建优惠券</div><div class="dialog-sub">满减券 / 无门槛券</div></div><button class="dialog-close" data-close><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-body">
+      <div class="field"><label>券名称 <span class="req">*</span></label><input class="input" placeholder="如：满 100 减 10"></div>
+      <div class="filter" style="grid-template-columns:1fr 1fr;padding:0">
+        <div class="field"><label>类型</label><select class="select"><option>满减券</option><option>无门槛券</option></select></div>
+        <div class="field"><label>面额（元）</label><input class="input num" value="10.00"></div>
+        <div class="field"><label>门槛（元）</label><input class="input num" value="100.00"><div class="field-hint">无门槛填 0</div></div>
+        <div class="field"><label>发放上限</label><input class="input num" value="10000"></div>
+      </div>
+      <div class="field"><label>有效期</label><select class="select"><option>固定日期 2026-12-01 至 2026-12-31</option><option>领取后 7 天</option><option>领取后 30 天</option></select></div>
+      <div class="notice"><svg class="i"><use href="#i-tag"/></svg><div>一单一张，可与会员折扣叠加；券后实付最低 1 分，不找零。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已创建：满 100 减 10">创建</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-ad">
+  <div class="dialog">
+    <div class="dialog-head"><div><div class="dialog-title">弹窗配置</div><div class="dialog-sub">双旦礼遇 · 优先级 10</div></div><button class="dialog-close" data-close><svg class="i"><use href="#i-close"/></svg></button></div>
+    <div class="dialog-body">
+      <div class="field"><label>名称 <span class="req">*</span></label><input class="input" value="双旦礼遇"></div>
+      <div class="field"><label>图片</label><div style="display:flex;gap:8px"><div class="thumb lg">1:1</div><div class="hint" style="align-self:center">由 05 素材库上传，1:1 为建议比例，按 05 规则 ≤5MB</div></div></div>
+      <div class="filter" style="grid-template-columns:1fr 1fr;padding:0">
+        <div class="field"><label>跳转类型</label><select class="select"><option>商品</option><option>分类</option><option>微页面</option></select></div>
+        <div class="field"><label>跳转目标</label><input class="input" value="基础纯棉 T 恤"></div>
+        <div class="field"><label>展示时段</label><input class="input num" value="2026-12-20 至 2026-12-26"></div>
+        <div class="field"><label>优先级</label><input class="input num" value="10"><div class="field-hint">数值越大越优先</div></div>
+      </div>
+      <div class="notice"><svg class="i"><use href="#i-clock"/></svg><div>同一用户每天最多展示 1 次，关闭后当天不再展示；跳转失效自动跳过。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已保存：弹窗配置生效">保存</button></div>
+  </div>
+</div>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+  var $=function(s,r){return (r||document).querySelector(s);},$$=function(s,r){return Array.prototype.slice.call((r||document).querySelectorAll(s));};
+  var t=$('#toast'),tm=null;function toast(m){if(!t)return;t.textContent=m;t.classList.add('is-show');clearTimeout(tm);tm=setTimeout(function(){t.classList.remove('is-show')},2400)}
+  var names={coupons:'优惠券',issue:'发放与领取',popup:'弹窗广告',states:'异常态',mini:'小程序'};
+  function setPage(n){var mini=n==='mini';$('#stage-admin').classList.toggle('is-hidden',mini);$('#stage-mini').classList.toggle('is-hidden',!mini);$$('.page').forEach(function(p){p.classList.toggle('is-active',p.getAttribute('data-page')===n)});var tab=(n==='issue')?'issue':n;$$('#globalTabs button').forEach(function(b){b.classList.toggle('is-active',b.getAttribute('data-page')===tab)});$$('.sidebar .nav-item[data-page]').forEach(function(b){b.classList.toggle('is-active',b.getAttribute('data-page')===n)});if($('#crumbNow')&&names[n]&&!mini)$('#crumbNow').textContent=names[n];window.scrollTo(0,0)}
+  $$('[data-page]').forEach(function(b){if(b.classList.contains('page'))return;b.addEventListener('click',function(){setPage(b.getAttribute('data-page'))})});
+  $$('[data-modal]').forEach(function(b){b.addEventListener('click',function(e){e.preventDefault();var m=document.getElementById(b.getAttribute('data-modal'));if(m)m.classList.add('is-open')})});
+  $$('[data-close]').forEach(function(b){b.addEventListener('click',function(){b.closest('.modal').classList.remove('is-open')})});
+  $$('.modal').forEach(function(m){m.addEventListener('click',function(e){if(e.target===m)m.classList.remove('is-open')})});
+  document.addEventListener('click',function(e){var x=e.target.closest('[data-toast]');if(x)toast(x.getAttribute('data-toast'))});
+  var mm={coupon:'modal-coupon',ad:'modal-ad','coupon-new':'modal-coupon','ad-edit':'modal-ad'};
+  function apply(){var h=(location.hash||'').replace('#','');document.body.classList.remove('solo');$$('.phone-wrap').forEach(function(f){f.classList.remove('solo-on')});if(/^m[1-3]$/i.test(h)){document.body.classList.add('solo');$('#stage-admin').classList.add('is-hidden');$('#stage-mini').classList.remove('is-hidden');$$('.phone-wrap').forEach(function(f){f.classList.toggle('solo-on',f.id===h.toLowerCase())});return}if(mm[h]){setPage((h==='ad'||h==='ad-edit')?'popup':'coupons');var m=document.getElementById(mm[h]);if(m)m.classList.add('is-open');return}if(names[h])setPage(h)}
+  apply();window.addEventListener('hashchange',apply);
+})();
+</script>
+</body>
+</html>

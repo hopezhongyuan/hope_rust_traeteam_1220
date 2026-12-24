@@ -1,0 +1,1619 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>06 装修模块 · 设计稿（PC 后台 1440 / 微信小程序 375）</title>
+<style>
+
+:root{
+  --bg:#f5f5f7;--surface:#fff;--surface-2:#fbfbfd;
+  --text:#1d1d1f;--text-2:#6e6e73;--text-3:#8e8e93;
+  --line:#ebebf0;--line-2:#d6d6dc;
+  --blue:#0071e3;--blue-deep:#0062c4;--blue-soft:#eaf1fd;
+  --green:#1a7f45;--green-soft:#e8f7ee;
+  --amber:#a05a00;--amber-soft:#fff5e6;
+  --red:#c8102e;--red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;--r-ctrl:10px;--r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#e9e9ec;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.hint{font-size:12px;color:var(--text-3);line-height:1.5}
+.is-hidden{display:none !important}
+
+.reviewbar{position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 24px;background:rgba(250,250,252,.86);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.07)}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+
+.stage{padding:26px 32px 64px}
+#stage-admin{padding-left:0;padding-right:0}
+.stage-head{width:1440px;max-width:100%;margin:0 auto 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 6px}
+.stage-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:6px}
+.stage-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.stage-desc{font-size:12.5px;color:var(--text-2);margin:6px 0 0;max-width:700px}
+.seg{display:flex;gap:3px;padding:3px;background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);border-radius:var(--r-pill);backdrop-filter:blur(12px);flex-wrap:wrap;justify-content:flex-end;max-width:660px;flex:0 0 auto}
+.seg-btn{height:30px;padding:0 10px;border-radius:var(--r-pill);font-size:12px;color:var(--text-2);white-space:nowrap;transition:.16s}
+.seg-btn.is-active{background:var(--text);color:#fff;font-weight:500}
+.stage-note{width:1440px;max-width:100%;margin:14px auto 0;padding:0 6px;font-size:11.5px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+
+.admin-shell{width:1440px;max-width:100%;margin:0 auto;background:var(--surface);border-radius:24px;overflow:hidden;position:relative;border:1px solid rgba(0,0,0,.06);box-shadow:0 2px 6px rgba(0,0,0,.04),0 40px 90px -50px rgba(0,0,0,.35)}
+.admin-body{display:flex;min-height:860px;background:var(--bg);position:relative}
+.sidebar{width:232px;flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:16px 14px 18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13.5px;font-weight:600;line-height:1.2}
+.brand-sub{font-size:10.5px;color:var(--text-3);margin-top:1px}
+.nav-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);padding:14px 12px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;cursor:pointer;transition:.14s;white-space:nowrap}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:.9}
+.nav-count{margin-left:auto;font-size:10.5px;color:var(--text-3);font-weight:500}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.side-name{font-size:12px;font-weight:500}
+.side-role{font-size:10.5px;color:var(--text-3)}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.admin-top{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2)}
+.crumb b{font-weight:500;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--text-2)}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11.5px}
+.page{display:none;padding:22px 30px 34px}
+.page.is-active{display:block}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:16px}
+.page-title{font-size:26px;font-weight:600;letter-spacing:-.022em;line-height:1.2;margin:0}
+.page-sub{font-size:12.5px;color:var(--text-2);margin:5px 0 0;max-width:760px}
+.page-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn .i{width:14px;height:14px}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-ghost{background:transparent;color:var(--blue);padding:0 8px}
+.btn-danger{background:#fff;border-color:#f0c9cf;color:var(--red)}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn-sm .i{width:13px;height:13px}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.42;cursor:not-allowed;pointer-events:none}
+
+.input,.select{height:36px;width:100%;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-ctrl);background:#fff;padding:0 11px;font-size:13px;color:var(--text);outline:none;transition:.16s}
+.input::placeholder{color:#b0b0b8}
+.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 3.5px rgba(0,113,227,.13)}
+.select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%238e8e93' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:26px;cursor:pointer}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.field-hint{font-size:11.5px;color:var(--text-3);line-height:1.5}
+.req{color:var(--red);font-size:11px}
+.search{position:relative;display:flex;align-items:center;flex:1 1 180px;min-width:160px}
+.search .i{position:absolute;left:10px;width:14px;height:14px;color:var(--text-3);pointer-events:none}
+.search .input{padding-left:31px}
+
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:7px;font-size:11px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;font-size:11px;background:#f5f5f7;color:#6e6e73;white-space:nowrap}
+
+.panel{background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);box-shadow:0 1px 2px rgba(0,0,0,.03);overflow:hidden}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;border-bottom:1px solid var(--line)}
+.panel-title{font-size:13px;font-weight:600}
+.panel-body{padding:15px}
+
+
+
+
+.rail-title{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);font-weight:600;padding:4px 8px 7px}
+
+.modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:32px;background:rgba(29,29,31,.34);backdrop-filter:blur(2px)}
+.modal.is-open{display:flex}
+.dialog{width:520px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 40px 90px -30px rgba(0,0,0,.55);overflow:hidden;max-height:86vh;display:flex;flex-direction:column}
+.dialog.wide{width:680px}
+.dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:16px 18px 13px;border-bottom:1px solid var(--line)}
+.dialog-title{font-size:16px;font-weight:600;letter-spacing:-.01em}
+.dialog-sub{font-size:11.5px;color:var(--text-3);margin-top:3px}
+.dialog-close{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-2)}
+.dialog-close:hover{background:var(--gray-soft)}
+.dialog-body{padding:16px 18px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+.dialog-foot{display:flex;align-items:center;justify-content:flex-end;gap:9px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
+.notice{display:flex;gap:9px;padding:10px 12px;border-radius:10px;background:#f5f9ff;border:1px solid #dbe8fb;font-size:11.5px;color:#3a5a80;line-height:1.55}
+.notice .i{width:14px;height:14px;margin-top:1px;flex:0 0 auto}
+.notice.warn{background:var(--amber-soft);border-color:#f2e0c2;color:#7d4700}
+.notice.danger{background:var(--red-soft);border-color:#f5cfd6;color:#8f1230}
+
+#stage-states .stage-head{align-items:center}
+
+.toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(12px);background:rgba(29,29,31,.94);color:#fff;font-size:12.5px;padding:9px 16px;border-radius:var(--r-pill);opacity:0;pointer-events:none;transition:.2s var(--ease);z-index:120;max-width:70vw}
+.toast.is-show{opacity:1;transform:translateX(-50%) translateY(0)}
+/* ---------- 06 装修：后台 ---------- */
+.fchips{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.fchip{height:30px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:#fff;font-size:12.5px;color:var(--text-2)}
+.fchip.is-on{background:var(--text);border-color:var(--text);color:#fff;font-weight:500}
+.editor-grid{display:grid;grid-template-columns:280px minmax(0,1fr) 316px;gap:14px;align-items:start}
+.block-list{display:flex;flex-direction:column;gap:6px;padding:10px}
+.block-item{display:flex;align-items:center;gap:8px;padding:8px 9px;border:1px solid var(--line);border-radius:10px;background:#fff;font-size:12.5px;cursor:pointer;transition:.14s}
+.block-item:hover{border-color:#c9dcf4;background:#fafcff}
+.block-item.is-on{border-color:var(--blue);box-shadow:0 0 0 2px rgba(0,113,227,.14)}
+.block-item .handle{color:#c0c0c8;display:grid;place-items:center;width:14px;flex:0 0 auto}
+.block-item .handle .i{width:13px;height:13px}
+.block-ico{width:26px;height:26px;border-radius:7px;background:var(--blue-soft);color:var(--blue-deep);display:grid;place-items:center;flex:0 0 auto}
+.block-ico .i{width:13px;height:13px}
+.block-name{font-weight:500;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.block-meta{font-size:10.5px;color:var(--text-3);margin-left:auto;flex:0 0 auto}
+.block-tools{display:flex;gap:1px;margin-left:4px}
+.block-tools button{width:22px;height:22px;border-radius:5px;display:grid;place-items:center;color:var(--text-3)}
+.block-tools button:hover{background:var(--gray-soft);color:var(--text)}
+.block-tools .i{width:12px;height:12px}
+.canvas-wrap{display:flex;justify-content:center;padding:16px 12px;background:#f0f0f3;border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);min-height:720px}
+.canvas{width:340px;background:#fff;border-radius:22px;overflow:hidden;box-shadow:0 12px 34px -22px rgba(0,0,0,.45);align-self:flex-start;position:relative}
+.canvas-bar{height:34px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;border-bottom:1px solid var(--line);font-size:10.5px;color:var(--text-3)}
+.cv-banner{position:relative;height:132px}
+.cv-banner .slide{position:absolute;inset:0;display:grid;place-items:center}
+.cv-banner .glyph{width:54px;height:54px;opacity:.42}
+.cv-dots{position:absolute;left:0;right:0;bottom:7px;display:flex;gap:4px;justify-content:center}
+.cv-dots i{width:5px;height:5px;border-radius:2.5px;background:rgba(255,255,255,.6)}
+.cv-dots i.on{width:12px;background:#fff}
+.cv-notice{display:flex;align-items:center;gap:6px;height:30px;padding:0 11px;background:#fff8e8;color:#8a5a00;font-size:10.5px}
+.cv-notice .i{width:12px;height:12px}
+.cv-cats{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;padding:12px 10px}
+.cv-cat{display:flex;flex-direction:column;align-items:center;gap:5px}
+.cv-cat .ci{width:38px;height:38px;border-radius:12px}
+.cv-cat span{font-size:9.5px;color:#4a4a4f}
+.cv-sec-head{display:flex;align-items:center;justify-content:space-between;padding:12px 12px 6px}
+.cv-sec-title{font-size:12.5px;font-weight:600}
+.cv-more{font-size:9.5px;color:var(--text-3)}
+.cv-goods{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;padding:0 10px 12px}
+.cv-good .gi{height:96px;border-radius:9px;display:grid;place-items:center}
+.cv-good .gi .glyph{width:34px;height:34px;opacity:.4}
+.cv-good .gn{font-size:10px;line-height:1.35;margin-top:5px;color:#3c3c41}
+.cv-good .gp{font-size:11.5px;font-weight:600;color:var(--blue);margin-top:2px}
+.cv-rich{padding:4px 12px 14px;font-size:10.5px;line-height:1.75;color:#4a4a4f}
+.cv-rich p{margin:0 0 6px}
+.cv-coupons{display:flex;gap:7px;padding:0 10px 12px;overflow:hidden}
+.cv-coupon{flex:1;border:1px solid #f0dcc0;border-radius:9px;background:#fffaf0;padding:7px 8px;min-width:0}
+.cv-coupon b{font-size:15px;color:#a05a00;font-weight:600}
+.cv-coupon span{display:block;font-size:9px;color:#8a6a3a;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cv-img{height:104px;display:grid;place-items:center}
+.cv-img .glyph{width:40px;height:40px;opacity:.42}
+.cv-tabbar{display:flex;border-top:1px solid var(--line);background:#fff;padding:5px 0 6px}
+.cv-tab{flex:1;display:flex;flex-direction:column;align-items:center;gap:2px;font-size:8.5px;color:#a1a1a6}
+.cv-tab .i{width:16px;height:16px}
+.cv-tab.on{color:var(--blue);font-weight:500}
+.prop-group{display:flex;flex-direction:column;gap:12px;padding:14px}
+.prop-title{font-size:12.5px;font-weight:600;display:flex;align-items:center;gap:6px}
+.prop-thumbs{display:grid;grid-template-columns:repeat(3,1fr);gap:7px}
+.prop-thumb{position:relative;border-radius:8px;overflow:hidden;aspect-ratio:16/10;display:grid;place-items:center}
+.prop-thumb .glyph{width:26px;height:26px;opacity:.42}
+.prop-thumb .num-tag{position:absolute;left:4px;top:4px;width:14px;height:14px;border-radius:4px;background:rgba(0,0,0,.42);color:#fff;font-size:8px;display:grid;place-items:center}
+.prop-thumb .rm{position:absolute;right:3px;top:3px;width:15px;height:15px;border-radius:50%;background:rgba(0,0,0,.42);color:#fff;display:grid;place-items:center}
+.prop-thumb .rm .i{width:8px;height:8px;stroke-width:2.6}
+.add-thumb{border:1px dashed var(--line-2);border-radius:8px;aspect-ratio:16/10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;color:var(--text-3);font-size:10px;background:var(--surface-2)}
+.add-thumb .i{width:14px;height:14px}
+.switch{position:relative;width:36px;height:21px;border-radius:999px;background:#d8d8de;transition:.16s;flex:0 0 auto}
+.switch::after{content:"";position:absolute;left:2px;top:2px;width:17px;height:17px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:.16s}
+.switch.on{background:var(--green)}
+.switch.on::after{transform:translateX(15px)}
+.row-between{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--text-2)}
+.ver-list{display:flex;flex-direction:column;gap:8px}
+.ver-item{display:flex;align-items:center;gap:10px;padding:10px 11px;border:1px solid var(--line);border-radius:11px;background:#fff}
+.ver-item.is-cur{border-color:#cfe3fb;background:#f8fbff}
+.ver-no{width:34px;height:34px;border-radius:9px;background:var(--gray-soft);color:var(--text-2);display:grid;place-items:center;font-size:12px;font-weight:600;flex:0 0 auto}
+.ver-item.is-cur .ver-no{background:var(--blue);color:#fff}
+.ver-main{min-width:0;flex:1}
+.ver-name{font-size:12.5px;font-weight:500;display:flex;align-items:center;gap:6px}
+.ver-meta{font-size:10.5px;color:var(--text-3);margin-top:2px}
+.swatches{display:flex;gap:8px;flex-wrap:wrap}
+.sw{width:34px;height:34px;border-radius:10px;border:1px solid rgba(0,0,0,.06);position:relative}
+.sw.is-on{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--blue)}
+.sw.is-on::after{content:"";position:absolute;left:11px;top:8px;width:7px;height:12px;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(43deg)}
+.palette{display:grid;grid-template-columns:repeat(2,1fr);gap:9px}
+.pal{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.pal-sw{width:26px;height:26px;border-radius:7px;flex:0 0 auto;border:1px solid rgba(0,0,0,.06)}
+.pal-k{font-size:10.5px;color:var(--text-3)}
+.pal-v{font-size:11.5px;font-weight:500;font-variant-numeric:tabular-nums}
+.theme-preview{border:1px solid var(--line);border-radius:14px;padding:12px;display:flex;flex-direction:column;gap:9px;background:#fff}
+.tp-btn{height:34px;border-radius:999px;display:grid;place-items:center;color:#fff;font-size:12px;font-weight:500}
+.tp-row{display:flex;align-items:center;gap:8px;font-size:11.5px}
+.tp-price{color:var(--red);font-weight:600;font-size:15px}
+.tp-tag{height:19px;padding:0 7px;border-radius:6px;display:inline-flex;align-items:center;font-size:10px}
+.tp-tab{display:flex;gap:14px;font-size:10.5px;padding-top:7px;border-top:1px solid var(--line)}
+.rt-tools{display:flex;align-items:center;gap:2px;padding:7px 8px;border-bottom:1px solid var(--line);background:var(--surface-2);flex-wrap:wrap}
+.rt-tools button{width:28px;height:26px;border-radius:6px;display:grid;place-items:center;color:var(--text-2);font-size:11.5px}
+.rt-tools button:hover{background:#eaeaef}
+.rt-body{min-height:220px;padding:14px 16px;font-size:12.5px;line-height:1.75;color:var(--text);outline:none}
+.rt-body h4{font-size:13.5px;margin:0 0 8px}
+.rt-body p{margin:0 0 10px;color:var(--text-2)}
+.rt-body ul{margin:0 0 10px;padding-left:18px;color:var(--text-2)}
+.mini-tag{font-size:10.5px;color:var(--text-3)}
+.table{width:100%;border-collapse:collapse}
+.tone-a{background:linear-gradient(150deg,#e3ecf8,#bcd0e8)}
+.tone-b{background:linear-gradient(150deg,#f3eade,#ddc8ac)}
+.tone-c{background:linear-gradient(150deg,#e4eee1,#c2d6bc)}
+.tone-d{background:linear-gradient(150deg,#f1e4e8,#d9c1c9)}
+.tone-e{background:linear-gradient(150deg,#e8e5f2,#c9c2dd)}
+.tone-f{background:linear-gradient(150deg,#ebedf0,#cbd2d8)}
+.glyph{color:#5b5b60}
+.table th{font-size:11.5px;font-weight:600;color:var(--text-3);text-align:left;padding:9px 14px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+.table td{padding:10px 14px;border-bottom:1px solid #f2f2f6;font-size:12.5px;vertical-align:middle}
+.table tbody tr:hover{background:#fafafc}
+.table tbody tr:last-child td{border-bottom:none}
+.cell-name{font-weight:500;line-height:1.35}
+.cell-sub{font-size:10.5px;color:var(--text-3);margin-top:2px}
+.row-actions{display:flex;align-items:center;gap:2px;justify-content:flex-end}
+.link-btn{font-size:12px;color:var(--blue);padding:2px 5px;border-radius:5px;white-space:nowrap}
+.link-btn:hover{background:var(--blue-soft)}
+.link-btn.danger{color:var(--red)}
+.link-btn.danger:hover{background:var(--red-soft)}
+.empty{text-align:center;padding:30px 14px;color:var(--text-3)}
+.empty .i{width:26px;height:26px;opacity:.45;margin-bottom:8px}
+.empty .t{font-size:12px;color:var(--text-2);font-weight:500}
+.empty .s{font-size:11px;margin-top:3px}
+.mini-foot{width:100%;max-width:1240px;margin:26px auto 0;font-size:11.5px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+.state-grid{width:1440px;max-width:100%;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.state-card{background:#fff;border:1px solid rgba(0,0,0,.05);border-radius:16px;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03);display:flex;flex-direction:column;min-width:0}
+.state-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line)}
+.state-name{font-size:12.5px;font-weight:600}
+.state-body{padding:13px;flex:1;display:flex;flex-direction:column;gap:9px;background:var(--surface-2)}
+.state-cap{padding:10px 13px;border-top:1px solid var(--line);font-size:10.5px;color:var(--text-3);line-height:1.55;background:#fff}
+.state-cap code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;color:#5b5b60;background:#f6f6f9;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.mini-box{border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px 11px;font-size:11.5px;color:var(--text-2);line-height:1.5}
+.mini-box b{color:var(--text);font-weight:500}
+.mini-row{display:flex;align-items:center;gap:8px}
+.mini-row .sp{margin-left:auto;color:var(--text-3);font-size:10.5px}
+
+/* ---------- 06 装修：小程序 ---------- */
+#stage-mini.is-hidden{display:none}
+.mini-stage{padding:26px 32px 56px}
+.mini-head{width:100%;max-width:1240px;margin:0 auto 20px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.phones{display:grid;grid-template-columns:repeat(auto-fit,375px);gap:34px 40px;justify-content:center;width:100%;max-width:1240px;margin:0 auto}
+.phone-wrap{display:flex;flex-direction:column;gap:10px;width:375px}
+.phone-cap{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--text-3)}
+.phone-cap b{color:var(--text);font-size:12.5px;font-weight:600;margin-right:6px}
+.phone{width:375px;height:812px;border-radius:46px;background:#fff;position:relative;display:flex;flex-direction:column;overflow:hidden;box-shadow:0 0 0 9px #1c1c1e,0 0 0 10px #3d3d40,0 34px 70px -26px rgba(0,0,0,.5)}
+.statusbar{height:44px;flex:0 0 44px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 24px 7px;font-size:12.5px;font-weight:600;position:relative;z-index:5;color:#1d1d1f}
+.sig{display:flex;align-items:flex-end;gap:2px;height:10px}
+.sig i{width:2.5px;background:currentColor;border-radius:1px}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:8px}.sig i:nth-child(4){height:10px}
+.bat{width:20px;height:10px;border:1px solid currentColor;border-radius:3px;position:relative;margin-left:7px;opacity:.85}
+.bat::before{content:"";position:absolute;left:1.5px;top:1.5px;bottom:1.5px;width:12px;background:currentColor;border-radius:1.5px}
+.bat::after{content:"";position:absolute;right:-3.5px;top:3px;width:2px;height:4px;background:currentColor;border-radius:0 2px 2px 0;opacity:.55}
+.sb-right{display:flex;align-items:center;gap:2px}
+.mnav{height:44px;flex:0 0 44px;display:flex;align-items:center;justify-content:center;position:relative;font-size:16px;font-weight:600;letter-spacing:-.01em;background:#fff;z-index:4}
+.mnav .mback{position:absolute;left:6px;top:0;width:34px;height:44px;display:grid;place-items:center}
+.mnav .mback .i{width:19px;height:19px;stroke-width:2}
+.mnav .mright{position:absolute;right:14px;top:0;height:44px;display:flex;align-items:center;font-size:11.5px;color:var(--text-3);font-weight:400}
+.mbody{flex:1;min-height:0;overflow:auto;background:var(--bg);position:relative;scrollbar-width:none}
+.mbody::-webkit-scrollbar{display:none}
+.mtab{height:62px;flex:0 0 62px;display:flex;align-items:flex-start;padding:7px 0 0;border-top:1px solid #ededf1;background:rgba(255,255,255,.97)}
+.mtab-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:#a1a1a6;padding-bottom:6px}
+.mtab-item .i{width:21px;height:21px;stroke-width:1.6}
+.mtab-item.is-active{font-weight:500}
+.m-sec{background:#fff;margin-bottom:9px}
+.m-banner{position:relative;height:172px}
+.m-banner .slide{position:absolute;inset:0;display:grid;place-items:center}
+.m-banner .glyph{width:62px;height:62px;opacity:.4}
+.m-dots{position:absolute;left:0;right:0;bottom:9px;display:flex;gap:4px;justify-content:center}
+.m-dots i{width:5px;height:5px;border-radius:2.5px;background:rgba(255,255,255,.62)}
+.m-dots i.on{width:14px;background:#fff}
+.m-notice{display:flex;align-items:center;gap:6px;height:34px;padding:0 13px;background:#fff8e8;color:#8a5a00;font-size:11px}
+.m-notice .i{width:13px;height:13px}
+.m-sec-head{display:flex;align-items:center;justify-content:space-between;padding:13px 14px 9px}
+.m-sec-title{font-size:14px;font-weight:600;letter-spacing:-.01em}
+.m-more{font-size:10.5px;color:#8e8e93}
+.m-cats{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:2px 10px 15px}
+.m-cat{display:flex;flex-direction:column;align-items:center;gap:6px}
+.m-cat .ci{width:46px;height:46px;border-radius:14px;display:grid;place-items:center}
+.m-cat .ci .i{width:19px;height:19px;opacity:.55}
+.m-cat span{font-size:10.5px;color:#3c3c41}
+.m-goods{display:grid;grid-template-columns:repeat(2,1fr);gap:9px;padding:0 11px 13px}
+.m-good{min-width:0}
+.m-good .gi{height:142px;border-radius:11px;display:grid;place-items:center;position:relative;overflow:hidden}
+.m-good .gi .glyph{width:42px;height:42px;opacity:.38}
+.m-good .gn{font-size:11.5px;line-height:1.4;margin-top:6px;color:#2c2c2e;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.m-good .gp{font-size:14px;font-weight:600;margin-top:3px}
+.m-good .gz{font-size:9.5px;color:#a1a1a6;margin-top:2px}
+.m-rich{padding:2px 14px 14px;font-size:11.5px;line-height:1.8;color:#4a4a4f}
+.m-rich p{margin:0 0 8px}
+.m-rich h4{font-size:13px;margin:0 0 6px;color:#1d1d1f}
+.m-coupons{display:grid;grid-template-columns:repeat(2,1fr);gap:8px;padding:0 11px 14px}
+.m-coupon{border:1px solid #f0dcc0;border-radius:11px;background:#fffaf0;padding:9px 10px}
+.m-coupon b{font-size:17px;color:#a05a00;font-weight:600}
+.m-coupon .cn{font-size:9.5px;color:#8a6a3a;margin-top:2px}
+.m-img{height:130px;display:grid;place-items:center}
+.m-img .glyph{width:46px;height:46px;opacity:.4}
+.sheet-veil{position:absolute;inset:0;background:rgba(0,0,0,.34);z-index:9;display:flex;align-items:flex-end}
+.sheet{width:100%;background:#fff;border-radius:20px 20px 0 0;padding:18px 20px 22px;display:flex;flex-direction:column;gap:11px}
+.sheet-title{font-size:16px;font-weight:600;letter-spacing:-.01em}
+.sheet-sub{font-size:11px;color:#8e8e93;line-height:1.6}
+.sheet-terms{background:#f8f8fa;border-radius:11px;padding:10px 12px;font-size:10.5px;color:#6e6e73;line-height:1.65;max-height:112px;overflow:hidden}
+.sheet-check{display:flex;align-items:flex-start;gap:8px;font-size:11px;color:#4a4a4f;line-height:1.55}
+.cb2{width:16px;height:16px;border-radius:5px;border:1px solid #c7c7ce;background:#fff;appearance:none;margin:0;position:relative;flex:0 0 auto;margin-top:1px}
+.cb2:checked{background:#1d1d1f;border-color:#1d1d1f}
+.cb2:checked::after{content:"";position:absolute;left:4.6px;top:1.6px;width:3.5px;height:7px;border:solid #fff;border-width:0 1.5px 1.5px 0;transform:rotate(43deg)}
+.sheet-btns{display:flex;gap:9px;margin-top:2px}
+.sheet-btn{flex:1;height:44px;border-radius:999px;display:grid;place-items:center;font-size:14px;font-weight:500}
+.sheet-btn.ghost{background:#f2f2f5;color:#3c3c41}
+.sheet-btn.solid{color:#fff}
+.login6{flex:1;min-height:0;background:#fff;display:flex;flex-direction:column;padding:0 26px 26px;position:relative;overflow:hidden}
+.login6 .brandbig{width:56px;height:56px;border-radius:17px;display:grid;place-items:center;color:#fff;font-size:19px;font-weight:700;margin-top:28px}
+.login6 .lt{font-size:25px;font-weight:600;letter-spacing:-.025em;line-height:1.24;margin:22px 0 0}
+.login6 .ls{font-size:12px;color:#6e6e73;line-height:1.7;margin:9px 0 0}
+.login6 .lacts{margin-top:auto}
+.m-terms{padding:16px 16px 26px;background:#fff;min-height:100%}
+.m-terms h3{font-size:18px;margin:0 0 4px;letter-spacing:-.01em}
+.m-terms .meta{font-size:10px;color:#8e8e93;margin-bottom:14px;display:flex;gap:8px;align-items:center}
+.m-terms h5{font-size:12.5px;margin:16px 0 6px}
+.m-terms p{font-size:11.5px;line-height:1.85;color:#4a4a4f;margin:0 0 6px}
+.m-shop{padding-bottom:14px}
+.m-shop-head{background:#fff;padding:20px 16px 16px;display:flex;gap:13px;align-items:center}
+.m-shop-logo{width:62px;height:62px;border-radius:18px;display:grid;place-items:center;color:#fff;font-size:17px;font-weight:700;flex:0 0 auto}
+.m-shop-name{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.m-shop-sub{font-size:10.5px;color:#8e8e93;margin-top:4px;line-height:1.5}
+.m-list{background:#fff;margin-top:9px}
+.m-row{display:flex;align-items:center;gap:10px;padding:13px 16px;border-bottom:1px solid #f2f2f6;font-size:12.5px}
+.m-row:last-child{border-bottom:none}
+.m-row .k{color:#8e8e93;width:66px;flex:0 0 auto;font-size:11.5px}
+.m-row .v{color:#1d1d1f;min-width:0;line-height:1.5}
+body.solo .mini-stage{padding:0}
+body.solo .mini-head,body.solo .mini-foot{display:none}
+body.solo .phones{display:flex;justify-content:center;align-items:flex-start;max-width:none;min-height:calc(100vh - 56px);background:#e9e9ec}
+body.solo .phone-wrap{display:none}
+body.solo .phone-wrap.solo-on{display:flex;gap:0}
+body.solo .phone-cap{display:none}
+body.solo .phone{box-shadow:none;border-radius:0}
+</style>
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3l8 4.4v9.2L12 21l-8-4.4V7.4z"/><path d="M4 7.4l8 4.4 8-4.4M12 11.8V21"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 11l7-7h6.5A2.5 2.5 0 0 1 20 6.5V13l-7 7z"/><circle cx="15.6" cy="8.4" r="1.2"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.6"/><path d="M5 20c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h6.6L18 7.4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M13.4 3v4.6H18"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4M4 16.4l8 4 8-4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-4.2 3.4 2.8 3.1-2.4L21 16.6"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6z"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6m0 0l-5 5m5-5l5 5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v13m0 0l5-5m-5 5l-5-5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.2 7V5.6A1.6 1.6 0 0 1 10.8 4h2.4a1.6 1.6 0 0 1 1.6 1.6V7"/><path d="M6.6 7l.8 11.9A2 2 0 0 0 9.4 20.8h5.2a2 2 0 0 0 2-1.9L17.4 7"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.6 12S6.2 5.6 12 5.6 21.4 12 21.4 12 17.8 18.4 12 18.4 2.6 12 2.6 12z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.6l4.6 4.4L19 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l8.6 15.4H3.4z"/><path d="M12 10v4.2M12 17.2h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.4V12l3.1 2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.8 12a7.8 7.8 0 1 1-2.4-5.6"/><path d="M19.9 4.4v4.2h-4.2"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9.6 14.4l4.8-4.8"/><path d="M8.2 11.2l-1.9 1.9a3.5 3.5 0 0 0 5 5l1.9-1.9"/><path d="M15.8 12.8l1.9-1.9a3.5 3.5 0 0 0-5-5l-1.9 1.9"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.9h.01"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h3.8L18.4 9.4a2.3 2.3 0 0 0-3.2-3.2L4.6 16.8 4 20z"/></symbol>
+  <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4L6 18M18 18l-1.6-1.6M7.6 7.6L6 6"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 9V6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5V9a3 3 0 0 0 0 6v2.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5V15a3 3 0 0 0 0-6z"/><path d="M9.5 8v1.6M9.5 11.4V13M9.5 14.4V16"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 1 1 12 0c0 4 1.6 5.6 2 6.1H4c.4-.5 2-2.1 2-6.1z"/><path d="M10 19a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-text" viewBox="0 0 24 24"><path d="M5 6h14M5 11h14M5 16h9"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 8h12l-1.1 11.2a1.8 1.8 0 0 1-1.8 1.6H8.9a1.8 1.8 0 0 1-1.8-1.6z"/><path d="M9 8V6.6a3 3 0 0 1 6 0V8"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8.6a1.4 1.4 0 0 1-1.4 1.4h-4.4V15H9.8v6H5.4A1.4 1.4 0 0 1 4 19.6z"/></symbol>
+  <symbol id="i-message" viewBox="0 0 24 24"><path d="M4 6.5A2.5 2.5 0 0 1 6.5 4h11A2.5 2.5 0 0 1 20 6.5v7a2.5 2.5 0 0 1-2.5 2.5H10l-4.5 3.5V16H6.5A2.5 2.5 0 0 1 4 13.5z"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4l2.4 5.1 5.6.7-4.1 3.9 1 5.5-4.9-2.7-4.9 2.7 1-5.5L4 9.8l5.6-.7z"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="M15.8 15.8L20.5 20.5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-8.5 8.5"/><path d="M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></symbol>
+</svg>
+<div class="reviewbar">
+  <div class="rb-left">
+    <span class="rb-dot"></span>
+    <span class="rb-title">06 装修模块 · 设计稿 v0.3</span>
+    <span class="rb-sub">PC 后台 1440 · 微信小程序 375 · 微页面 / 导航 / 主题 / 店铺 / 条款</span>
+  </div>
+  <div class="rb-right">静态设计稿 · 无业务代码 · 2026-12-19</div>
+</div>
+
+<div id="stage-admin">
+  <div class="stage">
+    <div class="stage-head">
+      <div>
+        <div class="stage-kicker">Module 06 · Decoration</div>
+        <h1 class="stage-title">店铺装修与内容配置</h1>
+        <p class="stage-desc">区块化拼装微页面，草稿与发布两态、保留最近 5 个版本可回滚；导航 2–5 个 tab；单主色派生全站配色；条款按版本发布并留同意记录。</p>
+      </div>
+      <div class="seg" id="globalTabs">
+        <button class="seg-btn is-active" data-page="pages">页面</button>
+        <button class="seg-btn" data-page="editor">编辑</button>
+        <button class="seg-btn" data-page="preview">预览</button>
+        <button class="seg-btn" data-page="nav">导航</button>
+        <button class="seg-btn" data-page="theme">主题</button>
+        <button class="seg-btn" data-page="shop">店铺</button>
+        <button class="seg-btn" data-page="terms">条款</button>
+        <button class="seg-btn" data-page="consents">同意</button>
+        <button class="seg-btn" data-page="states">异常态</button>
+      </div>
+    </div>
+
+    <div class="admin-shell">
+      <div class="admin-body">
+        <aside class="sidebar">
+          <div class="brand">
+            <div class="brand-mark">HP</div>
+            <div><div class="brand-name">HOPE 商城</div><div class="brand-sub">管理后台</div></div>
+          </div>
+          <div class="nav-label">运营</div>
+          <div class="nav-item"><svg class="i"><use href="#i-box"/></svg>概览</div>
+          <div class="nav-item"><svg class="i"><use href="#i-tag"/></svg>商品<span class="nav-count">248</span></div>
+          <div class="nav-item"><svg class="i"><use href="#i-user"/></svg>用户<span class="nav-count">1.2k</span></div>
+          <div class="nav-item"><svg class="i"><use href="#i-file"/></svg>订单<span class="nav-count">36</span></div>
+          <div class="nav-item"><svg class="i"><use href="#i-layers"/></svg>库存</div>
+          <div class="nav-item"><svg class="i"><use href="#i-image"/></svg>素材<span class="nav-count">128</span></div>
+          <div class="nav-label">内容与设置</div>
+          <div class="nav-item is-active"><svg class="i"><use href="#i-grid"/></svg>装修</div>
+          <div class="nav-item"><svg class="i"><use href="#i-tag"/></svg>营销</div>
+          <div class="nav-item"><svg class="i"><use href="#i-shield"/></svg>设置</div>
+          <div class="side-foot">
+            <div class="avatar">林</div>
+            <div><div class="side-name">林若</div><div class="side-role">运营 · decoration:publish</div></div>
+          </div>
+        </aside>
+        <div class="admin-main">
+          <div class="admin-top">
+            <div class="crumb"><span>装修</span><span class="sep">/</span><b id="crumbNow">微页面</b></div>
+            <div class="top-right">
+              <span class="top-chip">保留 5 个版本</span>
+              <span class="top-chip">导航 2–5 个</span>
+              <div class="avatar">林</div>
+            </div>
+          </div>
+          <section class="page is-active" data-page="pages">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">微页面</h2>
+                <p class="page-sub">共 12 个页面 · 草稿与发布两态，发布保留最近 5 个版本；未发布页面在小程序不可访问。</p>
+              </div>
+              <div class="page-actions">
+                <button class="btn btn-secondary" data-mini="m1"><svg class="i"><use href="#i-external"/></svg>看小程序</button>
+                <button class="btn btn-primary" data-modal="modal-page-new"><svg class="i"><use href="#i-plus"/></svg>新建页面</button>
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
+              <div class="fchips">
+                <button class="fchip is-on">全部 12</button>
+                <button class="fchip">草稿 3</button>
+                <button class="fchip">已发布 8</button>
+                <button class="fchip">已下线 1</button>
+              </div>
+              <div class="search" style="max-width:240px;margin-left:auto"><svg class="i"><use href="#i-search"/></svg><input class="input" placeholder="搜索页面名称"></div>
+            </div>
+
+            <div class="panel">
+              <table class="table">
+                <thead><tr><th>页面</th><th>状态</th><th>区块</th><th>最近发布</th><th>更新时间</th><th style="text-align:right">操作</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td><div class="cell-name">首页（默认）</div><div class="cell-sub">#P-001 · 小程序启动页</div></td>
+                    <td><span class="chip chip-amber"><span class="dot"></span>有未发布修改</span></td>
+                    <td class="num">7</td><td class="num">v6 · 12-19 18:20</td><td class="num">12-19 19:04</td>
+                    <td><div class="row-actions"><button class="link-btn" data-page="editor">编辑</button><button class="link-btn" data-page="preview">预览</button><button class="link-btn" data-modal="modal-versions">版本</button><button class="link-btn" data-modal="modal-publish">发布</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-name">双十二活动页</div><div class="cell-sub">#P-002 · 活动页</div></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>已发布</span></td>
+                    <td class="num">5</td><td class="num">v2 · 12-18 20:11</td><td class="num">12-18 20:11</td>
+                    <td><div class="row-actions"><button class="link-btn" data-page="editor">编辑</button><button class="link-btn" data-page="preview">预览</button><button class="link-btn" data-modal="modal-versions">版本</button><button class="link-btn danger" data-toast="已下线，小程序不可访问">下线</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-name">新品首发</div><div class="cell-sub">#P-003 · 活动页</div></td>
+                    <td><span class="chip chip-gray"><span class="dot"></span>草稿</span></td>
+                    <td class="num">0</td><td class="muted">未发布</td><td class="num">12-19 15:02</td>
+                    <td><div class="row-actions"><button class="link-btn" data-page="editor">编辑</button><button class="link-btn" data-page="preview">预览</button><button class="link-btn" data-modal="modal-publish">发布</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-name">会员中心</div><div class="cell-sub">#P-004 · 功能页</div></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>已发布</span></td>
+                    <td class="num">4</td><td class="num">v1 · 12-10 09:30</td><td class="num">12-10 09:30</td>
+                    <td><div class="row-actions"><button class="link-btn" data-page="editor">编辑</button><button class="link-btn" data-page="preview">预览</button><button class="link-btn" data-modal="modal-versions">版本</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-name">春节预热</div><div class="cell-sub">#P-005 · 活动页</div></td>
+                    <td><span class="chip chip-gray"><span class="dot"></span>已下线</span></td>
+                    <td class="num">6</td><td class="num">v3 · 12-01 10:00</td><td class="num">12-02 11:12</td>
+                    <td><div class="row-actions"><button class="link-btn" data-page="editor">编辑</button><button class="link-btn" data-modal="modal-versions">版本</button><button class="link-btn" data-modal="modal-publish">重新发布</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-name">品牌故事</div><div class="cell-sub">#P-006 · 内容页</div></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>已发布</span></td>
+                    <td class="num">3</td><td class="num">v4 · 11-28 16:40</td><td class="num">11-28 16:40</td>
+                    <td><div class="row-actions"><button class="link-btn" data-page="editor">编辑</button><button class="link-btn" data-page="preview">预览</button><button class="link-btn" data-modal="modal-versions">版本</button></div></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="notice" style="margin-top:12px">
+              <svg class="i"><use href="#i-info"/></svg>
+              <div>草稿仅后台可见；发布后小程序读取线上版本。编辑已发布页面不会影响线上，直到再次发布。</div>
+            </div>
+          </section>
+
+          <section class="page" data-page="editor">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">编辑 · 首页（默认）</h2>
+                <p class="page-sub">区块按顺序纵向排列，可上移 / 下移 / 删除；保存草稿不影响线上，发布后生成版本。</p>
+              </div>
+              <div class="page-actions">
+                <button class="btn btn-secondary" data-page="preview"><svg class="i"><use href="#i-eye"/></svg>预览</button>
+                <button class="btn btn-secondary" data-modal="modal-versions"><svg class="i"><use href="#i-clock"/></svg>版本</button>
+                <button class="btn btn-secondary" data-toast="草稿已保存，线上版本不变">保存草稿</button>
+                <button class="btn btn-primary" data-modal="modal-publish">发布</button>
+              </div>
+            </div>
+
+            <div class="editor-grid">
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">页面结构 · 7</div><span class="hint">上限 20</span></div>
+                <div class="block-list">
+                  <div class="block-item is-on">
+                    <span class="handle"><svg class="i"><use href="#i-menu"/></svg></span>
+                    <span class="block-ico"><svg class="i"><use href="#i-image"/></svg></span>
+                    <span class="block-name">轮播图</span>
+                    <span class="block-meta">3 张</span>
+                    <span class="block-tools"><button aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button><button aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button></span>
+                  </div>
+                  <div class="block-item">
+                    <span class="handle"><svg class="i"><use href="#i-menu"/></svg></span>
+                    <span class="block-ico"><svg class="i"><use href="#i-bell"/></svg></span>
+                    <span class="block-name">公告</span>
+                    <span class="block-meta">1 条</span>
+                    <span class="block-tools"><button aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button><button aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button></span>
+                  </div>
+                  <div class="block-item">
+                    <span class="handle"><svg class="i"><use href="#i-menu"/></svg></span>
+                    <span class="block-ico"><svg class="i"><use href="#i-grid"/></svg></span>
+                    <span class="block-name">分类导航</span>
+                    <span class="block-meta">4 个</span>
+                    <span class="block-tools"><button aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button><button aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button></span>
+                  </div>
+                  <div class="block-item">
+                    <span class="handle"><svg class="i"><use href="#i-menu"/></svg></span>
+                    <span class="block-ico"><svg class="i"><use href="#i-bag"/></svg></span>
+                    <span class="block-name">商品列表</span>
+                    <span class="block-meta">6 个</span>
+                    <span class="block-tools"><button aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button><button aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button></span>
+                  </div>
+                  <div class="block-item">
+                    <span class="handle"><svg class="i"><use href="#i-menu"/></svg></span>
+                    <span class="block-ico"><svg class="i"><use href="#i-ticket"/></svg></span>
+                    <span class="block-name">优惠券</span>
+                    <span class="block-meta">2 张</span>
+                    <span class="block-tools"><button aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button><button aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button></span>
+                  </div>
+                  <div class="block-item">
+                    <span class="handle"><svg class="i"><use href="#i-menu"/></svg></span>
+                    <span class="block-ico"><svg class="i"><use href="#i-image"/></svg></span>
+                    <span class="block-name">图片</span>
+                    <span class="block-meta">1 张</span>
+                    <span class="block-tools"><button aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button><button aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button></span>
+                  </div>
+                  <div class="block-item">
+                    <span class="handle"><svg class="i"><use href="#i-menu"/></svg></span>
+                    <span class="block-ico"><svg class="i"><use href="#i-text"/></svg></span>
+                    <span class="block-name">富文本</span>
+                    <span class="block-meta">1 段</span>
+                    <span class="block-tools"><button aria-label="上移"><svg class="i"><use href="#i-up"/></svg></button><button aria-label="下移"><svg class="i"><use href="#i-down"/></svg></button></span>
+                  </div>
+                  <button class="btn btn-secondary btn-sm" style="margin-top:2px;width:100%" data-modal="modal-block-lib"><svg class="i"><use href="#i-plus"/></svg>添加区块</button>
+                </div>
+              </div>
+
+              <div class="canvas-wrap">
+                <div class="canvas">
+                  <div class="canvas-bar"><span>375 × 812</span><span>草稿预览</span></div>
+                  <div class="cv-banner tone-a">
+                    <div class="slide"><svg class="i glyph"><use href="#i-image"/></svg></div>
+                    <div class="cv-dots"><i class="on"></i><i></i><i></i></div>
+                  </div>
+                  <div class="cv-notice"><svg class="i"><use href="#i-bell"/></svg><span>双十二满 200 减 30，会员日叠加 9 折</span></div>
+                  <div class="cv-cats">
+                    <div class="cv-cat"><div class="ci tone-b"></div><span>外套</span></div>
+                    <div class="cv-cat"><div class="ci tone-c"></div><span>T 恤</span></div>
+                    <div class="cv-cat"><div class="ci tone-d"></div><span>裤装</span></div>
+                    <div class="cv-cat"><div class="ci tone-e"></div><span>鞋靴</span></div>
+                  </div>
+                  <div class="cv-sec-head"><span class="cv-sec-title">为你推荐</span><span class="cv-more">查看全部</span></div>
+                  <div class="cv-goods">
+                    <div class="cv-good"><div class="gi tone-b"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">轻薄羽绒服 太空银</div><div class="gp">¥699.00</div></div>
+                    <div class="cv-good"><div class="gi tone-c"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">高领羊毛衫 燕麦色</div><div class="gp">¥399.00</div></div>
+                    <div class="cv-good"><div class="gi tone-d"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">直筒休闲裤 深灰</div><div class="gp">¥259.00</div></div>
+                    <div class="cv-good"><div class="gi tone-e"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">轻量运动鞋 白</div><div class="gp">¥459.00</div></div>
+                  </div>
+                  <div class="cv-coupons">
+                    <div class="cv-coupon"><b>¥30</b><span>满 200 可用</span></div>
+                    <div class="cv-coupon"><b>¥80</b><span>满 500 可用</span></div>
+                  </div>
+                  <div class="cv-img tone-f"><svg class="i glyph"><use href="#i-image"/></svg></div>
+                  <div class="cv-rich"><p><strong>关于本店</strong></p><p>全场满 99 包邮，48 小时内发货，支持 7 天无理由。</p></div>
+                  <div class="cv-tabbar">
+                    <div class="cv-tab on"><svg class="i"><use href="#i-home"/></svg>首页</div>
+                    <div class="cv-tab"><svg class="i"><use href="#i-grid"/></svg>分类</div>
+                    <div class="cv-tab"><svg class="i"><use href="#i-message"/></svg>社区</div>
+                    <div class="cv-tab"><svg class="i"><use href="#i-user"/></svg>我的</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">区块属性 · 轮播图</div><span class="chip chip-blue">banner</span></div>
+                <div class="prop-group">
+                  <div class="field"><label>图片 · 3 / 10</label>
+                    <div class="prop-thumbs">
+                      <div class="prop-thumb tone-a"><span class="num-tag">1</span><svg class="i glyph"><use href="#i-image"/></svg><button class="rm" aria-label="移除"><svg class="i"><use href="#i-close"/></svg></button></div>
+                      <div class="prop-thumb tone-b"><span class="num-tag">2</span><svg class="i glyph"><use href="#i-image"/></svg><button class="rm" aria-label="移除"><svg class="i"><use href="#i-close"/></svg></button></div>
+                      <div class="prop-thumb tone-c"><span class="num-tag">3</span><svg class="i glyph"><use href="#i-image"/></svg><button class="rm" aria-label="移除"><svg class="i"><use href="#i-close"/></svg></button></div>
+                      <button class="add-thumb" data-toast="已打开 05 素材选择器"><svg class="i"><use href="#i-plus"/></svg>选图</button>
+                    </div>
+                    <div class="field-hint">图片走 05 素材选择器；建议 1200×600，单张 ≤5MB</div>
+                  </div>
+                  <div class="field"><label>点击跳转</label><input class="input" value="微页面 / 双十二活动页" readonly><div class="field-hint">可选微页面、商品、分类、优惠券</div></div>
+                  <div class="field"><label>轮播高度</label><select class="select"><option>172px（推荐）</option><option>140px</option><option>200px</option></select></div>
+                  <div class="row-between"><span>自动播放</span><span class="switch on"></span></div>
+                  <div class="field"><label>间隔</label><select class="select"><option>4 秒</option><option>3 秒</option><option>5 秒</option><option>6 秒</option></select></div>
+                  <div style="display:flex;gap:8px;margin-top:2px">
+                    <button class="btn btn-secondary btn-sm" style="flex:1" data-toast="已复制该区块">复制区块</button>
+                    <button class="btn btn-danger btn-sm" style="flex:1" data-modal="modal-del-block"><svg class="i"><use href="#i-trash"/></svg>删除</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="page" data-page="preview">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">预览 · 首页（默认）</h2>
+                <p class="page-sub">预览当前草稿，标注未发布修改；发布后小程序按同一结构渲染。</p>
+              </div>
+              <div class="page-actions">
+                <span class="chip chip-amber"><span class="dot"></span>草稿 · 未发布修改</span>
+                <button class="btn btn-secondary" data-page="editor">返回编辑</button>
+                <button class="btn btn-primary" data-modal="modal-publish">发布</button>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:320px minmax(0,1fr);gap:14px;align-items:start">
+              <div style="display:flex;flex-direction:column;gap:12px">
+                <div class="panel">
+                  <div class="panel-head"><div class="panel-title">页面信息</div><span class="tag">#P-001</span></div>
+                  <div class="panel-body" style="display:flex;flex-direction:column;gap:10px">
+                    <div class="row-between"><span>页面名称</span><b style="font-weight:500;color:var(--text)">首页（默认）</b></div>
+                    <div class="row-between"><span>线上版本</span><b style="font-weight:500;color:var(--text)">v6 · 12-19 18:20</b></div>
+                    <div class="row-between"><span>区块数量</span><b class="num" style="font-weight:500;color:var(--text)">7</b></div>
+                    <div class="row-between"><span>小程序路径</span><code style="font-size:11px;color:var(--text-2)">pages/home/index</code></div>
+                    <div class="row-between"><span>最近发布人</span><b style="font-weight:500;color:var(--text)">林若</b></div>
+                  </div>
+                </div>
+                <div class="panel">
+                  <div class="panel-head"><div class="panel-title">发布校验</div><span class="chip chip-green">4 / 4 通过</span></div>
+                  <div class="panel-body" style="display:flex;flex-direction:column;gap:8px;font-size:12px;color:var(--text-2)">
+                    <div class="row-between"><span>轮播图 ≥1 张</span><span class="chip chip-green">通过</span></div>
+                    <div class="row-between"><span>商品区块有效商品 ≥1</span><span class="chip chip-green">6 个</span></div>
+                    <div class="row-between"><span>导航 tab 2–5 个</span><span class="chip chip-green">4 个</span></div>
+                    <div class="row-between"><span>主色与店铺信息完整</span><span class="chip chip-green">通过</span></div>
+                  </div>
+                </div>
+                <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>预览使用草稿数据；小程序线上仍是 v6，直到点击发布。</div></div>
+              </div>
+              <div class="canvas-wrap" style="min-height:720px">
+                <div class="canvas">
+                  <div class="canvas-bar"><span>375 × 812</span><span>草稿预览</span></div>
+                  <div class="cv-banner tone-a">
+                    <div class="slide"><svg class="i glyph"><use href="#i-image"/></svg></div>
+                    <div class="cv-dots"><i class="on"></i><i></i><i></i></div>
+                  </div>
+                  <div class="cv-notice"><svg class="i"><use href="#i-bell"/></svg><span>双十二满 200 减 30，会员日叠加 9 折</span></div>
+                  <div class="cv-cats">
+                    <div class="cv-cat"><div class="ci tone-b"></div><span>外套</span></div>
+                    <div class="cv-cat"><div class="ci tone-c"></div><span>T 恤</span></div>
+                    <div class="cv-cat"><div class="ci tone-d"></div><span>裤装</span></div>
+                    <div class="cv-cat"><div class="ci tone-e"></div><span>鞋靴</span></div>
+                  </div>
+                  <div class="cv-sec-head"><span class="cv-sec-title">为你推荐</span><span class="cv-more">查看全部</span></div>
+                  <div class="cv-goods">
+                    <div class="cv-good"><div class="gi tone-b"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">轻薄羽绒服 太空银</div><div class="gp">¥699.00</div></div>
+                    <div class="cv-good"><div class="gi tone-c"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">高领羊毛衫 燕麦色</div><div class="gp">¥399.00</div></div>
+                  </div>
+                  <div class="cv-coupons">
+                    <div class="cv-coupon"><b>¥30</b><span>满 200 可用</span></div>
+                    <div class="cv-coupon"><b>¥80</b><span>满 500 可用</span></div>
+                  </div>
+                  <div class="cv-tabbar">
+                    <div class="cv-tab on"><svg class="i"><use href="#i-home"/></svg>首页</div>
+                    <div class="cv-tab"><svg class="i"><use href="#i-grid"/></svg>分类</div>
+                    <div class="cv-tab"><svg class="i"><use href="#i-message"/></svg>社区</div>
+                    <div class="cv-tab"><svg class="i"><use href="#i-user"/></svg>我的</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="page" data-page="nav">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">底部导航</h2>
+                <p class="page-sub">2–5 个 tab，配置文字、图标与跳转目标；保存后需发布生效，未发布沿用旧导航。</p>
+              </div>
+              <div class="page-actions">
+                <span class="chip chip-amber">有未发布修改</span>
+                <button class="btn btn-secondary" data-toast="已预览当前导航配置">预览</button>
+                <button class="btn btn-primary" data-modal="modal-nav-publish">发布导航</button>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;align-items:start">
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">导航项 · 5 / 5</div><span class="hint">最少 2 个，最多 5 个</span></div>
+                <div style="padding:12px;display:flex;flex-direction:column;gap:8px">
+                  <div class="block-item"><span class="handle"><svg class="i"><use href="#i-menu"/></svg></span><span class="block-ico"><svg class="i"><use href="#i-home"/></svg></span><input class="input" value="首页" style="flex:1;height:32px"><select class="select" style="width:150px;height:32px"><option>微页面 / 首页</option><option>商品</option><option>分类</option><option>社区</option><option>我的</option></select><button class="link-btn danger" aria-label="删除">删除</button></div>
+                  <div class="block-item"><span class="handle"><svg class="i"><use href="#i-menu"/></svg></span><span class="block-ico"><svg class="i"><use href="#i-grid"/></svg></span><input class="input" value="分类" style="flex:1;height:32px"><select class="select" style="width:150px;height:32px"><option>分类</option><option>微页面</option><option>商品</option><option>社区</option><option>我的</option></select><button class="link-btn danger" aria-label="删除">删除</button></div>
+                  <div class="block-item"><span class="handle"><svg class="i"><use href="#i-menu"/></svg></span><span class="block-ico"><svg class="i"><use href="#i-message"/></svg></span><input class="input" value="社区" style="flex:1;height:32px"><select class="select" style="width:150px;height:32px"><option>社区</option><option>微页面</option><option>商品</option><option>分类</option><option>我的</option></select><button class="link-btn danger" aria-label="删除">删除</button></div>
+                  <div class="block-item"><span class="handle"><svg class="i"><use href="#i-menu"/></svg></span><span class="block-ico"><svg class="i"><use href="#i-ticket"/></svg></span><input class="input" value="活动" style="flex:1;height:32px"><select class="select" style="width:150px;height:32px"><option>微页面 / 双十二活动页</option><option>商品</option><option>分类</option><option>社区</option><option>我的</option></select><button class="link-btn danger" aria-label="删除">删除</button></div>
+                  <div class="block-item"><span class="handle"><svg class="i"><use href="#i-menu"/></svg></span><span class="block-ico"><svg class="i"><use href="#i-user"/></svg></span><input class="input" value="我的" style="flex:1;height:32px"><select class="select" style="width:150px;height:32px"><option>我的</option><option>微页面</option><option>商品</option><option>分类</option><option>社区</option></select><button class="link-btn danger" aria-label="删除">删除</button></div>
+                  <button class="btn btn-secondary btn-sm" style="width:100%;margin-top:2px;opacity:.55" data-modal="modal-nav-limit"><svg class="i"><use href="#i-plus"/></svg>添加导航项（已达上限 5）</button>
+                </div>
+                <div style="padding:0 12px 14px">
+                  <div class="notice warn"><svg class="i"><use href="#i-alert"/></svg><div>少于 2 个或多于 5 个均不可保存；图标缺失时发布被拦截（<b>ICON_REQUIRED</b>）。</div></div>
+                </div>
+              </div>
+              <div>
+                <div class="canvas" style="width:340px;margin:0 auto">
+                  <div class="canvas-bar"><span>导航预览</span><span>5 个 tab</span></div>
+                  <div style="height:150px;background:var(--bg);display:grid;place-items:center;color:var(--text-3);font-size:11px">页面内容区</div>
+                  <div class="cv-tabbar">
+                    <div class="cv-tab on"><svg class="i"><use href="#i-home"/></svg>首页</div>
+                    <div class="cv-tab"><svg class="i"><use href="#i-grid"/></svg>分类</div>
+                    <div class="cv-tab"><svg class="i"><use href="#i-message"/></svg>社区</div>
+                    <div class="cv-tab"><svg class="i"><use href="#i-ticket"/></svg>活动</div>
+                    <div class="cv-tab"><svg class="i"><use href="#i-user"/></svg>我的</div>
+                  </div>
+                </div>
+                <div class="hint" style="margin-top:8px;text-align:center">文字 ≤6 字，超出截断；图标来自 05 素材</div>
+              </div>
+            </div>
+          </section>
+
+          <section class="page" data-page="theme">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">主题</h2>
+                <p class="page-sub">单主色自动派生浅色与深色，全站按钮、价格、标签与导航选中态统一取色；保存后即时生效。</p>
+              </div>
+              <div class="page-actions"><button class="btn btn-primary" data-toast="主题已保存，全站即时生效">保存主题</button></div>
+            </div>
+            <div style="display:grid;grid-template-columns:minmax(0,1fr) 360px;gap:14px;align-items:start">
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">主色</div><span class="hint">预设或自定义 hex</span></div>
+                <div class="panel-body" style="display:flex;flex-direction:column;gap:16px">
+                  <div>
+                    <div class="hint" style="margin-bottom:9px">预设色板</div>
+                    <div class="swatches">
+                      <button class="sw is-on" style="background:#0071e3" aria-label="#0071E3"></button>
+                      <button class="sw" style="background:#1a7f45" aria-label="#1A7F45"></button>
+                      <button class="sw" style="background:#c8102e" aria-label="#C8102E"></button>
+                      <button class="sw" style="background:#a05a00" aria-label="#A05A00"></button>
+                      <button class="sw" style="background:#6b4bd6" aria-label="#6B4BD6"></button>
+                      <button class="sw" style="background:#0f766e" aria-label="#0F766E"></button>
+                      <button class="sw" style="background:#1d1d1f" aria-label="#1D1D1F"></button>
+                      <button class="sw" style="background:#b45309" aria-label="#B45309"></button>
+                    </div>
+                  </div>
+                  <div class="field"><label>自定义 hex</label><input class="input num" value="#0071E3" style="max-width:220px"><div class="field-hint">必须为 6 位 hex，如 <code>#0071E3</code>；无效值保存返回 <code>COLOR_INVALID</code></div></div>
+                  <div>
+                    <div class="hint" style="margin-bottom:9px">派生色（自动生成，不可单独编辑）</div>
+                    <div class="palette">
+                      <div class="pal"><div class="pal-sw" style="background:#0071e3"></div><div><div class="pal-k">主色</div><div class="pal-v">#0071E3</div></div></div>
+                      <div class="pal"><div class="pal-sw" style="background:#4a9bec"></div><div><div class="pal-k">浅色 · 亮度 +8%</div><div class="pal-v">#4A9BEC</div></div></div>
+                      <div class="pal"><div class="pal-sw" style="background:#0057b0"></div><div><div class="pal-k">深色 · 亮度 −8%</div><div class="pal-v">#0057B0</div></div></div>
+                      <div class="pal"><div class="pal-sw" style="background:#eaf1fd"></div><div><div class="pal-k">浅底 · 用于区块背景</div><div class="pal-v">#EAF1FD</div></div></div>
+                    </div>
+                  </div>
+                  <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>主色与白色对比度低于 3:1 时会提示可读性风险，不阻断保存。</div></div>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">效果预览</div><span class="tag">实时</span></div>
+                <div class="panel-body">
+                  <div class="theme-preview">
+                    <div class="tp-btn" style="background:#0071e3">立即购买</div>
+                    <div class="tp-row"><span class="tp-price">¥699.00</span><span class="tp-tag" style="background:#eaf1fd;color:#0057b0">会员 9 折</span><span class="tp-tag" style="background:#fff5e6;color:#a05a00">满 200 减 30</span></div>
+                    <div class="tp-row" style="gap:14px;color:#6e6e73"><span style="color:#0057b0;font-weight:500">查看全部 ›</span><span>客服</span></div>
+                    <div class="tp-tab"><span style="color:#0071e3;font-weight:500">首页</span><span style="color:#8e8e93">分类</span><span style="color:#8e8e93">社区</span><span style="color:#8e8e93">我的</span></div>
+                  </div>
+                  <div class="hint" style="margin-top:10px">按钮、价格、链接、导航选中态共用主色；浅色用于背景，深色用于按下态。</div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="page" data-page="shop">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">店铺信息</h2>
+                <p class="page-sub">名称、Logo、简介、客服电话与营业时间；保存后小程序即时读取，无需重新发布页面。</p>
+              </div>
+              <div class="page-actions"><button class="btn btn-primary" data-toast="店铺信息已保存">保存</button></div>
+            </div>
+            <div style="display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:14px;align-items:start">
+              <div class="panel">
+                <div class="panel-body" style="display:flex;flex-direction:column;gap:16px">
+                  <div class="field"><label>店铺名称 <span class="req">*</span></label><input class="input" value="HOPE 严选"><div class="field-hint">≤20 字，展示在小程序店铺页与分享标题</div></div>
+                  <div class="field"><label>店铺 Logo</label>
+                    <div style="display:flex;align-items:center;gap:12px">
+                      <div class="tone-a" style="width:64px;height:64px;border-radius:16px;display:grid;place-items:center"><svg class="i" style="width:22px;height:22px;opacity:.45"><use href="#i-image"/></svg></div>
+                      <button class="btn btn-secondary btn-sm" data-toast="已打开 05 素材选择器">更换 Logo</button>
+                      <span class="hint">引用素材 #A-2031 · 600×600</span>
+                    </div>
+                  </div>
+                  <div class="field"><label>简介</label><textarea class="input" style="height:76px;padding:10px 11px;resize:none">专注基础款与通勤穿搭，全场满 99 包邮。</textarea><div class="field-hint">≤100 字</div></div>
+                  <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px">
+                    <div class="field"><label>客服电话 <span class="req">*</span></label><input class="input num" value="400-820-1188"><div class="field-hint">5–20 位数字，可带区号与连字符</div></div>
+                    <div class="field"><label>营业时间</label>
+                      <div style="display:flex;align-items:center;gap:8px"><input class="input num" value="09:00" style="text-align:center"><span class="muted">—</span><input class="input num" value="22:00" style="text-align:center"></div>
+                      <div class="field-hint">24 小时制，结束需晚于开始</div>
+                    </div>
+                  </div>
+                  <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>客服电话展示在小程序「我的 · 联系客服」，点击直接拨号；营业时间仅作展示。</div></div>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">小程序展示</div><span class="tag">375</span></div>
+                <div class="panel-body">
+                  <div style="border:1px solid var(--line);border-radius:14px;overflow:hidden">
+                    <div style="background:#fff;padding:16px 14px;display:flex;gap:11px;align-items:center">
+                      <div class="tone-a" style="width:52px;height:52px;border-radius:15px;display:grid;place-items:center"><svg class="i" style="width:19px;height:19px;opacity:.45"><use href="#i-image"/></svg></div>
+                      <div><div style="font-size:15px;font-weight:600">HOPE 严选</div><div style="font-size:10.5px;color:var(--text-3);margin-top:3px">专注基础款与通勤穿搭</div></div>
+                    </div>
+                    <div style="border-top:1px solid var(--line);padding:10px 14px;display:flex;flex-direction:column;gap:7px;font-size:11.5px;color:var(--text-2)">
+                      <div style="display:flex;gap:9px"><span style="color:var(--text-3);width:56px">客服电话</span><span>400-820-1188</span></div>
+                      <div style="display:flex;gap:9px"><span style="color:var(--text-3);width:56px">营业时间</span><span>09:00 — 22:00</span></div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="page" data-page="terms">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">条款与隐私</h2>
+                <p class="page-sub">富文本版本化发布；当前版本唯一，发布新版本后用户需重新同意。</p>
+              </div>
+              <div class="page-actions">
+                <button class="btn btn-secondary" data-toast="已保存为草稿，当前线上仍是 v3">保存草稿</button>
+                <button class="btn btn-primary" data-modal="modal-terms-publish">发布新版本</button>
+              </div>
+            </div>
+            <div style="display:grid;grid-template-columns:320px minmax(0,1fr);gap:14px;align-items:start">
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">版本</div><span class="hint">2 份文档</span></div>
+                <div class="panel-body" style="display:flex;flex-direction:column;gap:8px">
+                  <div class="hint" style="font-weight:600;color:var(--text-2)">用户协议</div>
+                  <div class="ver-item is-cur">
+                    <div class="ver-no">v3</div>
+                    <div class="ver-main"><div class="ver-name">用户协议 <span class="chip chip-green">当前</span></div><div class="ver-meta">12-19 10:00 · 林若</div></div>
+                  </div>
+                  <div class="ver-item">
+                    <div class="ver-no">v2</div>
+                    <div class="ver-main"><div class="ver-name">用户协议</div><div class="ver-meta">11-02 09:12 · 陈屿</div></div>
+                    <button class="link-btn">查看</button>
+                  </div>
+                  <div class="ver-item">
+                    <div class="ver-no">v1</div>
+                    <div class="ver-main"><div class="ver-name">用户协议</div><div class="ver-meta">08-15 14:00 · 林若</div></div>
+                    <button class="link-btn">查看</button>
+                  </div>
+                  <div class="hint" style="font-weight:600;color:var(--text-2);margin-top:6px">隐私政策</div>
+                  <div class="ver-item is-cur">
+                    <div class="ver-no">v2</div>
+                    <div class="ver-main"><div class="ver-name">隐私政策 <span class="chip chip-green">当前</span></div><div class="ver-meta">12-19 10:00 · 林若</div></div>
+                  </div>
+                  <div class="ver-item">
+                    <div class="ver-no">v1</div>
+                    <div class="ver-main"><div class="ver-name">隐私政策</div><div class="ver-meta">08-15 14:00 · 林若</div></div>
+                    <button class="link-btn">查看</button>
+                  </div>
+                  <div class="notice" style="margin-top:2px"><svg class="i"><use href="#i-info"/></svg><div>协议与隐私为两份独立文档，各自版本号与当前版本；旧版本只读可查阅。</div></div>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="panel-head">
+                  <div class="panel-title">编辑 用户协议 v4（草稿）</div>
+                  <span class="hint">发布后立即生效</span>
+                </div>
+                <div class="rt-tools">
+                  <button style="font-weight:700">B</button><button style="font-style:italic">I</button><button style="text-decoration:underline">U</button>
+                  <button aria-label="标题">H</button><button aria-label="列表"><svg class="i"><use href="#i-menu"/></svg></button>
+                  <button aria-label="链接"><svg class="i"><use href="#i-link"/></svg></button>
+                  <button aria-label="图片"><svg class="i"><use href="#i-image"/></svg></button>
+                  <span class="hint" style="margin-left:auto">图片走 05 素材</span>
+                </div>
+                <div class="rt-body">
+                  <h4>用户协议</h4>
+                  <p>本版本更新了会员积分与优惠券的使用规则；隐私政策另行维护与发布。</p>
+                  <p><strong>一、账号与登录</strong></p>
+                  <p>你使用微信手机号快捷登录即表示同意本协议。登录信息仅用于账号识别与订单通知。</p>
+                  <p><strong>二、隐私与数据</strong></p>
+                  <ul><li>个人信息收集与使用规则以单独发布的《隐私政策》为准，两份文档分别同意。</li><li>未经同意不向第三方提供个人信息，法律法规另有规定除外。</li></ul>
+                  <p><strong>三、条款更新</strong></p>
+                  <p>条款更新后将在小程序内弹窗提示，需重新勾选同意后方可继续使用下单等功能。</p>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:10px;padding:11px 14px;border-top:1px solid var(--line);background:var(--surface-2)">
+                  <span class="hint">字数 486 · 上次保存 12-19 19:12</span>
+                  <div style="display:flex;gap:8px"><button class="btn btn-sm btn-secondary" data-toast="已保存草稿">保存草稿</button><button class="btn btn-sm btn-primary" data-modal="modal-terms-publish">发布 v4</button></div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="page" data-page="consents">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">同意记录</h2>
+                <p class="page-sub">按文档类型记录用户对用户协议与隐私政策的同意行为，含版本、时间与 IP；同一用户同一文档版本仅一条。</p>
+              </div>
+              <div class="page-actions"><button class="btn btn-secondary" data-toast="导出由 07 数据模块提供">导出</button></div>
+            </div>
+            <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:12px">
+              <div class="panel"><div class="panel-body"><div class="hint">当前版本</div><div style="font-size:20px;font-weight:600;margin-top:4px">协议 v3 · 隐私 v2</div><div class="hint" style="margin-top:3px">12-19 10:00 起生效</div></div></div>
+              <div class="panel"><div class="panel-body"><div class="hint">已同意协议 v3</div><div style="font-size:22px;font-weight:600;margin-top:4px" class="num">1,204</div><div class="hint" style="margin-top:3px">隐私 v2 已同意 1,186</div></div></div>
+              <div class="panel"><div class="panel-body"><div class="hint">待同意</div><div style="font-size:22px;font-weight:600;margin-top:4px" class="num">318</div><div class="hint" style="margin-top:3px">按文档分别弹窗提醒</div></div></div>
+            </div>
+            <div class="panel">
+              <div class="toolbar" style="display:flex;align-items:center;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--surface-2)">
+                <select class="select" style="width:auto;height:32px;font-size:12px"><option>全部文档</option><option>用户协议</option><option>隐私政策</option></select>
+                <select class="select" style="width:auto;height:32px;font-size:12px"><option>全部版本</option><option>协议 v3</option><option>协议 v2</option><option>隐私 v2</option><option>隐私 v1</option></select>
+                <div class="search" style="max-width:240px"><svg class="i"><use href="#i-search"/></svg><input class="input" style="height:32px" placeholder="搜索用户或 IP"></div>
+                <span class="hint" style="margin-left:auto">共 1,522 条</span>
+              </div>
+              <table class="table">
+                <thead><tr><th>用户</th><th>文档类型</th><th>文档版本</th><th>同意时间</th><th>IP</th><th>来源</th></tr></thead>
+                <tbody>
+                  <tr><td><div class="cell-name">小满</div><div class="cell-sub">138****6021</div></td><td><span class="chip chip-blue">用户协议</span></td><td><span class="tag">v3</span></td><td class="num">12-19 19:22:41</td><td class="num">116.24.8.31</td><td>login</td></tr>
+                  <tr><td><div class="cell-name">阿枝</div><div class="cell-sub">159****3308</div></td><td><span class="chip chip-blue">用户协议</span></td><td><span class="tag">v3</span></td><td class="num">12-19 19:20:03</td><td class="num">223.104.7.66</td><td>login</td></tr>
+                  <tr><td><div class="cell-name">阿枝</div><div class="cell-sub">159****3308</div></td><td><span class="chip chip-gray">隐私政策</span></td><td><span class="tag">v2</span></td><td class="num">12-19 19:20:11</td><td class="num">223.104.7.66</td><td>login</td></tr>
+                  <tr><td><div class="cell-name">陈屿</div><div class="cell-sub">186****7712</div></td><td><span class="chip chip-blue">用户协议</span></td><td><span class="tag">v3</span></td><td class="num">12-19 18:47:19</td><td class="num">101.87.42.5</td><td>version_update</td></tr>
+                  <tr><td><div class="cell-name">林小满</div><div class="cell-sub">137****9012</div></td><td><span class="chip chip-gray">隐私政策</span></td><td><span class="tag">v2</span></td><td class="num">12-19 12:02:18</td><td class="num">58.62.19.204</td><td>version_update</td></tr>
+                  <tr><td><div class="cell-name">周周</div><div class="cell-sub">135****4488</div></td><td><span class="chip chip-blue">用户协议</span></td><td><span class="tag">v3</span></td><td class="num">12-19 17:05:52</td><td class="num">117.136.40.8</td><td>version_update</td></tr>
+                </tbody>
+              </table>
+              <div style="display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--text-2)">
+                <span>第 1 / 305 页 · 每页 5</span>
+                <div style="display:flex;gap:4px"><button class="btn btn-sm btn-secondary">上一页</button><button class="btn btn-sm btn-secondary">下一页</button></div>
+              </div>
+            </div>
+          </section>
+          <!--PAGES-3-->
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="stage-mini" class="is-hidden">
+  <div class="mini-stage">
+    <div class="mini-head">
+      <div>
+        <div class="stage-kicker">Mini Program · 375 × 812</div>
+        <h1 class="stage-title">小程序渲染</h1>
+        <p class="stage-desc">微页面、导航、主题、店铺信息与条款页按后台配置渲染；条款弹窗在首次登录与版本更新时出现。</p>
+      </div>
+      <div class="seg" id="miniTabs">
+        <button class="seg-btn" data-mini="mini">总览</button>
+        <button class="seg-btn" data-mini="m1">微页面</button>
+        <button class="seg-btn" data-mini="m2">店铺信息</button>
+        <button class="seg-btn" data-mini="m3">条款页</button>
+        <button class="seg-btn" data-mini="m4">首次登录</button>
+        <button class="seg-btn" data-mini="m5">版本更新</button>
+        <button class="seg-btn" data-mini="m6">导航与主题</button>
+      </div>
+    </div>
+    <div class="phones" id="phones">
+      <div class="phone-wrap" id="m1">
+        <div class="phone-cap"><span><b>微页面</b>首页渲染</span><span>#m1</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+          <div class="mnav">HOPE 严选<span class="mright"><svg class="i" style="width:16px;height:16px"><use href="#i-search"/></svg></span></div>
+          <div class="mbody">
+            <div class="m-sec">
+              <div class="m-banner tone-a">
+                <div class="slide"><svg class="i glyph"><use href="#i-image"/></svg></div>
+                <div class="m-dots"><i class="on"></i><i></i><i></i></div>
+              </div>
+            </div>
+            <div class="m-notice"><svg class="i"><use href="#i-bell"/></svg><span>双十二满 200 减 30，会员日叠加 9 折</span></div>
+            <div class="m-sec">
+              <div class="m-cats">
+                <div class="m-cat"><div class="ci tone-b"><svg class="i"><use href="#i-tag"/></svg></div><span>外套</span></div>
+                <div class="m-cat"><div class="ci tone-c"><svg class="i"><use href="#i-tag"/></svg></div><span>T 恤</span></div>
+                <div class="m-cat"><div class="ci tone-d"><svg class="i"><use href="#i-tag"/></svg></div><span>裤装</span></div>
+                <div class="m-cat"><div class="ci tone-e"><svg class="i"><use href="#i-tag"/></svg></div><span>鞋靴</span></div>
+              </div>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-head"><span class="m-sec-title">为你推荐</span><span class="m-more">查看全部 ›</span></div>
+              <div class="m-goods">
+                <div class="m-good"><div class="gi tone-b"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">轻薄羽绒服 太空银</div><div class="gp" style="color:#0071e3">¥699.00</div><div class="gz">已售 1,284 件</div></div>
+                <div class="m-good"><div class="gi tone-c"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">高领羊毛衫 燕麦色</div><div class="gp" style="color:#0071e3">¥399.00</div><div class="gz">已售 862 件</div></div>
+                <div class="m-good"><div class="gi tone-d"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">直筒休闲裤 深灰</div><div class="gp" style="color:#0071e3">¥259.00</div><div class="gz">已售 2,041 件</div></div>
+                <div class="m-good"><div class="gi tone-e"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">轻量运动鞋 白</div><div class="gp" style="color:#0071e3">¥459.00</div><div class="gz">已售 736 件</div></div>
+              </div>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-head"><span class="m-sec-title">领券再省</span><span class="m-more">领券中心 ›</span></div>
+              <div class="m-coupons">
+                <div class="m-coupon"><b>¥30</b><div class="cn">满 200 可用</div></div>
+                <div class="m-coupon"><b>¥80</b><div class="cn">满 500 可用</div></div>
+              </div>
+            </div>
+            <div class="m-sec">
+              <div class="m-rich"><h4>关于本店</h4><p>全场满 99 包邮，48 小时内发货，支持 7 天无理由退换。</p></div>
+            </div>
+          </div>
+          <div class="mtab">
+            <div class="mtab-item is-active" style="color:#0071e3"><svg class="i"><use href="#i-home"/></svg>首页</div>
+            <div class="mtab-item"><svg class="i"><use href="#i-grid"/></svg>分类</div>
+            <div class="mtab-item"><svg class="i"><use href="#i-message"/></svg>社区</div>
+            <div class="mtab-item"><svg class="i"><use href="#i-user"/></svg>我的</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="phone-wrap" id="m2">
+        <div class="phone-cap"><span><b>店铺信息</b>展示</span><span>#m2</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+          <div class="mnav"><span class="mback"><svg class="i"><use href="#i-back"/></svg></span>店铺信息</div>
+          <div class="mbody">
+            <div class="m-shop">
+              <div class="m-shop-head">
+                <div class="m-shop-logo tone-a"><svg class="i" style="width:24px;height:24px;opacity:.5"><use href="#i-image"/></svg></div>
+                <div><div class="m-shop-name">HOPE 严选</div><div class="m-shop-sub">专注基础款与通勤穿搭，全场满 99 包邮。</div></div>
+              </div>
+              <div class="m-list">
+                <div class="m-row"><span class="k">客服电话</span><span class="v num">400-820-1188</span><span style="margin-left:auto;color:#0071e3;font-size:11px">拨号</span></div>
+                <div class="m-row"><span class="k">营业时间</span><span class="v num">09:00 — 22:00</span></div>
+                <div class="m-row"><span class="k">发货说明</span><span class="v">48 小时内发货，节假日顺延</span></div>
+                <div class="m-row"><span class="k">售后</span><span class="v">7 天无理由，运费险可选</span></div>
+              </div>
+              <div style="padding:14px 16px">
+                <div style="height:44px;border-radius:999px;background:#0071e3;color:#fff;display:grid;place-items:center;font-size:14px;font-weight:500">联系客服</div>
+                <div style="text-align:center;font-size:10px;color:#a1a1a6;margin-top:10px">信息来自后台「店铺信息」，保存后即时更新</div>
+              </div>
+            </div>
+          </div>
+          <div class="mtab">
+            <div class="mtab-item"><svg class="i"><use href="#i-home"/></svg>首页</div>
+            <div class="mtab-item"><svg class="i"><use href="#i-grid"/></svg>分类</div>
+            <div class="mtab-item"><svg class="i"><use href="#i-message"/></svg>社区</div>
+            <div class="mtab-item is-active" style="color:#0071e3"><svg class="i"><use href="#i-user"/></svg>我的</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="phone-wrap" id="m3">
+        <div class="phone-cap"><span><b>条款页</b>用户协议与隐私</span><span>#m3</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+          <div class="mnav"><span class="mback"><svg class="i"><use href="#i-back"/></svg></span>条款与隐私</div>
+          <div class="mbody">
+            <div class="m-terms">
+              <div style="display:flex;gap:6px;margin-bottom:12px">
+                <span class="chip chip-blue">用户协议 v3</span>
+                <span class="chip chip-gray">隐私政策 v2</span>
+              </div>
+              <h3>用户协议</h3>
+              <div class="meta"><span class="chip chip-blue">v3</span><span>生效于 2026-12-19 10:00</span></div>
+              <p>欢迎使用 HOPE 严选。请在使用前完整阅读本协议，勾选同意即表示你已理解并接受全部条款。</p>
+              <h5>一、账号与登录</h5>
+              <p>你使用微信手机号快捷登录即表示同意本协议。登录信息仅用于账号识别、订单通知与售后联系。</p>
+              <h5>二、隐私与数据</h5>
+              <p>个人信息收集与使用规则以单独发布的《隐私政策》为准；两份文档版本独立，需分别同意。</p>
+              <h5>三、积分与优惠</h5>
+              <p>积分仅用于兑换，不抵现、不转赠；优惠券一单一张，可与会员折扣叠加，不与其它券叠加。</p>
+              <h5>四、条款更新</h5>
+              <p>条款更新后将在小程序内弹窗提示，需重新勾选同意后方可继续使用下单、领券等功能。</p>
+              <div class="notice" style="margin-top:14px;font-size:10.5px"><svg class="i" style="width:12px;height:12px"><use href="#i-info"/></svg><div>隐私政策当前为 v2，可在上方切换查看；协议与隐私分别记录同意。</div></div>
+              <p style="color:#a1a1a6;margin-top:14px">如对条款有疑问，可通过「我的 · 联系客服」与我们联系。</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="phone-wrap" id="m4">
+        <div class="phone-cap"><span><b>首次登录</b>未勾选不可登录</span><span>#m4</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+          <div class="login6">
+            <div class="brandbig" style="background:linear-gradient(150deg,#0a84ff,#0052bd)">HP</div>
+            <div class="lt">欢迎回到<br>HOPE 严选</div>
+            <div class="ls">使用微信手机号快捷登录，订单、积分与优惠券自动同步。</div>
+            <div class="lacts">
+              <div style="height:48px;border-radius:999px;background:#1d1d1f;color:#fff;display:flex;align-items:center;justify-content:center;gap:8px;font-size:14.5px;font-weight:500;opacity:.42">微信手机号快捷登录</div>
+              <div class="sheet-check" style="margin-top:14px">
+                <input type="checkbox" class="cb2">
+                <span>我已阅读并同意 <a style="color:#1d1d1f;border-bottom:1px solid #d6d6dc">《用户协议》</a>（v3）</span>
+              </div>
+              <div class="sheet-check" style="margin-top:8px">
+                <input type="checkbox" class="cb2">
+                <span>我已阅读并同意 <a style="color:#1d1d1f;border-bottom:1px solid #d6d6dc">《隐私政策》</a>（v2）</span>
+              </div>
+              <div style="margin-top:10px;font-size:10.5px;color:#c8102e;display:flex;align-items:center;gap:5px"><svg class="i" style="width:12px;height:12px"><use href="#i-alert"/></svg>请分别阅读并勾选同意两份文档，否则无法登录</div>
+              <div style="margin-top:16px;text-align:center;font-size:10px;color:#b0b0b8">登录即代表你同意接收订单与售后通知</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="phone-wrap" id="m5">
+        <div class="phone-cap"><span><b>版本更新</b>再次同意弹窗</span><span>#m5</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+          <div class="mnav">HOPE 严选</div>
+          <div class="mbody" style="overflow:hidden">
+            <div class="m-sec">
+              <div class="m-banner tone-a"><div class="slide"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="m-dots"><i class="on"></i><i></i><i></i></div></div>
+            </div>
+            <div class="m-notice"><svg class="i"><use href="#i-bell"/></svg><span>双十二满 200 减 30，会员日叠加 9 折</span></div>
+            <div class="m-sec">
+              <div class="m-sec-head"><span class="m-sec-title">为你推荐</span><span class="m-more">查看全部 ›</span></div>
+              <div class="m-goods">
+                <div class="m-good"><div class="gi tone-b"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">轻薄羽绒服 太空银</div><div class="gp" style="color:#0071e3">¥699.00</div></div>
+                <div class="m-good"><div class="gi tone-c"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">高领羊毛衫 燕麦色</div><div class="gp" style="color:#0071e3">¥399.00</div></div>
+              </div>
+            </div>
+            <div class="sheet-veil">
+              <div class="sheet">
+                <div class="sheet-title">条款与隐私已更新</div>
+                <div class="sheet-sub">用户协议更新至 v4、隐私政策更新至 v2。分别同意后方可继续下单与领券。</div>
+                <div class="sheet-terms">
+                  <b>本次主要变更</b><br>
+                  1. 积分仅用于兑换，不抵现、不转赠；<br>
+                  2. 优惠券门槛按商品原价判定，退款仅退未过期原券；<br>
+                  3. 新增收货地址与订单记录的留存期限说明。
+                </div>
+                <div class="sheet-check"><input type="checkbox" class="cb2" checked><span>我已阅读并同意更新后的《用户协议》（v4）</span></div>
+                <div class="sheet-check"><input type="checkbox" class="cb2" checked><span>我已阅读并同意更新后的《隐私政策》（v2）</span></div>
+                <div class="sheet-btns">
+                  <button class="sheet-btn ghost">查看条款</button>
+                  <button class="sheet-btn solid" style="background:#0071e3">同意并继续</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="mtab">
+            <div class="mtab-item is-active" style="color:#0071e3"><svg class="i"><use href="#i-home"/></svg>首页</div>
+            <div class="mtab-item"><svg class="i"><use href="#i-grid"/></svg>分类</div>
+            <div class="mtab-item"><svg class="i"><use href="#i-message"/></svg>社区</div>
+            <div class="mtab-item"><svg class="i"><use href="#i-user"/></svg>我的</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="phone-wrap" id="m6">
+        <div class="phone-cap"><span><b>导航与主题</b>2 tab · 绿色主色</span><span>#m6</span></div>
+        <div class="phone">
+          <div class="statusbar"><span>9:41</span><span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span></div>
+          <div class="mnav">HOPE 严选</div>
+          <div class="mbody">
+            <div class="m-sec">
+              <div class="m-banner tone-c"><div class="slide"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="m-dots"><i class="on"></i><i></i></div></div>
+            </div>
+            <div class="m-sec">
+              <div class="m-sec-head"><span class="m-sec-title">当季新品</span><span class="m-more" style="color:#1a7f45">查看全部 ›</span></div>
+              <div class="m-goods">
+                <div class="m-good"><div class="gi tone-c"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">轻薄羽绒服 太空银</div><div class="gp" style="color:#1a7f45">¥699.00</div></div>
+                <div class="m-good"><div class="gi tone-b"><svg class="i glyph"><use href="#i-image"/></svg></div><div class="gn">高领羊毛衫 燕麦色</div><div class="gp" style="color:#1a7f45">¥399.00</div></div>
+              </div>
+            </div>
+            <div style="margin:0 11px;background:#fff;border-radius:12px;padding:11px 13px;font-size:10.5px;color:#6e6e73;line-height:1.6">
+              主导航仅 2 个 tab（首页 / 我的），主题主色为 <span style="color:#1a7f45;font-weight:500">#1A7F45</span>；按钮、价格与选中态均由该主色派生。
+            </div>
+          </div>
+          <div class="mtab">
+            <div class="mtab-item is-active" style="color:#1a7f45"><svg class="i"><use href="#i-home"/></svg>首页</div>
+            <div class="mtab-item"><svg class="i"><use href="#i-user"/></svg>我的</div>
+          </div>
+        </div>
+      </div>
+
+    </div>
+    <div class="mini-foot">
+      <span>图标仅内联 SVG · 图片为渐变占位 · 无 emoji 与外链</span>
+      <span>深链：#m1 至 #m6 单帧查看</span>
+    </div>
+  </div>
+</div>
+
+<div id="stage-states" class="is-hidden">
+  <div class="stage">
+    <div class="stage-head">
+      <div>
+        <div class="stage-kicker">States · Edge Cases</div>
+        <h1 class="stage-title">异常与边界态</h1>
+        <p class="stage-desc">未发布与下线不可见、版本回滚、导航数量越界、无效 hex、未勾选条款、发布并发与 403，均给出明确原因与下一步。</p>
+      </div>
+      <div class="seg">
+        <button class="seg-btn" data-page="pages">页面</button>
+        <button class="seg-btn" data-page="editor">编辑</button>
+        <button class="seg-btn" data-page="nav">导航</button>
+        <button class="seg-btn" data-page="theme">主题</button>
+        <button class="seg-btn" data-page="terms">条款</button>
+      </div>
+    </div>
+
+    <div class="state-grid">
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">未发布不可见</span><span class="chip chip-gray">草稿</span></div>
+        <div class="state-body">
+          <div class="mini-box"><div class="mini-row"><b>新品首发</b><span class="sp">草稿</span></div><div style="margin-top:5px">小程序访问 <code>pages/new/index</code> → 404</div></div>
+          <div class="mini-row"><span class="chip chip-red">PAGE_NOT_PUBLISHED</span><span class="sp">后台仍可编辑</span></div>
+        </div>
+        <div class="state-cap">草稿仅后台可见；发布后小程序才读取线上版本。<code>DEC-E-01</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">已下线不可访问</span><span class="chip chip-gray">下线</span></div>
+        <div class="state-body">
+          <div class="mini-box"><div class="mini-row"><b>春节预热</b><span class="sp">v3 · 已下线</span></div><div style="margin-top:5px">小程序返回 404，版本记录保留</div></div>
+          <div class="mini-row"><button class="btn btn-sm btn-secondary">重新发布</button><span class="sp">恢复需重新发布</span></div>
+        </div>
+        <div class="state-cap">下线只影响访问，不删除版本与区块数据。<code>DEC-E-02</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">回滚异常</span><span class="chip chip-amber">版本</span></div>
+        <div class="state-body">
+          <div class="mini-box"><div class="mini-row"><b>回滚到 v9</b><span class="sp">404</span></div><div style="margin-top:5px;color:var(--red)">VERSION_NOT_FOUND · 仅保留最近 5 版</div></div>
+          <div class="mini-box"><div class="mini-row"><b>回滚到当前 v6</b><span class="sp">400</span></div><div style="margin-top:5px;color:var(--red)">VERSION_IS_CURRENT，不生成新版本</div></div>
+        </div>
+        <div class="state-cap">回滚前二次确认并展示目标版本区块数。<code>DEC-E-03 / E-04</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">导航数量越界</span><span class="chip chip-red">400</span></div>
+        <div class="state-body">
+          <div class="mini-box"><div class="mini-row"><b>仅 1 个 tab</b><span class="sp">保存</span></div><div style="margin-top:5px;color:var(--red)">NAV_COUNT_INVALID · 至少 2 个</div></div>
+          <div class="mini-box"><div class="mini-row"><b>已有 5 个再加</b><span class="sp">添加</span></div><div style="margin-top:5px;color:var(--red)">最多 5 个，按钮置灰并提示</div></div>
+        </div>
+        <div class="state-cap">缺图标时发布被拦为 <code>ICON_REQUIRED</code>。<code>DEC-E-05 / E-06 / E-07</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">无效主色</span><span class="chip chip-red">400</span></div>
+        <div class="state-body">
+          <div class="mini-box"><div class="mini-row"><b>#GGGGGG</b><span class="sp">保存主题</span></div><div style="margin-top:5px;color:var(--red)">COLOR_INVALID · 需 6 位 hex</div></div>
+          <div class="mini-row"><span class="sw" style="background:#0071e3;width:26px;height:26px"></span><span class="sp">保留原主色 #0071E3</span></div>
+        </div>
+        <div class="state-cap">派生色由主色计算，不单独保存。<code>DEC-E-08</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">未勾选条款</span><span class="chip chip-red">403</span></div>
+        <div class="state-body">
+          <div class="mini-box"><div class="mini-row"><b>登录按钮</b><span class="sp">不可点</span></div><div style="margin-top:5px;color:var(--red)">TERMS_NOT_ACCEPTED · 不建立登录态</div></div>
+          <div class="mini-row"><span class="chip chip-gray">v3</span><span class="sp">勾选后可登录</span></div>
+        </div>
+        <div class="state-cap">首次登录强制勾选；版本升级后再次弹窗。<code>DEC-E-09</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">无发布权限</span><span class="chip chip-red">403</span></div>
+        <div class="state-body">
+          <div class="mini-box"><div class="mini-row"><b>发布 / 回滚</b><span class="sp">拒绝</span></div><div style="margin-top:5px;color:var(--red)">缺少 decoration:publish</div></div>
+          <div class="mini-row"><span class="chip chip-gray">可编辑草稿</span><button class="link-btn" style="margin-left:auto" data-modal="modal-forbid">查看 403</button></div>
+        </div>
+        <div class="state-cap">店铺信息需 <code>shop:manage</code>；只读账号无发布按钮。<code>DEC-E-11 / E-12</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">并发发布与失效引用</span><span class="chip chip-amber">边界</span></div>
+        <div class="state-body">
+          <div class="mini-box"><div class="mini-row"><b>两人同时发布</b><span class="sp">409</span></div><div style="margin-top:5px;color:var(--red)">PUBLISH_CONFLICT · 版本号不重复</div></div>
+          <div class="mini-box">商品下架 → 跳过该商品；券停用 → 整块隐藏</div>
+        </div>
+        <div class="state-cap">失效引用不阻断发布，渲染时降级处理。<code>DEC-E-14 / E-15 / E-16</code></div>
+      </div>
+    </div>
+
+    <div class="stage-note">
+      <span>截图口径：后台 1440 · 小程序 375 · 无 emoji · 无外链资源</span>
+      <span>深链：#pages #editor #preview #nav #theme #shop #terms #consents #states</span>
+      <span>弹层：#page-new #block-lib #publish #versions #rollback #nav-limit #forbid</span>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-page-new" role="dialog" aria-modal="true" aria-labelledby="pnTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="pnTitle">新建微页面</div><div class="dialog-sub">新建后为草稿，发布后小程序才可访问</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field"><label>页面名称 <span class="req">*</span></label><input class="input" placeholder="如：双十二活动页"><div class="field-hint">≤30 字，允许重名，以页面 ID 区分</div></div>
+      <div class="field"><label>初始内容</label><select class="select"><option>空白页面（0 区块）</option><option>复制首页结构</option><option>从活动页模板开始</option></select></div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>单页最多 20 个区块；新建后可继续添加区块并随时保存草稿。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-page="editor" data-toast="已创建草稿「双十二活动页」">创建并编辑</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-block-lib" role="dialog" aria-modal="true" aria-labelledby="blTitle">
+  <div class="dialog wide">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="blTitle">添加区块</div><div class="dialog-sub">插入到页面末尾，按顺序渲染，不支持自由拖拽定位</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:10px">
+        <div class="block-item" style="padding:12px"><span class="block-ico"><svg class="i"><use href="#i-image"/></svg></span><div><div class="block-name">轮播图</div><div class="block-meta" style="margin:2px 0 0">1–10 张图，可设跳转与间隔</div></div></div>
+        <div class="block-item" style="padding:12px"><span class="block-ico"><svg class="i"><use href="#i-image"/></svg></span><div><div class="block-name">图片</div><div class="block-meta" style="margin:2px 0 0">单图或双列，支持跳转</div></div></div>
+        <div class="block-item" style="padding:12px"><span class="block-ico"><svg class="i"><use href="#i-bag"/></svg></span><div><div class="block-name">商品列表</div><div class="block-meta" style="margin:2px 0 0">手动选品或按分类，最多 30 个</div></div></div>
+        <div class="block-item" style="padding:12px"><span class="block-ico"><svg class="i"><use href="#i-grid"/></svg></span><div><div class="block-name">分类导航</div><div class="block-meta" style="margin:2px 0 0">2–10 个分类，图标 + 名称</div></div></div>
+        <div class="block-item" style="padding:12px"><span class="block-ico"><svg class="i"><use href="#i-text"/></svg></span><div><div class="block-name">富文本</div><div class="block-meta" style="margin:2px 0 0">标题、段落、列表与图片</div></div></div>
+        <div class="block-item" style="padding:12px"><span class="block-ico"><svg class="i"><use href="#i-ticket"/></svg></span><div><div class="block-name">优惠券</div><div class="block-meta" style="margin:2px 0 0">引用 10 营销已启用的券</div></div></div>
+        <div class="block-item" style="padding:12px"><span class="block-ico"><svg class="i"><use href="#i-bell"/></svg></span><div><div class="block-name">公告</div><div class="block-meta" style="margin:2px 0 0">单行滚动或两行静态</div></div></div>
+      </div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>当前 7 / 20 个区块；图片与图标在属性面板通过 05 素材选择器选择。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已添加「图片」区块到末尾">添加所选区块</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-publish" role="dialog" aria-modal="true" aria-labelledby="pbTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="pbTitle">发布「首页（默认）」</div><div class="dialog-sub">发布后小程序立即读取新版本，旧版本保留</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice"><svg class="i"><use href="#i-check"/></svg><div>发布校验 4 / 4 通过：轮播 3 张、商品 6 个、导航 4 个、主题与店铺信息完整。</div></div>
+      <div class="mini-box" style="background:#fff">
+        <div class="mini-row"><b>将生成 v7</b><span class="sp">7 个区块</span></div>
+        <div class="mini-row" style="margin-top:6px"><span>保留最近 5 个版本，本次将清理 v2</span><span class="sp">v3–v7 保留</span></div>
+      </div>
+      <div class="hint">发布后页面状态变为已发布，未发布修改清零；如需回退可在版本历史中回滚。</div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已发布 v7，小程序已生效">确认发布</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-versions" role="dialog" aria-modal="true" aria-labelledby="vsTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="vsTitle">版本历史</div><div class="dialog-sub">保留最近 5 个发布版本，草稿不进入列表</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="ver-list">
+        <div class="ver-item is-cur"><div class="ver-no">v6</div><div class="ver-main"><div class="ver-name">当前线上 <span class="chip chip-green">已发布</span></div><div class="ver-meta">12-19 18:20 · 林若 · 7 个区块</div></div></div>
+        <div class="ver-item"><div class="ver-no">v5</div><div class="ver-main"><div class="ver-name">双十二前版本</div><div class="ver-meta">12-18 20:11 · 林若 · 6 个区块</div></div><button class="link-btn" data-modal="modal-rollback">回滚</button></div>
+        <div class="ver-item"><div class="ver-no">v4</div><div class="ver-main"><div class="ver-name">导航调整</div><div class="ver-meta">12-15 11:02 · 陈屿 · 6 个区块</div></div><button class="link-btn" data-modal="modal-rollback">回滚</button></div>
+        <div class="ver-item"><div class="ver-no">v3</div><div class="ver-main"><div class="ver-name">分类导航上线</div><div class="ver-meta">12-10 09:30 · 林若 · 5 个区块</div></div><button class="link-btn" data-modal="modal-rollback">回滚</button></div>
+        <div class="ver-item"><div class="ver-no">v2</div><div class="ver-main"><div class="ver-name">首版活动页</div><div class="ver-meta">12-02 16:40 · 林若 · 4 个区块</div></div><button class="link-btn" data-modal="modal-rollback">回滚</button></div>
+      </div>
+      <div class="notice warn"><svg class="i"><use href="#i-alert"/></svg><div>再次发布后最旧的 v2 会被清理；回滚会立即覆盖线上并生成新版本。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-primary" data-close>关闭</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-rollback" role="dialog" aria-modal="true" aria-labelledby="rbTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="rbTitle">回滚到 v3</div><div class="dialog-sub">将用 v3 快照覆盖线上内容并生成新版本 v7</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice danger"><svg class="i"><use href="#i-alert"/></svg><div>回滚立即生效，当前线上 v6 的区块内容将被替换；v6 仍保留在版本历史中，可再次回滚。</div></div>
+      <div class="mini-box" style="background:#fff"><div class="mini-row"><b>v3 · 5 个区块</b><span class="sp">12-10 09:30</span></div><div style="margin-top:6px">轮播图 · 分类导航 · 商品列表 · 优惠券 · 富文本</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已回滚到 v3，生成新版本 v7">确认回滚</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-del-block" role="dialog" aria-modal="true" aria-labelledby="dbTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="dbTitle">删除区块</div><div class="dialog-sub">轮播图 · 3 张图片</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice warn"><svg class="i"><use href="#i-alert"/></svg><div>仅从当前草稿移除，其它区块序号前移；线上版本不受影响，直到再次发布。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-danger" data-close data-toast="已从草稿删除轮播图区块">确认删除</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-nav-publish" role="dialog" aria-modal="true" aria-labelledby="npTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="npTitle">发布底部导航</div><div class="dialog-sub">5 个 tab · 保存后需发布才在小程序生效</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="mini-box" style="background:#fff"><div class="mini-row"><b>首页 · 分类 · 社区 · 活动 · 我的</b><span class="sp">5 个</span></div><div style="margin-top:6px">图标与跳转目标校验通过，无失效目标</div></div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>发布后立即替换小程序底部导航，旧配置保留为草稿历史。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="导航已发布，小程序已生效">确认发布</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-nav-limit" role="dialog" aria-modal="true" aria-labelledby="nlTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="nlTitle">无法添加导航项</div><div class="dialog-sub">已达上限 5 个</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice danger"><svg class="i"><use href="#i-alert"/></svg><div>400 <b>NAV_COUNT_INVALID</b>：底部导航支持 2–5 个 tab，请先删除不用的导航项。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-primary" data-close>知道了</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-terms-publish" role="dialog" aria-modal="true" aria-labelledby="tpTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="tpTitle">发布条款 v4</div><div class="dialog-sub">发布后当前版本唯一，用户需重新同意</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice warn"><svg class="i"><use href="#i-alert"/></svg><div>已同意 v3 的 1,204 位用户将在下次进入时看到更新弹窗，未同意前无法下单与领券。</div></div>
+      <div class="mini-box" style="background:#fff"><div class="mini-row"><b>v4</b><span class="sp">486 字</span></div><div style="margin-top:6px">v3 转为历史版本，仅可查阅，不可编辑</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="条款 v4 已发布，用户下次进入需重新同意">确认发布</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-forbid" role="dialog" aria-modal="true" aria-labelledby="fbTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="fbTitle">无操作权限</div><div class="dialog-sub">403 · 当前角色不可执行该操作</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="empty" style="padding:6px 6px 2px"><svg class="i"><use href="#i-lock"/></svg><div class="t">缺少 decoration:publish 权限</div><div class="s">发布与回滚需该权限；店铺信息需 shop:manage</div></div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>请联系超管在 09 设置 · 角色权限中调整；本次操作已记录失败日志。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-primary" data-close>知道了</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var toastEl = $('#toast'), timer = null;
+  function toast(msg){
+    if(!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-show');
+    clearTimeout(timer);
+    timer = setTimeout(function(){ toastEl.classList.remove('is-show'); }, 2600);
+  }
+
+  var stageAdmin = $('#stage-admin'),
+      stageMini = $('#stage-mini'),
+      stageStates = $('#stage-states'),
+      crumb = $('#crumbNow');
+
+  var pageNames = {
+    pages:'微页面', editor:'编辑页面', preview:'预览', nav:'底部导航',
+    theme:'主题', shop:'店铺信息', terms:'条款与隐私', consents:'同意记录', states:'异常态'
+  };
+  var miniNames = { mini:'小程序总览', m1:'微页面', m2:'店铺信息', m3:'条款页', m4:'首次登录', m5:'版本更新', m6:'导航与主题' };
+
+  function showStage(which){
+    stageAdmin.classList.toggle('is-hidden', which !== 'admin');
+    stageMini.classList.toggle('is-hidden', which !== 'mini');
+    stageStates.classList.toggle('is-hidden', which !== 'states');
+  }
+
+  function setPage(name){
+    if(name === 'states'){ showStage('states'); return; }
+    showStage('admin');
+    document.body.classList.remove('solo');
+    $$('.page').forEach(function(p){ p.classList.toggle('is-active', p.getAttribute('data-page') === name); });
+    $$('#globalTabs button').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === name); });
+    if(crumb && pageNames[name]) crumb.textContent = pageNames[name];
+    window.scrollTo({ top:0, behavior:'smooth' });
+  }
+
+  function setMini(name){
+    showStage('mini');
+    var solo = /^m[1-6]$/.test(name);
+    document.body.classList.toggle('solo', solo);
+    $$('.phone-wrap').forEach(function(f){ f.classList.toggle('solo-on', solo && f.id === name); });
+    $$('#miniTabs button').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-mini') === name); });
+    window.scrollTo({ top:0, behavior:'auto' });
+  }
+
+  $$('[data-page]').forEach(function(b){
+    b.addEventListener('click', function(){ setPage(b.getAttribute('data-page')); });
+  });
+  $$('[data-mini]').forEach(function(b){
+    b.addEventListener('click', function(){ setMini(b.getAttribute('data-mini')); });
+  });
+
+  function openModal(id){
+    var m = document.getElementById(id);
+    if(m) m.classList.add('is-open');
+  }
+  function closeModal(m){ if(m) m.classList.remove('is-open'); }
+  $$('[data-modal]').forEach(function(b){
+    b.addEventListener('click', function(e){ e.preventDefault(); openModal(b.getAttribute('data-modal')); });
+  });
+  $$('[data-close]').forEach(function(b){
+    b.addEventListener('click', function(){ closeModal(b.closest('.modal')); });
+  });
+  $$('.modal').forEach(function(m){
+    m.addEventListener('click', function(e){ if(e.target === m) closeModal(m); });
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape') $$('.modal.is-open').forEach(closeModal);
+  });
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('[data-toast]');
+    if(t) toast(t.getAttribute('data-toast'));
+  });
+
+  var modalMap = {
+    'page-new':{ id:'modal-page-new', page:'pages' },
+    'block-lib':{ id:'modal-block-lib', page:'editor' },
+    'publish':{ id:'modal-publish', page:'pages' },
+    'versions':{ id:'modal-versions', page:'editor' },
+    'rollback':{ id:'modal-rollback', page:'editor' },
+    'del-block':{ id:'modal-del-block', page:'editor' },
+    'nav-publish':{ id:'modal-nav-publish', page:'nav' },
+    'nav-limit':{ id:'modal-nav-limit', page:'nav' },
+    'terms-publish':{ id:'modal-terms-publish', page:'terms' },
+    'forbid':{ id:'modal-forbid', page:'pages' }
+  };
+
+  function applyHash(){
+    var h = (location.hash || '').replace('#','');
+    if(modalMap[h]){
+      document.body.classList.remove('solo');
+      setPage(modalMap[h].page);
+      openModal(modalMap[h].id);
+      return;
+    }
+    if(miniNames[h]){ setMini(h); return; }
+    if(pageNames[h]){ setPage(h); return; }
+    setPage('pages');
+  }
+  applyHash();
+  window.addEventListener('hashchange', applyHash);
+})();
+</script>
+
+</body>
+</html>

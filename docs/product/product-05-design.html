@@ -1,0 +1,1157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>05 素材模块 · 设计稿（PC 后台 1440）</title>
+<style>
+:root{
+  --bg:#f5f5f7;--surface:#fff;--surface-2:#fbfbfd;
+  --text:#1d1d1f;--text-2:#6e6e73;--text-3:#8e8e93;
+  --line:#ebebf0;--line-2:#d6d6dc;
+  --blue:#0071e3;--blue-deep:#0062c4;--blue-soft:#eaf1fd;
+  --green:#1a7f45;--green-soft:#e8f7ee;
+  --amber:#a05a00;--amber-soft:#fff5e6;
+  --red:#c8102e;--red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;--r-ctrl:10px;--r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#e9e9ec;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.hint{font-size:12px;color:var(--text-3);line-height:1.5}
+.is-hidden{display:none !important}
+
+.reviewbar{position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 24px;background:rgba(250,250,252,.86);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.07)}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+
+.stage{padding:26px 32px 64px}
+#stage-admin{padding-left:0;padding-right:0}
+.stage-head{width:1440px;max-width:100%;margin:0 auto 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 6px}
+.stage-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:6px}
+.stage-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.stage-desc{font-size:12.5px;color:var(--text-2);margin:6px 0 0;max-width:700px}
+.seg{display:flex;gap:3px;padding:3px;background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);border-radius:var(--r-pill);backdrop-filter:blur(12px);flex-wrap:wrap;justify-content:flex-end;max-width:660px;flex:0 0 auto}
+.seg-btn{height:30px;padding:0 10px;border-radius:var(--r-pill);font-size:12px;color:var(--text-2);white-space:nowrap;transition:.16s}
+.seg-btn.is-active{background:var(--text);color:#fff;font-weight:500}
+.stage-note{width:1440px;max-width:100%;margin:14px auto 0;padding:0 6px;font-size:11.5px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+
+.admin-shell{width:1440px;max-width:100%;margin:0 auto;background:var(--surface);border-radius:24px;overflow:hidden;position:relative;border:1px solid rgba(0,0,0,.06);box-shadow:0 2px 6px rgba(0,0,0,.04),0 40px 90px -50px rgba(0,0,0,.35)}
+.admin-body{display:flex;min-height:860px;background:var(--bg);position:relative}
+.sidebar{width:232px;flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:16px 14px 18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13.5px;font-weight:600;line-height:1.2}
+.brand-sub{font-size:10.5px;color:var(--text-3);margin-top:1px}
+.nav-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);padding:14px 12px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;cursor:pointer;transition:.14s;white-space:nowrap}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:.9}
+.nav-count{margin-left:auto;font-size:10.5px;color:var(--text-3);font-weight:500}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.side-name{font-size:12px;font-weight:500}
+.side-role{font-size:10.5px;color:var(--text-3)}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column;position:relative}
+.admin-top{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2)}
+.crumb b{font-weight:500;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--text-2)}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11.5px}
+.page{display:none;padding:22px 30px 34px}
+.page.is-active{display:block}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:16px}
+.page-title{font-size:26px;font-weight:600;letter-spacing:-.022em;line-height:1.2;margin:0}
+.page-sub{font-size:12.5px;color:var(--text-2);margin:5px 0 0;max-width:760px}
+.page-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn .i{width:14px;height:14px}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-ghost{background:transparent;color:var(--blue);padding:0 8px}
+.btn-danger{background:#fff;border-color:#f0c9cf;color:var(--red)}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn-sm .i{width:13px;height:13px}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.42;cursor:not-allowed;pointer-events:none}
+
+.input,.select{height:36px;width:100%;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-ctrl);background:#fff;padding:0 11px;font-size:13px;color:var(--text);outline:none;transition:.16s}
+.input::placeholder{color:#b0b0b8}
+.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 3.5px rgba(0,113,227,.13)}
+.select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%238e8e93' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:26px;cursor:pointer}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.field-hint{font-size:11.5px;color:var(--text-3);line-height:1.5}
+.req{color:var(--red);font-size:11px}
+.search{position:relative;display:flex;align-items:center;flex:1 1 180px;min-width:160px}
+.search .i{position:absolute;left:10px;width:14px;height:14px;color:var(--text-3);pointer-events:none}
+.search .input{padding-left:31px}
+
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:7px;font-size:11px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;font-size:11px;background:#f5f5f7;color:#6e6e73;white-space:nowrap}
+
+.panel{background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);box-shadow:0 1px 2px rgba(0,0,0,.03);overflow:hidden}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 15px;border-bottom:1px solid var(--line)}
+.panel-title{font-size:13px;font-weight:600}
+.panel-body{padding:15px}
+.split{display:grid;grid-template-columns:216px minmax(0,1fr);gap:14px;align-items:start}
+.group-item{display:flex;align-items:center;gap:9px;height:34px;padding:0 10px;border-radius:9px;font-size:12.5px;color:#3c3c41;cursor:pointer;transition:.14s}
+.group-item:hover{background:#f5f5f7}
+.group-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.group-item .i{width:14px;height:14px;opacity:.55}
+.group-item.is-active .i{opacity:.9}
+.group-count{margin-left:auto;font-size:11px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.group-item.is-active .group-count{color:var(--blue-deep)}
+.group-add{display:flex;align-items:center;gap:7px;height:32px;padding:0 10px;margin-top:6px;border-radius:9px;font-size:12.5px;color:var(--blue);width:100%}
+.group-add:hover{background:#f5f9ff}
+.toolbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 14px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+.toolbar>*{min-width:0}
+.toolbar .select{width:auto;min-width:104px;height:34px;font-size:12.5px}
+.toolbar .input{height:34px;font-size:12.5px}
+.view-toggle{display:flex;gap:2px;padding:2px;background:#ececf0;border-radius:8px}
+.view-toggle button{width:32px;height:28px;border-radius:6px;display:grid;place-items:center;color:var(--text-2)}
+.view-toggle button.is-on{background:#fff;color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.selbar{display:flex;align-items:center;gap:10px;padding:9px 14px;background:var(--blue-soft);border-bottom:1px solid #d8e6fb;font-size:12.5px;color:var(--blue-deep)}
+.selbar b{font-weight:600}
+.selbar .sp{margin-left:auto;display:flex;gap:8px}
+
+.agrid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:12px;padding:14px}
+.acard{border:1px solid var(--line);border-radius:13px;overflow:hidden;background:#fff;position:relative;transition:.16s var(--ease);min-width:0}
+.acard:hover{border-color:#c9dcf4;box-shadow:0 8px 22px -16px rgba(0,0,0,.4)}
+.acard.is-sel{border-color:var(--blue);box-shadow:0 0 0 2px rgba(0,113,227,.16)}
+.thumb{position:relative;aspect-ratio:1;display:grid;place-items:center;overflow:hidden}
+.thumb .glyph{width:44%;height:44%;opacity:.5}
+.thumb .dim{position:absolute;left:6px;bottom:6px;font-size:9.5px;color:#fff;background:rgba(0,0,0,.32);border-radius:5px;padding:1px 5px;font-variant-numeric:tabular-nums}
+.tone-a{background:linear-gradient(150deg,#e3ecf8,#bcd0e8)}
+.tone-b{background:linear-gradient(150deg,#f3eade,#ddc8ac)}
+.tone-c{background:linear-gradient(150deg,#e4eee1,#c2d6bc)}
+.tone-d{background:linear-gradient(150deg,#f1e4e8,#d9c1c9)}
+.tone-e{background:linear-gradient(150deg,#e8e5f2,#c9c2dd)}
+.tone-f{background:linear-gradient(150deg,#ebedf0,#cbd2d8)}
+.acard-body{padding:8px 9px 9px;min-width:0}
+.acard-name{font-size:11.5px;font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.acard-meta{font-size:10.5px;color:var(--text-3);margin-top:3px;display:flex;align-items:center;gap:5px;white-space:nowrap}
+.acard-meta .sep{color:#d0d0d6}
+.seldot{position:absolute;top:7px;right:7px;width:18px;height:18px;border-radius:50%;background:var(--blue);color:#fff;display:none;place-items:center;box-shadow:0 2px 6px rgba(0,0,0,.25)}
+.seldot .i{width:11px;height:11px;stroke-width:2.6}
+.acard.is-sel .seldot{display:grid}
+.refbadge{position:absolute;top:7px;left:7px;height:18px;padding:0 6px;border-radius:6px;background:rgba(255,255,255,.92);color:var(--amber);font-size:9.5px;font-weight:600;display:inline-flex;align-items:center;gap:3px}
+.refbadge .i{width:10px;height:10px}
+.acard.is-dead .thumb{filter:grayscale(1);opacity:.55}
+.deadmask{position:absolute;inset:0;display:grid;place-items:center;font-size:11px;color:#fff;background:rgba(60,60,67,.5);font-weight:500}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--text-2)}
+.pager .pgs{display:flex;gap:4px}
+.pager .pgs button{min-width:28px;height:28px;padding:0 8px;border-radius:7px;font-size:12px;color:var(--text-2)}
+.pager .pgs button.is-on{background:var(--text);color:#fff;font-weight:500}
+
+.table{width:100%;border-collapse:collapse}
+.table th{font-size:11.5px;font-weight:600;color:var(--text-3);text-align:left;padding:9px 14px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+.table td{padding:10px 14px;border-bottom:1px solid #f2f2f6;font-size:12.5px;vertical-align:middle}
+.table tbody tr:hover{background:#fafafc}
+.table tbody tr:last-child td{border-bottom:none}
+.cell-asset{display:flex;align-items:center;gap:10px;min-width:0}
+.thumb-xs{width:34px;height:34px;border-radius:8px;flex:0 0 auto;position:relative;overflow:hidden;display:grid;place-items:center}
+.thumb-xs .glyph{width:52%;height:52%;opacity:.5}
+.cell-name{font-weight:500;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:230px}
+.cell-sub{font-size:10.5px;color:var(--text-3);font-variant-numeric:tabular-nums;margin-top:1px}
+.row-actions{display:flex;align-items:center;gap:2px}
+.link-btn{font-size:12px;color:var(--blue);padding:2px 5px;border-radius:5px;white-space:nowrap}
+.link-btn:hover{background:var(--blue-soft)}
+.link-btn.danger{color:var(--red)}
+.link-btn.danger:hover{background:var(--red-soft)}
+.link-btn[aria-disabled="true"]{color:#bcbcc4;cursor:not-allowed;background:none}
+.ref-pill{display:inline-flex;align-items:center;gap:4px;height:22px;padding:0 7px;border-radius:6px;font-size:11px;font-weight:500;background:var(--amber-soft);color:var(--amber)}
+.ref-pill.zero{background:var(--gray-soft);color:#8a8a90;font-weight:400}
+.ref-pill .i{width:10px;height:10px}
+
+.dropzone{border:1.5px dashed #c8d6e8;border-radius:16px;background:linear-gradient(180deg,#f8fbff,#fbfcfe);padding:26px 20px;text-align:center;transition:.16s}
+.dropzone.is-drag{border-color:var(--blue);background:#f2f8ff;box-shadow:inset 0 0 0 3px rgba(0,113,227,.06)}
+.dz-icon{width:44px;height:44px;border-radius:13px;background:var(--blue-soft);color:var(--blue-deep);display:grid;place-items:center;margin:0 auto 10px}
+.dz-icon .i{width:21px;height:21px}
+.dz-title{font-size:14px;font-weight:600}
+.dz-sub{font-size:12px;color:var(--text-2);margin-top:5px}
+.dz-rules{font-size:11.5px;color:var(--text-3);margin-top:9px;display:flex;gap:14px;justify-content:center;flex-wrap:wrap}
+.filelist{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+.frow{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:#fff}
+.frow-ico{width:30px;height:30px;border-radius:8px;display:grid;place-items:center;background:var(--gray-soft);color:var(--text-2);flex:0 0 auto}
+.frow-main{flex:1;min-width:0}
+.frow-name{font-size:12.5px;font-weight:500;display:flex;align-items:center;gap:7px}
+.frow-name span{font-weight:400;color:var(--text-3);font-size:11px;font-variant-numeric:tabular-nums}
+.frow-meta{font-size:11px;color:var(--text-3);margin-top:3px;display:flex;align-items:center;gap:7px}
+.frow-state{font-size:12px;color:var(--text-2);flex:0 0 auto;display:flex;align-items:center;gap:8px}
+.frow.is-fail{border-color:#f3ccd3;background:#fffafb}
+.frow.is-fail .frow-ico{background:var(--red-soft);color:var(--red)}
+.bar{height:4px;border-radius:2px;background:#ececf0;overflow:hidden;margin-top:7px}
+.bar>i{display:block;height:100%;border-radius:2px;background:var(--blue)}
+.bar.ok>i{background:var(--green)}
+.bar.bad>i{background:var(--red)}
+
+.backdrop-page{position:relative;min-height:640px}
+.form-sketch{max-width:620px;display:flex;flex-direction:column;gap:14px}
+.sk-line{height:12px;border-radius:6px;background:#eeeef2}
+.sk-box{height:96px;border-radius:12px;border:1px dashed var(--line-2);background:var(--surface-2);display:grid;place-items:center;color:var(--text-3);font-size:12px}
+.veil{position:absolute;inset:0;background:rgba(29,29,31,.32);backdrop-filter:blur(1.5px);z-index:20;display:flex;align-items:flex-start;justify-content:center;padding:38px 20px;border-radius:0 0 24px 0}
+.picker{width:880px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 30px 80px -30px rgba(0,0,0,.6);overflow:hidden;display:flex;flex-direction:column;max-height:640px}
+.picker-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:15px 18px 13px;border-bottom:1px solid var(--line)}
+.picker-title{font-size:16px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.picker-sub{font-size:11.5px;color:var(--text-3);margin-top:3px}
+.picker-tools{display:flex;align-items:center;gap:8px;padding:10px 18px;border-bottom:1px solid var(--line);background:var(--surface-2)}
+.picker-tools .search{max-width:250px;flex:0 1 250px}
+.picker-tools .select{height:32px;width:auto;min-width:96px;font-size:12px}
+.icon-btn{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-2)}
+.icon-btn:hover{background:var(--gray-soft)}
+.picker-body{display:grid;grid-template-columns:168px minmax(0,1fr);min-height:0;flex:1}
+.picker-rail{border-right:1px solid var(--line);padding:10px 8px;overflow:auto}
+.rail-title{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);font-weight:600;padding:4px 8px 7px}
+.picker-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:14px;overflow:auto;align-content:start}
+.picker-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
+.picker-sel{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:9px;min-width:0}
+.mini-stack{display:flex;gap:5px}
+.mini-thumb{width:26px;height:26px;border-radius:6px;overflow:hidden;position:relative;flex:0 0 auto}
+.mini-thumb .glyph{width:60%;height:60%;opacity:.5}
+.mini-more{width:26px;height:26px;border-radius:6px;background:var(--gray-soft);color:var(--text-2);font-size:10px;display:grid;place-items:center;font-variant-numeric:tabular-nums}
+.picker-foot .acts{display:flex;gap:8px;flex:0 0 auto}
+
+.modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:32px;background:rgba(29,29,31,.34);backdrop-filter:blur(2px)}
+.modal.is-open{display:flex}
+.dialog{width:520px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 40px 90px -30px rgba(0,0,0,.55);overflow:hidden;max-height:86vh;display:flex;flex-direction:column}
+.dialog.wide{width:680px}
+.dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:16px 18px 13px;border-bottom:1px solid var(--line)}
+.dialog-title{font-size:16px;font-weight:600;letter-spacing:-.01em}
+.dialog-sub{font-size:11.5px;color:var(--text-3);margin-top:3px}
+.dialog-close{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;color:var(--text-2)}
+.dialog-close:hover{background:var(--gray-soft)}
+.dialog-body{padding:16px 18px;display:flex;flex-direction:column;gap:14px;overflow:auto}
+.dialog-foot{display:flex;align-items:center;justify-content:flex-end;gap:9px;padding:12px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
+.notice{display:flex;gap:9px;padding:10px 12px;border-radius:10px;background:#f5f9ff;border:1px solid #dbe8fb;font-size:11.5px;color:#3a5a80;line-height:1.55}
+.notice .i{width:14px;height:14px;margin-top:1px;flex:0 0 auto}
+.notice.warn{background:var(--amber-soft);border-color:#f2e0c2;color:#7d4700}
+.notice.danger{background:var(--red-soft);border-color:#f5cfd6;color:#8f1230}
+.preview-frame{height:280px;border-radius:12px;display:grid;place-items:center;position:relative;overflow:hidden}
+.preview-frame .glyph{width:120px;height:120px;opacity:.42}
+.preview-frame .dim{position:absolute;left:10px;bottom:10px;font-size:10.5px;color:#fff;background:rgba(0,0,0,.34);border-radius:6px;padding:2px 7px}
+.meta-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px 18px}
+.meta-row{display:flex;flex-direction:column;gap:2px;min-width:0}
+.meta-k{font-size:10.5px;color:var(--text-3)}
+.meta-v{font-size:12.5px;font-weight:500;word-break:break-all}
+.ref-list{display:flex;flex-direction:column;gap:7px}
+.ref-item{display:flex;align-items:center;gap:9px;padding:8px 10px;border:1px solid var(--line);border-radius:9px;font-size:12px}
+.ref-item .i{width:13px;height:13px;color:var(--text-3)}
+.ref-item b{font-weight:500}
+.ref-item .r{color:var(--text-3);font-size:11px}
+.checkline{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--text);padding:5px 0}
+.cb{width:15px;height:15px;accent-color:var(--blue);margin:0}
+
+#stage-states .stage-head{align-items:center}
+.state-grid{width:1440px;max-width:100%;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.state-card{background:#fff;border:1px solid rgba(0,0,0,.05);border-radius:16px;min-width:0;overflow:hidden;box-shadow:0 1px 2px rgba(0,0,0,.03);display:flex;flex-direction:column}
+.state-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line)}
+.state-name{font-size:12.5px;font-weight:600}
+.state-body{padding:13px;flex:1;display:flex;flex-direction:column;gap:9px;background:var(--surface-2)}
+.state-cap{padding:10px 13px;border-top:1px solid var(--line);font-size:10.5px;color:var(--text-3);line-height:1.55;background:#fff}
+.state-cap code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10px;color:#5b5b60;background:#f6f6f9;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.mini-box{border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px 11px;font-size:11.5px;color:var(--text-2);line-height:1.5}
+.mini-box b{color:var(--text);font-weight:500}
+.mini-row{display:flex;align-items:center;gap:8px}
+.mini-row .sp{margin-left:auto;color:var(--text-3);font-size:10.5px}
+.empty{text-align:center;padding:26px 14px;color:var(--text-3)}
+.empty .i{width:26px;height:26px;opacity:.45;margin-bottom:8px}
+.empty .t{font-size:12px;color:var(--text-2);font-weight:500}
+.empty .s{font-size:11px;margin-top:3px}
+.sm-thumb{width:30px;height:30px;border-radius:7px;position:relative;overflow:hidden;display:grid;place-items:center;flex:0 0 auto}
+.sm-thumb .glyph{width:56%;height:56%;opacity:.5}
+.err-thumb{width:30px;height:30px;border-radius:7px;background:var(--gray-soft);display:grid;place-items:center;color:var(--text-3);flex:0 0 auto}
+
+.toast{position:fixed;left:50%;bottom:34px;transform:translateX(-50%) translateY(12px);background:rgba(29,29,31,.94);color:#fff;font-size:12.5px;padding:9px 16px;border-radius:var(--r-pill);opacity:0;pointer-events:none;transition:.2s var(--ease);z-index:120;max-width:70vw}
+.toast.is-show{opacity:1;transform:translateX(-50%) translateY(0)}
+</style>
+</head>
+<body>
+
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-4.2 3.4 2.8 3.1-2.4L21 16.6"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"/></symbol>
+  <symbol id="i-folder-plus" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"/><path d="M12 10.8v5M9.5 13.3h5"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16.5V4.5m0 0l-4 4m4-4l4 4"/><path d="M4 19.5h16"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="M15.8 15.8L20.5 20.5"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9.2 7V5.6A1.6 1.6 0 0 1 10.8 4h2.4a1.6 1.6 0 0 1 1.6 1.6V7"/><path d="M6.6 7l.8 11.9A2 2 0 0 0 9.4 20.8h5.2a2 2 0 0 0 2-1.9L17.4 7"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h3.8L18.4 9.4a2.3 2.3 0 0 0-3.2-3.2L4.6 16.8 4 20z"/></symbol>
+  <symbol id="i-move" viewBox="0 0 24 24"><path d="M3 7.5A2.5 2.5 0 0 1 5.5 5H10l2 2h6.5A2.5 2.5 0 0 1 21 9.5v8A2.5 2.5 0 0 1 18.5 20h-13A2.5 2.5 0 0 1 3 17.5z"/><path d="M7.8 12.8h7.4m-3-3l3 3-3 3"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.6l4.6 4.4L19 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l8.6 15.4H3.4z"/><path d="M12 10v4.2M12 17.2h.01"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9.6 14.4l4.8-4.8"/><path d="M8.2 11.2l-1.9 1.9a3.5 3.5 0 0 0 5 5l1.9-1.9"/><path d="M15.8 12.8l1.9-1.9a3.5 3.5 0 0 0-5-5l-1.9 1.9"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.6 12S6.2 5.6 12 5.6 21.4 12 21.4 12 17.8 18.4 12 18.4 2.6 12 2.6 12z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.9h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.4V12l3.1 2"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.8 12a7.8 7.8 0 1 1-2.4-5.6"/><path d="M19.9 4.4v4.2h-4.2"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="4" y="8.5" width="11.5" height="11.5" rx="2"/><path d="M8 8.5V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.5"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.6"/><path d="M5 20c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3l8 4.4v9.2L12 21l-8-4.4V7.4z"/><path d="M4 7.4l8 4.4 8-4.4M12 11.8V21"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 11l7-7h6.5A2.5 2.5 0 0 1 20 6.5V13l-7 7z"/><circle cx="15.6" cy="8.4" r="1.2"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4M4 16.4l8 4 8-4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h6.6L18 7.4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M13.4 3v4.6H18"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6z"/></symbol>
+  <symbol id="i-dots" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/></symbol>
+</svg>
+
+<div class="reviewbar">
+  <div class="rb-left">
+    <span class="rb-dot"></span>
+    <span class="rb-title">05 素材模块 · 设计稿 v0.3</span>
+    <span class="rb-sub">PC 后台 1440 · 素材中心 / 上传队列 / 统一选择器 / 异常态</span>
+  </div>
+  <div class="rb-right">静态设计稿 · 无业务代码 · 2026-12-19</div>
+</div>
+
+<div id="stage-admin">
+  <div class="stage">
+    <div class="stage-head">
+      <div>
+        <div class="stage-kicker">Module 05 · Asset Center</div>
+        <h1 class="stage-title">素材中心与统一选择器</h1>
+        <p class="stage-desc">只做图片：jpg / png / webp，单张 ≤5MB，原图保留不裁剪不压缩；分组单层，仅空分组可删；删除为软删，被引用素材禁止删除并展示来源。</p>
+      </div>
+      <div class="seg" id="globalTabs">
+        <button class="seg-btn is-active" data-page="assets">素材 · 网格</button>
+        <button class="seg-btn" data-page="list">素材 · 列表</button>
+        <button class="seg-btn" data-page="upload">上传队列</button>
+        <button class="seg-btn" data-page="picker-single">选择器 · 单选</button>
+        <button class="seg-btn" data-page="picker-multi">选择器 · 多选</button>
+        <button class="seg-btn" data-page="states">异常态</button>
+      </div>
+    </div>
+
+    <div class="admin-shell">
+      <div class="admin-body">
+        <aside class="sidebar">
+          <div class="brand">
+            <div class="brand-mark">HP</div>
+            <div><div class="brand-name">HOPE 商城</div><div class="brand-sub">管理后台</div></div>
+          </div>
+          <div class="nav-label">运营</div>
+          <div class="nav-item"><svg class="i"><use href="#i-box"/></svg>概览</div>
+          <div class="nav-item"><svg class="i"><use href="#i-tag"/></svg>商品<span class="nav-count">248</span></div>
+          <div class="nav-item"><svg class="i"><use href="#i-user"/></svg>用户<span class="nav-count">1.2k</span></div>
+          <div class="nav-item"><svg class="i"><use href="#i-file"/></svg>订单<span class="nav-count">36</span></div>
+          <div class="nav-item"><svg class="i"><use href="#i-layers"/></svg>库存</div>
+          <div class="nav-item is-active"><svg class="i"><use href="#i-image"/></svg>素材<span class="nav-count">128</span></div>
+          <div class="nav-label">内容与设置</div>
+          <div class="nav-item"><svg class="i"><use href="#i-tag"/></svg>营销</div>
+          <div class="nav-item"><svg class="i"><use href="#i-shield"/></svg>设置</div>
+          <div class="side-foot">
+            <div class="avatar">林</div>
+            <div><div class="side-name">林若</div><div class="side-role">运营 · asset:manage</div></div>
+          </div>
+        </aside>
+        <div class="admin-main">
+          <div class="admin-top">
+            <div class="crumb"><span>素材</span><span class="sep">/</span><b id="crumbNow">素材中心</b></div>
+            <div class="top-right">
+              <span class="top-chip">单张 ≤ 5MB</span>
+              <span class="top-chip">jpg / png / webp</span>
+              <div class="avatar">林</div>
+            </div>
+          </div>
+          <section class="page is-active" data-page="assets">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">素材中心</h2>
+                <p class="page-sub">当前分组「商品主图」共 42 个（全部 128 个） · 单张 ≤5MB · 原图保留，不裁剪不压缩；缩略图仅用于预览。</p>
+              </div>
+              <div class="page-actions">
+                <button class="btn btn-secondary" data-modal="modal-group"><svg class="i"><use href="#i-folder-plus"/></svg>新建分组</button>
+                <button class="btn btn-primary" data-page="upload"><svg class="i"><use href="#i-upload"/></svg>上传素材</button>
+              </div>
+            </div>
+
+            <div class="split">
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">分组</div><span class="hint num">7 个</span></div>
+                <div class="panel-body" style="padding:9px 8px 12px">
+                  <div class="group-item"><svg class="i"><use href="#i-grid"/></svg>全部素材<span class="group-count">128</span></div>
+                  <div class="group-item is-active"><svg class="i"><use href="#i-folder"/></svg>商品主图<span class="group-count">42</span></div>
+                  <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>分类图<span class="group-count">12</span></div>
+                  <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>装修素材<span class="group-count">36</span></div>
+                  <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>弹窗广告<span class="group-count">9</span></div>
+                  <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>社区配图<span class="group-count">8</span></div>
+                  <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>未分组<span class="group-count">21</span></div>
+                  <button class="group-add" data-modal="modal-group"><svg class="i"><use href="#i-plus"/></svg>新建分组</button>
+                  <div class="hint" style="padding:10px 10px 0;line-height:1.6">仅空分组可删除；有素材的分组删除会被拦截。</div>
+                </div>
+              </div>
+
+              <div class="panel">
+                <div class="toolbar">
+                  <div class="search"><svg class="i"><use href="#i-search"/></svg><input class="input" placeholder="搜索素材名称，如 banner"></div>
+                  <select class="select"><option>全部格式</option><option>jpg</option><option>png</option><option>webp</option></select>
+                  <select class="select"><option>全部尺寸</option><option>1200×600</option><option>1240×1240</option><option>1080×1440</option><option>800×800</option></select>
+                  <select class="select"><option>最新上传</option><option>名称 A→Z</option><option>引用数最多</option></select>
+                  <div class="view-toggle" style="margin-left:auto">
+                    <button class="is-on" aria-label="网格视图"><svg class="i"><use href="#i-grid"/></svg></button>
+                    <button data-page="list" aria-label="列表视图"><svg class="i"><use href="#i-list"/></svg></button>
+                  </div>
+                </div>
+                <div class="selbar">
+                  <b>已选 3 项</b><span>·</span><span>移动分组后引用关系不变</span>
+                  <span class="sp">
+                    <button class="btn btn-sm btn-secondary" data-modal="modal-move"><svg class="i"><use href="#i-move"/></svg>移动分组</button>
+                    <button class="btn btn-sm btn-danger" data-modal="modal-del-ok"><svg class="i"><use href="#i-trash"/></svg>删除</button>
+                    <button class="btn btn-sm btn-ghost" data-toast="已取消选择">取消</button>
+                  </span>
+                </div>
+                <div class="agrid">
+                  <div class="acard is-sel">
+                    <div class="thumb tone-a"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×600</span><span class="seldot"><svg class="i"><use href="#i-check"/></svg></span></div>
+                    <div class="acard-body"><div class="acard-name">Home-Banner-01.jpg</div><div class="acard-meta">248.6 KB<span class="sep">·</span>jpg</div></div>
+                  </div>
+                  <div class="acard is-sel">
+                    <div class="thumb tone-b"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1240×1240</span><span class="seldot"><svg class="i"><use href="#i-check"/></svg></span></div>
+                    <div class="acard-body"><div class="acard-name">首页主图-01.jpg</div><div class="acard-meta">412.3 KB<span class="sep">·</span>jpg</div></div>
+                  </div>
+                  <div class="acard is-sel">
+                    <div class="thumb tone-c"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×1200</span><span class="seldot"><svg class="i"><use href="#i-check"/></svg></span></div>
+                    <div class="acard-body"><div class="acard-name">夏季新品-封面.png</div><div class="acard-meta">356.1 KB<span class="sep">·</span>png</div></div>
+                  </div>
+                  <div class="acard">
+                    <div class="thumb tone-d"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">800×800</span></div>
+                    <div class="acard-body"><div class="acard-name">分类-T恤.jpg</div><div class="acard-meta">168.4 KB<span class="sep">·</span>jpg</div></div>
+                  </div>
+                  <div class="acard">
+                    <div class="thumb tone-e"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1080×1440</span></div>
+                    <div class="acard-body"><div class="acard-name">详情-面料.jpg</div><div class="acard-meta">289.7 KB<span class="sep">·</span>jpg</div></div>
+                  </div>
+                  <div class="acard">
+                    <div class="thumb tone-f"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1080×1620</span></div>
+                    <div class="acard-body"><div class="acard-name">详情-尺码表.png</div><div class="acard-meta">224.5 KB<span class="sep">·</span>png</div></div>
+                  </div>
+                  <div class="acard">
+                    <div class="thumb tone-b"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">600×600</span></div>
+                    <div class="acard-body"><div class="acard-name">店铺Logo.png</div><div class="acard-meta">48.2 KB<span class="sep">·</span>png</div></div>
+                  </div>
+                  <div class="acard">
+                    <div class="thumb tone-a"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×600</span><span class="refbadge"><svg class="i"><use href="#i-link"/></svg>2</span></div>
+                    <div class="acard-body"><div class="acard-name">轮播-会员日.jpg</div><div class="acard-meta">231.0 KB<span class="sep">·</span>jpg</div></div>
+                  </div>
+                  <div class="acard">
+                    <div class="thumb tone-e"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1080×1440</span></div>
+                    <div class="acard-body"><div class="acard-name">弹窗-双十二.jpg</div><div class="acard-meta">402.8 KB<span class="sep">·</span>jpg</div></div>
+                  </div>
+                  <div class="acard">
+                    <div class="thumb tone-c"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1080×1080</span></div>
+                    <div class="acard-body"><div class="acard-name">社区-晒单.jpg</div><div class="acard-meta">318.4 KB<span class="sep">·</span>jpg</div></div>
+                  </div>
+                  <div class="acard">
+                    <div class="thumb tone-f"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">900×900</span></div>
+                    <div class="acard-body"><div class="acard-name">未命名-3.webp</div><div class="acard-meta">122.6 KB<span class="sep">·</span>webp</div></div>
+                  </div>
+                  <div class="acard">
+                    <div class="thumb tone-d"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×600</span></div>
+                    <div class="acard-body"><div class="acard-name">秋季预热.jpg</div><div class="acard-meta">205.9 KB<span class="sep">·</span>jpg</div></div>
+                  </div>
+                </div>
+                <div class="pager">
+                  <span>当前分组 42 个 · 第 1 / 2 页</span>
+                  <div class="pgs"><button>上一页</button><button class="is-on">1</button><button>2</button><button>下一页</button></div>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="page" data-page="list">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">素材中心 · 列表</h2>
+                <p class="page-sub">列表展示尺寸、大小、格式、引用数与上传信息；被引用素材点删除会列出引用来源并拦截。</p>
+              </div>
+              <div class="page-actions">
+                <button class="btn btn-secondary" data-modal="modal-group"><svg class="i"><use href="#i-folder-plus"/></svg>新建分组</button>
+                <button class="btn btn-primary" data-page="upload"><svg class="i"><use href="#i-upload"/></svg>上传素材</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="toolbar">
+                <div class="search"><svg class="i"><use href="#i-search"/></svg><input class="input" placeholder="搜索素材名称"></div>
+                <select class="select"><option>全部分组</option><option>商品主图</option><option>分类图</option><option>装修素材</option></select>
+                <select class="select"><option>全部格式</option><option>jpg</option><option>png</option><option>webp</option></select>
+                <select class="select"><option>全部尺寸</option><option>1200×600</option><option>1240×1240</option><option>1080×1440</option></select>
+                <select class="select"><option>有效素材</option><option>已删除</option></select>
+                <div class="view-toggle" style="margin-left:auto">
+                  <button data-page="assets" aria-label="网格视图"><svg class="i"><use href="#i-grid"/></svg></button>
+                  <button class="is-on" aria-label="列表视图"><svg class="i"><use href="#i-list"/></svg></button>
+                </div>
+              </div>
+              <table class="table">
+                <thead><tr><th>素材</th><th>尺寸</th><th>大小</th><th>格式</th><th>引用</th><th>上传人</th><th>上传时间</th><th style="text-align:right">操作</th></tr></thead>
+                <tbody>
+                  <tr>
+                    <td><div class="cell-asset"><div class="thumb-xs tone-a"><svg class="i glyph"><use href="#i-image"/></svg></div><div><div class="cell-name">Home-Banner-01.jpg</div><div class="cell-sub">#A-2041</div></div></div></td>
+                    <td class="num">1200 × 600</td><td class="num">248.6 KB</td><td><span class="tag">jpg</span></td>
+                    <td><span class="ref-pill zero">0</span></td><td>林若</td><td class="num">12-19 14:22</td>
+                    <td><div class="row-actions" style="justify-content:flex-end"><button class="link-btn" data-modal="modal-preview">预览</button><button class="link-btn" data-modal="modal-rename">改名</button><button class="link-btn" data-modal="modal-move">移动</button><button class="link-btn danger" data-modal="modal-del-ok">删除</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-asset"><div class="thumb-xs tone-b"><svg class="i glyph"><use href="#i-image"/></svg></div><div><div class="cell-name">首页主图-01.jpg</div><div class="cell-sub">#A-2040</div></div></div></td>
+                    <td class="num">1240 × 1240</td><td class="num">412.3 KB</td><td><span class="tag">jpg</span></td>
+                    <td><span class="ref-pill"><svg class="i"><use href="#i-link"/></svg>2</span></td><td>林若</td><td class="num">12-19 14:18</td>
+                    <td><div class="row-actions" style="justify-content:flex-end"><button class="link-btn" data-modal="modal-preview">预览</button><button class="link-btn" data-modal="modal-rename">改名</button><button class="link-btn" data-modal="modal-move">移动</button><button class="link-btn danger" data-modal="modal-ref">删除</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-asset"><div class="thumb-xs tone-a"><svg class="i glyph"><use href="#i-image"/></svg></div><div><div class="cell-name">轮播-会员日.jpg</div><div class="cell-sub">#A-2038</div></div></div></td>
+                    <td class="num">1200 × 600</td><td class="num">231.0 KB</td><td><span class="tag">jpg</span></td>
+                    <td><span class="ref-pill"><svg class="i"><use href="#i-link"/></svg>2</span></td><td>陈屿</td><td class="num">12-19 11:02</td>
+                    <td><div class="row-actions" style="justify-content:flex-end"><button class="link-btn" data-modal="modal-preview">预览</button><button class="link-btn" data-modal="modal-rename">改名</button><button class="link-btn" data-modal="modal-move">移动</button><button class="link-btn danger" data-modal="modal-ref">删除</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-asset"><div class="thumb-xs tone-d"><svg class="i glyph"><use href="#i-image"/></svg></div><div><div class="cell-name">分类-T恤.jpg</div><div class="cell-sub">#A-2035</div></div></div></td>
+                    <td class="num">800 × 800</td><td class="num">168.4 KB</td><td><span class="tag">jpg</span></td>
+                    <td><span class="ref-pill"><svg class="i"><use href="#i-link"/></svg>1</span></td><td>林若</td><td class="num">12-18 17:40</td>
+                    <td><div class="row-actions" style="justify-content:flex-end"><button class="link-btn" data-modal="modal-preview">预览</button><button class="link-btn" data-modal="modal-rename">改名</button><button class="link-btn" data-modal="modal-move">移动</button><button class="link-btn danger" data-modal="modal-ref">删除</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-asset"><div class="thumb-xs tone-e"><svg class="i glyph"><use href="#i-image"/></svg></div><div><div class="cell-name">详情-面料.jpg</div><div class="cell-sub">#A-2034</div></div></div></td>
+                    <td class="num">1080 × 1440</td><td class="num">289.7 KB</td><td><span class="tag">jpg</span></td>
+                    <td><span class="ref-pill zero">0</span></td><td>林若</td><td class="num">12-18 16:05</td>
+                    <td><div class="row-actions" style="justify-content:flex-end"><button class="link-btn" data-modal="modal-preview">预览</button><button class="link-btn" data-modal="modal-rename">改名</button><button class="link-btn" data-modal="modal-move">移动</button><button class="link-btn danger" data-modal="modal-del-ok">删除</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-asset"><div class="thumb-xs tone-b"><svg class="i glyph"><use href="#i-image"/></svg></div><div><div class="cell-name">店铺Logo.png</div><div class="cell-sub">#A-2031</div></div></div></td>
+                    <td class="num">600 × 600</td><td class="num">48.2 KB</td><td><span class="tag">png</span></td>
+                    <td><span class="ref-pill"><svg class="i"><use href="#i-link"/></svg>3</span></td><td>陈屿</td><td class="num">12-18 10:31</td>
+                    <td><div class="row-actions" style="justify-content:flex-end"><button class="link-btn" data-modal="modal-preview">预览</button><button class="link-btn" data-modal="modal-rename">改名</button><button class="link-btn" data-modal="modal-move">移动</button><button class="link-btn danger" data-modal="modal-ref">删除</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-asset"><div class="thumb-xs tone-e"><svg class="i glyph"><use href="#i-image"/></svg></div><div><div class="cell-name">弹窗-双十二.jpg</div><div class="cell-sub">#A-2029</div></div></div></td>
+                    <td class="num">1080 × 1440</td><td class="num">402.8 KB</td><td><span class="tag">jpg</span></td>
+                    <td><span class="ref-pill"><svg class="i"><use href="#i-link"/></svg>1</span></td><td>林若</td><td class="num">12-17 20:14</td>
+                    <td><div class="row-actions" style="justify-content:flex-end"><button class="link-btn" data-modal="modal-preview">预览</button><button class="link-btn" data-modal="modal-rename">改名</button><button class="link-btn" data-modal="modal-move">移动</button><button class="link-btn danger" data-modal="modal-ref">删除</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-asset"><div class="thumb-xs tone-f"><svg class="i glyph"><use href="#i-image"/></svg></div><div><div class="cell-name">未命名-3.webp</div><div class="cell-sub">#A-2026</div></div></div></td>
+                    <td class="num">900 × 900</td><td class="num">122.6 KB</td><td><span class="tag">webp</span></td>
+                    <td><span class="ref-pill zero">0</span></td><td>林若</td><td class="num">12-17 15:48</td>
+                    <td><div class="row-actions" style="justify-content:flex-end"><button class="link-btn" data-modal="modal-preview">预览</button><button class="link-btn" data-modal="modal-rename">改名</button><button class="link-btn" data-modal="modal-move">移动</button><button class="link-btn danger" data-modal="modal-del-ok">删除</button></div></td>
+                  </tr>
+                  <tr>
+                    <td><div class="cell-asset"><div class="thumb-xs tone-c"><svg class="i glyph"><use href="#i-image"/></svg></div><div><div class="cell-name">社区-晒单.jpg</div><div class="cell-sub">#A-2022</div></div></div></td>
+                    <td class="num">1080 × 1080</td><td class="num">318.4 KB</td><td><span class="tag">jpg</span></td>
+                    <td><span class="ref-pill"><svg class="i"><use href="#i-link"/></svg>1</span></td><td>陈屿</td><td class="num">12-17 11:20</td>
+                    <td><div class="row-actions" style="justify-content:flex-end"><button class="link-btn" data-modal="modal-preview">预览</button><button class="link-btn" data-modal="modal-rename">改名</button><button class="link-btn" data-modal="modal-move">移动</button><button class="link-btn danger" data-modal="modal-ref">删除</button></div></td>
+                  </tr>
+                </tbody>
+              </table>
+              <div class="pager">
+                <span>共 128 个 · 第 1 / 6 页 · 每页 24</span>
+                <div class="pgs"><button>上一页</button><button class="is-on">1</button><button>2</button><button>3</button><button>4</button><button>下一页</button></div>
+              </div>
+            </div>
+          </section>
+          <section class="page" data-page="upload">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">上传素材</h2>
+                <p class="page-sub">浏览器直传 OSS，服务端只做类型、大小与宽高校验；校验通过即入库，失败不产生素材记录。</p>
+              </div>
+              <div class="page-actions">
+                <button class="btn btn-secondary" data-page="assets"><svg class="i"><use href="#i-image"/></svg>返回素材中心</button>
+                <button class="btn btn-primary" data-toast="已上传 1 张，其余 2 张待重试">完成</button>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-body" style="display:flex;flex-direction:column;gap:16px">
+                <div class="field" style="max-width:260px">
+                  <label>上传到分组</label>
+                  <select class="select"><option>商品主图（42）</option><option>分类图（12）</option><option>装修素材（36）</option><option>弹窗广告（9）</option><option>未分组</option></select>
+                </div>
+                <div class="dropzone is-drag">
+                  <div class="dz-icon"><svg class="i"><use href="#i-upload"/></svg></div>
+                  <div class="dz-title">拖拽图片到这里，或点击选择文件</div>
+                  <div class="dz-sub">松开即开始上传，单批最多 20 张</div>
+                  <div class="dz-rules"><span>jpg / png / webp</span><span>单张 ≤ 5MB</span><span>最短边建议 ≥ 600px</span><span>不裁剪不压缩</span></div>
+                </div>
+
+                <div>
+                  <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:8px">
+                    <div class="panel-title">上传队列 · 4 张</div>
+                    <span class="hint">成功 1 · 上传中 1 · 失败 2</span>
+                  </div>
+                  <div class="filelist">
+                    <div class="frow">
+                      <div class="frow-ico"><svg class="i"><use href="#i-image"/></svg></div>
+                      <div class="frow-main">
+                        <div class="frow-name">首页主图-02.jpg <span>1240×1240 · 398.2 KB</span></div>
+                        <div class="bar ok"><i style="width:100%"></i></div>
+                      </div>
+                      <div class="frow-state"><span class="chip chip-green"><span class="dot"></span>已入库</span></div>
+                    </div>
+                    <div class="frow">
+                      <div class="frow-ico"><svg class="i"><use href="#i-image"/></svg></div>
+                      <div class="frow-main">
+                        <div class="frow-name">详情-走线.jpg <span>1080×1440 · 1.2 MB</span></div>
+                        <div class="bar"><i style="width:62%"></i></div>
+                      </div>
+                      <div class="frow-state"><span class="num">62%</span><button class="link-btn">取消</button></div>
+                    </div>
+                    <div class="frow is-fail">
+                      <div class="frow-ico"><svg class="i"><use href="#i-alert"/></svg></div>
+                      <div class="frow-main">
+                        <div class="frow-name">原图-拍摄稿.jpg <span>3024×4032 · 6.2 MB</span></div>
+                        <div class="frow-meta">单张上限 5MB，请压缩后重传；<b style="font-weight:500">未入库</b></div>
+                        <div class="bar bad"><i style="width:8%"></i></div>
+                      </div>
+                      <div class="frow-state"><span class="chip chip-red">413 TOO_LARGE</span><button class="link-btn">重试</button></div>
+                    </div>
+                    <div class="frow is-fail">
+                      <div class="frow-ico"><svg class="i"><use href="#i-alert"/></svg></div>
+                      <div class="frow-main">
+                        <div class="frow-name">动图-新品.gif <span>800×800 · 1.8 MB</span></div>
+                        <div class="frow-meta">仅支持 jpg / png / webp，动图请转为静态图；<b style="font-weight:500">未入库</b></div>
+                        <div class="bar bad"><i style="width:8%"></i></div>
+                      </div>
+                      <div class="frow-state"><span class="chip chip-red">415 TYPE_UNSUPPORTED</span><button class="link-btn">移除</button></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="notice warn">
+                  <svg class="i"><use href="#i-alert"/></svg>
+                  <div>上传失败的文件不会生成素材记录，也不会占用引用；失败任务保留在队列中，可重试且沿用同一幂等键，不会重复入库。</div>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="page" data-page="picker-single">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">素材选择器 · 单选</h2>
+                <p class="page-sub">商品编辑调用：上限 1 张，弹窗内可按分组浏览、搜索、筛选格式，也可直接上传后选中。</p>
+              </div>
+              <div class="page-actions"><span class="chip chip-blue">调用方 01 商品 · 主图</span></div>
+            </div>
+            <div class="backdrop-page">
+              <div class="form-sketch">
+                <div class="field"><label>商品名称</label><input class="input" value="轻薄羽绒服 太空银" readonly></div>
+                <div class="field"><label>商品分类</label><input class="input" value="服饰 / 外套" readonly></div>
+                <div class="field"><label>商品主图</label><div class="sk-box">点击选择素材 · 建议 1:1，最短边 ≥600px</div></div>
+                <div class="sk-line" style="width:72%"></div>
+                <div class="sk-line" style="width:48%"></div>
+              </div>
+              <div class="veil">
+                <div class="picker">
+                  <div class="picker-head">
+                    <div>
+                      <div class="picker-title">选择素材 <span class="chip chip-gray">单选</span></div>
+                      <div class="picker-sub">已按调用方要求过滤 jpg / png / webp，单张 ≤5MB</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <button class="btn btn-sm btn-secondary" data-toast="已打开本地选择，上传成功将自动选中"><svg class="i"><use href="#i-upload"/></svg>上传新素材</button>
+                      <button class="icon-btn" aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+                    </div>
+                  </div>
+                  <div class="picker-tools">
+                    <div class="search"><svg class="i"><use href="#i-search"/></svg><input class="input" placeholder="搜索素材名称"></div>
+                    <select class="select"><option>全部格式</option><option>jpg</option><option>png</option><option>webp</option></select>
+                    <select class="select"><option>全部尺寸</option><option>1:1</option><option>3:2</option><option>4:5</option></select>
+                    <span class="hint" style="margin-left:auto">共 128 个</span>
+                  </div>
+                  <div class="picker-body">
+                    <div class="picker-rail">
+                      <div class="rail-title">分组</div>
+                      <div class="group-item"><svg class="i"><use href="#i-grid"/></svg>全部素材<span class="group-count">128</span></div>
+                      <div class="group-item is-active"><svg class="i"><use href="#i-folder"/></svg>商品主图<span class="group-count">42</span></div>
+                      <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>分类图<span class="group-count">12</span></div>
+                      <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>装修素材<span class="group-count">36</span></div>
+                      <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>弹窗广告<span class="group-count">9</span></div>
+                      <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>未分组<span class="group-count">21</span></div>
+                    </div>
+                    <div class="picker-grid">
+                      <div class="acard"><div class="thumb tone-a"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×600</span></div><div class="acard-body"><div class="acard-name">Home-Banner-01.jpg</div><div class="acard-meta">248.6 KB</div></div></div>
+                      <div class="acard is-sel"><div class="thumb tone-b"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1240×1240</span><span class="seldot"><svg class="i"><use href="#i-check"/></svg></span></div><div class="acard-body"><div class="acard-name">首页主图-01.jpg</div><div class="acard-meta">412.3 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-c"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×1200</span></div><div class="acard-body"><div class="acard-name">夏季新品-封面.png</div><div class="acard-meta">356.1 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-d"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">800×800</span></div><div class="acard-body"><div class="acard-name">分类-T恤.jpg</div><div class="acard-meta">168.4 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-e"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1080×1440</span></div><div class="acard-body"><div class="acard-name">详情-面料.jpg</div><div class="acard-meta">289.7 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-f"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1080×1620</span></div><div class="acard-body"><div class="acard-name">详情-尺码表.png</div><div class="acard-meta">224.5 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-b"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">600×600</span></div><div class="acard-body"><div class="acard-name">店铺Logo.png</div><div class="acard-meta">48.2 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-a"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×600</span><span class="refbadge"><svg class="i"><use href="#i-link"/></svg>2</span></div><div class="acard-body"><div class="acard-name">轮播-会员日.jpg</div><div class="acard-meta">231.0 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-e"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1080×1440</span></div><div class="acard-body"><div class="acard-name">弹窗-双十二.jpg</div><div class="acard-meta">402.8 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-c"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1080×1080</span></div><div class="acard-body"><div class="acard-name">社区-晒单.jpg</div><div class="acard-meta">318.4 KB</div></div></div>
+                    </div>
+                  </div>
+                  <div class="picker-foot">
+                    <div class="picker-sel"><span>已选 <b>1</b> 张 · 1240×1240 · 412.3 KB</span></div>
+                    <div class="acts">
+                      <button class="btn btn-sm btn-secondary" data-page="assets">取消</button>
+                      <button class="btn btn-sm btn-primary" data-toast="已选择 1 张素材，保存商品后建立引用">使用该图片</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <section class="page" data-page="picker-multi">
+            <div class="page-head">
+              <div>
+                <h2 class="page-title">素材选择器 · 多选</h2>
+                <p class="page-sub">装修轮播调用：上限 5 张，按选择顺序回填；已达上限后其余素材置灰不可选。</p>
+              </div>
+              <div class="page-actions"><span class="chip chip-blue">调用方 06 装修 · 轮播图</span></div>
+            </div>
+            <div class="backdrop-page">
+              <div class="form-sketch">
+                <div class="field"><label>楼层名称</label><input class="input" value="首页 · 轮播图" readonly></div>
+                <div class="field"><label>轮播图片</label><div class="sk-box">已选 3 张 · 可拖动排序，最多 5 张</div></div>
+                <div class="sk-line" style="width:64%"></div>
+                <div class="sk-line" style="width:40%"></div>
+              </div>
+              <div class="veil">
+                <div class="picker">
+                  <div class="picker-head">
+                    <div>
+                      <div class="picker-title">选择素材 <span class="chip chip-amber">多选 · 最多 5 张</span></div>
+                      <div class="picker-sub">已选 3 / 5 张；再次点击可取消选择，顺序即展示顺序</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <button class="btn btn-sm btn-secondary" data-toast="上传成功即入库并自动选中"><svg class="i"><use href="#i-upload"/></svg>上传新素材</button>
+                      <button class="icon-btn" aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+                    </div>
+                  </div>
+                  <div class="picker-tools">
+                    <div class="search"><svg class="i"><use href="#i-search"/></svg><input class="input" placeholder="搜索素材名称"></div>
+                    <select class="select"><option>全部格式</option><option>jpg</option><option>png</option><option>webp</option></select>
+                    <select class="select"><option>全部分组</option><option>装修素材</option><option>商品主图</option></select>
+                    <span class="hint" style="margin-left:auto">已选 3 / 5</span>
+                  </div>
+                  <div class="picker-body">
+                    <div class="picker-rail">
+                      <div class="rail-title">分组</div>
+                      <div class="group-item"><svg class="i"><use href="#i-grid"/></svg>全部素材<span class="group-count">128</span></div>
+                      <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>商品主图<span class="group-count">42</span></div>
+                      <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>分类图<span class="group-count">12</span></div>
+                      <div class="group-item is-active"><svg class="i"><use href="#i-folder"/></svg>装修素材<span class="group-count">36</span></div>
+                      <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>弹窗广告<span class="group-count">9</span></div>
+                      <div class="group-item"><svg class="i"><use href="#i-folder"/></svg>未分组<span class="group-count">21</span></div>
+                    </div>
+                    <div class="picker-grid">
+                      <div class="acard is-sel"><div class="thumb tone-a"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×600</span><span class="seldot"><svg class="i"><use href="#i-check"/></svg></span></div><div class="acard-body"><div class="acard-name">轮播-会员日.jpg</div><div class="acard-meta">231.0 KB</div></div></div>
+                      <div class="acard is-sel"><div class="thumb tone-b"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×600</span><span class="seldot"><svg class="i"><use href="#i-check"/></svg></span></div><div class="acard-body"><div class="acard-name">Home-Banner-01.jpg</div><div class="acard-meta">248.6 KB</div></div></div>
+                      <div class="acard is-sel"><div class="thumb tone-d"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×600</span><span class="seldot"><svg class="i"><use href="#i-check"/></svg></span></div><div class="acard-body"><div class="acard-name">秋季预热.jpg</div><div class="acard-meta">205.9 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-c"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×1200</span></div><div class="acard-body"><div class="acard-name">夏季新品-封面.png</div><div class="acard-meta">356.1 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-e"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1080×1440</span></div><div class="acard-body"><div class="acard-name">弹窗-双十二.jpg</div><div class="acard-meta">402.8 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-f"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">600×600</span></div><div class="acard-body"><div class="acard-name">店铺Logo.png</div><div class="acard-meta">48.2 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-c"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1080×1080</span></div><div class="acard-body"><div class="acard-name">社区-晒单.jpg</div><div class="acard-meta">318.4 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-f"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">900×900</span></div><div class="acard-body"><div class="acard-name">未命名-3.webp</div><div class="acard-meta">122.6 KB</div></div></div>
+                      <div class="acard"><div class="thumb tone-b"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1240×1240</span></div><div class="acard-body"><div class="acard-name">首页主图-01.jpg</div><div class="acard-meta">412.3 KB</div></div></div>
+                      <div class="acard is-dead"><div class="thumb tone-f"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×600</span><span class="deadmask">已删除 · 不可选</span></div><div class="acard-body"><div class="acard-name">旧版-横幅.jpg</div><div class="acard-meta">已软删</div></div></div>
+                    </div>
+                  </div>
+                  <div class="picker-foot">
+                    <div class="picker-sel">
+                      <div class="mini-stack">
+                        <div class="mini-thumb tone-a"><svg class="i glyph"><use href="#i-image"/></svg></div>
+                        <div class="mini-thumb tone-b"><svg class="i glyph"><use href="#i-image"/></svg></div>
+                        <div class="mini-thumb tone-d"><svg class="i glyph"><use href="#i-image"/></svg></div>
+                      </div>
+                      <span>已选 <b>3</b> / 5 张 · 按选择顺序展示</span>
+                    </div>
+                    <div class="acts">
+                      <button class="btn btn-sm btn-secondary" data-page="assets">取消</button>
+                      <button class="btn btn-sm btn-primary" data-toast="已选择 3 张素材，保存后建立 3 条引用">确认选择</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="stage-states" class="is-hidden">
+  <div class="stage">
+    <div class="stage-head">
+      <div>
+        <div class="stage-kicker">States · Edge Cases</div>
+        <h1 class="stage-title">异常与边界态</h1>
+        <p class="stage-desc">上传超限与格式不符、删除被引用素材、非空分组、软删后不可选、无权限与空态，均给出明确原因与下一步动作。</p>
+      </div>
+      <div class="seg">
+        <button class="seg-btn" data-page="assets">素材 · 网格</button>
+        <button class="seg-btn" data-page="list">素材 · 列表</button>
+        <button class="seg-btn" data-page="upload">上传队列</button>
+        <button class="seg-btn" data-page="picker-single">选择器 · 单选</button>
+        <button class="seg-btn" data-page="picker-multi">选择器 · 多选</button>
+      </div>
+    </div>
+
+    <div class="state-grid">
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">超出单张上限</span><span class="chip chip-red">异常</span></div>
+        <div class="state-body">
+          <div class="mini-box">
+            <div class="mini-row"><b>原图-拍摄稿.jpg</b><span class="sp">6.2 MB</span></div>
+            <div style="margin-top:5px;color:var(--red)">超过单张 5MB 上限，未入库</div>
+          </div>
+          <div class="mini-row"><span class="chip chip-red">413 ASSET_TOO_LARGE</span><span class="sp">重试需先压缩</span></div>
+        </div>
+        <div class="state-cap">前端先拦、服务端复核字节数；失败不入库、不生成引用。<code>ASSET-E-01</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">格式与 MIME 校验</span><span class="chip chip-red">异常</span></div>
+        <div class="state-body">
+          <div class="mini-box">
+            <div class="mini-row"><b>动图-新品.gif</b><span class="sp">1.8 MB</span></div>
+            <div style="margin-top:5px;color:var(--red)">仅支持 jpg / png / webp</div>
+          </div>
+          <div class="mini-box">
+            <div class="mini-row"><b>动图-新品.gif</b><span class="sp">类型不支持</span></div>
+            <div style="margin-top:5px;color:var(--red)">415 ASSET_TYPE_UNSUPPORTED</div>
+          </div>
+          <div class="mini-box">
+            <div class="mini-row"><b>a.jpg</b><span class="sp">实为 GIF</span></div>
+            <div style="margin-top:5px;color:var(--red)">415 ASSET_MIME_MISMATCH</div>
+          </div>
+        </div>
+        <div class="state-cap">扩展名不符与伪造后缀分别返回错误码。<code>ASSET-E-02 / E-03</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">删除被引用素材</span><span class="chip chip-amber">拦截</span></div>
+        <div class="state-body">
+          <div class="mini-box" style="border-color:#f2e0c2;background:#fffdf8">
+            <div class="mini-row"><b>该素材被 2 处引用，禁止删除</b><span class="sp">409</span></div>
+            <div class="ref-item" style="margin-top:8px;background:#fff"><svg class="i"><use href="#i-tag"/></svg><div><b>商品 SPU-1042</b><div class="r">主图 · 第一张</div></div></div>
+            <div class="ref-item" style="margin-top:6px;background:#fff"><svg class="i"><use href="#i-layers"/></svg><div><b>首页装修 · 轮播图</b><div class="r">第 2 张</div></div></div>
+          </div>
+        </div>
+        <div class="state-cap">返回来源列表并支持跳转，解除引用后才可删除。<code>ASSET-E-04</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">非空分组不可删</span><span class="chip chip-amber">拦截</span></div>
+        <div class="state-body">
+          <div class="mini-box" style="border-color:#f2e0c2;background:#fffdf8">
+            <div class="mini-row"><b>分组「商品主图」含 42 个素材</b><span class="sp">409</span></div>
+            <div style="margin-top:6px">仅空分组可删除；请先移动或删除素材</div>
+          </div>
+          <div class="mini-row"><button class="btn btn-sm btn-secondary">移动素材</button><span class="sp">GROUP_NOT_EMPTY</span></div>
+        </div>
+        <div class="state-cap">分组为单层，删除为硬删，仅空分组放行。<code>ASSET-E-05</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">软删后不可选</span><span class="chip chip-gray">边界</span></div>
+        <div class="state-body">
+          <div class="acard is-dead" style="width:104px">
+            <div class="thumb tone-f"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1200×600</span><span class="deadmask">已删除</span></div>
+            <div class="acard-body"><div class="acard-name">旧版-横幅.jpg</div><div class="acard-meta">已软删</div></div>
+          </div>
+          <div class="mini-box">选择器默认不返回软删素材；按 ID 直选返回 <b>409 ASSET_DELETED</b></div>
+        </div>
+        <div class="state-cap">软删仅置标记与审计字段，原图保留。<code>ASSET-E-06</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">无权限</span><span class="chip chip-red">403</span></div>
+        <div class="state-body">
+          <div class="empty" style="padding:10px 6px">
+            <svg class="i"><use href="#i-lock"/></svg>
+            <div class="t">缺少 asset:manage 权限</div>
+            <div class="s">当前角色仅可查看与预览</div>
+          </div>
+          <div class="mini-row"><span class="chip chip-gray">asset:read</span><span class="sp">写操作已隐藏</span></div>
+        </div>
+        <div class="state-cap">直接调写接口同样 403，并写失败日志。<code>ASSET-E-07 / E-08</code></div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">空态</span><span class="chip chip-gray">空</span></div>
+        <div class="state-body">
+          <div class="empty" style="padding:8px 6px">
+            <svg class="i"><use href="#i-image"/></svg>
+            <div class="t">该分组还没有素材</div>
+            <div class="s">上传图片后会出现在这里</div>
+          </div>
+          <div class="mini-box">搜索无结果时提示「换个关键词或清除筛选」，保留已选条件</div>
+        </div>
+        <div class="state-cap">空态与搜索空态区分文案，均提供上传或清除筛选入口。</div>
+      </div>
+
+      <div class="state-card">
+        <div class="state-head"><span class="state-name">尺寸提示与缩略图失败</span><span class="chip chip-gray">边界</span></div>
+        <div class="state-body">
+          <div class="mini-box"><div class="mini-row"><b>400×400</b><span class="sp">允许上传</span></div><div style="margin-top:5px;color:var(--amber)">最短边建议 ≥600px，仅提示不阻断</div></div>
+          <div class="mini-box"><div class="mini-row"><span class="err-thumb"><svg class="i"><use href="#i-alert"/></svg></span><b>缩略图加载失败</b><span class="sp">已重试 1 次</span></div></div>
+        </div>
+        <div class="state-cap">尺寸为建议值；缩略图失败可重试，原图链接仍可打开。<code>ASSET-E-13</code></div>
+      </div>
+    </div>
+
+    <div class="stage-note">
+      <span>截图口径：1440 桌面 · 无 emoji · 无外链资源</span>
+      <span>深链：#assets #list #upload #picker-single #picker-multi #states</span>
+      <span>弹层：#preview #rename #move #ref #group-new #group-del #forbid</span>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-preview" role="dialog" aria-modal="true" aria-labelledby="pvTitle">
+  <div class="dialog wide">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="pvTitle">首页主图-01.jpg</div>
+        <div class="dialog-sub">#A-2040 · 商品主图 · 上传于 2026-12-19 14:18</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="preview-frame tone-b"><svg class="i glyph"><use href="#i-image"/></svg><span class="dim">1240 × 1240 · 原图</span></div>
+      <div class="meta-grid">
+        <div class="meta-row"><span class="meta-k">格式 / MIME</span><span class="meta-v">jpg · image/jpeg</span></div>
+        <div class="meta-row"><span class="meta-k">字节数</span><span class="meta-v num">412.3 KB · 422,272 B</span></div>
+        <div class="meta-row"><span class="meta-k">尺寸</span><span class="meta-v num">1240 × 1240</span></div>
+        <div class="meta-row"><span class="meta-k">上传人</span><span class="meta-v">林若</span></div>
+        <div class="meta-row" style="grid-column:span 2"><span class="meta-k">原图 URL</span><span class="meta-v" style="font-weight:400;font-size:11.5px;color:var(--text-2)">https://oss.hope-mall.com/asset/2026/12/a2040.jpg</span></div>
+      </div>
+      <div>
+        <div style="display:flex;align-items:center;gap:7px;margin-bottom:7px"><span class="panel-title">引用来源</span><span class="chip chip-amber">2 处</span></div>
+        <div class="ref-list">
+          <div class="ref-item"><svg class="i"><use href="#i-tag"/></svg><div><b>商品 SPU-1042</b> <span class="r">轻薄羽绒服 · 主图第一张</span></div><span class="chip chip-green" style="margin-left:auto">生效中</span></div>
+          <div class="ref-item"><svg class="i"><use href="#i-layers"/></svg><div><b>首页装修 · 轮播图</b> <span class="r">第 2 张 · 草稿</span></div><span class="chip chip-gray" style="margin-left:auto">草稿</span></div>
+        </div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-sm btn-secondary" data-toast="原图 URL 已复制">复制 URL</button>
+      <button class="btn btn-sm btn-secondary" data-modal="modal-move">移动到分组</button>
+      <button class="btn btn-sm btn-secondary" data-modal="modal-rename">重命名</button>
+      <button class="btn btn-sm btn-primary" data-close>关闭</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-rename" role="dialog" aria-modal="true" aria-labelledby="rnTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="rnTitle">重命名素材</div><div class="dialog-sub">仅修改展示名称，原图与引用关系不变</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field"><label>素材名称 <span class="req">*</span></label><input class="input" value="首页主图-01"><div class="field-hint">≤60 字，允许同名；建议包含用途或商品名便于搜索</div></div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>改名不会改变素材 ID，已引用该素材的商品与装修页仍指向原记录。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已重命名为「首页主图-01」">保存</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-move" role="dialog" aria-modal="true" aria-labelledby="mvTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="mvTitle">移动分组</div><div class="dialog-sub">将移动 3 个素材，引用关系保持不变</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field"><label>目标分组 <span class="req">*</span></label>
+        <select class="select"><option>分类图（12）</option><option>装修素材（36）</option><option>弹窗广告（9）</option><option>社区配图（8）</option><option>未分组</option></select>
+        <div class="field-hint">分组只影响浏览与筛选，不影响商品与装修页的显示</div>
+      </div>
+      <div class="mini-stack">
+        <div class="mini-thumb tone-a"><svg class="i glyph"><use href="#i-image"/></svg></div>
+        <div class="mini-thumb tone-b"><svg class="i glyph"><use href="#i-image"/></svg></div>
+        <div class="mini-thumb tone-c"><svg class="i glyph"><use href="#i-image"/></svg></div>
+      </div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已移动 3 个素材到「分类图」">确认移动</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-ref" role="dialog" aria-modal="true" aria-labelledby="rfTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="rfTitle">无法删除：素材被引用</div><div class="dialog-sub">首页主图-01.jpg · 引用 2 处</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice danger"><svg class="i"><use href="#i-alert"/></svg><div>409 <b>ASSET_IN_USE</b>：请先替换或解除以下引用，再删除该素材。</div></div>
+      <div class="ref-list">
+        <div class="ref-item"><svg class="i"><use href="#i-tag"/></svg><div><b>商品 SPU-1042</b><div class="r">轻薄羽绒服 · 主图第一张</div></div><button class="link-btn" style="margin-left:auto">去商品</button></div>
+        <div class="ref-item"><svg class="i"><use href="#i-layers"/></svg><div><b>首页装修 · 轮播图</b><div class="r">第 2 张 · 草稿</div></div><button class="link-btn" style="margin-left:auto">去装修</button></div>
+      </div>
+      <div class="hint">替换引用后引用数会实时减少；引用数为 0 时才允许删除（软删）。</div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已打开引用处理页">去处理引用</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-del-ok" role="dialog" aria-modal="true" aria-labelledby="dlTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="dlTitle">删除素材</div><div class="dialog-sub">将删除 3 个素材，引用数均为 0</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice warn"><svg class="i"><use href="#i-alert"/></svg><div>删除为软删：素材不再出现在列表与选择器，原图文件保留，引用关系无法恢复。</div></div>
+      <div class="checkline"><input type="checkbox" class="cb" checked>我确认这些素材未被商品、装修、广告或社区使用</div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-danger" data-close data-toast="已软删 3 个素材">确认删除</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-group" role="dialog" aria-modal="true" aria-labelledby="gpTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="gpTitle">新建分组</div><div class="dialog-sub">分组为单层，仅用于浏览与筛选</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field"><label>分组名称 <span class="req">*</span></label><input class="input" placeholder="如：详情长图"><div class="field-hint">≤20 字，不可与现有分组重名</div></div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>新建后为空分组，可直接删除；一旦放入素材，删除会被拦截。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已新建分组「详情长图」">保存</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-group-del" role="dialog" aria-modal="true" aria-labelledby="gdTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="gdTitle">无法删除：分组非空</div><div class="dialog-sub">分组「商品主图」· 42 个素材</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice danger"><svg class="i"><use href="#i-alert"/></svg><div>409 <b>GROUP_NOT_EMPTY</b>：仅空分组可删除，请先移动或删除该分组内的素材。</div></div>
+      <div class="ref-item"><svg class="i"><use href="#i-folder"/></svg><div><b>商品主图</b><div class="r">42 个素材 · 引用合计 57 处</div></div><span class="chip chip-gray" style="margin-left:auto">不可删</span></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已筛选该分组素材，可批量移动">去移动素材</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-forbid" role="dialog" aria-modal="true" aria-labelledby="fbTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="fbTitle">无操作权限</div><div class="dialog-sub">403 · 当前角色不可执行该操作</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="empty" style="padding:6px 6px 2px"><svg class="i"><use href="#i-lock"/></svg><div class="t">缺少 asset:manage 权限</div><div class="s">上传需 asset:upload；查看与预览需 asset:read</div></div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>请联系超管在 09 设置 · 角色权限中调整；本次操作已记录失败日志。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-primary" data-close>知道了</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var toastEl = $('#toast');
+  var timer = null;
+  function toast(msg){
+    if(!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-show');
+    clearTimeout(timer);
+    timer = setTimeout(function(){ toastEl.classList.remove('is-show'); }, 2600);
+  }
+
+  var stageAdmin = $('#stage-admin');
+  var stageStates = $('#stage-states');
+  var pageNames = {
+    assets:'素材中心', list:'素材列表', upload:'上传素材',
+    'picker-single':'选择素材', 'picker-multi':'选择素材', states:'异常态'
+  };
+  var crumb = $('#crumbNow');
+
+  function setPage(name){
+    var isStates = name === 'states';
+    if(stageAdmin) stageAdmin.classList.toggle('is-hidden', isStates);
+    if(stageStates) stageStates.classList.toggle('is-hidden', !isStates);
+    $$('.page').forEach(function(p){ p.classList.toggle('is-active', p.getAttribute('data-page') === name); });
+    $$('#globalTabs button').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === name); });
+    if(crumb && pageNames[name] && !isStates) crumb.textContent = pageNames[name];
+    if(!isStates) window.scrollTo({ top:0, behavior:'smooth' });
+  }
+
+  $$('button[data-page]').forEach(function(b){
+    b.addEventListener('click', function(){ setPage(b.getAttribute('data-page')); });
+  });
+
+  function openModal(id){
+    var m = document.getElementById(id);
+    if(m) m.classList.add('is-open');
+  }
+  function closeModal(m){ if(m) m.classList.remove('is-open'); }
+  $$('[data-modal]').forEach(function(b){
+    b.addEventListener('click', function(e){ e.preventDefault(); openModal(b.getAttribute('data-modal')); });
+  });
+  $$('[data-close]').forEach(function(b){
+    b.addEventListener('click', function(){ closeModal(b.closest('.modal')); });
+  });
+  $$('.modal').forEach(function(m){
+    m.addEventListener('click', function(e){ if(e.target === m) closeModal(m); });
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape') $$('.modal.is-open').forEach(closeModal);
+  });
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('[data-toast]');
+    if(t) toast(t.getAttribute('data-toast'));
+  });
+
+  var modalMap = {
+    'preview':{ id:'modal-preview', page:'list' },
+    'rename':{ id:'modal-rename', page:'list' },
+    'move':{ id:'modal-move', page:'assets' },
+    'ref':{ id:'modal-ref', page:'list' },
+    'del':{ id:'modal-del-ok', page:'assets' },
+    'group-new':{ id:'modal-group', page:'assets' },
+    'group-del':{ id:'modal-group-del', page:'assets' },
+    'forbid':{ id:'modal-forbid', page:'assets' }
+  };
+
+  function applyHash(){
+    var h = (location.hash || '').replace('#','');
+    if(modalMap[h]){
+      setPage(modalMap[h].page);
+      openModal(modalMap[h].id);
+      return;
+    }
+    if(pageNames[h]) setPage(h);
+  }
+  applyHash();
+  window.addEventListener('hashchange', applyHash);
+})();
+</script>
+</body>
+</html>

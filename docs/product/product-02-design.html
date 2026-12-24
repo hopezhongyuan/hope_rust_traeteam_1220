@@ -1,0 +1,1346 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>02 用户模块 · 设计稿（PC 后台 1440 / 微信小程序 375）</title>
+<style>
+:root{
+  --bg:#f5f5f7;
+  --surface:#ffffff;
+  --surface-2:#fbfbfd;
+  --text:#1d1d1f;
+  --text-2:#6e6e73;
+  --text-3:#8e8e93;
+  --line:#ebebf0;
+  --line-2:#d6d6dc;
+  --blue:#0071e3;
+  --blue-deep:#0062c4;
+  --blue-soft:#eaf1fd;
+  --green:#1a7f45;
+  --green-soft:#e8f7ee;
+  --wechat:#07c160;
+  --amber:#a05a00;
+  --amber-soft:#fff5e6;
+  --red:#c8102e;
+  --red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;
+  --r-ctrl:10px;
+  --r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#e9e9ec;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.hint{font-size:12px;color:var(--text-3);line-height:1.5}
+.is-hidden{display:none !important}
+
+/* review bar */
+.reviewbar{position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 24px;background:rgba(250,250,252,.86);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.07)}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+.seg{display:flex;padding:3px;gap:2px;background:#e8e8ed;border-radius:var(--r-pill)}
+.seg-btn{height:30px;padding:0 14px;border-radius:var(--r-pill);font-size:12.5px;color:#4a4a4f;white-space:nowrap;transition:.16s}
+.seg-btn.is-active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.04)}
+
+/* stages */
+.stage{padding:26px 32px 64px}
+#stage-admin{padding-left:0;padding-right:0}
+.stage-head{width:1440px;max-width:100%;margin:0 auto 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 6px}
+.stage-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:6px}
+.stage-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.stage-desc{font-size:12.5px;color:var(--text-2);margin:6px 0 0;max-width:760px}
+.page-switch{display:flex;gap:4px;padding:3px;background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);border-radius:var(--r-pill);backdrop-filter:blur(12px)}
+.page-switch button{height:30px;padding:0 13px;border-radius:var(--r-pill);font-size:12.5px;color:var(--text-2);white-space:nowrap;transition:.16s}
+.page-switch button.is-active{background:var(--text);color:#fff;font-weight:500}
+.stage-note{width:1440px;max-width:100%;margin:14px auto 0;padding:0 6px;font-size:11.5px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+
+/* admin shell */
+.admin-shell{width:1440px;max-width:100%;margin:0 auto;background:var(--surface);border-radius:24px;overflow:hidden;position:relative;border:1px solid rgba(0,0,0,.06);box-shadow:0 2px 6px rgba(0,0,0,.04),0 40px 90px -50px rgba(0,0,0,.35)}
+.admin-body{display:flex;min-height:840px;background:var(--bg);position:relative}
+.sidebar{width:232px;flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:16px 14px 18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13.5px;font-weight:600;line-height:1.2}
+.brand-sub{font-size:10.5px;color:var(--text-3);margin-top:1px}
+.nav-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);padding:14px 12px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;cursor:pointer;transition:.14s;white-space:nowrap}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:.9}
+.nav-item.is-sub{height:32px;padding-left:36px;font-size:12.5px}
+.nav-item.is-sub.is-active{background:#f2f7ff;font-weight:600}
+.nav-pending{opacity:.42}
+.nav-pending:hover{background:transparent}
+.nav-tail{font-size:10px;color:var(--text-3);margin-left:auto}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.side-name{font-size:12px;font-weight:500}
+.side-role{font-size:10.5px;color:var(--text-3)}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.admin-top{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2)}
+.crumb b{font-weight:500;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--text-2)}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11.5px}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto}
+.avatar.lg{width:56px;height:56px;font-size:17px;background:linear-gradient(145deg,#b9d4f8,#7fb0ec)}
+.avatar.sm{width:32px;height:32px;font-size:11px}
+.page{display:none;padding:24px 32px 36px}
+.page.is-active{display:block}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:18px}
+.page-title{font-size:26px;font-weight:600;letter-spacing:-.022em;line-height:1.2;margin:0}
+.page-sub{font-size:12.5px;color:var(--text-2);margin:5px 0 0;max-width:780px}
+.page-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+
+/* controls */
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn .i{width:14px;height:14px}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-ghost{background:transparent;color:var(--blue);padding:0 8px}
+.btn-danger{background:#fff;border-color:#f0c9cf;color:var(--red)}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn-sm .i{width:13px;height:13px}
+.btn-link{font-size:12.5px;color:var(--blue);padding:0 2px;white-space:nowrap}
+.btn-link:hover{text-decoration:underline}
+.btn-link.danger{color:var(--red)}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed;pointer-events:none}
+
+.input,.select{height:36px;width:100%;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-ctrl);background:#fff;padding:0 11px;font-size:13px;color:var(--text);outline:none;transition:.16s}
+.input::placeholder{color:#b0b0b8}
+.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 3.5px rgba(0,113,227,.13)}
+.select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%238e8e93' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px;cursor:pointer}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.field-hint{font-size:11.5px;color:var(--text-3);line-height:1.5}
+.req{color:var(--red);font-size:11px}
+.input-affix{position:relative;display:flex;align-items:center}
+.input-affix .i{position:absolute;left:10px;width:14px;height:14px;color:var(--text-3);pointer-events:none}
+.input-affix .input{padding-left:31px}
+
+.chip{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;font-size:11px;background:#f5f5f7;color:#6e6e73;white-space:nowrap}
+
+.card{background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);box-shadow:0 1px 2px rgba(0,0,0,.025)}
+.card+.card{margin-top:16px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 20px;border-bottom:1px solid var(--line)}
+.card-title{font-size:14.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.card-sub{font-size:11.5px;color:var(--text-3);font-weight:400}
+.card-body{padding:20px}
+.card-foot{padding:12px 20px;border-top:1px solid var(--line);background:var(--surface-2);border-radius:0 0 var(--r-card) var(--r-card);font-size:11.5px;color:var(--text-3)}
+
+.tbl-wrap{overflow-x:auto;border-radius:0 0 var(--r-card) var(--r-card)}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;min-width:1040px}
+.tbl th{font-size:11.5px;font-weight:500;color:var(--text-3);text-align:left;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:12px 14px;border-bottom:1px solid #f2f2f5;font-size:13px;vertical-align:middle}
+.tbl tbody tr:hover{background:#fcfcfe}
+.tbl tbody tr:last-child td{border-bottom:none}
+.tbl .th-right,.tbl .td-right{text-align:right}
+.cell-name{font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:220px}
+.cell-sub{font-size:11px;color:var(--text-3);margin-top:2px;white-space:nowrap}
+.row-actions{display:flex;align-items:center;gap:10px;white-space:nowrap}
+.user-cell{display:flex;align-items:center;gap:11px;min-width:0}
+.avatar-tile{width:36px;height:36px;border-radius:50%;background:linear-gradient(145deg,#c7defa,#8fb8e8);display:grid;place-items:center;color:#fff;font-size:12px;font-weight:600;flex:0 0 auto}
+.avatar-tile.a2{background:linear-gradient(145deg,#f7d9c4,#e6ab7f)}
+.avatar-tile.a3{background:linear-gradient(145deg,#d8d3f3,#a89bda)}
+.avatar-tile.a4{background:linear-gradient(145deg,#cfead9,#8fc9a8)}
+.avatar-tile.a5{background:linear-gradient(145deg,#f3d3d9,#d99aa8)}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--text-2)}
+.pager-pages{display:flex;align-items:center;gap:4px}
+.pg{min-width:28px;height:28px;padding:0 8px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:#4a4a4f}
+.pg:hover{background:#f2f2f5}
+.pg.is-active{background:var(--text);color:#fff;font-weight:500}
+.pg .i{width:13px;height:13px}
+
+.filter{display:grid;grid-template-columns:minmax(200px,1.4fr) 1fr 1fr minmax(240px,1.5fr) auto;gap:12px;align-items:end}
+.list-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 20px;border-bottom:1px solid var(--line)}
+.list-count{font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.list-count b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+
+/* detail */
+.back-link{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-2);margin-bottom:8px}
+.back-link:hover{color:var(--text)}
+.back-link .i{width:13px;height:13px}
+.detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:24px;margin-bottom:16px}
+.detail-id{display:flex;align-items:flex-start;gap:14px}
+.detail-name{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.25;display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.detail-meta{font-size:11.5px;color:var(--text-3);margin-top:6px;display:flex;gap:14px;flex-wrap:wrap}
+.stat-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+.stat{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.05);padding:14px 16px}
+.stat-label{font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:5px}
+.stat-value{font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:7px;font-variant-numeric:tabular-nums;line-height:1.1}
+.stat-value small{font-size:11px;font-weight:400;color:var(--text-3);margin-left:2px}
+.stat-sub{font-size:10.5px;color:var(--text-3);margin-top:5px}
+.detail-grid{display:grid;grid-template-columns:1.4fr .6fr;gap:16px;align-items:start}
+.kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 22px}
+.kv{min-width:0}
+.kv-label{font-size:11px;color:var(--text-3)}
+.kv-value{font-size:12.5px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.kv-value.mono{font-variant-numeric:tabular-nums}
+.tabs{display:flex;gap:18px;padding:12px 20px 0;border-bottom:1px solid var(--line)}
+.tab{height:34px;font-size:12.5px;color:var(--text-2);position:relative;padding:0 2px}
+.tab.is-active{color:var(--text);font-weight:600}
+.tab.is-active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:var(--text)}
+.tab-body{display:none}
+.tab-body.is-active{display:block}
+.mini-tbl td{padding:10px 14px;font-size:12.5px}
+.mini-tbl th{padding:9px 14px}
+.money{font-variant-numeric:tabular-nums;font-weight:500}
+.status-box{display:flex;flex-direction:column;gap:12px}
+.status-line{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:12.5px}
+.status-line .k{color:var(--text-3);font-size:11.5px}
+.reason-box{padding:11px 12px;border-radius:10px;background:var(--red-soft);color:#8f1d2c;font-size:11.5px;line-height:1.55}
+.notice{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--blue-soft);color:#28527f;font-size:11.5px;line-height:1.5}
+.notice .i{width:14px;height:14px;margin-top:1px;flex:0 0 auto;color:#4c7db3}
+
+/* modal */
+.modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(20,20,22,.34);backdrop-filter:blur(3px)}
+.modal.is-open{display:flex}
+.dialog{width:520px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 50px 110px -40px rgba(0,0,0,.55);overflow:hidden;animation:pop .22s var(--ease)}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.dialog-head{position:relative;padding:20px 22px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.dialog-title{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.dialog-sub{font-size:11.5px;color:var(--text-3);margin-top:4px}
+.dialog-close{width:28px;height:28px;border-radius:50%;background:var(--gray-soft);display:grid;place-items:center;color:var(--text-2);flex:0 0 auto}
+.dialog-close .i{width:12px;height:12px}
+.dialog-body{padding:18px 22px 20px;display:flex;flex-direction:column;gap:14px}
+.dialog-foot{padding:13px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:9px;background:var(--surface-2)}
+.danger-box{display:flex;gap:9px;padding:12px;background:var(--red-soft);border-radius:10px;color:#8f1d2c;font-size:11.5px;line-height:1.55}
+.danger-box .i{width:14px;height:14px;flex:0 0 auto;margin-top:1px}
+.dialog .field-hint{display:flex;justify-content:space-between;gap:10px}
+.toast{position:fixed;left:50%;bottom:42px;transform:translate(-50%,14px);z-index:120;max-width:78vw;padding:10px 16px;border-radius:999px;background:rgba(29,29,31,.93);color:#fff;font-size:12.5px;opacity:0;pointer-events:none;transition:.24s var(--ease);backdrop-filter:blur(10px);box-shadow:0 12px 30px -12px rgba(0,0,0,.5)}
+.toast.is-show{opacity:1;transform:translate(-50%,0)}
+
+/* mini stage */
+.mini-stage{padding:26px 32px 56px;display:flex;flex-direction:column;align-items:center}
+.mini-head{width:100%;max-width:1200px;margin:0 auto 20px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px}
+.phone-wrap{margin:0}
+.phones{display:grid;grid-template-columns:repeat(auto-fit,375px);gap:34px 40px;justify-content:center;width:100%}
+.phone-wrap{display:flex;flex-direction:column;gap:10px;width:375px}
+.phone-cap{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:11.5px;color:var(--text-3)}
+.phone-cap b{color:var(--text);font-size:12.5px;font-weight:600;margin-right:6px}
+.phone{width:375px;height:812px;border-radius:46px;background:#fff;position:relative;display:flex;flex-direction:column;overflow:hidden;isolation:isolate;box-shadow:0 0 0 9px #1c1c1e,0 0 0 10px #3d3d40,0 34px 70px -26px rgba(0,0,0,.5)}
+.statusbar{height:44px;flex:0 0 44px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 24px 7px;font-size:12.5px;font-weight:600;position:relative;z-index:5;color:#1d1d1f}
+.sig{display:flex;align-items:flex-end;gap:2px;height:10px}
+.sig i{width:2.5px;background:currentColor;border-radius:1px}
+.sig i:nth-child(1){height:4px}.sig i:nth-child(2){height:6px}.sig i:nth-child(3){height:8px}.sig i:nth-child(4){height:10px}
+.bat{width:20px;height:10px;border:1px solid currentColor;border-radius:3px;position:relative;margin-left:7px;opacity:.85}
+.bat::before{content:"";position:absolute;left:1.5px;top:1.5px;bottom:1.5px;width:12px;background:currentColor;border-radius:1.5px}
+.bat::after{content:"";position:absolute;right:-3.5px;top:3px;width:2px;height:4px;background:currentColor;border-radius:0 2px 2px 0;opacity:.55}
+.sb-right{display:flex;align-items:center;gap:2px}
+.mnav{height:44px;flex:0 0 44px;display:flex;align-items:center;justify-content:center;position:relative;font-size:16px;font-weight:600;letter-spacing:-.01em;background:#fff;color:#1d1d1f;z-index:4}
+.mnav .mback{position:absolute;left:6px;top:0;width:34px;height:44px;display:grid;place-items:center}
+.mnav .mback .i{width:19px;height:19px;stroke-width:2}
+.mnav .mright{position:absolute;right:14px;top:0;height:44px;display:flex;align-items:center;font-size:11.5px;color:var(--text-3);font-weight:400}
+.mbody{flex:1;min-height:0;overflow:auto;background:var(--bg);position:relative;scrollbar-width:none}
+.mbody::-webkit-scrollbar{display:none}
+.mtab{height:62px;flex:0 0 62px;display:flex;align-items:flex-start;padding:7px 0 0;border-top:1px solid #ededf1;background:rgba(255,255,255,.97)}
+.mtab-item{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;font-size:9.5px;color:#a1a1a6;padding-bottom:6px}
+.mtab-item .i{width:21px;height:21px;stroke-width:1.6}
+.mtab-item.is-active{color:#1d1d1f;font-weight:500}
+
+/* mini login */
+.login{flex:1;min-height:0;background:#fff;display:flex;flex-direction:column;padding:0 26px 30px;position:relative;overflow:hidden}
+.login-glow{position:absolute;right:-80px;top:40px;width:260px;height:260px;border-radius:50%;background:radial-gradient(circle at 40% 40%,rgba(0,113,227,.14),rgba(0,113,227,0) 68%)}
+.login-brand{width:56px;height:56px;border-radius:17px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:19px;font-weight:700;letter-spacing:.03em;box-shadow:0 12px 26px -12px rgba(0,82,189,.6);position:relative}
+.login-copy{margin-top:26px;position:relative}
+.login-title{font-size:27px;font-weight:600;letter-spacing:-.025em;line-height:1.22;margin:0}
+.login-sub{font-size:12.5px;color:var(--text-2);line-height:1.65;margin:10px 0 0}
+.login-actions{margin-top:auto;position:relative}
+.wx-btn{width:100%;height:48px;border-radius:999px;background:#1d1d1f;color:#fff;font-size:14.5px;font-weight:500;display:flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 10px 26px -14px rgba(0,0,0,.5)}
+.wx-btn .wx-ico{width:22px;height:22px;border-radius:50%;background:var(--wechat);display:grid;place-items:center;color:#fff;flex:0 0 auto}
+.wx-btn .wx-ico .i{width:13px;height:13px;stroke-width:2}
+.agree{display:flex;align-items:flex-start;gap:8px;margin-top:14px;font-size:10.5px;color:var(--text-3);line-height:1.6}
+.agree .checkbox{width:15px;height:15px;border-radius:5px;border:1px solid #c7c7ce;background:#fff;appearance:none;margin:0;cursor:pointer;position:relative;flex:0 0 auto;margin-top:1px}
+.agree .checkbox:checked{background:var(--blue);border-color:var(--blue)}
+.agree .checkbox:checked::after{content:"";position:absolute;left:4.2px;top:1.2px;width:3.5px;height:7px;border:solid #fff;border-width:0 1.5px 1.5px 0;transform:rotate(43deg)}
+.agree a{color:#4a4a4f;text-decoration:none;border-bottom:1px solid #d6d6dc}
+.login-foot{margin-top:14px;text-align:center;font-size:10px;color:#b0b0b8;line-height:1.6}
+.login-perks{margin-top:22px;background:#f8f8fa;border-radius:14px;padding:2px 13px;position:relative}
+.perk{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f0f0f4}
+.perk:last-child{border-bottom:none}
+.perk-ico{width:28px;height:28px;border-radius:9px;background:#fff;display:grid;place-items:center;color:#6e6e73;border:1px solid #efeff3;flex:0 0 auto}
+.perk-ico .i{width:13px;height:13px}
+.perk .t{font-size:11.5px;font-weight:500;line-height:1.3}
+.perk .s{font-size:9.5px;color:#a1a1a6;margin-top:2px;line-height:1.4}
+.login-badge{display:inline-flex;align-items:center;gap:5px;height:24px;padding:0 9px;border-radius:999px;background:#f5f5f7;color:#6e6e73;font-size:10px;margin-top:18px}
+
+/* mini forms */
+.setup{padding:22px 20px 30px;min-height:100%;background:#fff}
+.avatar-pick{display:flex;flex-direction:column;align-items:center;gap:10px;margin:8px 0 24px}
+.avatar-big{width:92px;height:92px;border-radius:50%;background:linear-gradient(145deg,#dbe9fb,#a9c9ee);display:grid;place-items:center;color:#fff;font-size:30px;font-weight:600;position:relative;border:3px solid #fff;box-shadow:0 6px 18px -8px rgba(0,0,0,.25)}
+.avatar-big .edit-dot{position:absolute;right:-1px;bottom:-1px;width:26px;height:26px;border-radius:50%;background:#1d1d1f;color:#fff;display:grid;place-items:center;border:2px solid #fff}
+.avatar-big .edit-dot .i{width:12px;height:12px;stroke-width:2.2}
+.avatar-pick .t{font-size:12px;color:var(--text-2)}
+.mcard-form{background:#f8f8fa;border-radius:14px;padding:14px 14px 4px}
+.mfield{padding-bottom:14px}
+.mfield label{display:block;font-size:10.5px;color:var(--text-3);margin-bottom:6px}
+.mfield input{width:100%;height:38px;border:1px solid #e6e6eb;border-radius:9px;background:#fff;padding:0 11px;font-size:13px;outline:none}
+.mfield input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,113,227,.12)}
+.mfield .row{display:flex;gap:8px}
+.mfield .row input{flex:1}
+.link-btn{font-size:10.5px;color:var(--blue);white-space:nowrap;padding:0 2px}
+.form-note{font-size:10px;color:var(--text-3);line-height:1.65;margin:12px 2px 0}
+.actions-stack{margin-top:22px;display:flex;flex-direction:column;gap:10px}
+.btn-wide{width:100%;height:44px;border-radius:999px;font-size:14px;font-weight:500;display:flex;align-items:center;justify-content:center;background:#1d1d1f;color:#fff}
+.btn-text{height:38px;font-size:12px;color:var(--text-3);width:100%}
+
+/* mini profile */
+.profile{padding:0 0 24px}
+.profile-hero{padding:14px 18px 18px;background:linear-gradient(180deg,#eef4fd,#f8fbff 70%,#f5f5f7)}
+.profile-top{display:flex;align-items:center;gap:13px}
+.p-avatar{width:62px;height:62px;border-radius:50%;background:linear-gradient(145deg,#c7defa,#8fb8e8);display:grid;place-items:center;color:#fff;font-size:21px;font-weight:600;border:2px solid #fff;box-shadow:0 4px 14px -6px rgba(0,0,0,.2)}
+.p-name{font-size:18px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:7px}
+.p-level{height:19px;padding:0 6px;border-radius:5px;background:#1d1d1f;color:#f7e2b0;font-size:9.5px;font-weight:500;display:inline-flex;align-items:center;gap:3px}
+.p-phone{font-size:11.5px;color:var(--text-2);margin-top:6px;display:flex;align-items:center;gap:8px}
+.p-id{font-size:9.5px;color:var(--text-3);margin-top:4px}
+.profile-stats{display:grid;grid-template-columns:1fr 1fr;background:#fff;border-radius:14px;margin:14px 0 0;box-shadow:0 2px 10px -6px rgba(0,0,0,.12)}
+.pstat{padding:14px 16px;position:relative;text-align:left;display:block;width:100%}
+.pstat+.pstat::before{content:"";position:absolute;left:0;top:16px;bottom:16px;width:1px;background:#f0f0f4}
+.pstat .l{font-size:10px;color:var(--text-3);display:flex;align-items:center;gap:4px}
+.pstat .v{font-size:21px;font-weight:600;letter-spacing:-.02em;margin-top:4px;font-variant-numeric:tabular-nums;display:flex;align-items:baseline;gap:3px}
+.pstat .v small{font-size:10px;color:var(--text-3);font-weight:400}
+.pstat .chev{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:#c2c2ca}
+.pstat .chev .i{width:13px;height:13px}
+.pmenu{margin:14px 14px 0;background:#fff;border-radius:14px;overflow:hidden}
+.pmenu-item{height:50px;padding:0 14px;display:flex;align-items:center;gap:10px;font-size:13px;border-bottom:1px solid #f4f4f7}
+.pmenu-item:last-child{border-bottom:none}
+.pmenu-item .i{width:17px;height:17px;color:#6e6e73}
+.pmenu-item .tail{margin-left:auto;font-size:10px;color:#b0b0b8;display:flex;align-items:center;gap:4px}
+.pmenu-item .tail .i{width:12px;height:12px;color:#c7c7cc}
+.profile-note{margin:14px 18px 0;font-size:10px;color:var(--text-3);line-height:1.7}
+.bind-line{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:10px;color:var(--text-3)}
+.bind-dot{width:5px;height:5px;border-radius:50%;background:var(--green)}
+
+/* mini ledger */
+.ledger{padding:0 0 24px}
+.balance-card{margin:14px 14px 0;padding:18px 18px;border-radius:16px;background:linear-gradient(145deg,#1d1d1f,#3a3a3e);color:#fff;position:relative;overflow:hidden}
+.balance-card::after{content:"";position:absolute;right:-40px;top:-50px;width:150px;height:150px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.12),rgba(255,255,255,0) 70%)}
+.bc-label{font-size:10.5px;color:rgba(255,255,255,.62);display:flex;align-items:center;gap:5px}
+.bc-value{font-size:32px;font-weight:600;letter-spacing:-.03em;margin-top:6px;font-variant-numeric:tabular-nums;line-height:1.1}
+.bc-value small{font-size:12px;font-weight:400;color:rgba(255,255,255,.6);margin-left:4px}
+.bc-sub{font-size:9.5px;color:rgba(255,255,255,.5);margin-top:8px;line-height:1.5}
+.lchips{display:flex;gap:7px;padding:14px 14px 4px}
+.lchip{height:28px;padding:0 13px;border-radius:999px;background:#fff;border:1px solid #ececf1;font-size:11.5px;color:#5b5b60;display:inline-flex;align-items:center}
+.lchip.is-active{background:#1d1d1f;border-color:#1d1d1f;color:#fff;font-weight:500}
+.llist{margin:8px 14px 0;background:#fff;border-radius:14px;overflow:hidden}
+.lrow{display:flex;align-items:center;gap:11px;padding:12px 14px;border-bottom:1px solid #f4f4f7}
+.lrow:last-child{border-bottom:none}
+.lico{width:32px;height:32px;border-radius:10px;display:grid;place-items:center;flex:0 0 auto;background:var(--green-soft);color:var(--green)}
+.lico.minus{background:#fff3f0;color:#c26a4a}
+.lico .i{width:14px;height:14px;stroke-width:2.2}
+.lmain{min-width:0;flex:1}
+.ltitle{font-size:12.5px;font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lsub{font-size:9.5px;color:var(--text-3);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lamt{text-align:right;flex:0 0 auto}
+.lamt .v{font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.lamt .v.plus{color:#1a7f45}
+.lamt .v.minus{color:#c26a4a}
+.lamt .b{font-size:9px;color:var(--text-3);margin-top:3px;font-variant-numeric:tabular-nums}
+.lmore{padding:16px 0 10px;text-align:center;font-size:10.5px;color:#b0b0b8}
+.lnote{margin:10px 16px 0;font-size:9.5px;color:var(--text-3);line-height:1.6;display:flex;gap:6px}
+.lnote .i{width:11px;height:11px;margin-top:1px;flex:0 0 auto;color:#b0b0b8}
+
+/* state wall */
+.mini-foot{width:100%;max-width:1200px;margin:32px auto 0}
+.state-wall{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.state-card{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.06);padding:15px}
+.state-kicker{font-size:10px;letter-spacing:.08em;color:var(--text-3);font-weight:600}
+.state-title{font-size:13px;font-weight:600;margin-top:5px}
+.state-desc{font-size:11px;color:var(--text-2);line-height:1.6;margin-top:5px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2);margin-top:14px;line-height:1.6}
+.legend b{color:var(--text);font-weight:600}
+
+body.solo{background:#fff}
+body.solo .reviewbar{display:none}
+body.solo .mini-stage{padding:0}
+body.solo .mini-head,body.solo .mini-foot{display:none}
+body.solo .phones{display:block}
+body.solo .phone-wrap{display:none;width:375px}
+body.solo .phone-wrap.solo-on{display:flex;gap:0}
+body.solo .phone-cap{display:none}
+body.solo .phone{box-shadow:none;border-radius:0}
+body.states-only .mini-head{display:none}
+body.states-only .phones{display:none}
+body.states-only .mini-foot{width:1200px;max-width:100%;margin:0 auto}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.2l8.2 14.6H3.8z"/><path d="M12 9.6v4.2M12 16.8v.4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.4 10.5V8a3.6 3.6 0 017.2 0v2.5"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4V12l3.2 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="M16 16l4.2 4.2"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.4L12 4l8 6.4V19a1.2 1.2 0 01-1.2 1.2h-4.3v-5.4H9.5v5.4H5.2A1.2 1.2 0 014 19z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.6" height="6.6" rx="1.8"/><rect x="13.4" y="4" width="6.6" height="6.6" rx="1.8"/><rect x="4" y="13.4" width="6.6" height="6.6" rx="1.8"/><rect x="13.4" y="13.4" width="6.6" height="6.6" rx="1.8"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5.4 8.2h13.2l-1 11.6H6.4z"/><path d="M9 8.2V6.4a3 3 0 016 0v1.8"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.5"/><path d="M5 20c1.3-3.6 4-5.4 7-5.4s5.7 1.8 7 5.4"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4.2h4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.6l7 2.6v5.6c0 4.2-2.8 7-7 8.6-4.2-1.6-7-4.4-7-8.6V6.2z"/><path d="M9 12l2.2 2.2L15.4 10"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="12.5" rx="3"/><path d="M3.5 10h17"/><circle cx="17" cy="14.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.6 18.4h2.8"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 11.2c0-3.5 3.3-6.2 7.4-6.2s7.4 2.7 7.4 6.2-3.3 6.2-7.4 6.2c-.8 0-1.6-.1-2.3-.3L5.4 19l.8-3.1A6.3 6.3 0 014 11.2z"/><circle cx="9.4" cy="11.2" r=".9" fill="currentColor" stroke="none"/><circle cx="14.6" cy="11.2" r=".9" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><rect x="3.5" y="7.5" width="17" height="12" rx="3"/><circle cx="12" cy="13.5" r="3.2"/><path d="M8.5 7.5l1.2-2h4.6l1.2 2"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 5.5h7.6L20 14l-6 6-8.4-8.4z"/><circle cx="8.2" cy="9.4" r="1.2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.8v2.1M12 18.1v2.1M4.8 7.8l1.8 1M17.4 15.2l1.8 1M4.8 16.2l1.8-1M17.4 8.8l1.8-1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.8 4.5v4.2h-4.2"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.1" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="reviewbar">
+  <div class="rb-left">
+    <span class="rb-dot"></span>
+    <span class="rb-title">02 用户模块 · 设计稿 v0.4</span>
+    <span class="rb-sub">微信登录 · 用户主档 · 积分 / 余额流水 · 后台禁用</span>
+  </div>
+  <div class="seg">
+    <button class="seg-btn is-active" data-view="admin">PC 后台 · 1440</button>
+    <button class="seg-btn" data-view="mini">微信小程序 · 375</button>
+  </div>
+  <div class="rb-right">设计定稿 · 待开发</div>
+</div>
+
+<main id="stage-admin" class="stage">
+  <div class="stage-head">
+    <div>
+      <div class="stage-kicker">Admin · Desktop 1440</div>
+      <h1 class="stage-title">管理后台</h1>
+      <p class="stage-desc">用户以手机号唯一建档；禁用立即失效登录态。积分与余额由 10 营销 / 04 佣金写入，02 只展示与审计，不提供人工调账。</p>
+    </div>
+    <div class="page-switch" id="adminTabs">
+      <button data-page="list" class="is-active">用户列表</button>
+      <button data-page="detail">用户详情</button>
+    </div>
+  </div>
+
+  <div class="admin-shell">
+    <div class="admin-body">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">HP</div>
+          <div>
+            <div class="brand-name">HOPE 商城</div>
+            <div class="brand-sub">管理后台 · 用户</div>
+          </div>
+        </div>
+        <div class="nav-label">概览</div>
+        <div class="nav-item"><svg class="i"><use href="#i-home"/></svg>工作台</div>
+        <div class="nav-label">经营</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-bag"/></svg>商品<span class="nav-tail">01</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-doc"/></svg>订单<span class="nav-tail">03</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-wallet"/></svg>佣金<span class="nav-tail">04</span></div>
+        <div class="nav-label">用户</div>
+        <div class="nav-item is-active"><svg class="i"><use href="#i-user"/></svg>用户列表</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-star"/></svg>等级<span class="nav-tail">10</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-tag"/></svg>营销<span class="nav-tail">10</span></div>
+        <div class="nav-label">系统</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-shield"/></svg>权限<span class="nav-tail">09</span></div>
+        <div class="side-foot">
+          <div class="avatar">林</div>
+          <div>
+            <div class="side-name">林一</div>
+            <div class="side-role">用户运营</div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="admin-main">
+        <div class="admin-top">
+          <div class="crumb">
+            <span>用户</span><span class="sep">/</span><b id="crumbNow">用户列表</b>
+          </div>
+          <div class="top-right">
+            <span class="top-chip"><svg class="i" style="width:12px;height:12px"><use href="#i-lock"/></svg>手机号默认脱敏</span>
+            <span>2026-12-19 14:32</span>
+            <div class="avatar">林</div>
+          </div>
+        </div>
+
+        <section class="page is-active" data-page="list">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">用户列表</h2>
+              <p class="page-sub">一个手机号只对应一个主账号；同号换微信需显式换绑。禁用立即失效登录态，可随时启用，资产与流水保留。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已刷新：数据截至 14:32"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter">
+                <div class="field">
+                  <label>关键词</label>
+                  <div class="input-affix">
+                    <svg class="i"><use href="#i-search"/></svg>
+                    <input class="input" placeholder="手机号 / 昵称 / 用户 ID">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>等级</label>
+                  <select class="select"><option>全部等级</option><option>普通会员</option><option>银卡会员</option><option>金卡会员</option><option>钻石会员</option></select>
+                </div>
+                <div class="field">
+                  <label>状态</label>
+                  <select class="select"><option>全部状态</option><option>正常</option><option>禁用</option></select>
+                </div>
+                <div class="field">
+                  <label>注册时间</label>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <input class="input num" value="2026-11-01" style="min-width:0">
+                    <span class="muted" style="font-size:11px">至</span>
+                    <input class="input num" value="2026-12-19" style="min-width:0">
+                  </div>
+                </div>
+                <div style="display:flex;gap:8px">
+                  <button class="btn btn-primary">查询</button>
+                  <button class="btn btn-secondary">重置</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="list-toolbar">
+              <div class="list-count">共 <b>1,286</b> 位用户<span class="muted"> · 今日新增 18</span></div>
+              <span class="hint">手机号脱敏展示；详情需 user:phone:read 才显示全量</span>
+            </div>
+
+            <div class="tbl-wrap">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th style="width:286px">用户</th>
+                    <th style="width:142px">手机号</th>
+                    <th style="width:104px">等级</th>
+                    <th style="width:92px">积分</th>
+                    <th style="width:104px">余额</th>
+                    <th style="width:96px">状态</th>
+                    <th style="width:120px">注册时间</th>
+                    <th style="width:150px" class="th-right">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile">林</div>
+                        <div>
+                          <div class="cell-name">林小满</div>
+                          <div class="cell-sub">U100428 · 微信已绑定</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="num">138****6621</td>
+                    <td><span class="chip chip-gray">银卡会员</span></td>
+                    <td class="num">1,320</td>
+                    <td class="money">¥81.40</td>
+                    <td><span class="chip chip-green"><span class="dot"></span>正常</span></td>
+                    <td class="muted num">11-02 14:22</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="detail">详情</button>
+                        <button class="btn-link danger" data-modal="modal-disable">禁用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile a2">陈</div>
+                        <div>
+                          <div class="cell-name">陈一诺</div>
+                          <div class="cell-sub">U100517 · 微信已绑定</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="num">139****1103</td>
+                    <td><span class="chip chip-blue">金卡会员</span></td>
+                    <td class="num">3,560</td>
+                    <td class="money">¥212.00</td>
+                    <td><span class="chip chip-green"><span class="dot"></span>正常</span></td>
+                    <td class="muted num">11-08 09:40</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="detail">详情</button>
+                        <button class="btn-link danger" data-modal="modal-disable">禁用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile a3">周</div>
+                        <div>
+                          <div class="cell-name">周子涵</div>
+                          <div class="cell-sub">U100692 · 微信已绑定</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="num">137****0098</td>
+                    <td><span class="chip chip-gray">普通会员</span></td>
+                    <td class="num">120</td>
+                    <td class="money">¥0.00</td>
+                    <td><span class="chip chip-green"><span class="dot"></span>正常</span></td>
+                    <td class="muted num">11-21 18:05</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="detail">详情</button>
+                        <button class="btn-link danger" data-modal="modal-disable">禁用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile a4">苏</div>
+                        <div>
+                          <div class="cell-name">苏禾</div>
+                          <div class="cell-sub">U100731 · 微信已绑定</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="num">136****2210</td>
+                    <td><span class="chip chip-gray">银卡会员</span></td>
+                    <td class="num">860</td>
+                    <td class="money">¥34.50</td>
+                    <td><span class="chip chip-red"><span class="dot"></span>禁用</span></td>
+                    <td class="muted num">11-25 11:12</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="detail">详情</button>
+                        <button class="btn-link" data-modal="modal-enable">启用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile a5">何</div>
+                        <div>
+                          <div class="cell-name">何至</div>
+                          <div class="cell-sub">U100884 · 微信已绑定</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="num">135****4432</td>
+                    <td><span class="chip chip-gray">普通会员</span></td>
+                    <td class="num">0</td>
+                    <td class="money">¥0.00</td>
+                    <td><span class="chip chip-green"><span class="dot"></span>正常</span></td>
+                    <td class="muted num">12-03 20:18</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="detail">详情</button>
+                        <button class="btn-link danger" data-modal="modal-disable">禁用</button>
+                      </div>
+                    </td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="user-cell">
+                        <div class="avatar-tile">顾</div>
+                        <div>
+                          <div class="cell-name">顾清</div>
+                          <div class="cell-sub">U100902 · 微信已绑定</div>
+                        </div>
+                      </div>
+                    </td>
+                    <td class="num">188****7765</td>
+                    <td><span class="chip chip-blue">钻石会员</span></td>
+                    <td class="num">8,920</td>
+                    <td class="money">¥540.20</td>
+                    <td><span class="chip chip-green"><span class="dot"></span>正常</span></td>
+                    <td class="muted num">12-07 10:02</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-goto="detail">详情</button>
+                        <button class="btn-link danger" data-modal="modal-disable">禁用</button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+
+            <div class="pager">
+              <span>共 1,286 条 · 每页 20 条</span>
+              <div class="pager-pages">
+                <button class="pg" aria-label="上一页"><svg class="i"><use href="#i-back"/></svg></button>
+                <button class="pg is-active">1</button>
+                <button class="pg">2</button>
+                <button class="pg">3</button>
+                <button class="pg">…</button>
+                <button class="pg">65</button>
+                <button class="pg" aria-label="下一页"><svg class="i"><use href="#i-chev"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="detail">
+          <div class="detail-head">
+            <div style="min-width:0">
+              <div class="back-link" data-goto="list"><svg class="i"><use href="#i-back"/></svg>返回用户列表</div>
+              <div class="detail-id">
+                <div class="avatar lg">林</div>
+                <div style="min-width:0">
+                  <div class="detail-name">林小满<span class="chip chip-green"><span class="dot"></span>正常</span><span class="chip chip-gray">银卡会员</span></div>
+                  <div class="detail-meta">
+                    <span>U100428</span>
+                    <span class="num">138 6621 8842</span>
+                    <span>微信已绑定</span>
+                    <span>注册 47 天</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" aria-disabled="true" data-toast="订单能力属 02 期，本期不接入">查看订单</button>
+              <button class="btn btn-danger" data-modal="modal-disable">禁用账号</button>
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat">
+              <div class="stat-label"><svg class="i" style="width:12px;height:12px"><use href="#i-star"/></svg>积分</div>
+              <div class="stat-value">1,320<small>分</small></div>
+              <div class="stat-sub">累计获得 1,880 · 消耗 600</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label"><svg class="i" style="width:12px;height:12px"><use href="#i-wallet"/></svg>余额</div>
+              <div class="stat-value">¥81.40</div>
+              <div class="stat-sub">8,140 分 · 仅佣金入账</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label"><svg class="i" style="width:12px;height:12px"><use href="#i-shield"/></svg>等级</div>
+              <div class="stat-value" style="font-size:20px">银卡会员</div>
+              <div class="stat-sub">等级值 2 · 由 10 营销维护</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label"><svg class="i" style="width:12px;height:12px"><use href="#i-clock"/></svg>最近登录</div>
+              <div class="stat-value" style="font-size:18px">12-19 14:20</div>
+              <div class="stat-sub">注册于 2026-11-02 14:22</div>
+            </div>
+          </div>
+
+          <div class="detail-grid">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">基本资料</div>
+                <span class="hint">手机号已授权查看全量 · 日志仍脱敏</span>
+              </div>
+              <div class="card-body">
+                <div class="kv-grid">
+                  <div class="kv"><div class="kv-label">用户 ID</div><div class="kv-value mono">U100428</div></div>
+                  <div class="kv"><div class="kv-label">手机号</div><div class="kv-value mono">138 6621 8842</div></div>
+                  <div class="kv"><div class="kv-label">昵称</div><div class="kv-value">林小满</div></div>
+                  <div class="kv"><div class="kv-label">头像来源</div><div class="kv-value">微信头像 · 已转存 OSS</div></div>
+                  <div class="kv"><div class="kv-label">openid</div><div class="kv-value mono">wx_oGZ****9f2</div></div>
+                  <div class="kv"><div class="kv-label">unionid</div><div class="kv-value mono">u_****a81</div></div>
+                  <div class="kv"><div class="kv-label">绑定时间</div><div class="kv-value mono">2026-11-02 14:22</div></div>
+                  <div class="kv"><div class="kv-label">最近登录</div><div class="kv-value mono">2026-12-19 14:20</div></div>
+                </div>
+              </div>
+              <div class="card-foot">手机号以密文 + 哈希存储，检索走哈希；更换微信在登录流程中完成换绑并写审计。</div>
+            </div>
+
+            <div class="card">
+              <div class="card-head"><div class="card-title">状态与操作</div></div>
+              <div class="card-body">
+                <div class="status-box">
+                  <div class="status-line"><span class="k">当前状态</span><span class="chip chip-green"><span class="dot"></span>正常</span></div>
+                  <div class="status-line"><span class="k">登录态</span><span>有效 · 7 天</span></div>
+                  <div class="status-line"><span class="k">最近状态变更</span><span class="muted">无</span></div>
+                  <div class="reason-box"><svg class="i" style="width:13px;height:13px;vertical-align:-2px"><use href="#i-alert"/></svg> 禁用后立即失效登录态，小程序请求返回 403；资产、积分、余额与流水全部保留。</div>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn btn-danger" style="flex:1" data-modal="modal-disable">禁用账号</button>
+                  </div>
+                </div>
+              </div>
+              <div class="card-foot">禁用 / 启用 / 换绑均记录操作人、时间与原因；本期不提供重置登录态操作。</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="tabs" id="ledgerTabs">
+              <button class="tab is-active" data-tab="points">积分流水</button>
+              <button class="tab" data-tab="balance">余额流水</button>
+              <span style="margin-left:auto;font-size:11px;color:var(--text-3);padding-bottom:9px">每页 20 条 · 按时间倒序</span>
+            </div>
+            <div class="tab-body is-active" data-tab="points">
+              <div class="tbl-wrap">
+                <table class="tbl mini-tbl">
+                  <thead>
+                    <tr><th>时间</th><th>类型</th><th>变动</th><th>变动后</th><th>业务单号</th><th class="th-right">来源</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td class="muted num">12-18 20:14</td><td>支付返还</td><td class="num" style="color:var(--green)">+200</td><td class="num">1,320</td><td class="num">10-20261218-0042</td><td class="td-right muted">10 营销</td></tr>
+                    <tr><td class="muted num">12-18 20:12</td><td>积分兑换</td><td class="num" style="color:#c26a4a">−100</td><td class="num">1,120</td><td class="num">EX-20261218-0003</td><td class="td-right muted">10 营销</td></tr>
+                    <tr><td class="muted num">12-18 08:30</td><td>退款扣回</td><td class="num" style="color:#c26a4a">−40</td><td class="num">1,220</td><td class="num">RF-20261218-0021</td><td class="td-right muted">03 订单</td></tr>
+                    <tr><td class="muted num">12-16 12:00</td><td>支付返还</td><td class="num" style="color:var(--green)">+90</td><td class="num">1,260</td><td class="num">10-20261216-0008</td><td class="td-right muted">10 营销</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="pager"><span>共 25 条积分流水</span><button class="btn-link" data-toast="原型演示：跳转完整积分流水分页">查看全部</button></div>
+            </div>
+            <div class="tab-body" data-tab="balance">
+              <div class="tbl-wrap">
+                <table class="tbl mini-tbl">
+                  <thead>
+                    <tr><th>时间</th><th>类型</th><th>变动</th><th>变动后</th><th>来源单号</th><th class="th-right">来源</th></tr>
+                  </thead>
+                  <tbody>
+                    <tr><td class="muted num">12-19 10:00</td><td>佣金回冲</td><td class="num" style="color:#c8102e">−¥5.00</td><td class="num">¥81.40</td><td class="num">CR-20261219-0012</td><td class="td-right muted">04 佣金</td></tr>
+                    <tr><td class="muted num">12-18 21:02</td><td>佣金入账</td><td class="num" style="color:var(--green)">+¥12.50</td><td class="num">¥81.40</td><td class="num">CM-20261218-0007</td><td class="td-right muted">04 佣金</td></tr>
+                    <tr><td class="muted num">12-16 10:40</td><td>佣金入账</td><td class="num" style="color:var(--green)">+¥8.00</td><td class="num">¥73.90</td><td class="num">CM-20261216-0004</td><td class="td-right muted">04 佣金</td></tr>
+                    <tr><td class="muted num">12-12 19:30</td><td>佣金入账</td><td class="num" style="color:var(--green)">+¥65.90</td><td class="num">¥65.90</td><td class="num">CM-20261212-0002</td><td class="td-right muted">04 佣金</td></tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="pager"><span>共 4 条余额流水</span><button class="btn-link" data-toast="原型演示：跳转完整余额流水分页">查看全部</button></div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+  <div class="stage-note">
+    <span>画布 1440：侧栏 232 + 内容 1208（内边距 32，内容区 1144）</span>
+    <span>金额整数分 · 余额 ¥81.40 = 8,140 分</span>
+    <span>字号阶梯 34 / 28 / 22 / 17 / 15 / 13 / 12 / 11</span>
+  </div>
+</main>
+
+<!-- ---------- 后台弹层 ---------- -->
+<div class="modal" id="modal-disable">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="disableTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="disableTitle">禁用账号</div>
+        <div class="dialog-sub">林小满 · U100428 · 138 6621 8842</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="danger-box">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>禁用后立即失效登录态，小程序请求返回 403。用户资产、积分、余额与流水全部保留，可随时启用。</div>
+      </div>
+      <div class="field">
+        <label>禁用原因 <span class="req">*</span></label>
+        <select class="select">
+          <option>请选择原因</option>
+          <option selected>异常交易</option>
+          <option>违规内容</option>
+          <option>账号安全</option>
+          <option>其他</option>
+        </select>
+        <div class="field-hint">原因会写入审计日志，并在用户详情展示</div>
+      </div>
+      <div class="field">
+        <label>补充说明</label>
+        <textarea class="input" style="height:78px;padding:9px 11px;resize:none" placeholder="选填，最多 100 字" maxlength="100">同一收货地址短时间高频下单，触发风控规则。</textarea>
+        <div class="field-hint"><span>仅管理员可见</span><span class="num">23 / 100</span></div>
+      </div>
+      <div class="field">
+        <label>操作人</label>
+        <div class="readonly-line" style="height:36px;display:flex;align-items:center;gap:8px;padding:0 11px;border:1px dashed var(--line-2);border-radius:10px;background:#fbfbfd;color:var(--text-2);font-size:12.5px">林一 · 用户运营</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-danger" data-close data-toast="已禁用：登录态立即失效，审计已记录">确认禁用</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-enable">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="enableTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="enableTitle">启用账号</div>
+        <div class="dialog-sub">苏禾 · U100731 · 当前禁用</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice">
+        <svg class="i"><use href="#i-check"/></svg>
+        <div>启用后用户可重新登录，积分 860 分、余额 ¥34.50 与历史流水保持不变。该操作会写入审计日志。</div>
+      </div>
+      <div class="field">
+        <label>启用说明</label>
+        <input class="input" value="申诉复核通过，恢复账号">
+        <div class="field-hint">选填，最多 100 字</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="已启用：用户可重新登录">确认启用</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<!-- ---------- 小程序 ---------- -->
+<main id="stage-mini" class="stage mini-stage is-hidden">
+  <div class="mini-head">
+    <div>
+      <div class="stage-kicker">WeChat Mini Program · 375</div>
+      <h2 class="stage-title">微信小程序</h2>
+      <p class="stage-desc">登录与建档一次完成：手机号唯一、同号换绑需确认；个人中心只读展示积分余额，流水可分页查看。</p>
+    </div>
+    <div class="page-switch">
+      <button data-view="admin">PC 后台</button>
+      <button class="is-active">小程序</button>
+    </div>
+  </div>
+
+  <div class="phones">
+    <figure class="phone-wrap" id="m1">
+      <figcaption class="phone-cap"><span><b>M1</b>登录</span><span>协议 · 手机号快捷登录</span></figcaption>
+      <div class="phone">
+        <div class="statusbar">
+          <span class="num">9:41</span>
+          <span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span>
+        </div>
+        <div class="login">
+          <div class="login-glow"></div>
+          <div class="login-brand">H</div>
+          <div class="login-copy">
+            <h2 class="login-title">欢迎回来<br>今天也逛点好的</h2>
+            <p class="login-sub">登录后同步会员等级、积分与余额。一个手机号只对应一个账号，换微信需确认换绑。</p>
+            <span class="login-badge"><svg class="i" style="width:11px;height:11px"><use href="#i-lock"/></svg>手机号仅用于账号识别</span>
+            <div class="login-perks">
+              <div class="perk">
+                <div class="perk-ico"><svg class="i"><use href="#i-star"/></svg></div>
+                <div><div class="t">会员等级</div><div class="s">等级与升级规则由 10 营销维护</div></div>
+              </div>
+              <div class="perk">
+                <div class="perk-ico"><svg class="i"><use href="#i-check"/></svg></div>
+                <div><div class="t">积分账户</div><div class="s">获得与消耗统一记账，可查流水</div></div>
+              </div>
+              <div class="perk">
+                <div class="perk-ico"><svg class="i"><use href="#i-wallet"/></svg></div>
+                <div><div class="t">佣金余额</div><div class="s">仅接收 04 佣金入账，不充值</div></div>
+              </div>
+            </div>
+          </div>
+          <div class="login-actions">
+            <button class="wx-btn" data-toast="原型演示：调起微信手机号授权弹层">
+              <span class="wx-ico"><svg class="i"><use href="#i-chat"/></svg></span>微信手机号快捷登录
+            </button>
+            <label class="agree">
+              <input type="checkbox" class="checkbox" checked>
+              <span>我已阅读并同意<a>《用户协议》</a>（v3）</span>
+            </label>
+            <label class="agree">
+              <input type="checkbox" class="checkbox" checked>
+              <span>我已阅读并同意<a>《隐私政策》</a>（v2）</span>
+            </label>
+            <div style="font-size:10.5px;color:var(--text-3);line-height:1.5;padding:0 18px">两份文档需分别勾选；版本与同意校验以 06 条款模块为准，授权手机号仅用于登录</div>
+            <div class="login-foot">微信手机号授权为系统弹层，不读取通讯录<br>登录态 7 天，可随时在设置中退出</div>
+          </div>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="phone-wrap" id="m2">
+      <figcaption class="phone-cap"><span><b>M2</b>完善资料</span><span>微信头像 · 昵称填写</span></figcaption>
+      <div class="phone">
+        <div class="statusbar">
+          <span class="num">9:41</span>
+          <span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span>
+        </div>
+        <div class="mnav"><button class="mback" aria-label="返回"><svg class="i"><use href="#i-back"/></svg></button>完善资料<span class="mright">1 / 1</span></div>
+        <div class="mbody" style="background:#fff">
+          <div class="setup">
+            <div class="avatar-pick">
+              <div class="avatar-big">林<span class="edit-dot"><svg class="i"><use href="#i-camera"/></svg></span></div>
+              <div class="t">点击使用微信头像</div>
+            </div>
+            <div class="mcard-form">
+              <div class="mfield">
+                <label>昵称</label>
+                <div class="row">
+                  <input value="林小满" maxlength="20" aria-label="昵称">
+                  <button class="link-btn" data-toast="已填入微信昵称">使用微信昵称</button>
+                </div>
+              </div>
+              <div class="mfield">
+                <label>手机号</label>
+                <input class="num" value="138****6621" readonly aria-label="手机号" style="color:var(--text-2)">
+              </div>
+            </div>
+            <div class="form-note">头像将转存至 OSS，不使用微信临时链接；昵称 2–20 字。手机号已脱敏展示，仅用于账号识别。</div>
+            <div class="actions-stack">
+              <button class="btn-wide" data-toast="资料已保存，进入个人中心">保存并进入</button>
+              <button class="btn-text" data-toast="已跳过，可在个人中心继续完善">稍后再说</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="phone-wrap" id="m3">
+      <figcaption class="phone-cap"><span><b>M3</b>个人中心</span><span>脱敏手机号 · 积分余额</span></figcaption>
+      <div class="phone">
+        <div class="statusbar">
+          <span class="num">9:41</span>
+          <span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span>
+        </div>
+        <div class="mnav">我的</div>
+        <div class="mbody">
+          <div class="profile">
+            <div class="profile-hero">
+              <div class="profile-top">
+                <div class="p-avatar">林</div>
+                <div style="min-width:0">
+                  <div class="p-name">林小满<span class="p-level"><svg class="i" style="width:9px;height:9px"><use href="#i-star"/></svg>银卡会员</span></div>
+                  <div class="p-phone"><span class="num">138****6621</span><span class="tag" style="height:18px;font-size:9px">已脱敏</span></div>
+                  <div class="p-id">U100428</div>
+                </div>
+              </div>
+              <div class="profile-stats">
+                <button class="pstat" data-toast="原型演示：进入积分流水">
+                  <div class="l">积分</div>
+                  <div class="v num">1,320<small>分</small></div>
+                  <span class="chev"><svg class="i"><use href="#i-chev"/></svg></span>
+                </button>
+                <button class="pstat" data-toast="原型演示：进入余额流水">
+                  <div class="l">余额</div>
+                  <div class="v num">¥81.40</div>
+                  <span class="chev"><svg class="i"><use href="#i-chev"/></svg></span>
+                </button>
+              </div>
+              <div class="bind-line"><span class="bind-dot"></span>微信已绑定 · 登录态 7 天</div>
+            </div>
+
+            <div class="pmenu">
+              <div class="pmenu-item"><svg class="i"><use href="#i-bag"/></svg>我的订单<span class="tail">03<svg class="i"><use href="#i-chev"/></svg></span></div>
+              <div class="pmenu-item"><svg class="i"><use href="#i-doc"/></svg>收货地址<span class="tail">02+<svg class="i"><use href="#i-chev"/></svg></span></div>
+              <div class="pmenu-item"><svg class="i"><use href="#i-tag"/></svg>优惠券<span class="tail">10<svg class="i"><use href="#i-chev"/></svg></span></div>
+              <div class="pmenu-item"><svg class="i"><use href="#i-gear"/></svg>设置<span class="tail"><svg class="i"><use href="#i-chev"/></svg></span></div>
+            </div>
+            <div class="profile-note">等级与升级规则由 10 营销维护；积分发放场景与余额入账分别由 10 营销、04 佣金负责，本页只读展示。</div>
+          </div>
+        </div>
+        <div class="mtab">
+          <div class="mtab-item"><svg class="i"><use href="#i-home"/></svg><span>首页</span></div>
+          <div class="mtab-item"><svg class="i"><use href="#i-grid"/></svg><span>分类</span></div>
+          <div class="mtab-item"><svg class="i"><use href="#i-bag"/></svg><span>购物车</span></div>
+          <div class="mtab-item is-active"><svg class="i"><use href="#i-user"/></svg><span>我的</span></div>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="phone-wrap" id="m4">
+      <figcaption class="phone-cap"><span><b>M4</b>积分流水</span><span>类型筛选 · 分页</span></figcaption>
+      <div class="phone">
+        <div class="statusbar">
+          <span class="num">9:41</span>
+          <span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span>
+        </div>
+        <div class="mnav"><button class="mback" aria-label="返回"><svg class="i"><use href="#i-back"/></svg></button>积分明细</div>
+        <div class="mbody">
+          <div class="ledger">
+            <div class="balance-card">
+              <div class="bc-label"><svg class="i" style="width:11px;height:11px"><use href="#i-star"/></svg>当前积分</div>
+              <div class="bc-value num">1,320<small>分</small></div>
+              <div class="bc-sub">累计获得 1,880 分 · 消耗 600 分<br>等级与积分规则由 10 营销维护</div>
+            </div>
+            <div class="lchips">
+              <button class="lchip is-active" data-ptype="all">全部</button>
+              <button class="lchip" data-ptype="earn">获得</button>
+              <button class="lchip" data-ptype="spend">消耗</button>
+            </div>
+            <div class="llist" id="pointList">
+              <div class="lrow" data-ptype="earn">
+                <div class="lico"><svg class="i"><use href="#i-plus"/></svg></div>
+                <div class="lmain"><div class="ltitle">支付返还</div><div class="lsub num">12-18 20:14 · 10-20261218-0042</div></div>
+                <div class="lamt"><div class="v plus num">+200</div><div class="b num">余额 1,320</div></div>
+              </div>
+              <div class="lrow" data-ptype="spend">
+                <div class="lico minus"><svg class="i"><use href="#i-close"/></svg></div>
+                <div class="lmain"><div class="ltitle">积分兑换</div><div class="lsub num">12-18 20:12 · EX-20261218-0003</div></div>
+                <div class="lamt"><div class="v minus num">−100</div><div class="b num">余额 1,120</div></div>
+              </div>
+              <div class="lrow" data-ptype="earn">
+                <div class="lico"><svg class="i"><use href="#i-plus"/></svg></div>
+                <div class="lmain"><div class="ltitle">退款扣回</div><div class="lsub num">12-18 08:30 · RF-20261218-0021</div></div>
+                <div class="lamt"><div class="v minus num">−40</div><div class="b num">余额 1,220</div></div>
+              </div>
+              <div class="lrow" data-ptype="earn">
+                <div class="lico"><svg class="i"><use href="#i-plus"/></svg></div>
+                <div class="lmain"><div class="ltitle">支付返还</div><div class="lsub num">12-16 12:00 · 10-20261216-0008</div></div>
+                <div class="lamt"><div class="v plus num">+90</div><div class="b num">余额 1,260</div></div>
+              </div>
+              <div class="lrow" data-ptype="spend">
+                <div class="lico minus"><svg class="i"><use href="#i-close"/></svg></div>
+                <div class="lmain"><div class="ltitle">积分兑换</div><div class="lsub num">12-12 19:40 · 订单 202612120006</div></div>
+                <div class="lamt"><div class="v minus num">−200</div><div class="b num">余额 830</div></div>
+              </div>
+              <div class="lrow" data-ptype="earn">
+                <div class="lico"><svg class="i"><use href="#i-plus"/></svg></div>
+                <div class="lmain"><div class="ltitle">购物奖励</div><div class="lsub num">12-10 10:20 · 10-20261210-0003</div></div>
+                <div class="lamt"><div class="v plus num">+120</div><div class="b num">余额 1,030</div></div>
+              </div>
+            </div>
+            <div class="lmore">上拉加载更多 · 没有更多了</div>
+            <div class="lnote"><svg class="i"><use href="#i-lock"/></svg><div>流水只读、不可修改；发放与扣减由 10 营销携带幂等键写入。</div></div>
+          </div>
+        </div>
+      </div>
+    </figure>
+
+    <figure class="phone-wrap" id="m5">
+      <figcaption class="phone-cap"><span><b>M5</b>余额流水</span><span>仅 04 佣金入账</span></figcaption>
+      <div class="phone">
+        <div class="statusbar">
+          <span class="num">9:41</span>
+          <span class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="bat"></span></span>
+        </div>
+        <div class="mnav"><button class="mback" aria-label="返回"><svg class="i"><use href="#i-back"/></svg></button>余额明细</div>
+        <div class="mbody">
+          <div class="ledger">
+            <div class="balance-card">
+              <div class="bc-label"><svg class="i" style="width:11px;height:11px"><use href="#i-wallet"/></svg>当前余额</div>
+              <div class="bc-value num">¥81.40</div>
+              <div class="bc-sub">8,140 分 · 仅接收 04 佣金入账与回冲扣款<br>本期不支持充值、提现与人工调账</div>
+            </div>
+            <div class="llist" style="margin-top:14px">
+              <div class="lrow">
+                <div class="lico"><svg class="i"><use href="#i-wallet"/></svg></div>
+                <div class="lmain"><div class="ltitle">佣金回冲</div><div class="lsub num">12-19 10:00 · CR-20261219-0012</div></div>
+                <div class="lamt"><div class="v minus num">−¥5.00</div><div class="b num">余额 ¥81.40</div></div>
+              </div>
+              <div class="lrow">
+                <div class="lico"><svg class="i"><use href="#i-wallet"/></svg></div>
+                <div class="lmain"><div class="ltitle">佣金入账</div><div class="lsub num">12-18 21:02 · CM-20261218-0007</div></div>
+                <div class="lamt"><div class="v plus num">+¥12.50</div><div class="b num">余额 ¥81.40</div></div>
+              </div>
+              <div class="lrow">
+                <div class="lico"><svg class="i"><use href="#i-wallet"/></svg></div>
+                <div class="lmain"><div class="ltitle">佣金入账</div><div class="lsub num">12-16 10:40 · CM-20261216-0004</div></div>
+                <div class="lamt"><div class="v plus num">+¥8.00</div><div class="b num">余额 ¥73.90</div></div>
+              </div>
+              <div class="lrow">
+                <div class="lico"><svg class="i"><use href="#i-wallet"/></svg></div>
+                <div class="lmain"><div class="ltitle">佣金入账</div><div class="lsub num">12-12 19:30 · CM-20261212-0002</div></div>
+                <div class="lamt"><div class="v plus num">+¥65.90</div><div class="b num">余额 ¥65.90</div></div>
+              </div>
+            </div>
+            <div class="lmore">没有更多了</div>
+            <div class="lnote"><svg class="i"><use href="#i-lock"/></svg><div>余额由 04 佣金结算按幂等键入账；重复回调只记一次，余额不会为负。</div></div>
+          </div>
+        </div>
+      </div>
+    </figure>
+  </div>
+
+  <div class="mini-foot">
+    <div class="mini-head" style="margin-bottom:0">
+      <div>
+        <div class="stage-kicker">States</div>
+        <h3 class="stage-title" style="font-size:20px">异常与边界态</h3>
+      </div>
+      <span class="hint">均为设计稿说明，不含业务逻辑</span>
+    </div>
+    <div class="state-wall" id="stateWall">
+      <div class="state-card">
+        <div class="state-kicker">LOADING</div>
+        <div class="state-title">列表与流水加载中</div>
+        <div class="state-desc">表格保留 6 行骨架，流水保留 4 行灰块，高度与真实行一致，加载完成不跳动。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">ERROR</div>
+        <div class="state-title">加载失败可重试</div>
+        <div class="state-desc">保留筛选条件与已加载内容，底部提示「加载失败，点击重试」，不整页白屏、不清空输入。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">409</div>
+        <div class="state-title">手机号已绑其他账号</div>
+        <div class="state-desc">不自动合并、不建新号；展示「该手机号已绑定其他微信」，需二次确认换绑，原微信随即失效。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">401</div>
+        <div class="state-title">code 失效或重放</div>
+        <div class="state-desc">code 5 分钟内单次有效；过期、伪造、重复使用均返回 CODE_INVALID，不创建用户、不发 token。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">403</div>
+        <div class="state-title">禁用用户登录被拒</div>
+        <div class="state-desc">登录与刷新 token 均返回 ACCOUNT_DISABLED；展示联系客服入口，不展示个人数据。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">IDEMPOTENT</div>
+        <div class="state-title">重复回调只入账一次</div>
+        <div class="state-desc">04 以 commission:{biz_id} 为幂等键；重复请求返回原流水与余额，不新增流水。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">CONCURRENCY</div>
+        <div class="state-title">并发扣减不为负</div>
+        <div class="state-desc">余额 150 分并发两笔各扣 100：一笔成功、一笔 INSUFFICIENT_BALANCE，最终余额 50 分。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">EMPTY PROFILE</div>
+        <div class="state-title">资料未完善</div>
+        <div class="state-desc">跳过头像昵称时展示默认头像与「微信用户」，个人中心提供「完善资料」入口。</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><b>可交互：</b>顶部切换后台 / 小程序；后台「用户详情」查看积分 / 余额流水</span>
+      <span>列表「禁用 / 启用」打开确认弹层</span>
+      <span>积分筛选「获得 / 消耗」</span>
+      <span>深链 #list / #detail / #m1–#m5 / #states</span>
+    </div>
+  </div>
+</main>
+
+<script>
+(function(){
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var toastEl = $('#toast');
+  var timer = null;
+  function toast(msg){
+    if(!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-show');
+    clearTimeout(timer);
+    timer = setTimeout(function(){ toastEl.classList.remove('is-show'); }, 2400);
+  }
+
+  var stageAdmin = $('#stage-admin');
+  var stageMini = $('#stage-mini');
+  $$('[data-view]').forEach(function(btn){
+    btn.addEventListener('click', function(){
+      var v = btn.getAttribute('data-view');
+      $$('[data-view]').forEach(function(b){ b.classList.toggle('is-active', b === btn); });
+      document.body.classList.remove('solo');
+      document.body.classList.remove('states-only');
+      $$('.phone-wrap').forEach(function(f){ f.classList.remove('solo-on'); });
+      stageAdmin.classList.toggle('is-hidden', v !== 'admin');
+      stageMini.classList.toggle('is-hidden', v !== 'mini');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    });
+  });
+
+  var pageNames = { list: '用户列表', detail: '用户详情' };
+  var tabsTop = $$('#adminTabs button');
+  var crumb = $('#crumbNow');
+  function setPage(name){
+    $$('.page').forEach(function(p){ p.classList.toggle('is-active', p.getAttribute('data-page') === name); });
+    tabsTop.forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === name); });
+    if(crumb) crumb.textContent = pageNames[name] || '用户列表';
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+  tabsTop.forEach(function(b){ b.addEventListener('click', function(){ setPage(b.getAttribute('data-page')); }); });
+  $$('[data-goto]').forEach(function(b){
+    b.addEventListener('click', function(e){ e.preventDefault(); setPage(b.getAttribute('data-goto')); });
+  });
+
+  function openModal(id){
+    var m = document.getElementById(id);
+    if(m) m.classList.add('is-open');
+  }
+  function closeModal(m){ if(m) m.classList.remove('is-open'); }
+  $$('[data-modal]').forEach(function(b){
+    b.addEventListener('click', function(){ openModal(b.getAttribute('data-modal')); });
+  });
+  $$('[data-close]').forEach(function(b){
+    b.addEventListener('click', function(){ closeModal(b.closest('.modal')); });
+  });
+  $$('.modal').forEach(function(m){
+    m.addEventListener('click', function(e){ if(e.target === m) closeModal(m); });
+  });
+
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('[data-toast]');
+    if(t) toast(t.getAttribute('data-toast'));
+  });
+
+  $$('#ledgerTabs .tab').forEach(function(tab){
+    tab.addEventListener('click', function(){
+      var name = tab.getAttribute('data-tab');
+      $$('#ledgerTabs .tab').forEach(function(t){ t.classList.toggle('is-active', t === tab); });
+      $$('.tab-body').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-tab') === name); });
+    });
+  });
+
+  $$('.lchip').forEach(function(chip){
+    chip.addEventListener('click', function(){
+      $$('.lchip').forEach(function(c){ c.classList.toggle('is-active', c === chip); });
+      var type = chip.getAttribute('data-ptype');
+      $$('#pointList .lrow').forEach(function(row){
+        row.classList.toggle('is-hidden', type !== 'all' && row.getAttribute('data-ptype') !== type);
+      });
+    });
+  });
+
+  function applyHash(){
+    var h = (location.hash || '').replace('#', '');
+    document.body.classList.remove('solo');
+    document.body.classList.remove('states-only');
+    $$('.phone-wrap').forEach(function(f){ f.classList.remove('solo-on'); });
+    if(/^m[1-5]$/i.test(h)){
+      document.body.classList.add('solo');
+      document.body.classList.remove('states-only');
+      stageAdmin.classList.add('is-hidden');
+      stageMini.classList.remove('is-hidden');
+      $$('.phone-wrap').forEach(function(f){ f.classList.toggle('solo-on', f.id === h.toLowerCase()); });
+    } else if(h === 'mini'){
+      document.body.classList.remove('solo');
+      document.body.classList.remove('states-only');
+      $$('.phone-wrap').forEach(function(f){ f.classList.remove('solo-on'); });
+      stageAdmin.classList.add('is-hidden');
+      stageMini.classList.remove('is-hidden');
+    } else if(h === 'states'){
+      document.body.classList.remove('solo');
+      document.body.classList.add('states-only');
+      $$('.phone-wrap').forEach(function(f){ f.classList.remove('solo-on'); });
+      stageAdmin.classList.add('is-hidden');
+      stageMini.classList.remove('is-hidden');
+      window.scrollTo(0, 0);
+    } else if(h === 'disable'){
+      setPage('detail');
+      openModal('modal-disable');
+    } else if(h === 'enable'){
+      setPage('list');
+      openModal('modal-enable');
+    } else if(pageNames[h]){
+      setPage(h);
+    }
+  }
+  applyHash();
+})();
+</script>
+</body>
+</html>

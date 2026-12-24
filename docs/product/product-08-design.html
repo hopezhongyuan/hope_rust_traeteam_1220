@@ -1,0 +1,1862 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>08 库存模块 · 设计稿（PC 后台 1440）</title>
+<style>
+:root{
+  --bg:#f5f5f7;
+  --surface:#ffffff;
+  --surface-2:#fbfbfd;
+  --text:#1d1d1f;
+  --text-2:#6e6e73;
+  --text-3:#8e8e93;
+  --line:#ebebf0;
+  --line-2:#d6d6dc;
+  --blue:#0071e3;
+  --blue-deep:#0062c4;
+  --blue-soft:#eaf1fd;
+  --green:#1a7f45;
+  --green-soft:#e8f7ee;
+  --amber:#a05a00;
+  --amber-soft:#fff5e6;
+  --red:#c8102e;
+  --red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;
+  --r-ctrl:10px;
+  --r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#e9e9ec;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.hint{font-size:12px;color:var(--text-3);line-height:1.5}
+.is-hidden{display:none !important}
+
+/* review bar */
+.reviewbar{position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 24px;background:rgba(250,250,252,.86);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.07)}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+
+/* stages */
+.stage{padding:26px 32px 64px}
+#stage-admin{padding-left:0;padding-right:0}
+.stage-head{width:1440px;max-width:100%;margin:0 auto 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 6px}
+.stage-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:6px}
+.stage-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.stage-desc{font-size:12.5px;color:var(--text-2);margin:6px 0 0;max-width:820px}
+.page-switch{display:flex;gap:3px;padding:3px;background:rgba(255,255,255,.7);border:1px solid rgba(0,0,0,.06);border-radius:var(--r-pill);backdrop-filter:blur(12px);flex-wrap:wrap;justify-content:flex-end}
+.page-switch button{height:30px;padding:0 12px;border-radius:var(--r-pill);font-size:12.5px;color:var(--text-2);white-space:nowrap;transition:.16s}
+.page-switch button.is-active{background:var(--text);color:#fff;font-weight:500}
+.stage-note{width:1440px;max-width:100%;margin:14px auto 0;padding:0 6px;font-size:11.5px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+
+/* admin shell */
+.admin-shell{width:1440px;max-width:100%;margin:0 auto;background:var(--surface);border-radius:24px;overflow:hidden;position:relative;border:1px solid rgba(0,0,0,.06);box-shadow:0 2px 6px rgba(0,0,0,.04),0 40px 90px -50px rgba(0,0,0,.35)}
+.admin-body{display:flex;min-height:840px;background:var(--bg);position:relative}
+.sidebar{width:232px;flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:16px 14px 18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13.5px;font-weight:600;line-height:1.2}
+.brand-sub{font-size:10.5px;color:var(--text-3);margin-top:1px}
+.nav-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);padding:14px 12px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;cursor:pointer;transition:.14s;white-space:nowrap}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:.9}
+.nav-pending{opacity:.42}
+.nav-pending:hover{background:transparent}
+.nav-tail{font-size:10px;color:var(--text-3);margin-left:auto}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.side-name{font-size:12px;font-weight:500}
+.side-role{font-size:10.5px;color:var(--text-3)}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.admin-top{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2)}
+.crumb b{font-weight:500;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:14px;font-size:12px;color:var(--text-2)}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11.5px}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto}
+.page{display:none;padding:24px 32px 36px}
+.page.is-active{display:block}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:18px}
+.page-title{font-size:26px;font-weight:600;letter-spacing:-.022em;line-height:1.2;margin:0}
+.page-sub{font-size:12.5px;color:var(--text-2);margin:5px 0 0;max-width:820px}
+.page-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+
+/* controls */
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn .i{width:14px;height:14px}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-ghost{background:transparent;color:var(--blue);padding:0 8px}
+.btn-danger{background:#fff;border-color:#f0c9cf;color:var(--red)}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn-sm .i{width:13px;height:13px}
+.btn-link{font-size:12.5px;color:var(--blue);padding:0 2px;white-space:nowrap}
+.btn-link:hover{text-decoration:underline}
+.btn-link.danger{color:var(--red)}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed;pointer-events:none}
+.btn-block{width:100%;height:44px;border-radius:12px;font-size:14px}
+
+.input,.select{height:36px;width:100%;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-ctrl);background:#fff;padding:0 11px;font-size:13px;color:var(--text);outline:none;transition:.16s}
+.input::placeholder{color:#b0b0b8}
+.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 3.5px rgba(0,113,227,.13)}
+.select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%238e8e93' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 10px center;padding-right:28px;cursor:pointer}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.field-hint{font-size:11.5px;color:var(--text-3);line-height:1.5}
+.dialog .field-hint{display:flex;justify-content:space-between;gap:10px}
+.field-err{font-size:11.5px;color:var(--red);display:flex;align-items:center;gap:5px;line-height:1.5}
+.field-err .i{width:12px;height:12px}
+.req{color:var(--red);font-size:11px}
+.input-affix{position:relative;display:flex;align-items:center}
+.input-affix .i{position:absolute;left:10px;width:14px;height:14px;color:var(--text-3);pointer-events:none}
+.input-affix .input{padding-left:31px}
+.input.is-error,.input.is-error:focus{border-color:#e6a3ad;box-shadow:0 0 0 3.5px rgba(200,16,46,.08)}
+</style>
+<style>
+.chip{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;font-size:11px;background:#f5f5f7;color:#6e6e73;white-space:nowrap}
+
+.card{background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);box-shadow:0 1px 2px rgba(0,0,0,.025)}
+.card+.card{margin-top:16px}
+.card-head{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:15px 20px;border-bottom:1px solid var(--line)}
+.card-title{font-size:14.5px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.card-sub{font-size:11.5px;color:var(--text-3);font-weight:400}
+.card-body{padding:20px}
+.card-foot{padding:12px 20px;border-top:1px solid var(--line);background:var(--surface-2);border-radius:0 0 var(--r-card) var(--r-card);font-size:11.5px;color:var(--text-3)}
+
+.tbl-wrap{overflow-x:auto;border-radius:0 0 var(--r-card) var(--r-card)}
+.tbl{width:100%;border-collapse:separate;border-spacing:0;min-width:1060px}
+.tbl th{font-size:11.5px;font-weight:500;color:var(--text-3);text-align:left;padding:10px 14px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:12px 14px;border-bottom:1px solid #f2f2f5;font-size:13px;vertical-align:middle}
+.tbl tbody tr:hover{background:#fcfcfe}
+.tbl tbody tr:last-child td{border-bottom:none}
+.tbl .th-right,.tbl .td-right{text-align:right}
+.cell-name{font-weight:500;color:var(--text);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:200px}
+.cell-sub{font-size:11px;color:var(--text-3);margin-top:2px;white-space:nowrap}
+.row-actions{display:flex;align-items:center;gap:9px;white-space:nowrap}
+.row-actions .btn-link[aria-disabled="true"]{color:#b8b8bf;pointer-events:none}
+.user-cell{display:flex;align-items:center;gap:11px;min-width:0}
+.avatar-tile{width:34px;height:34px;border-radius:50%;background:linear-gradient(145deg,#c7defa,#8fb8e8);display:grid;place-items:center;color:#fff;font-size:12px;font-weight:600;flex:0 0 auto}
+.avatar-tile.a2{background:linear-gradient(145deg,#f7d9c4,#e6ab7f)}
+.avatar-tile.a3{background:linear-gradient(145deg,#d8d3f3,#a89bda)}
+.avatar-tile.a4{background:linear-gradient(145deg,#cfead9,#8fc9a8)}
+.avatar-tile.a5{background:linear-gradient(145deg,#f3d3d9,#d99aa8)}
+.avatar-tile.a6{background:linear-gradient(145deg,#c9d6ea,#93a8c9)}
+.pager{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;border-top:1px solid var(--line);font-size:12px;color:var(--text-2)}
+.pager-pages{display:flex;align-items:center;gap:4px}
+.pg{min-width:28px;height:28px;padding:0 8px;border-radius:8px;display:inline-flex;align-items:center;justify-content:center;font-size:12px;color:#4a4a4f}
+.pg:hover{background:#f2f2f5}
+.pg.is-active{background:var(--text);color:#fff;font-weight:500}
+.pg .i{width:13px;height:13px}
+
+.filter{display:grid;grid-template-columns:minmax(180px,1.3fr) 1fr 1fr minmax(230px,1.5fr) auto;gap:12px;align-items:end}
+.filter-4{grid-template-columns:minmax(170px,1.2fr) 1fr 1fr 1fr auto}
+.list-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 20px;border-bottom:1px solid var(--line)}
+.list-count{font-size:12.5px;color:var(--text-2);white-space:nowrap}
+.list-count b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.date-range{display:flex;align-items:center;gap:6px}
+.date-range .input{width:auto;flex:1}
+.date-range span{font-size:11.5px;color:var(--text-3);white-space:nowrap}
+
+/* tabs */
+.tabs{display:flex;gap:18px;padding:12px 20px 0;border-bottom:1px solid var(--line)}
+.tab{height:34px;font-size:12.5px;color:var(--text-2);position:relative;padding:0 2px}
+.tab.is-active{color:var(--text);font-weight:600}
+.tab.is-active::after{content:"";position:absolute;left:0;right:0;bottom:-1px;height:2px;border-radius:2px;background:var(--text)}
+.tab-body{display:none}
+.tab-body.is-active{display:block}
+
+/* modal */
+.modal{position:fixed;inset:0;z-index:80;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(20,20,22,.34);backdrop-filter:blur(3px)}
+.modal.is-open{display:flex}
+.dialog{width:560px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 50px 110px -40px rgba(0,0,0,.55);overflow:hidden;animation:pop .22s var(--ease)}
+.dialog.wide{width:640px}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.dialog-head{position:relative;padding:20px 22px 0;display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.dialog-title{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.dialog-sub{font-size:11.5px;color:var(--text-3);margin-top:4px;line-height:1.55}
+.dialog-close{width:28px;height:28px;border-radius:50%;background:var(--gray-soft);display:grid;place-items:center;color:var(--text-2);flex:0 0 auto}
+.dialog-close .i{width:12px;height:12px}
+.dialog-body{padding:18px 22px 20px;display:flex;flex-direction:column;gap:14px}
+.dialog-foot{padding:13px 22px;border-top:1px solid var(--line);display:flex;justify-content:flex-end;gap:9px;background:var(--surface-2)}
+.danger-box{display:flex;gap:9px;padding:12px;background:var(--red-soft);border-radius:10px;color:#8f1d2c;font-size:11.5px;line-height:1.55}
+.danger-box .i{width:14px;height:14px;flex:0 0 auto;margin-top:1px}
+.notice{display:flex;gap:9px;align-items:flex-start;padding:11px 12px;border-radius:10px;background:var(--blue-soft);color:#28527f;font-size:11.5px;line-height:1.55}
+.notice .i{width:14px;height:14px;margin-top:1px;flex:0 0 auto;color:#4c7db3}
+.notice.warn{background:var(--amber-soft);color:#7a4708}
+.notice.warn .i{color:#b07818}
+.form-2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.readonly-line{height:36px;display:flex;align-items:center;gap:8px;padding:0 11px;border:1px dashed var(--line-2);border-radius:10px;background:#fbfbfd;color:var(--text-2);font-size:12.5px}
+.toast{position:fixed;left:50%;bottom:42px;transform:translate(-50%,14px);z-index:120;max-width:78vw;padding:10px 16px;border-radius:999px;background:rgba(29,29,31,.93);color:#fff;font-size:12.5px;opacity:0;pointer-events:none;transition:.24s var(--ease);backdrop-filter:blur(10px);box-shadow:0 12px 30px -12px rgba(0,0,0,.5)}
+.toast.is-show{opacity:1;transform:translate(-50%,0)}
+
+/* login stage */
+#stage-login{background:radial-gradient(1200px 520px at 50% -8%,#fbfbfd 0%,#eff0f3 55%,#e9e9ec 100%)}
+.login-stage-inner{width:1440px;max-width:100%;margin:0 auto}
+.login-canvas{width:1440px;max-width:100%;margin:0 auto;background:linear-gradient(180deg,#fbfbfd 0%,#f1f1f4 100%);border:1px solid rgba(0,0,0,.06);border-radius:24px;padding:46px 32px 40px;box-shadow:0 40px 90px -60px rgba(0,0,0,.35)}
+.login-brand{display:flex;align-items:center;justify-content:center;gap:11px;margin-bottom:8px}
+.login-brand .brand-mark{width:38px;height:38px;border-radius:11px;font-size:13px}
+.login-brand .t{font-size:15px;font-weight:600;letter-spacing:-.01em}
+.login-brand .s{font-size:11px;color:var(--text-3)}
+.login-lead{text-align:center;margin:0 auto 30px}
+.login-lead h2{font-size:27px;font-weight:600;letter-spacing:-.025em;margin:14px 0 0}
+.login-lead p{font-size:12.5px;color:var(--text-2);margin:7px 0 0}
+.auth-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;align-items:stretch}
+.auth-card{background:#fff;border-radius:20px;border:1px solid rgba(0,0,0,.06);box-shadow:0 1px 2px rgba(0,0,0,.03),0 24px 60px -42px rgba(0,0,0,.3);padding:24px;display:flex;flex-direction:column}
+.auth-card .btn-block{margin-top:auto}
+.auth-card .state-tag{display:inline-flex;align-items:center;gap:6px;height:22px;padding:0 9px;border-radius:999px;background:var(--gray-soft);color:#6e6e73;font-size:10.5px;font-weight:600;letter-spacing:.04em;margin-bottom:14px}
+.auth-card .state-tag.red{background:var(--red-soft);color:var(--red)}
+.auth-card .state-tag.amber{background:var(--amber-soft);color:var(--amber)}
+.auth-card h3{font-size:19px;font-weight:600;letter-spacing:-.02em;margin:0 0 4px}
+.auth-card .sub{font-size:11.5px;color:var(--text-3);margin:0 0 18px;line-height:1.5}
+.auth-card .field+.field{margin-top:12px}
+.auth-card .field>label{font-size:11.5px;color:var(--text-2)}
+.auth-card .input{height:40px}
+.pwd-wrap{position:relative;display:flex;align-items:center}
+.pwd-wrap .input{padding-right:38px}
+.pwd-eye{position:absolute;right:8px;width:26px;height:26px;border-radius:7px;display:grid;place-items:center;color:var(--text-3)}
+.pwd-eye .i{width:14px;height:14px}
+.auth-row{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:14px 0 16px}
+.checkline{display:flex;align-items:center;gap:7px;font-size:11.5px;color:var(--text-2);cursor:pointer;user-select:none}
+.auth-card .btn-block{margin-top:0}
+.lock-banner{display:flex;gap:9px;padding:11px 12px;border-radius:10px;background:var(--red-soft);color:#8f1d2c;font-size:11.5px;line-height:1.55;margin-bottom:12px}
+.lock-banner .i{width:14px;height:14px;flex:0 0 auto;margin-top:1px}
+.lock-time{font-size:22px;font-weight:600;letter-spacing:-.02em;font-variant-numeric:tabular-nums;margin:2px 0 0}
+.auth-foot{font-size:10.5px;color:var(--text-3);text-align:center;line-height:1.6;margin-top:14px}
+.auth-note{display:flex;align-items:center;justify-content:center;gap:8px;margin-top:22px;font-size:11px;color:var(--text-3)}
+.auth-note .i{width:12px;height:12px}
+.auth-sub{display:flex;align-items:center;gap:14px;margin-top:18px;padding:14px 18px;background:rgba(255,255,255,.72);border:1px solid rgba(0,0,0,.06);border-radius:14px}
+.auth-sub .ico{width:32px;height:32px;border-radius:10px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;color:var(--text-2);flex:0 0 auto}
+.auth-sub .ico .i{width:15px;height:15px}
+.auth-sub .t{font-size:12.5px;font-weight:600}
+.auth-sub .d{font-size:11px;color:var(--text-3);margin-top:2px;line-height:1.5}
+.auth-sub .grow{flex:1;min-width:0}
+.auth-sub .acts{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+
+/* checkbox */
+.cb{appearance:none;width:15px;height:15px;border-radius:5px;border:1px solid #c7c7ce;background:#fff;margin:0;cursor:pointer;position:relative;flex:0 0 auto;transition:.14s}
+.cb:hover{border-color:#a9a9b2}
+.cb:checked{background:var(--blue);border-color:var(--blue)}
+.cb:checked::after{content:"";position:absolute;left:4.4px;top:1.4px;width:3.6px;height:7.2px;border:solid #fff;border-width:0 1.6px 1.6px 0;transform:rotate(43deg)}
+.cb:indeterminate{background:var(--blue);border-color:var(--blue)}
+.cb:indeterminate::after{content:"";position:absolute;left:3px;top:6px;width:7px;height:1.6px;background:#fff;border-radius:1px}
+.cb:disabled{background:#f0f0f3;border-color:#dfdfe4;cursor:not-allowed}
+.cb:disabled:checked{background:#b9c8db;border-color:#b9c8db}
+.cb[type="radio"]{border-radius:50%}
+.cb[type="radio"]:checked::after{left:4px;top:4px;width:6px;height:6px;border:0;border-radius:50%;background:#fff;transform:none}
+
+/* role layout */
+.role-layout{display:grid;grid-template-columns:312px 1fr;gap:16px;align-items:stretch}
+.role-layout>.card:first-child{display:flex;flex-direction:column}
+.role-layout>.card:first-child .role-list{flex:1}
+.role-list{padding:8px}
+.role-item{display:flex;align-items:center;gap:10px;padding:11px 12px;border-radius:11px;cursor:pointer;transition:.14s}
+.role-item:hover{background:#f7f7fa}
+.role-item.is-active{background:var(--blue-soft)}
+.role-item.is-active .role-name{color:var(--blue-deep);font-weight:600}
+.role-ico{width:30px;height:30px;border-radius:9px;background:var(--gray-soft);display:grid;place-items:center;color:#6e6e73;flex:0 0 auto}
+.role-item.is-active .role-ico{background:#fff;color:var(--blue-deep)}
+.role-ico .i{width:14px;height:14px}
+.role-name{font-size:12.5px;font-weight:500;line-height:1.3}
+.role-meta{font-size:10.5px;color:var(--text-3);margin-top:2px}
+.role-tail{margin-left:auto;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.role-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:16px 20px;border-bottom:1px solid var(--line)}
+.role-title{font-size:18px;font-weight:600;letter-spacing:-.02em;display:flex;align-items:center;gap:9px}
+.role-desc{font-size:11.5px;color:var(--text-3);margin-top:5px;line-height:1.5}
+.role-head-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto}
+.perm-toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 20px;background:var(--surface-2);border-bottom:1px solid var(--line)}
+.perm-toolbar .left{display:flex;align-items:center;gap:10px;font-size:11.5px;color:var(--text-2)}
+.perm-toolbar .right{font-size:11.5px;color:var(--text-3)}
+.perm-tree{padding:6px 0}
+.perm-group{border-bottom:1px solid #f4f4f7}
+.perm-group:last-child{border-bottom:none}
+.perm-row{display:flex;align-items:center;gap:10px;padding:9px 20px;font-size:12.5px;min-height:38px}
+.perm-row:hover{background:#fcfcfe}
+.perm-row.lv1{font-weight:600;background:#fdfdfe}
+.perm-row.lv3{padding-left:64px;font-size:12px;color:#5b5b60}
+.perm-row.lv2{padding-left:44px}
+.perm-row .code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10.5px;color:var(--text-3);background:#f7f7fa;padding:1px 6px;border-radius:5px;white-space:nowrap}
+.perm-row .name{white-space:nowrap}
+.perm-row .spacer{margin-left:auto}
+.perm-row.hl{background:#f5f9ff}
+.perm-row.hl:hover{background:#eef5ff}
+.perm-type{font-size:9.5px;letter-spacing:.04em;color:var(--text-3);border:1px solid var(--line-2);border-radius:5px;padding:1px 5px;white-space:nowrap}
+.perm-caret{width:22px;height:22px;border-radius:6px;display:grid;place-items:center;color:var(--text-3);flex:0 0 auto}
+.perm-caret .i{width:12px;height:12px;transition:.16s}
+.perm-caret.is-open .i{transform:rotate(90deg)}
+.perm-lock{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;color:var(--text-3);white-space:nowrap}
+.perm-lock .i{width:11px;height:11px}
+
+/* log */
+.log-result{display:inline-flex;align-items:center;gap:5px;font-size:11.5px;font-weight:500;white-space:nowrap}
+.log-result.ok{color:var(--green)}
+.log-result.bad{color:var(--red)}
+.log-result .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.log-module{font-size:11.5px;color:var(--text-2);white-space:nowrap}
+.log-module b{display:block;color:var(--text);font-weight:500;font-size:12.5px}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;font-variant-numeric:tabular-nums}
+.drawer-mask{position:fixed;inset:0;background:rgba(20,20,22,.28);z-index:70;display:none;backdrop-filter:blur(2px)}
+.drawer-mask.is-open{display:block}
+.drawer{position:fixed;top:0;right:0;bottom:0;width:560px;max-width:100%;background:#fff;z-index:75;display:flex;flex-direction:column;box-shadow:-30px 0 80px -40px rgba(0,0,0,.45);transform:translateX(100%);transition:transform .26s var(--ease)}
+.drawer.is-open{transform:none}
+.drawer-head{padding:18px 22px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.drawer-title{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.drawer-sub{font-size:11.5px;color:var(--text-3);margin-top:4px;line-height:1.5}
+.drawer-body{flex:1;overflow-y:auto;padding:18px 22px 28px;display:flex;flex-direction:column;gap:16px}
+.drawer-foot{padding:12px 22px;border-top:1px solid var(--line);background:var(--surface-2);display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:11px;color:var(--text-3)}
+.section-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);font-weight:600;text-transform:uppercase;margin-bottom:8px}
+.kv-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px 20px}
+.kv-label{font-size:11px;color:var(--text-3)}
+.kv-value{font-size:12.5px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.diff{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.diff-row{display:grid;grid-template-columns:104px 1fr 1fr;gap:10px;padding:9px 12px;border-bottom:1px solid #f2f2f5;font-size:11.5px;align-items:start}
+.diff-row:last-child{border-bottom:none}
+.diff-row.head{background:var(--surface-2);color:var(--text-3);font-size:10.5px;letter-spacing:.04em}
+.diff-k{color:var(--text-3)}
+.diff-v{line-height:1.5;word-break:break-all}
+.diff-v.old{color:#8f3a25;background:#fff7f4;border-radius:6px;padding:2px 6px;justify-self:start;max-width:100%}
+.diff-v.new{color:#17663a;background:#f3fbf6;border-radius:6px;padding:2px 6px;justify-self:start;max-width:100%}
+.immutable{display:flex;align-items:center;gap:7px;padding:10px 12px;border-radius:10px;background:#f6f6f9;color:#6e6e73;font-size:11.5px;line-height:1.5}
+.immutable .i{width:13px;height:13px;flex:0 0 auto}
+
+/* 403 */
+.forbid-wrap{display:flex;align-items:center;justify-content:center;min-height:640px;padding:40px 20px}
+.forbid-card{width:520px;max-width:100%;text-align:center;background:#fff;border-radius:20px;border:1px solid rgba(0,0,0,.05);box-shadow:0 24px 70px -50px rgba(0,0,0,.3);padding:34px 36px 30px}
+.forbid-ico{width:56px;height:56px;border-radius:50%;background:var(--gray-soft);display:grid;place-items:center;margin:0 auto 16px;color:#6e6e73}
+.forbid-ico .i{width:24px;height:24px}
+.forbid-title{font-size:22px;font-weight:600;letter-spacing:-.02em;margin:0}
+.forbid-desc{font-size:12.5px;color:var(--text-2);line-height:1.65;margin:8px 0 0}
+.forbid-code{display:inline-flex;align-items:center;gap:8px;margin-top:14px;padding:8px 12px;border-radius:9px;background:#f7f7fa;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;color:#5b5b60}
+.forbid-actions{display:flex;justify-content:center;gap:9px;margin-top:22px}
+
+/* state wall */
+.state-wall{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:12px}
+.state-card{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.06);padding:15px}
+.state-kicker{font-size:10px;letter-spacing:.08em;color:var(--text-3);font-weight:600}
+.state-title{font-size:13px;font-weight:600;margin-top:5px}
+.state-desc{font-size:11px;color:var(--text-2);line-height:1.65;margin-top:5px}
+.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2);margin-top:14px;line-height:1.6}
+.legend b{color:var(--text);font-weight:600}
+</style>
+
+<style>
+/* inventory */
+.stat-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin-bottom:16px}
+.stat{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.05);padding:13px 15px}
+.stat-label{font-size:11px;color:var(--text-3);display:flex;align-items:center;gap:5px}
+.stat-value{font-size:22px;font-weight:600;letter-spacing:-.02em;margin-top:6px;font-variant-numeric:tabular-nums;line-height:1.1}
+.stat-value small{font-size:11px;font-weight:400;color:var(--text-3);margin-left:2px}
+.stat-sub{font-size:10.5px;color:var(--text-3);margin-top:4px}
+.pill-tabs{display:flex;gap:4px;padding:3px;background:#f2f2f5;border-radius:9px;width:max-content;max-width:100%}
+.pill-tabs button{height:28px;padding:0 11px;border-radius:7px;font-size:12px;color:#5b5b60;white-space:nowrap;transition:.14s}
+.pill-tabs button.is-active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.qty{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.qty b{font-weight:600}
+.qty .zero{color:var(--text-3);font-weight:400}
+.qty .low{color:var(--amber);font-weight:600}
+.qty .minus{color:var(--red)}
+.doc-meta{display:flex;align-items:center;gap:22px;flex-wrap:wrap;font-size:11.5px;color:var(--text-3);margin-top:8px}
+.doc-meta b{color:var(--text);font-weight:500;font-variant-numeric:tabular-nums}
+.doc-form{display:grid;grid-template-columns:1fr 300px;gap:16px;align-items:start}
+.line-tbl{min-width:720px;table-layout:fixed}
+.line-tbl th:last-child,.line-tbl td:last-child{width:46px;text-align:center}
+.line-tbl td{overflow:hidden}
+.line-tbl input.input{height:32px;font-size:12.5px;text-align:right}
+.line-tbl .remark input{text-align:left}
+.line-tbl .row-del{color:#b0b0b8}
+.line-tbl .row-del:hover{color:var(--red)}
+.line-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 20px;border-top:1px solid var(--line);background:var(--surface-2);border-radius:0 0 var(--r-card) var(--r-card)}
+.summary-card .row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid #f4f4f7;font-size:12.5px}
+.summary-card .row:last-child{border-bottom:none}
+.summary-card .row .k{color:var(--text-3);font-size:11.5px}
+.summary-card .row .v{font-variant-numeric:tabular-nums;font-weight:500}
+.summary-card .row .v.plus{color:var(--green)}
+.summary-card .row .v.minus{color:var(--red)}
+.form-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:14px 20px;border-top:1px solid var(--line)}
+.banner-stale{display:flex;gap:10px;padding:12px 14px;border-radius:12px;background:var(--amber-soft);color:#7a4708;font-size:12px;line-height:1.6;margin-bottom:14px}
+.banner-stale .i{width:15px;height:15px;flex:0 0 auto;margin-top:1px;color:#b07818}
+.banner-stale b{font-weight:600}
+.tr-stale{background:#fffbf2}
+.tr-stale:hover{background:#fff7e8}
+.diff{font-variant-numeric:tabular-nums;font-weight:500}
+.qty.diff{border:0;border-radius:0;overflow:visible;background:transparent}
+.diff.pos{color:var(--green)}
+.diff.neg{color:var(--red)}
+.diff.zero{color:var(--text-3);font-weight:400}
+.doc-status{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:6px;font-size:11px;font-weight:500}
+.doc-status.draft{background:var(--gray-soft);color:#6e6e73}
+.doc-status.done{background:var(--green-soft);color:var(--green)}
+.legend b{color:var(--text)}
+.empty-note{padding:18px;font-size:12px;color:var(--text-3);text-align:center}
+.back-link{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--text-2);cursor:pointer;margin-bottom:7px}
+.back-link .i{width:13px;height:13px}
+.back-link:hover{color:var(--blue)}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.2l8.2 14.6H3.8z"/><path d="M12 9.6v4.2M12 16.8v.4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.4 10.5V8a3.6 3.6 0 017.2 0v2.5"/></symbol>
+  <symbol id="i-unlock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.4 10.5V8a3.6 3.6 0 016.8-1.7"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4V12l3.2 2"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="M16 16l4.2 4.2"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.4L12 4l8 6.4V19a1.2 1.2 0 01-1.2 1.2h-4.3v-5.4H9.5v5.4H5.2A1.2 1.2 0 014 19z"/></symbol>
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="6.6" height="6.6" rx="1.8"/><rect x="13.4" y="4" width="6.6" height="6.6" rx="1.8"/><rect x="4" y="13.4" width="6.6" height="6.6" rx="1.8"/><rect x="13.4" y="13.4" width="6.6" height="6.6" rx="1.8"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5.4 8.2h13.2l-1 11.6H6.4z"/><path d="M9 8.2V6.4a3 3 0 016 0v1.8"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.5"/><path d="M5 20c1.3-3.6 4-5.4 7-5.4s5.7 1.8 7 5.4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9.2" cy="8.6" r="3.2"/><path d="M3.4 19.4c1-3.2 3.2-4.8 5.8-4.8s4.8 1.6 5.8 4.8"/><path d="M16 5.8a3 3 0 010 5.8M17.4 14.9c2 .5 3.4 2 4.1 4.5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4.2h4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.6l7 2.6v5.6c0 4.2-2.8 7-7 8.6-4.2-1.6-7-4.4-7-8.6V6.2z"/><path d="M9 12l2.2 2.2L15.4 10"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="12.5" rx="3"/><path d="M3.5 10h17"/><circle cx="17" cy="14.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z"/></symbol>
+  <symbol id="i-phone" viewBox="0 0 24 24"><rect x="7" y="2.8" width="10" height="18.4" rx="2.6"/><path d="M10.6 18.4h2.8"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 5.5h7.6L20 14l-6 6-8.4-8.4z"/><circle cx="8.2" cy="9.4" r="1.2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.8v2.1M12 18.1v2.1M4.8 7.8l1.8 1M17.4 15.2l1.8 1M4.8 16.2l1.8-1M17.4 8.8l1.8-1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.8 4.5v4.2h-4.2"/></symbol>
+  <symbol id="i-login" viewBox="0 0 24 24"><path d="M14 4.5H6.5A1.5 1.5 0 005 6v12a1.5 1.5 0 001.5 1.5H14"/><path d="M11.5 12h8.5m-3.2-3.2L20 12l-3.2 3.2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6 6.4 12 6.4 21.2 12 21.2 12 18 17.6 12 17.6 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5l.9-3.9L16 5l3 3-10.6 10.6z"/><path d="M14.2 6.8l3 3"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V5.2h5V7M6.5 7l.8 12.3h9.4L17.5 7"/><path d="M10.4 10.5v5.6M13.6 10.5v5.6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.6" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="4.6" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.6" cy="17.5" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M4 7.6L12 4l8 3.6v8.8L12 20l-8-3.6z"/><path d="M4 7.6l8 3.6 8-3.6M12 11.2V20"/></symbol>
+  <symbol id="i-in" viewBox="0 0 24 24"><path d="M12 4v11m-4.2-4.2L12 15l4.2-4.2"/><path d="M5 19.5h14"/></symbol>
+  <symbol id="i-out" viewBox="0 0 24 24"><path d="M12 19V8m-4.2 4.2L12 8l4.2 4.2"/><path d="M5 4.5h14"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="6" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none"/><circle cx="18" cy="12" r="1.1" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="reviewbar">
+  <div class="rb-left">
+    <span class="rb-dot"></span>
+    <span class="rb-title">08 库存模块 · 设计稿 v0.4</span>
+    <span class="rb-sub">单仓台账 · 入库 · 出库 · 盘点 · 流水</span>
+  </div>
+  <div class="page-switch" id="globalTabs">
+    <button data-page="ledger" class="is-active">库存台账</button>
+    <button data-page="in">入库单</button>
+    <button data-page="out">出库单</button>
+    <button data-page="cnt">盘点单</button>
+    <button data-page="log">库存流水</button>
+    <button data-page="states">异常态</button>
+  </div>
+  <div class="rb-right">设计定稿 · 待开发</div>
+</div>
+
+<main id="stage-admin" class="stage">
+  <div class="stage-head">
+    <div>
+      <div class="stage-kicker">Inventory · Desktop 1440</div>
+      <h1 class="stage-title">库存管理</h1>
+      <p class="stage-desc">单仓单账：可用 = 在库 − 锁定，任何操作都不允许负库存。入库、出库、盘点提交即生效，流水只追加，重复提交按幂等键返回原结果。</p>
+    </div>
+  </div>
+
+  <div class="admin-shell">
+    <div class="admin-body">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">HP</div>
+          <div>
+            <div class="brand-name">HOPE 商城</div>
+            <div class="brand-sub">管理后台 · 库存</div>
+          </div>
+        </div>
+        <div class="nav-label">概览</div>
+        <div class="nav-item"><svg class="i"><use href="#i-home"/></svg>工作台</div>
+        <div class="nav-label">经营</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-bag"/></svg>商品<span class="nav-tail">01</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-doc"/></svg>订单<span class="nav-tail">03</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-wallet"/></svg>佣金<span class="nav-tail">04</span></div>
+        <div class="nav-label">库存</div>
+        <div class="nav-item is-active" data-page="ledger"><svg class="i"><use href="#i-box"/></svg>库存台账<span class="nav-tail">08</span></div>
+        <div class="nav-item" data-page="in"><svg class="i"><use href="#i-in"/></svg>入库单<span class="nav-tail">08</span></div>
+        <div class="nav-item" data-page="out"><svg class="i"><use href="#i-out"/></svg>出库单<span class="nav-tail">08</span></div>
+        <div class="nav-item" data-page="cnt"><svg class="i"><use href="#i-list"/></svg>盘点单<span class="nav-tail">08</span></div>
+        <div class="nav-item" data-page="log"><svg class="i"><use href="#i-clock"/></svg>库存流水<span class="nav-tail">08</span></div>
+        <div class="nav-label">系统</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-users"/></svg>子账号<span class="nav-tail">09</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-shield"/></svg>角色权限<span class="nav-tail">09</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-list"/></svg>操作日志<span class="nav-tail">09</span></div>
+        <div class="side-foot">
+          <div class="avatar">林</div>
+          <div>
+            <div class="side-name">林一</div>
+            <div class="side-role">商品运营 · 库存权限</div>
+          </div>
+        </div>
+      </aside>
+
+      <div class="admin-main">
+        <div class="admin-top">
+          <div class="crumb">
+            <span>库存</span><span class="sep">/</span><b id="crumbNow">库存台账</b>
+          </div>
+          <div class="top-right">
+            <span class="top-chip"><svg class="i" style="width:12px;height:12px"><use href="#i-box"/></svg>单仓 · 默认仓</span>
+            <span>2026-12-19 15:20</span>
+            <button class="btn-link" data-toast="已退出：会话立即失效">退出登录</button>
+            <div class="avatar">林</div>
+          </div>
+        </div>
+
+        <section class="page is-active" data-page="ledger">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">库存台账</h2>
+              <p class="page-sub">按 SKU 展示在库、锁定与可用；低库存阈值固定 10，零库存按可用为 0 判定。数量只统计实物，不含金额。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已刷新：数据截至 15:20"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+
+          <div class="stat-grid">
+            <div class="stat">
+              <div class="stat-label"><svg class="i" style="width:12px;height:12px"><use href="#i-box"/></svg>SKU 数</div>
+              <div class="stat-value">1,284 <small>个</small></div>
+              <div class="stat-sub">在售 1,196 · 下架 88</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">在库</div>
+              <div class="stat-value">18,640 <small>件</small></div>
+              <div class="stat-sub">全部实物库存</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">锁定</div>
+              <div class="stat-value">1,240 <small>件</small></div>
+              <div class="stat-sub">待支付与待发货占用</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">可用</div>
+              <div class="stat-value">17,400 <small>件</small></div>
+              <div class="stat-sub">在库 − 锁定</div>
+            </div>
+            <div class="stat">
+              <div class="stat-label">低库存</div>
+              <div class="stat-value" style="color:var(--amber)">23 <small>个 SKU</small></div>
+              <div class="stat-sub">可用 ≤ 10</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter" style="grid-template-columns:minmax(220px,1fr) 220px max-content auto;justify-content:start">
+                <div class="field">
+                  <label>关键词</label>
+                  <div class="input-affix">
+                    <svg class="i"><use href="#i-search"/></svg>
+                    <input class="input" placeholder="商品名 / SPU 编码 / SKU 编码">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>分类</label>
+                  <select class="select"><option>全部分类</option><option>服饰 / T 恤</option><option>服饰 / 卫衣</option><option>服饰 / 裤装</option><option>鞋靴 / 运动鞋</option><option>箱包 / 双肩包</option></select>
+                </div>
+                <div class="field">
+                  <label>库存状态</label>
+                  <div class="pill-tabs" id="stockTabs">
+                    <button class="is-active" data-stock="all">全部</button>
+                    <button data-stock="in">有货</button>
+                    <button data-stock="low">低库存</button>
+                    <button data-stock="zero">零库存</button>
+                  </div>
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn btn-primary" data-toast="已按条件筛选：1,284 个 SKU">查询</button>
+                    <button class="btn btn-secondary">重置</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="list-toolbar">
+              <div class="list-count">共 <b>1,284</b> 个 SKU · 低库存 <b>23</b> · 零库存 <b>11</b></div>
+              <span class="hint">低库存阈值固定 10 · 不提供配置</span>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl">
+                <thead>
+                  <tr>
+                    <th style="width:340px">SKU / 商品</th>
+                    <th style="width:150px">分类</th>
+                    <th class="th-right" style="width:96px">在库</th>
+                    <th class="th-right" style="width:96px">锁定</th>
+                    <th class="th-right" style="width:96px">可用</th>
+                    <th style="width:100px">状态</th>
+                    <th class="th-right" style="width:110px">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>
+                      <div class="cell-name mono" style="font-size:12px">HP-TS-001-BLK-M</div>
+                      <div class="cell-sub">基础纯棉 T 恤 · 黑 / M · SPU100238</div>
+                    </td>
+                    <td><span class="tag">服饰 / T 恤</span></td>
+                    <td class="qty"><b>240</b></td>
+                    <td class="qty">36</td>
+                    <td class="qty"><b>204</b></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>有货</span></td>
+                    <td class="td-right"><button class="btn-link" data-page="log">流水</button></td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="cell-name mono" style="font-size:12px">HP-TS-001-WHT-L</div>
+                      <div class="cell-sub">基础纯棉 T 恤 · 白 / L · SPU100238</div>
+                    </td>
+                    <td><span class="tag">服饰 / T 恤</span></td>
+                    <td class="qty"><b>96</b></td>
+                    <td class="qty">12</td>
+                    <td class="qty"><b>84</b></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>有货</span></td>
+                    <td class="td-right"><button class="btn-link" data-page="log">流水</button></td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="cell-name mono" style="font-size:12px">HP-HD-204-GRY-XL</div>
+                      <div class="cell-sub">落肩连帽卫衣 · 灰 / XL · SPU100241</div>
+                    </td>
+                    <td><span class="tag">服饰 / 卫衣</span></td>
+                    <td class="qty"><b>58</b></td>
+                    <td class="qty">8</td>
+                    <td class="qty"><b>50</b></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>有货</span></td>
+                    <td class="td-right"><button class="btn-link" data-page="log">流水</button></td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="cell-name mono" style="font-size:12px">HP-HD-204-NVY-L</div>
+                      <div class="cell-sub">落肩连帽卫衣 · 藏青 / L · SPU100241</div>
+                    </td>
+                    <td><span class="tag">服饰 / 卫衣</span></td>
+                    <td class="qty"><b>12</b></td>
+                    <td class="qty">4</td>
+                    <td class="qty"><span class="low">8</span></td>
+                    <td><span class="chip chip-amber"><span class="dot"></span>低库存</span></td>
+                    <td class="td-right"><button class="btn-link" data-page="log">流水</button></td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="cell-name mono" style="font-size:12px">HP-CP-318-KHK-32</div>
+                      <div class="cell-sub">直筒工装裤 · 卡其 / 32 · SPU100256</div>
+                    </td>
+                    <td><span class="tag">服饰 / 裤装</span></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td><span class="chip chip-gray"><span class="dot"></span>零库存</span></td>
+                    <td class="td-right"><button class="btn-link" data-page="log">流水</button></td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="cell-name mono" style="font-size:12px">HP-AC-512-BLK</div>
+                      <div class="cell-sub">轻量通勤双肩包 · 黑 · SPU100263</div>
+                    </td>
+                    <td><span class="tag">箱包 / 双肩包</span></td>
+                    <td class="qty"><b>150</b></td>
+                    <td class="qty"><span class="zero">10</span></td>
+                    <td class="qty"><b>140</b></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>有货</span></td>
+                    <td class="td-right"><button class="btn-link" data-page="log">流水</button></td>
+                  </tr>
+                  <tr>
+                    <td>
+                      <div class="cell-name mono" style="font-size:12px">HP-SN-077-WHT-42</div>
+                      <div class="cell-sub">城市轻跑鞋 · 白 / 42 · SPU100270</div>
+                    </td>
+                    <td><span class="tag">鞋靴 / 运动鞋</span></td>
+                    <td class="qty"><b>18</b></td>
+                    <td class="qty">4</td>
+                    <td class="qty"><b>14</b></td>
+                    <td><span class="chip chip-green"><span class="dot"></span>有货</span></td>
+                    <td class="td-right"><button class="btn-link" data-page="log">流水</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>共 1,284 条 · 每页 20 条</span>
+              <div class="pager-pages">
+                <button class="pg" aria-label="上一页"><svg class="i"><use href="#i-back"/></svg></button>
+                <button class="pg is-active">1</button>
+                <button class="pg">2</button>
+                <button class="pg">3</button>
+                <span class="pg" style="color:#b0b0b8">…</span>
+                <button class="pg">65</button>
+                <button class="pg" aria-label="下一页"><svg class="i"><use href="#i-chev"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="in">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">入库单</h2>
+              <p class="page-sub">提交后在同一事务内增加在库并写入正数流水；已提交单据只读，重复提交按幂等键返回原结果。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已刷新：共 46 张入库单"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" data-page="in-new"><svg class="i"><use href="#i-plus"/></svg>新建入库单</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter" style="grid-template-columns:minmax(220px,1.4fr) 1fr minmax(240px,1.4fr) auto">
+                <div class="field">
+                  <label>单据号</label>
+                  <div class="input-affix">
+                    <svg class="i"><use href="#i-search"/></svg>
+                    <input class="input" placeholder="RK20261219001">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>状态</label>
+                  <select class="select"><option>全部状态</option><option>草稿</option><option>已提交</option></select>
+                </div>
+                <div class="field">
+                  <label>提交时间</label>
+                  <div class="date-range">
+                    <input class="input num" value="2026-12-01">
+                    <span>至</span>
+                    <input class="input num" value="2026-12-19">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn btn-primary" data-toast="已筛选：46 张入库单">查询</button>
+                    <button class="btn btn-secondary">重置</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="list-toolbar">
+              <div class="list-count">共 <b>46</b> 张 · 今日入库 <b>3</b> 张 · 合计 <b>1,860</b> 件</div>
+              <span class="hint">入库只增加在库，不受锁定影响</span>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl" style="min-width:1000px">
+                <thead>
+                  <tr>
+                    <th style="width:190px">单据号</th>
+                    <th style="width:100px">明细</th>
+                    <th class="th-right" style="width:110px">合计数量</th>
+                    <th style="width:110px">状态</th>
+                    <th style="width:130px">制单人</th>
+                    <th style="width:170px">提交时间</th>
+                    <th class="th-right" style="width:140px">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px">RK20261219001</td>
+                    <td>2 行</td>
+                    <td class="qty"><b>150</b></td>
+                    <td><span class="doc-status done"><span class="dot" style="width:5px;height:5px;border-radius:50%;background:currentColor"></span>已提交</span></td>
+                    <td style="font-size:12.5px">林一</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-12-19 14:20</td>
+                    <td class="td-right"><button class="btn-link" data-toast="查看入库单：RK20261219001（已提交，只读）">查看</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px">RK20261218003</td>
+                    <td>3 行</td>
+                    <td class="qty"><b>320</b></td>
+                    <td><span class="doc-status done"><span class="dot" style="width:5px;height:5px;border-radius:50%;background:currentColor"></span>已提交</span></td>
+                    <td style="font-size:12.5px">林一</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-12-18 11:20</td>
+                    <td class="td-right"><button class="btn-link" data-toast="查看入库单：RK20261218003（已提交，只读）">查看</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px">RK20261218002</td>
+                    <td>1 行</td>
+                    <td class="qty"><b>60</b></td>
+                    <td><span class="doc-status done"><span class="dot" style="width:5px;height:5px;border-radius:50%;background:currentColor"></span>已提交</span></td>
+                    <td style="font-size:12.5px">周明</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-12-18 10:05</td>
+                    <td class="td-right"><button class="btn-link" data-toast="查看入库单：RK20261218002（已提交，只读）">查看</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px">RK20261219002</td>
+                    <td>1 行</td>
+                    <td class="qty"><b>40</b></td>
+                    <td><span class="doc-status draft">草稿</span></td>
+                    <td style="font-size:12.5px">林一</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">—</td>
+                    <td class="td-right">
+                      <div class="row-actions" style="justify-content:flex-end">
+                        <button class="btn-link" data-page="in-new">编辑</button>
+                        <button class="btn-link danger" data-toast="已删除草稿：RK20261219002">删除</button>
+                      </div>
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>共 46 条 · 每页 20 条</span>
+              <div class="pager-pages">
+                <button class="pg" aria-label="上一页"><svg class="i"><use href="#i-back"/></svg></button>
+                <button class="pg is-active">1</button>
+                <button class="pg">2</button>
+                <button class="pg">3</button>
+                <button class="pg" aria-label="下一页"><svg class="i"><use href="#i-chev"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="in-new">
+          <div class="page-head">
+            <div>
+              <div class="back-link" data-page="in"><svg class="i"><use href="#i-back"/></svg>返回入库单</div>
+              <h2 class="page-title">新建入库单</h2>
+              <div class="doc-meta">
+                <span>单据号 <b>RK20261219001</b></span>
+                <span>制单人 <b>林一</b></span>
+                <span>创建时间 <b>2026-12-19 15:20</b></span>
+                <span>状态 <b>草稿</b></span>
+              </div>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="草稿已保存：RK20261219001">保存草稿</button>
+              <button class="btn btn-primary" data-modal="modal-in">提交入库</button>
+            </div>
+          </div>
+
+          <div class="doc-form">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">SKU 明细<span class="card-sub">数量为正整数，单行上限 99,999</span></div>
+                <button class="btn btn-secondary btn-sm" data-toast="已新增一行明细"><svg class="i"><use href="#i-plus"/></svg>添加明细</button>
+              </div>
+              <div class="tbl-wrap">
+                <table class="tbl line-tbl">
+                  <thead>
+                    <tr>
+                      <th style="width:250px">SKU</th>
+                      <th style="width:220px">商品</th>
+                      <th style="width:110px">数量</th>
+                      <th>行备注</th>
+                      <th style="width:44px"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><div class="cell-name mono" style="font-size:12px">HP-TS-001-BLK-M</div><div class="cell-sub">SPU100238</div></td>
+                      <td><div style="font-size:12.5px">基础纯棉 T 恤 · 黑 / M</div><div class="cell-sub">当前在库 240 · 可用 204</div></td>
+                      <td><input class="input num" value="100"></td>
+                      <td class="remark"><input class="input" placeholder="选填" value="12 月补货"></td>
+                      <td><button class="row-del" aria-label="删除"><svg class="i"><use href="#i-trash"/></svg></button></td>
+                    </tr>
+                    <tr>
+                      <td><div class="cell-name mono" style="font-size:12px">HP-HD-204-GRY-XL</div><div class="cell-sub">SPU100241</div></td>
+                      <td><div style="font-size:12.5px">落肩连帽卫衣 · 灰 / XL</div><div class="cell-sub">当前在库 58 · 可用 50</div></td>
+                      <td><input class="input num" value="50"></td>
+                      <td class="remark"><input class="input" placeholder="选填"></td>
+                      <td><button class="row-del" aria-label="删除"><svg class="i"><use href="#i-trash"/></svg></button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="line-foot">
+                <span class="hint">支持同单多 SKU；提交后整单生效，任一行失败则全部回滚。</span>
+                <span class="hint">已选 <b style="color:var(--text)">2</b> 行 · 合计 <b class="num" style="color:var(--text)">150</b> 件</span>
+              </div>
+            </div>
+
+            <div class="card summary-card">
+              <div class="card-head"><div class="card-title">单据摘要</div></div>
+              <div class="card-body" style="padding:14px 20px">
+                <div class="row"><span class="k">单据类型</span><span class="v">入库</span></div>
+                <div class="row"><span class="k">明细行数</span><span class="v num">2 行</span></div>
+                <div class="row"><span class="k">合计数量</span><span class="v num">150 件</span></div>
+                <div class="row"><span class="k">影响在库</span><span class="v plus num">+150</span></div>
+                <div class="row"><span class="k">影响可用</span><span class="v plus num">+150</span></div>
+                <div class="row"><span class="k">幂等键</span><span class="v mono" style="font-size:11px">in:RK20261219001</span></div>
+              </div>
+              <div class="card-foot" style="border-radius:0 0 var(--r-card) var(--r-card)">
+                <div class="notice" style="margin:0">
+                  <svg class="i"><use href="#i-shield"/></svg>
+                  <div>提交后生成 +150 流水并存为已提交，单据不可再编辑；重复提交只返回原结果。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="out">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">出库单</h2>
+              <p class="page-sub">其他出库只校验可用库存：超可用整单拒绝，并发出库只有一笔成功；不使用锁定中的数量。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已刷新：共 32 张出库单"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" data-page="out-new"><svg class="i"><use href="#i-plus"/></svg>新建出库单</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter filter-4" style="grid-template-columns:minmax(200px,1.3fr) 1fr 1fr auto">
+                <div class="field">
+                  <label>单据号 / SKU</label>
+                  <div class="input-affix">
+                    <svg class="i"><use href="#i-search"/></svg>
+                    <input class="input" placeholder="CK20261219001 / SKU 编码">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>出库原因</label>
+                  <select class="select"><option>全部原因</option><option>其他出库</option><option>样品</option><option>报损</option><option>内部领用</option></select>
+                </div>
+                <div class="field">
+                  <label>状态</label>
+                  <select class="select"><option>全部状态</option><option>草稿</option><option>已提交</option></select>
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn btn-primary" data-toast="已筛选：32 张出库单">查询</button>
+                    <button class="btn btn-secondary">重置</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="list-toolbar">
+              <div class="list-count">共 <b>32</b> 张 · 今日 <b>2</b> 张 · 本月出库 <b>640</b> 件</div>
+              <span class="hint">超可用返回 409，附可用量</span>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl" style="min-width:1020px">
+                <thead>
+                  <tr>
+                    <th style="width:190px">单据号</th>
+                    <th style="width:130px">出库原因</th>
+                    <th style="width:90px">明细</th>
+                    <th class="th-right" style="width:110px">合计数量</th>
+                    <th style="width:110px">状态</th>
+                    <th style="width:120px">制单人</th>
+                    <th style="width:160px">提交时间</th>
+                    <th class="th-right" style="width:80px">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px">CK20261219001</td>
+                    <td><span class="tag">其他出库</span></td>
+                    <td>1 行</td>
+                    <td class="qty"><b>30</b></td>
+                    <td><span class="doc-status done"><span class="dot" style="width:5px;height:5px;border-radius:50%;background:currentColor"></span>已提交</span></td>
+                    <td style="font-size:12.5px">林一</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-12-19 14:26</td>
+                    <td class="td-right"><button class="btn-link" data-toast="查看出库单：CK20261219001（已提交，只读）">查看</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px">CK20261218002</td>
+                    <td><span class="tag">报损</span></td>
+                    <td>2 行</td>
+                    <td class="qty"><b>6</b></td>
+                    <td><span class="doc-status done"><span class="dot" style="width:5px;height:5px;border-radius:50%;background:currentColor"></span>已提交</span></td>
+                    <td style="font-size:12.5px">周明</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-12-18 16:40</td>
+                    <td class="td-right"><button class="btn-link" data-toast="查看出库单：CK20261218002（已提交，只读）">查看</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px">CK20261218001</td>
+                    <td><span class="tag">内部领用</span></td>
+                    <td>1 行</td>
+                    <td class="qty"><b>4</b></td>
+                    <td><span class="doc-status done"><span class="dot" style="width:5px;height:5px;border-radius:50%;background:currentColor"></span>已提交</span></td>
+                    <td style="font-size:12.5px">陈嘉</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-12-18 10:12</td>
+                    <td class="td-right"><button class="btn-link" data-toast="查看出库单：CK20261218001（已提交，只读）">查看</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px">CK20261219002</td>
+                    <td><span class="tag">其他出库</span></td>
+                    <td>1 行</td>
+                    <td class="qty"><b>12</b></td>
+                    <td><span class="doc-status draft">草稿</span></td>
+                    <td style="font-size:12.5px">林一</td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">—</td>
+                    <td class="td-right"><button class="btn-link" data-page="out-new">编辑</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>共 32 条 · 每页 20 条</span>
+              <div class="pager-pages">
+                <button class="pg" aria-label="上一页"><svg class="i"><use href="#i-back"/></svg></button>
+                <button class="pg is-active">1</button>
+                <button class="pg">2</button>
+                <button class="pg" aria-label="下一页"><svg class="i"><use href="#i-chev"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="out-new">
+          <div class="page-head">
+            <div>
+              <div class="back-link" data-page="out"><svg class="i"><use href="#i-back"/></svg>返回出库单</div>
+              <h2 class="page-title">新建出库单</h2>
+              <div class="doc-meta">
+                <span>单据号 <b>CK20261219002</b></span>
+                <span>制单人 <b>林一</b></span>
+                <span>创建时间 <b>2026-12-19 15:24</b></span>
+                <span>状态 <b>草稿</b></span>
+              </div>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="草稿已保存：CK20261219002">保存草稿</button>
+              <button class="btn btn-primary" aria-disabled="true">提交出库</button>
+            </div>
+          </div>
+
+          <div class="banner-stale" style="background:var(--red-soft);color:#8f1d2c">
+            <svg class="i" style="color:var(--red)"><use href="#i-alert"/></svg>
+            <div><b>1 行超出可用库存：</b>HP-HD-204-NVY-L 可用 8 件，申请 30 件。整单不会落库，请调整数量或先入库。</div>
+          </div>
+
+          <div class="doc-form">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">出库明细<span class="card-sub">数量为正整数，逐行校验可用</span></div>
+                <button class="btn btn-secondary btn-sm" data-toast="已新增一行明细"><svg class="i"><use href="#i-plus"/></svg>添加明细</button>
+              </div>
+              <div class="card-body" style="padding:16px 20px 4px">
+                <div class="field" style="max-width:320px">
+                  <label>出库原因 <span class="req">*</span></label>
+                  <select class="select"><option selected>其他出库</option><option>样品</option><option>报损</option><option>内部领用</option></select>
+                  <div class="field-hint">原因会写入单据与库存流水</div>
+                </div>
+              </div>
+              <div class="tbl-wrap">
+                <table class="tbl line-tbl">
+                  <thead>
+                    <tr>
+                      <th style="width:250px">SKU</th>
+                      <th style="width:210px">商品</th>
+                      <th class="th-right" style="width:90px">可用</th>
+                      <th style="width:110px">数量</th>
+                      <th>行备注</th>
+                      <th style="width:44px"></th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><div class="cell-name mono" style="font-size:12px">HP-TS-001-BLK-M</div><div class="cell-sub">SPU100238</div></td>
+                      <td><div style="font-size:12.5px">基础纯棉 T 恤 · 黑 / M</div><div class="cell-sub">在库 240 · 锁定 36</div></td>
+                      <td class="qty"><b>204</b></td>
+                      <td><input class="input num" value="20"></td>
+                      <td class="remark"><input class="input" placeholder="选填" value="门店调拨"></td>
+                      <td><button class="row-del" aria-label="删除"><svg class="i"><use href="#i-trash"/></svg></button></td>
+                    </tr>
+                    <tr style="background:#fff8f8">
+                      <td><div class="cell-name mono" style="font-size:12px">HP-HD-204-NVY-L</div><div class="cell-sub">SPU100241</div></td>
+                      <td><div style="font-size:12.5px">落肩连帽卫衣 · 藏青 / L</div><div class="cell-sub" style="color:var(--red)">可用 8 · 申请 30</div></td>
+                      <td class="qty"><span class="low">8</span></td>
+                      <td><input class="input num is-error" value="30"></td>
+                      <td class="remark"><input class="input" placeholder="选填"></td>
+                      <td><button class="row-del" aria-label="删除"><svg class="i"><use href="#i-trash"/></svg></button></td>
+                    </tr>
+                    <tr>
+                      <td><div class="cell-name mono" style="font-size:12px">HP-SN-077-WHT-42</div><div class="cell-sub">SPU100270</div></td>
+                      <td><div style="font-size:12.5px">城市轻跑鞋 · 白 / 42</div><div class="cell-sub">在库 18 · 锁定 4</div></td>
+                      <td class="qty"><b>14</b></td>
+                      <td><input class="input num" value="5"></td>
+                      <td class="remark"><input class="input" placeholder="选填"></td>
+                      <td><button class="row-del" aria-label="删除"><svg class="i"><use href="#i-trash"/></svg></button></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="line-foot">
+                <span class="hint">整单提交：任一行超可用则全部不落库。 <button class="btn-link" data-modal="modal-over">查看拦截说明</button></span>
+                <span class="hint">已选 <b style="color:var(--text)">3</b> 行 · 合计 <b class="num" style="color:var(--text)">55</b> 件</span>
+              </div>
+            </div>
+
+            <div class="card summary-card">
+              <div class="card-head"><div class="card-title">单据摘要</div></div>
+              <div class="card-body" style="padding:14px 20px">
+                <div class="row"><span class="k">单据类型</span><span class="v">其他出库</span></div>
+                <div class="row"><span class="k">明细行数</span><span class="v num">3 行</span></div>
+                <div class="row"><span class="k">合计数量</span><span class="v num">55 件</span></div>
+                <div class="row"><span class="k">影响在库</span><span class="v minus num">−55</span></div>
+                <div class="row"><span class="k">超出可用</span><span class="v minus num">22 件</span></div>
+                <div class="row"><span class="k">幂等键</span><span class="v mono" style="font-size:11px">out:CK20261219002</span></div>
+              </div>
+              <div class="card-foot" style="border-radius:0 0 var(--r-card) var(--r-card)">
+                <div class="danger-box" style="margin:0">
+                  <svg class="i"><use href="#i-alert"/></svg>
+                  <div>当前不可提交：存在超可用行。调整数量后按钮恢复，可用量实时校验。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="cnt">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">盘点单</h2>
+              <p class="page-sub">保存即锁定时点快照；提交只按「实盘 − 快照」生成盈亏流水。盘点不冻结交易，期间出入库会提示快照差异。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已刷新：共 12 张盘点单"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" data-modal="modal-cnt"><svg class="i"><use href="#i-plus"/></svg>新建盘点单</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter filter-4" style="grid-template-columns:minmax(200px,1.3fr) 1fr 1fr auto">
+                <div class="field">
+                  <label>单据号</label>
+                  <div class="input-affix">
+                    <svg class="i"><use href="#i-search"/></svg>
+                    <input class="input" placeholder="PD20261219001">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>盘点范围</label>
+                  <select class="select"><option>全部范围</option><option>全盘</option><option>按分类</option><option>按 SKU</option></select>
+                </div>
+                <div class="field">
+                  <label>状态</label>
+                  <select class="select"><option>全部状态</option><option>草稿</option><option>已提交</option></select>
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn btn-primary" data-toast="已筛选：12 张盘点单">查询</button>
+                    <button class="btn btn-secondary">重置</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="list-toolbar">
+              <div class="list-count">共 <b>12</b> 张 · 草稿 <b>1</b> 张 · 快照差异 <b>1</b> 项</div>
+              <span class="hint">不设审核 · 提交即生效 · 不冻结交易</span>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl" style="min-width:1020px">
+                <thead>
+                  <tr>
+                    <th style="width:190px">单据号</th>
+                    <th style="width:170px">盘点范围</th>
+                    <th style="width:160px">快照时间</th>
+                    <th style="width:90px">明细</th>
+                    <th class="th-right" style="width:100px">净差异</th>
+                    <th style="width:110px">状态</th>
+                    <th style="width:110px">创建人</th>
+                    <th class="th-right" style="width:100px">操作</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr class="tr-stale">
+                    <td class="mono" style="font-size:12.5px">PD20261219001</td>
+                    <td><span class="tag">分类 · 服饰</span></td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-12-19 10:20</td>
+                    <td>4 行</td>
+                    <td class="qty diff neg">−4</td>
+                    <td><span class="doc-status draft">草稿</span></td>
+                    <td style="font-size:12.5px">林一</td>
+                    <td class="td-right"><button class="btn-link" data-page="cnt-entry">继续录入</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px">PD20261218002</td>
+                    <td><span class="tag">全盘</span></td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-12-18 09:00</td>
+                    <td>1,284 行</td>
+                    <td class="qty diff pos">+6</td>
+                    <td><span class="doc-status done"><span class="dot" style="width:5px;height:5px;border-radius:50%;background:currentColor"></span>已提交</span></td>
+                    <td style="font-size:12.5px">林一</td>
+                    <td class="td-right"><button class="btn-link" data-toast="查看盘点单：PD20261218002（已提交，只读）">查看</button></td>
+                  </tr>
+                  <tr>
+                    <td class="mono" style="font-size:12.5px">PD20261217001</td>
+                    <td><span class="tag">SKU · 3 个</span></td>
+                    <td class="num" style="font-size:12.5px;color:var(--text-3)">2026-12-17 15:30</td>
+                    <td>3 行</td>
+                    <td class="qty diff neg">−2</td>
+                    <td><span class="doc-status done"><span class="dot" style="width:5px;height:5px;border-radius:50%;background:currentColor"></span>已提交</span></td>
+                    <td style="font-size:12.5px">周明</td>
+                    <td class="td-right"><button class="btn-link" data-toast="查看盘点单：PD20261217001（已提交，只读）">查看</button></td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>共 12 条 · 每页 20 条</span>
+              <div class="pager-pages">
+                <button class="pg" aria-label="上一页"><svg class="i"><use href="#i-back"/></svg></button>
+                <button class="pg is-active">1</button>
+                <button class="pg" aria-label="下一页"><svg class="i"><use href="#i-chev"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="cnt-entry">
+          <div class="page-head">
+            <div>
+              <div class="back-link" data-page="cnt"><svg class="i"><use href="#i-back"/></svg>返回盘点单</div>
+              <h2 class="page-title">盘点录入</h2>
+              <div class="doc-meta">
+                <span>单据号 <b>PD20261219001</b></span>
+                <span>范围 <b>分类 · 服饰</b></span>
+                <span>快照时间 <b>2026-12-19 10:20</b></span>
+                <span>明细 <b>4 行</b></span>
+                <span>状态 <b>草稿</b></span>
+              </div>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="草稿已保存：实盘数与备注已记录">保存草稿</button>
+              <button class="btn btn-primary" data-modal="modal-snap">提交盘点</button>
+            </div>
+          </div>
+
+          <div class="banner-stale">
+            <svg class="i"><use href="#i-alert"/></svg>
+            <div>
+              <b>快照差异 1 项：</b>快照保存后 HP-HD-204-GRY-XL 发生出库 5 件（快照 70 → 当前 65）。直接提交会按 −5 盘亏记账，与期间出库重复；请先按当前库存重算差异。
+            </div>
+          </div>
+
+          <div class="doc-form">
+            <div class="card">
+              <div class="card-head">
+                <div class="card-title">盘点明细<span class="card-sub">实盘数 ≥ 0，差异 = 实盘 − 快照</span></div>
+                <button class="btn btn-secondary btn-sm" data-toast="已按当前库存重算差异：净差异 −1，1 项快照差异已消除"><svg class="i"><use href="#i-refresh"/></svg>重算差异</button>
+              </div>
+              <div class="tbl-wrap">
+                <table class="tbl line-tbl" style="min-width:860px">
+                  <thead>
+                    <tr>
+                      <th style="width:250px">SKU / 商品</th>
+                      <th class="th-right" style="width:90px">快照</th>
+                      <th class="th-right" style="width:90px">当前</th>
+                      <th class="th-right" style="width:110px">实盘数</th>
+                      <th class="th-right" style="width:90px">差异</th>
+                      <th>备注</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr>
+                      <td><div class="cell-name mono" style="font-size:12px">HP-TS-001-BLK-M</div><div class="cell-sub">基础纯棉 T 恤 · 黑 / M</div></td>
+                      <td class="qty">200</td>
+                      <td class="qty">200</td>
+                      <td><input class="input num" value="198"></td>
+                      <td class="qty diff neg">−2</td>
+                      <td class="remark"><input class="input" placeholder="选填" value="领口污渍 2 件"></td>
+                    </tr>
+                    <tr class="tr-stale">
+                      <td><div class="cell-name mono" style="font-size:12px">HP-HD-204-GRY-XL <span class="tag" style="background:#fff2dd;color:#a05a00">快照差异</span></div><div class="cell-sub">落肩连帽卫衣 · 灰 / XL</div></td>
+                      <td class="qty">70</td>
+                      <td class="qty"><span class="low">65</span></td>
+                      <td><input class="input num" value="65"></td>
+                      <td class="qty diff neg">−5</td>
+                      <td class="remark"><input class="input" placeholder="选填" value="期间出库 5 件，需重算"></td>
+                    </tr>
+                    <tr>
+                      <td><div class="cell-name mono" style="font-size:12px">HP-CP-318-KHK-32</div><div class="cell-sub">直筒工装裤 · 卡其 / 32</div></td>
+                      <td class="qty">0</td>
+                      <td class="qty">0</td>
+                      <td><input class="input num" value="3"></td>
+                      <td class="qty diff pos">+3</td>
+                      <td class="remark"><input class="input" placeholder="选填" value="退货未入库"></td>
+                    </tr>
+                    <tr>
+                      <td><div class="cell-name mono" style="font-size:12px">HP-SN-077-WHT-42</div><div class="cell-sub">城市轻跑鞋 · 白 / 42</div></td>
+                      <td class="qty">12</td>
+                      <td class="qty">12</td>
+                      <td><input class="input num" value="12"></td>
+                      <td class="qty diff zero">0</td>
+                      <td class="remark"><input class="input" placeholder="选填"></td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+              <div class="line-foot">
+                <span class="hint">盘点期间可正常出入库；提交时校验快照，差异未处理将返回 <span class="mono">SNAPSHOT_STALE</span>。</span>
+                <span class="hint">净差异按快照计算 <b class="num" style="color:var(--red)">−4</b></span>
+              </div>
+            </div>
+
+            <div class="card summary-card">
+              <div class="card-head"><div class="card-title">盘点摘要</div></div>
+              <div class="card-body" style="padding:14px 20px">
+                <div class="row"><span class="k">快照明细</span><span class="v num">4 行</span></div>
+                <div class="row"><span class="k">盘盈</span><span class="v plus num">+3</span></div>
+                <div class="row"><span class="k">盘亏</span><span class="v minus num">−7</span></div>
+                <div class="row"><span class="k">净差异</span><span class="v minus num">−4</span></div>
+                <div class="row"><span class="k">快照差异</span><span class="v minus num">1 项</span></div>
+                <div class="row"><span class="k">提交影响</span><span class="v minus num">在库 −4</span></div>
+              </div>
+              <div class="card-foot" style="border-radius:0 0 var(--r-card) var(--r-card)">
+                <div class="notice warn" style="margin:0">
+                  <svg class="i"><use href="#i-alert"/></svg>
+                  <div>存在快照差异，需重算后二次确认才能提交；本期不设审核流，提交即生效。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="log">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">库存流水</h2>
+              <p class="page-sub">每次余额变动都写一条流水，记录类型、数量、变动前后在库与锁定、单据号与操作人；流水只追加，重复请求按幂等键返回原记录。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已刷新：近 7 天共 1,846 条流水"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-body">
+              <div class="filter filter-4" style="grid-template-columns:minmax(220px,1.4fr) 1fr minmax(240px,1.4fr) auto">
+                <div class="field">
+                  <label>SKU / 单据号</label>
+                  <div class="input-affix">
+                    <svg class="i"><use href="#i-search"/></svg>
+                    <input class="input" placeholder="SKU 编码 / RK、CK、PD 单号">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>类型</label>
+                  <select class="select"><option>全部类型</option><option>入库</option><option>出库</option><option>盘盈</option><option>盘亏</option><option>锁定</option><option>释放</option><option>扣减</option></select>
+                </div>
+                <div class="field">
+                  <label>时间范围</label>
+                  <div class="date-range">
+                    <input class="input num" value="2026-12-13">
+                    <span>至</span>
+                    <input class="input num" value="2026-12-19">
+                  </div>
+                </div>
+                <div class="field">
+                  <label>&nbsp;</label>
+                  <div style="display:flex;gap:8px">
+                    <button class="btn btn-primary" data-toast="已筛选：1,846 条流水">查询</button>
+                    <button class="btn btn-secondary">重置</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="list-toolbar">
+              <div class="list-count">共 <b>1,846</b> 条 · 近 7 天 · 涉及 <b>312</b> 个 SKU</div>
+              <span class="hint">流水只读 · 幂等键唯一 · 保留 2 年</span>
+            </div>
+            <div class="tbl-wrap">
+              <table class="tbl" style="min-width:1140px">
+                <thead>
+                  <tr>
+                    <th style="width:150px">时间</th>
+                    <th style="width:80px">类型</th>
+                    <th style="width:210px">SKU</th>
+                    <th class="th-right" style="width:70px">数量</th>
+                    <th class="th-right" style="width:80px">在库前</th>
+                    <th class="th-right" style="width:80px">在库后</th>
+                    <th class="th-right" style="width:80px">锁定前</th>
+                    <th class="th-right" style="width:80px">锁定后</th>
+                    <th style="width:180px">单据号</th>
+                    <th style="width:80px">操作人</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 15:02:14</td>
+                    <td><span class="chip chip-red">盘亏</span></td>
+                    <td class="mono" style="font-size:12px">HP-HD-204-GRY-XL</td>
+                    <td class="qty diff neg">−5</td>
+                    <td class="qty">107</td>
+                    <td class="qty"><b>102</b></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="mono" style="font-size:12px">PD20261219003</td>
+                    <td style="font-size:12.5px">林一</td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 14:40:51</td>
+                    <td><span class="chip chip-gray">扣减</span></td>
+                    <td class="mono" style="font-size:12px">HP-TS-001-BLK-M</td>
+                    <td class="qty diff neg">−20</td>
+                    <td class="qty">127</td>
+                    <td class="qty"><b>107</b></td>
+                    <td class="qty">20</td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="mono" style="font-size:12px">SO20261219008</td>
+                    <td style="font-size:12.5px">系统</td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 14:35:27</td>
+                    <td><span class="chip chip-gray">释放</span></td>
+                    <td class="mono" style="font-size:12px">HP-TS-001-BLK-M</td>
+                    <td class="qty diff neg">−20</td>
+                    <td class="qty">127</td>
+                    <td class="qty"><b>127</b></td>
+                    <td class="qty">20</td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="mono" style="font-size:12px">SO20261219007</td>
+                    <td style="font-size:12.5px">系统</td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 14:31:08</td>
+                    <td><span class="chip chip-amber">锁定</span></td>
+                    <td class="mono" style="font-size:12px">HP-TS-001-BLK-M</td>
+                    <td class="qty diff pos">+20</td>
+                    <td class="qty">127</td>
+                    <td class="qty"><b>127</b></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="qty">20</td>
+                    <td class="mono" style="font-size:12px">SO20261219007</td>
+                    <td style="font-size:12.5px">系统</td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 14:26:33</td>
+                    <td><span class="chip chip-blue">出库</span></td>
+                    <td class="mono" style="font-size:12px">HP-TS-001-BLK-M</td>
+                    <td class="qty diff neg">−30</td>
+                    <td class="qty">157</td>
+                    <td class="qty"><b>127</b></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="mono" style="font-size:12px">CK20261219001</td>
+                    <td style="font-size:12.5px">林一</td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-19 14:20:05</td>
+                    <td><span class="chip chip-blue">入库</span></td>
+                    <td class="mono" style="font-size:12px">HP-TS-001-BLK-M</td>
+                    <td class="qty diff pos">+100</td>
+                    <td class="qty"><span class="zero">57</span></td>
+                    <td class="qty"><b>157</b></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="mono" style="font-size:12px">RK20261219001</td>
+                    <td style="font-size:12.5px">林一</td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-18 17:00:12</td>
+                    <td><span class="chip chip-green">盘盈</span></td>
+                    <td class="mono" style="font-size:12px">HP-SN-077-WHT-42</td>
+                    <td class="qty diff pos">+3</td>
+                    <td class="qty">54</td>
+                    <td class="qty"><b>57</b></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="mono" style="font-size:12px">PD20261218001</td>
+                    <td style="font-size:12.5px">周明</td>
+                  </tr>
+                  <tr>
+                    <td class="num" style="font-size:12.5px">12-18 16:40:44</td>
+                    <td><span class="chip chip-blue">出库</span></td>
+                    <td class="mono" style="font-size:12px">HP-TS-001-WHT-L</td>
+                    <td class="qty diff neg">−6</td>
+                    <td class="qty">60</td>
+                    <td class="qty"><b>54</b></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="qty"><span class="zero">0</span></td>
+                    <td class="mono" style="font-size:12px">CK20261218002</td>
+                    <td style="font-size:12.5px">周明</td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="pager">
+              <span>共 1,846 条 · 每页 20 条</span>
+              <div class="pager-pages">
+                <button class="pg" aria-label="上一页"><svg class="i"><use href="#i-back"/></svg></button>
+                <button class="pg is-active">1</button>
+                <button class="pg">2</button>
+                <button class="pg">3</button>
+                <span class="pg" style="color:#b0b0b8">…</span>
+                <button class="pg">93</button>
+                <button class="pg" aria-label="下一页"><svg class="i"><use href="#i-chev"/></svg></button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<main id="stage-states" class="stage is-hidden">
+  <div class="stage-head">
+    <div>
+      <div class="stage-kicker">States · Desktop 1440</div>
+      <h1 class="stage-title">异常与边界态</h1>
+      <p class="stage-desc">库存模块的拦截、并发与只读状态说明，均为设计稿展示，不含业务逻辑。</p>
+    </div>
+  </div>
+  <div style="width:1440px;max-width:100%;margin:0 auto">
+    <div class="state-wall">
+      <div class="state-card">
+        <div class="state-kicker">LOADING</div>
+        <div class="state-title">台账与流水加载中</div>
+        <div class="state-desc">台账保留 7 行骨架、流水保留 8 行灰块，高度与真实行一致；提交按钮 loading 并禁止重复点击。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">EMPTY</div>
+        <div class="state-title">筛选无结果 / 无流水</div>
+        <div class="state-desc">展示空态与「清除筛选」，保留已选商品与分类；新建单据明细为空时不允许提交。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">ERROR</div>
+        <div class="state-title">加载失败可重试</div>
+        <div class="state-desc">保留筛选项与已填明细，提示「加载失败，点击重试」；提交失败不清空表单，不整页白屏。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">409 INSUFFICIENT_STOCK</div>
+        <div class="state-title">出库超可用被拒</div>
+        <div class="state-desc">可用 8 件、申请 30 件：整单不落库，返回 409 并附当前可用量；调整数量或先入库后才能提交。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">409 CONCURRENT</div>
+        <div class="state-title">并发出库只成功一笔</div>
+        <div class="state-desc">可用 70 时两笔各出 50：条件更新只有一笔成功，另一笔提示库存已变化，最终在库 20、可用 20。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">CHECK ≥ 0</div>
+        <div class="state-title">负库存被拒</div>
+        <div class="state-desc">应用层条件更新与数据库 CHECK 双重保证：任何路径写入负数都会被拒绝，事务回滚，余额保持原值。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">SNAPSHOT_STALE</div>
+        <div class="state-title">盘点快照差异</div>
+        <div class="state-desc">快照 70、期间出库 5、当前 65：直接提交会重复记 −5，系统提示按当前重算并二次确认后才可提交。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">IDEMPOTENT</div>
+        <div class="state-title">重复提交只生效一次</div>
+        <div class="state-desc">幂等键 in/out:{单据号} 唯一；重复提交返回原单据与原流水，余额与流水都不重复变化。</div>
+      </div>
+      <div class="state-card">
+        <div class="state-kicker">403 FORBIDDEN</div>
+        <div class="state-title">无权限操作被拒</div>
+        <div class="state-desc">缺少 inventory:out 时提交出库返回 403，不落库；前端隐藏按钮不替代服务端校验，失败写操作日志。</div>
+      </div>
+    </div>
+    <div class="legend">
+      <span><b>可交互：</b>顶部切换台账 / 入库 / 出库 / 盘点 / 流水 / 异常态</span>
+      <span>新建入库、出库、盘点与提交确认</span>
+      <span>超可用、快照差异、幂等、403 弹层</span>
+      <span>深链 #ledger / #in / #in-new / #out / #out-new / #cnt / #cnt-entry / #log / #states 及 #in-submit / #over / #snap / #dup / #forbid / #cnt-new</span>
+    </div>
+  </div>
+</main>
+<div class="modal" id="modal-in">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="inTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="inTitle">确认提交入库单</div>
+        <div class="dialog-sub">RK20261219001 · 2 行明细 · 合计 150 件</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice">
+        <svg class="i"><use href="#i-shield"/></svg>
+        <div>提交后在单事务内增加在库并写入 2 条正数流水；任一明细失败则整单回滚。提交后单据只读。</div>
+      </div>
+      <div class="summary-card" style="border:1px solid var(--line);border-radius:12px;padding:4px 14px">
+        <div class="row"><span class="k">影响在库</span><span class="v plus num">+150</span></div>
+        <div class="row"><span class="k">影响可用</span><span class="v plus num">+150</span></div>
+        <div class="row"><span class="k">新增流水</span><span class="v num">2 条</span></div>
+        <div class="row"><span class="k">幂等键</span><span class="v mono" style="font-size:11px">in:RK20261219001</span></div>
+      </div>
+      <div class="field">
+        <label>提交备注</label>
+        <input class="input" placeholder="选填，最多 100 字" value="12 月常规补货">
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-toast="已提交：在库 +150，写入 2 条入库流水">确认提交</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-over">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="overTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="overTitle">可用库存不足，无法出库</div>
+        <div class="dialog-sub">CK20261219002 · 其他出库 · 整单不落库</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="danger-box">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>返回 409 <span class="mono">INSUFFICIENT_STOCK</span>。可用 = 在库 − 锁定，锁定中的数量不可出库；请调整数量或先完成入库。</div>
+      </div>
+      <div class="diff" style="border:1px solid var(--line);border-radius:12px;overflow:hidden">
+        <div class="diff-row head"><div>SKU</div><div>可用 / 申请</div><div>结果</div></div>
+        <div class="diff-row">
+          <div class="diff-k mono" style="font-size:11px">HP-HD-204-NVY-L</div>
+          <div class="diff-v old" style="background:transparent;color:var(--text)">8 / 30</div>
+          <div class="diff-v new" style="background:var(--red-soft);color:#8f1d2c">超出 22</div>
+        </div>
+        <div class="diff-row">
+          <div class="diff-k mono" style="font-size:11px">HP-TS-001-BLK-M</div>
+          <div class="diff-v" style="color:var(--text)">204 / 20</div>
+          <div class="diff-v" style="color:var(--green)">可出</div>
+        </div>
+      </div>
+      <div class="field-hint">库存不足不会生成任何流水，也不会占用可用量。</div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close>返回修改数量</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-snap">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="snapTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="snapTitle">盘点快照已过期</div>
+        <div class="dialog-sub">PD20261219001 · 快照 2026-12-19 10:20 · 1 项差异</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="danger-box">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>返回 409 <span class="mono">SNAPSHOT_STALE</span>。HP-HD-204-GRY-XL 在快照后出库 5 件，直接提交会重复记盘亏；需按当前库存重算差异。</div>
+      </div>
+      <div class="diff" style="border:1px solid var(--line);border-radius:12px;overflow:hidden">
+        <div class="diff-row head"><div>项目</div><div>按快照</div><div>按当前</div></div>
+        <div class="diff-row"><div class="diff-k">快照 / 当前</div><div class="diff-v old">70</div><div class="diff-v new">65</div></div>
+        <div class="diff-row"><div class="diff-k">实盘</div><div class="diff-v old">65</div><div class="diff-v new">65</div></div>
+        <div class="diff-row"><div class="diff-k">差异</div><div class="diff-v old">−5</div><div class="diff-v new">0</div></div>
+      </div>
+      <div class="notice warn">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>重算仅调整差异口径，不改实盘数；确认后生成新差异流水，单据提交后只读。</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>返回重新盘点</button>
+      <button class="btn btn-primary" data-close data-toast="已按当前库存重算并提交：净差异 −1，单据已生效">按当前重算并提交</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-dup">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="dupTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="dupTitle">该单据已提交</div>
+        <div class="dialog-sub">RK20261219001 · 幂等键 in:RK20261219001</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice">
+        <svg class="i"><use href="#i-check"/></svg>
+        <div>重复提交命中幂等键，直接返回原单据与原流水，不会重复入库或重复记账。</div>
+      </div>
+      <div class="summary-card" style="border:1px solid var(--line);border-radius:12px;padding:4px 14px">
+        <div class="row"><span class="k">原单据状态</span><span class="v">已提交</span></div>
+        <div class="row"><span class="k">原流水 ID</span><span class="v mono">884201</span></div>
+        <div class="row"><span class="k">本次变动</span><span class="v">0 件</span></div>
+      </div>
+      <div class="field-hint">幂等键与单据号绑定，重复点击、网络重试与并发提交都只生效一次。</div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-primary" data-close>知道了</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-forbid">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="forbidTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="forbidTitle">无权限执行该操作</div>
+        <div class="dialog-sub">当前角色：只读审计 · 请求 ID req_7c41b90e</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="danger-box">
+        <svg class="i"><use href="#i-lock"/></svg>
+        <div>缺少权限码 <span class="mono">inventory:out</span>，服务端返回 403 <span class="mono">FORBIDDEN</span>，不读取或写入任何库存数据。</div>
+      </div>
+      <div class="field">
+        <label>本次操作</label>
+        <div class="readonly-line">提交出库单 CK20261219002 · 已拦截 · 写失败日志</div>
+      </div>
+      <div class="field-hint">只读账号可查看台账与流水；入库、出库、盘点分别需要对应权限码。</div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>返回列表</button>
+      <button class="btn btn-primary" data-close data-toast="已提交权限申请：inventory:out">申请权限</button>
+    </div>
+  </div>
+</div>
+
+<div class="modal" id="modal-cnt">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="cntTitle">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title" id="cntTitle">新建盘点单</div>
+        <div class="dialog-sub">保存后即生成时点快照，快照数量不可修改</div>
+      </div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field">
+        <label>盘点范围 <span class="req">*</span></label>
+        <div style="display:flex;flex-direction:column;gap:9px;padding:10px 12px;border:1px solid var(--line);border-radius:10px">
+          <label class="checkline"><input type="radio" name="scope" class="cb" checked>全盘 · 全部 1,284 个 SKU</label>
+          <label class="checkline"><input type="radio" name="scope" class="cb">按分类 · 选择一个分类下的 SKU</label>
+          <label class="checkline"><input type="radio" name="scope" class="cb">按 SKU · 指定 1–50 个 SKU 抽盘</label>
+        </div>
+      </div>
+      <div class="field">
+        <label>分类</label>
+        <select class="select"><option>服饰 / T 恤</option><option>服饰 / 卫衣</option><option>服饰 / 裤装</option><option>鞋靴 / 运动鞋</option><option>箱包 / 双肩包</option></select>
+        <div class="field-hint">按 SKU 抽盘时改为 SKU 选择器，最多 50 个</div>
+      </div>
+      <div class="notice">
+        <svg class="i"><use href="#i-clock"/></svg>
+        <div>保存快照后仍可正常出入库；提交时会校验快照差异并要求重算后再确认。</div>
+      </div>
+    </div>
+    <div class="dialog-foot">
+      <button class="btn btn-secondary" data-close>取消</button>
+      <button class="btn btn-primary" data-close data-page="cnt-entry">生成快照并进入录入</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var toastEl = $('#toast');
+  var timer = null;
+  function toast(msg){
+    if(!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-show');
+    clearTimeout(timer);
+    timer = setTimeout(function(){ toastEl.classList.remove('is-show'); }, 2600);
+  }
+
+  var stageAdmin = $('#stage-admin');
+  var stageStates = $('#stage-states');
+  var pageNames = {
+    ledger:'库存台账', in:'入库单', 'in-new':'新建入库单', out:'出库单', 'out-new':'新建出库单',
+    cnt:'盘点单', 'cnt-entry':'盘点录入', log:'库存流水', states:'异常态'
+  };
+  var tabMap = { 'in-new':'in', 'out-new':'out', 'cnt-entry':'cnt' };
+  var crumb = $('#crumbNow');
+
+  function setPage(name){
+    var isStates = name === 'states';
+    if(stageAdmin) stageAdmin.classList.toggle('is-hidden', isStates);
+    if(stageStates) stageStates.classList.toggle('is-hidden', !isStates);
+    $$('.page').forEach(function(p){ p.classList.toggle('is-active', p.getAttribute('data-page') === name); });
+    var tab = tabMap[name] || name;
+    $$('#globalTabs button').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === tab); });
+    $$('.sidebar .nav-item[data-page]').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === tab); });
+    if(crumb && pageNames[name] && !isStates) crumb.textContent = pageNames[name];
+    window.scrollTo({ top:0, behavior:'smooth' });
+  }
+
+  $$('button[data-page], .nav-item[data-page], .back-link[data-page]').forEach(function(b){
+    b.addEventListener('click', function(){ setPage(b.getAttribute('data-page')); });
+  });
+
+  function openModal(id){
+    var m = document.getElementById(id);
+    if(m) m.classList.add('is-open');
+  }
+  function closeModal(m){ if(m) m.classList.remove('is-open'); }
+  $$('[data-modal]').forEach(function(b){
+    b.addEventListener('click', function(e){ e.preventDefault(); openModal(b.getAttribute('data-modal')); });
+  });
+  $$('[data-close]').forEach(function(b){
+    b.addEventListener('click', function(){ closeModal(b.closest('.modal')); });
+  });
+  $$('.modal').forEach(function(m){
+    m.addEventListener('click', function(e){ if(e.target === m) closeModal(m); });
+  });
+
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape') $$('.modal.is-open').forEach(closeModal);
+  });
+
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('[data-toast]');
+    if(t) toast(t.getAttribute('data-toast'));
+  });
+
+  var modalMap = {
+    'in-submit':{ id:'modal-in', page:'in' },
+    'over':{ id:'modal-over', page:'out' },
+    'snap':{ id:'modal-snap', page:'cnt' },
+    'dup':{ id:'modal-dup', page:'in' },
+    'forbid':{ id:'modal-forbid', page:'ledger' },
+    'cnt-new':{ id:'modal-cnt', page:'cnt' }
+  };
+
+  function applyHash(){
+    var h = (location.hash || '').replace('#','');
+    if(modalMap[h]){
+      setPage(modalMap[h].page);
+      openModal(modalMap[h].id);
+      return;
+    }
+    if(pageNames[h]) setPage(h);
+  }
+  applyHash();
+  window.addEventListener('hashchange', applyHash);
+})();
+</script>
+
+</body>
+</html>

@@ -1,0 +1,5 @@
+[package]
+name = "shop-infra"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true

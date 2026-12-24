@@ -1,0 +1,1037 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>07 数据分析模块 · 设计稿（PC 后台 1440）</title>
+<style>
+:root{
+  --bg:#f5f5f7;--surface:#fff;--surface-2:#fbfbfd;
+  --text:#1d1d1f;--text-2:#6e6e73;--text-3:#8e8e93;
+  --line:#ebebf0;--line-2:#d6d6dc;
+  --blue:#0071e3;--blue-deep:#0062c4;--blue-soft:#eaf1fd;
+  --green:#1a7f45;--green-soft:#e8f7ee;
+  --red:#c8102e;--red-soft:#ffecec;
+  --amber:#a05a00;--amber-soft:#fff5e6;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;--r-ctrl:10px;--r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#e9e9ec;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;font-size:13.5px;line-height:1.45;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.muted{color:var(--text-2)}
+.hint{font-size:12px;color:var(--text-3);line-height:1.5}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#5b5b60;background:#f6f6f9;border:1px solid var(--line);border-radius:4px;padding:0 4px}
+.is-hidden{display:none !important}
+
+/* review bar */
+.reviewbar{position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 24px;background:rgba(250,250,252,.88);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.07)}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+.stage{padding:26px 32px 64px}
+.stage-head{width:1440px;max-width:100%;margin:0 auto 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 6px}
+.stage-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:6px}
+.stage-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.stage-desc{font-size:12.5px;color:var(--text-2);margin:6px 0 0;max-width:780px}
+.stage-note{width:1440px;max-width:100%;margin:14px auto 0;padding:0 6px;font-size:11.5px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+.seg{display:flex;padding:3px;gap:2px;background:#e8e8ed;border-radius:var(--r-pill);flex-wrap:wrap;max-width:720px;justify-content:flex-end}
+.seg-btn{height:30px;padding:0 13px;border-radius:var(--r-pill);font-size:12.5px;color:#4a4a4f;white-space:nowrap;transition:.16s}
+.seg-btn.is-active{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08),0 0 0 .5px rgba(0,0,0,.04)}
+
+/* shell */
+.admin-shell{width:1440px;max-width:100%;margin:0 auto;background:var(--surface);border-radius:24px;overflow:hidden;position:relative;border:1px solid rgba(0,0,0,.06);box-shadow:0 2px 6px rgba(0,0,0,.04),0 40px 90px -50px rgba(0,0,0,.35)}
+.admin-body{display:flex;min-height:840px;background:var(--bg);position:relative}
+.sidebar{width:232px;flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:16px 14px 18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13.5px;font-weight:600;line-height:1.2}
+.brand-sub{font-size:10.5px;color:var(--text-3);margin-top:1px}
+.nav-label{font-size:10.5px;letter-spacing:.08em;color:var(--text-3);padding:14px 12px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;cursor:pointer;transition:.14s;white-space:nowrap}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:.9}
+.nav-count{margin-left:auto;font-size:10.5px;color:var(--text-3);font-variant-numeric:tabular-nums}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.side-name{font-size:12px;font-weight:500}
+.side-role{font-size:10.5px;color:var(--text-3)}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.admin-top{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--text-2)}
+.crumb b{font-weight:500;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--text-2)}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11.5px}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto}
+
+/* page */
+.page{display:none;padding:22px 28px 34px}
+.page.is-active{display:block}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:16px}
+.page-title{font-size:26px;font-weight:600;letter-spacing:-.022em;line-height:1.2;margin:0}
+.page-sub{font-size:12.5px;color:var(--text-2);margin:5px 0 0;max-width:780px}
+.page-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+
+/* controls */
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn .i{width:14px;height:14px}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn-sm .i{width:13px;height:13px}
+.btn-ghost{background:transparent;color:var(--blue);padding:0 8px}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed;pointer-events:none}
+.input,.select{height:34px;width:100%;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-ctrl);background:#fff;padding:0 10px;font-size:12.5px;color:var(--text);outline:none;transition:.16s}
+.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 3.5px rgba(0,113,227,.13)}
+.select{appearance:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%238e8e93' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:right 9px center;padding-right:26px;cursor:pointer}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label{font-size:12px;color:var(--text-2)}
+.field-hint{font-size:11.5px;color:var(--text-3);line-height:1.5}
+.chip{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:7px;font-size:11.5px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor;opacity:.9}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;font-size:11px;background:#f5f5f7;color:#6e6e73;white-space:nowrap}
+.panel{background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);box-shadow:0 1px 2px rgba(0,0,0,.03);overflow:hidden}
+.panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:13px 16px;border-bottom:1px solid var(--line)}
+.panel-title{font-size:13.5px;font-weight:600;letter-spacing:-.01em}
+.panel-body{padding:16px}
+.notice{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:10px;background:var(--blue-soft);color:#0b4a8f;font-size:11.5px;line-height:1.55}
+.notice .i{width:14px;height:14px;margin-top:1px;flex:0 0 auto}
+.notice.warn{background:var(--amber-soft);color:#7a4400}
+.notice.danger{background:var(--red-soft);color:#8f1226}
+.notice.ok{background:var(--green-soft);color:#12603a}
+.fchips{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.fchip{height:30px;padding:0 12px;border-radius:var(--r-pill);border:1px solid var(--line-2);background:#fff;font-size:12.5px;color:var(--text-2)}
+.fchip.is-on{background:var(--text);border-color:var(--text);color:#fff;font-weight:500}
+.table{width:100%;border-collapse:collapse}
+.table th{font-size:11.5px;font-weight:600;color:var(--text-3);text-align:left;padding:9px 14px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+.table td{padding:10px 14px;border-bottom:1px solid #f2f2f6;font-size:12.5px;vertical-align:middle}
+.table tbody tr:hover{background:#fafafc}
+.table tbody tr:last-child td{border-bottom:none}
+.table .r{text-align:right}
+.cell-name{font-weight:500;line-height:1.35}
+.cell-sub{font-size:10.5px;color:var(--text-3);margin-top:2px}
+.row-actions{display:flex;align-items:center;gap:2px;justify-content:flex-end}
+.link-btn{font-size:12px;color:var(--blue);padding:2px 5px;border-radius:5px;white-space:nowrap}
+.link-btn:hover{background:var(--blue-soft)}
+.link-btn.danger{color:var(--red)}
+.empty{text-align:center;padding:34px 14px;color:var(--text-3)}
+.empty .i{width:26px;height:26px;opacity:.45;margin-bottom:8px}
+.empty .t{font-size:12.5px;color:var(--text-2);font-weight:500}
+.empty .s{font-size:11.5px;margin-top:4px}
+
+/* KPI */
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:12px}
+.kpi{background:#fff;border:1px solid rgba(0,0,0,.05);border-radius:16px;padding:14px 16px 13px;box-shadow:0 1px 2px rgba(0,0,0,.03);min-width:0}
+.kpi-k{font-size:11.5px;color:var(--text-3);display:flex;align-items:center;gap:5px}
+.kpi-v{font-size:26px;font-weight:600;letter-spacing:-.03em;line-height:1.25;margin-top:7px;font-variant-numeric:tabular-nums}
+.kpi-v small{font-size:12px;font-weight:500;color:var(--text-2);margin-left:3px;letter-spacing:0}
+.kpi-foot{display:flex;align-items:center;gap:6px;margin-top:6px;font-size:11px;color:var(--text-3)}
+.delta{display:inline-flex;align-items:center;gap:3px;font-size:11.5px;font-weight:600;font-variant-numeric:tabular-nums}
+.delta .i{width:11px;height:11px;stroke-width:2.4}
+.delta.up{color:var(--green)}
+.delta.down{color:var(--red)}
+.delta.flat{color:var(--text-3)}
+.strip{display:flex;align-items:center;gap:18px;background:#fff;border:1px solid rgba(0,0,0,.05);border-radius:16px;padding:12px 16px;margin-bottom:12px}
+.strip-k{font-size:12px;color:var(--text-2);white-space:nowrap}
+.strip-v{font-size:17px;font-weight:600;letter-spacing:-.01em}
+.spark{flex:1;min-width:0;height:34px}
+
+/* charts */
+.chart-grid{display:grid;grid-template-columns:minmax(0,1.62fr) minmax(0,1fr);gap:12px;align-items:start}
+.chart-wrap{padding:6px 8px 0}
+.legend{display:flex;align-items:center;gap:14px;flex-wrap:wrap;font-size:11.5px;color:var(--text-2)}
+.legend i{width:8px;height:8px;border-radius:2px;display:inline-block;margin-right:5px}
+.cmp-list{display:flex;flex-direction:column}
+.cmp-row{display:grid;grid-template-columns:96px 1fr 74px;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f2f2f6;font-size:12px}
+.cmp-row:last-child{border-bottom:none}
+.cmp-bar{height:7px;border-radius:4px;background:#f0f0f3;overflow:hidden}
+.cmp-bar span{display:block;height:100%;border-radius:4px}
+.cmp-v{text-align:right;font-variant-numeric:tabular-nums;font-size:12px;color:var(--text)}
+.donut-wrap{display:flex;align-items:center;gap:16px}
+.donut-legend{display:flex;flex-direction:column;gap:8px;font-size:11.5px;color:var(--text-2);min-width:0}
+.donut-legend b{color:var(--text);font-weight:600;font-variant-numeric:tabular-nums}
+.bars{display:flex;align-items:flex-end;gap:10px;height:112px;padding:0 2px}
+.bars .b{flex:1;display:flex;flex-direction:column;align-items:center;gap:5px;height:100%;justify-content:flex-end}
+.bars .b i{width:100%;max-width:26px;border-radius:5px 5px 2px 2px;background:var(--blue-soft);border:1px solid #cfe3fb;border-bottom:none}
+.bars .b.on i{background:var(--blue);border-color:var(--blue)}
+.bars .b span{font-size:9.5px;color:var(--text-3);white-space:nowrap}
+.rank{display:flex;flex-direction:column}
+.rank-row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid #f2f2f6;font-size:12px}
+.rank-row:last-child{border-bottom:none}
+.rank-no{width:20px;height:20px;border-radius:6px;background:var(--gray-soft);color:var(--text-2);display:grid;place-items:center;font-size:10.5px;font-weight:600;flex:0 0 auto}
+.rank-no.top{background:var(--blue);color:#fff}
+.rank-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rank-v{font-variant-numeric:tabular-nums;font-weight:500}
+.subtabs{display:flex;gap:2px;padding:3px;background:#e8e8ed;border-radius:var(--r-pill);width:max-content}
+.subtab{height:28px;padding:0 12px;border-radius:var(--r-pill);font-size:12px;color:var(--text-2)}
+.subtab.is-on{background:#fff;color:var(--text);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.filterbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px}
+.filterbar .input,.filterbar .select{width:auto;min-width:104px}
+.pagefoot{display:flex;align-items:center;justify-content:space-between;padding:11px 14px;border-top:1px solid var(--line);font-size:12px;color:var(--text-2)}
+
+/* permission matrix */
+.matrix td,.matrix th{font-size:12px}
+.matrix .yes{color:var(--green);font-weight:500}
+.matrix .no{color:var(--text-3)}
+
+/* states */
+.state-grid{width:1440px;max-width:100%;margin:0 auto;display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.state-card{background:#fff;border:1px solid rgba(0,0,0,.05);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;min-width:0}
+.state-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:11px 13px;border-bottom:1px solid var(--line)}
+.state-name{font-size:12.5px;font-weight:600}
+.state-body{padding:13px;flex:1;display:flex;flex-direction:column;gap:9px;background:var(--surface-2)}
+.state-cap{padding:10px 13px;border-top:1px solid var(--line);font-size:10.5px;color:var(--text-3);line-height:1.55;background:#fff}
+.mini-box{border:1px solid var(--line);border-radius:10px;background:#fff;padding:10px 11px;font-size:11.5px;color:var(--text-2);line-height:1.5}
+.mini-box b{color:var(--text);font-weight:600}
+.mini-row{display:flex;align-items:center;gap:8px}
+.mini-row .sp{margin-left:auto;color:var(--text-3);font-size:10.5px}
+
+/* modal */
+.modal{position:fixed;inset:0;z-index:90;display:none;align-items:center;justify-content:center;padding:24px;background:rgba(0,0,0,.32);backdrop-filter:blur(3px)}
+.modal.is-open{display:flex}
+.dialog{width:520px;max-width:100%;background:#fff;border-radius:20px;box-shadow:0 30px 80px -20px rgba(0,0,0,.45);overflow:hidden}
+.dialog.wide{width:660px}
+.dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding:18px 20px 0}
+.dialog-title{font-size:16px;font-weight:600;letter-spacing:-.01em}
+.dialog-sub{font-size:11.5px;color:var(--text-3);margin-top:4px;line-height:1.5}
+.dialog-close{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;color:var(--text-3);flex:0 0 auto}
+.dialog-close:hover{background:var(--gray-soft)}
+.dialog-body{padding:16px 20px;display:flex;flex-direction:column;gap:12px}
+.dialog-foot{display:flex;justify-content:flex-end;gap:9px;padding:14px 20px 18px;border-top:1px solid var(--line);background:var(--surface-2)}
+.toast{position:fixed;left:50%;bottom:36px;transform:translate(-50%,14px);background:rgba(29,29,31,.94);color:#fff;font-size:12.5px;padding:10px 16px;border-radius:var(--r-pill);opacity:0;pointer-events:none;transition:.2s var(--ease);z-index:120}
+.toast.is-show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.6"/><rect x="13" y="4" width="7" height="7" rx="1.6"/><rect x="4" y="13" width="7" height="7" rx="1.6"/><rect x="13" y="13" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 11l7-7h6.5A2.5 2.5 0 0 1 20 6.5V13l-7 7z"/><circle cx="15.6" cy="8.4" r="1.2"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.6"/><path d="M5 20c1.3-3.6 3.9-5.4 7-5.4s5.7 1.8 7 5.4"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M7 3h6.6L18 7.4V20a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M13.4 3v4.6H18"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3l8 4-8 4-8-4z"/><path d="M4 12l8 4 8-4M4 16.4l8 4 8-4"/></symbol>
+  <symbol id="i-image" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.6"/><path d="M4 17l5-4.2 3.4 2.8 3.1-2.4L21 16.6"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M6 8h12l-1.1 11.2a1.8 1.8 0 0 1-1.8 1.6H8.9a1.8 1.8 0 0 1-1.8-1.6z"/><path d="M9 8V6.6a3 3 0 0 1 6 0V8"/></symbol>
+  <symbol id="i-ticket" viewBox="0 0 24 24"><path d="M4 9V6.5A1.5 1.5 0 0 1 5.5 5h13A1.5 1.5 0 0 1 20 6.5V9a3 3 0 0 0 0 6v2.5a1.5 1.5 0 0 1-1.5 1.5h-13A1.5 1.5 0 0 1 4 17.5V15a3 3 0 0 0 0-6z"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5"/><path d="M4 19h16"/><path d="M7.5 15.5v-4M12 15.5V8M16.5 15.5v-6"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v6c0 4.2-2.9 7.4-7 9-4.1-1.6-7-4.8-7-9V6z"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.4V12l3.1 2"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="M12 19V6m0 0l-5 5m5-5l5 5"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="M12 5v13m0 0l5-5m-5 5l-5-5"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.4"/><path d="M15.8 15.8L20.5 20.5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 4v10m0 0l-4-4m4 4l4-4"/><path d="M5 18.5h14"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.6l4.6 4.4L19 7"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4l8.6 15.4H3.4z"/><path d="M12 10v4.2M12 17.2h.01"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.9h.01"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="4.5" y="10.5" width="15" height="9.5" rx="2.2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M14 4h6v6"/><path d="M20 4l-8.5 8.5"/><path d="M18 14v4.5A1.5 1.5 0 0 1 16.5 20h-11A1.5 1.5 0 0 1 4 18.5v-11A1.5 1.5 0 0 1 5.5 6H10"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.8 12a7.8 7.8 0 1 1-2.4-5.6"/><path d="M19.9 4.4v4.2h-4.2"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14.5" rx="2.2"/><path d="M4 10h16M8.5 3.6v3.4M15.5 3.6v3.4"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="M12 3l8 4.4v9.2L12 21l-8-4.4V7.4z"/><path d="M4 7.4l8 4.4 8-4.4M12 11.8V21"/></symbol>
+  <symbol id="i-arrow-right" viewBox="0 0 24 24"><path d="M6 12h12m0 0l-5.5-5.5M18 12l-5.5 5.5"/></symbol>
+</svg>
+
+
+<div class="reviewbar">
+  <div class="rb-left">
+    <span class="rb-dot"></span>
+    <span class="rb-title">07 数据分析模块 · 设计稿</span>
+    <span class="rb-sub">PC 后台 1440 · 经营总览 / 商品分类 / 分销 / 用户 / 导出</span>
+  </div>
+  <div class="rb-right">静态设计稿 v0.4 · 无业务代码 · 2026-12-19</div>
+</div>
+
+<div class="stage">
+  <div class="stage-head">
+    <div>
+      <div class="stage-kicker">Module 07 · Analytics</div>
+      <h1 class="stage-title">数据分析</h1>
+      <p class="stage-desc">日粒度汇总、T+1 02:30 跑批、当日 5 分钟缓存；GMV 与退款分列，指标可与 03 / 04 / 02 对账；导出异步生成、7 天有效。</p>
+    </div>
+    <div class="seg" id="globalTabs">
+      <button class="seg-btn is-active" data-page="overview">总览</button>
+      <button class="seg-btn" data-page="goods">商品分类</button>
+      <button class="seg-btn" data-page="dist">分销</button>
+      <button class="seg-btn" data-page="users">用户</button>
+      <button class="seg-btn" data-page="exports">导出</button>
+      <button class="seg-btn" data-page="perms">权限</button>
+      <button class="seg-btn" data-page="states">异常态</button>
+    </div>
+  </div>
+
+  <div class="admin-shell">
+    <div class="admin-body">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">HP</div>
+          <div><div class="brand-name">HOPE 商城</div><div class="brand-sub">管理后台</div></div>
+        </div>
+        <div class="nav-label">运营</div>
+        <div class="nav-item"><svg class="i"><use href="#i-grid"/></svg>概览</div>
+        <div class="nav-item"><svg class="i"><use href="#i-tag"/></svg>商品<span class="nav-count">248</span></div>
+        <div class="nav-item"><svg class="i"><use href="#i-user"/></svg>用户<span class="nav-count">1.2k</span></div>
+        <div class="nav-item"><svg class="i"><use href="#i-file"/></svg>订单<span class="nav-count">36</span></div>
+        <div class="nav-item"><svg class="i"><use href="#i-layers"/></svg>库存</div>
+        <div class="nav-item"><svg class="i"><use href="#i-image"/></svg>素材</div>
+        <div class="nav-item"><svg class="i"><use href="#i-bag"/></svg>装修</div>
+        <div class="nav-item"><svg class="i"><use href="#i-ticket"/></svg>营销</div>
+        <div class="nav-label">决策</div>
+        <div class="nav-item is-active"><svg class="i"><use href="#i-chart"/></svg>数据分析</div>
+        <div class="nav-item"><svg class="i"><use href="#i-shield"/></svg>设置</div>
+        <div class="side-foot">
+          <div class="avatar">林</div>
+          <div><div class="side-name">林若</div><div class="side-role">运营 · analytics:read</div></div>
+        </div>
+      </aside>
+      <div class="admin-main">
+        <div class="admin-top">
+          <div class="crumb"><span>数据分析</span><span class="sep">/</span><b id="crumbNow">经营总览</b></div>
+          <div class="top-right">
+            <span class="top-chip"><svg class="i" style="width:13px;height:13px"><use href="#i-clock"/></svg>更新至 12-19 02:30</span>
+            <span class="top-chip">数据范围：全部</span>
+            <div class="avatar">林</div>
+          </div>
+        </div>
+        <section class="page is-active" data-page="overview">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">经营总览</h2>
+              <p class="page-sub">8 个核心指标与库存周转；GMV 含运费、退款单列；取消与未支付不计。指标可与 03 订单、04 佣金、02 用户对账。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-toast="已刷新，当日数据缓存 5 分钟"><svg class="i"><use href="#i-refresh"/></svg>刷新</button>
+              <button class="btn btn-primary" data-modal="modal-export-new"><svg class="i"><use href="#i-download"/></svg>导出</button>
+            </div>
+          </div>
+
+          <div class="filterbar">
+            <div class="fchips">
+              <button class="fchip">今日</button>
+              <button class="fchip">昨日</button>
+              <button class="fchip is-on">近 7 天</button>
+              <button class="fchip">近 30 天</button>
+              <button class="fchip" data-modal="modal-range-invalid">自定义</button>
+            </div>
+            <span class="hint" style="margin-left:2px">对比</span>
+            <select class="select" style="min-width:132px"><option>上一周期</option><option>上月同期</option><option>不对比</option></select>
+            <span class="tag"><svg class="i" style="width:11px;height:11px;margin-right:4px"><use href="#i-calendar"/></svg>12-13 至 12-19</span>
+            <span class="hint" style="margin-left:auto">数据范围 · 全部</span>
+          </div>
+
+          <div class="notice" style="margin-bottom:12px">
+            <svg class="i"><use href="#i-clock"/></svg>
+            <div>已汇总至 <b>12-19 02:30</b>（批次 20261219 · 口径 v1）；今日数据每 5 分钟刷新一次，最近刷新 19:42。</div>
+          </div>
+
+          <div class="kpis">
+            <div class="kpi">
+              <div class="kpi-k">GMV<svg class="i" style="width:12px;height:12px;opacity:.5"><use href="#i-info"/></svg></div>
+              <div class="kpi-v">216.4<small>万元</small></div>
+              <div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>18.2%</span><span>环比上周期</span></div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-k">支付订单数</div>
+              <div class="kpi-v num">1,846</div>
+              <div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>12.4%</span><span>环比上周期</span></div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-k">客单价</div>
+              <div class="kpi-v">¥1,172.30</div>
+              <div class="kpi-foot"><span class="delta down"><svg class="i"><use href="#i-down"/></svg>1.9%</span><span>环比上周期</span></div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-k">退款额</div>
+              <div class="kpi-v">12.8<small>万元</small></div>
+              <div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>6.3%</span><span>净 GMV 203.6 万</span></div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-k">退款率</div>
+              <div class="kpi-v">5.91<small>%</small></div>
+              <div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-down"/></svg>0.42pt</span><span>退款额 ÷ GMV</span></div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-k">新增用户</div>
+              <div class="kpi-v num">320</div>
+              <div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>9.7%</span><span>与 02 一致</span></div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-k">下单转化</div>
+              <div class="kpi-v">78.4<small>%</small></div>
+              <div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>2.1pt</span><span>支付单 ÷ 下单用户</span></div>
+            </div>
+            <div class="kpi">
+              <div class="kpi-k">佣金支出</div>
+              <div class="kpi-v">¥27,430</div>
+              <div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>7.6%</span><span>一级 + 二级，已入账 + 待结算</span></div>
+            </div>
+          </div>
+
+          <div class="strip">
+            <div>
+              <div class="strip-k">库存周转 · 近 14 天</div>
+              <div class="strip-v num">18.4 <span style="font-size:12px;font-weight:500;color:var(--text-2)">天</span></div>
+            </div>
+            <svg class="spark" viewBox="0 0 420 34" preserveAspectRatio="none" aria-hidden="true">
+              <rect x="0" y="12" width="52" height="22" rx="4" fill="#e6eefb"></rect>
+              <rect x="60" y="8" width="52" height="26" rx="4" fill="#d6e6fa"></rect>
+              <rect x="120" y="14" width="52" height="20" rx="4" fill="#c6dcf7"></rect>
+              <rect x="180" y="6" width="52" height="28" rx="4" fill="#a9caf2"></rect>
+              <rect x="240" y="10" width="52" height="24" rx="4" fill="#8bb8ec"></rect>
+              <rect x="300" y="4" width="52" height="30" rx="4" fill="#5d9be3"></rect>
+              <rect x="360" y="9" width="52" height="25" rx="4" fill="#0071e3"></rect>
+            </svg>
+            <div style="display:flex;gap:20px">
+              <div><div class="hint">期初库存</div><div class="num" style="font-size:13px;font-weight:500">8,420</div></div>
+              <div><div class="hint">期末库存</div><div class="num" style="font-size:13px;font-weight:500">7,960</div></div>
+              <div><div class="hint">出库数量</div><div class="num" style="font-size:13px;font-weight:500">6,120</div></div>
+            </div>
+          </div>
+
+          <div class="chart-grid">
+            <div class="panel">
+              <div class="panel-head">
+                <div class="panel-title">GMV 与退款额趋势</div>
+                <div class="legend">
+                  <span><i style="background:#0071e3"></i>GMV</span>
+                  <span><i style="background:#c8102e"></i>退款额</span>
+                  <span class="hint">单位：万元</span>
+                </div>
+              </div>
+              <div class="chart-wrap">
+                <svg viewBox="0 0 760 250" width="100%" height="250" role="img" aria-label="近 7 天 GMV 与退款额趋势">
+                  <defs>
+                    <linearGradient id="gGmv" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0" stop-color="#0071e3" stop-opacity=".18"/>
+                      <stop offset="1" stop-color="#0071e3" stop-opacity="0"/>
+                    </linearGradient>
+                  </defs>
+                  <g stroke="#ebebf0" stroke-width="1">
+                    <line x1="40" y1="50" x2="736" y2="50"/>
+                    <line x1="40" y1="103" x2="736" y2="103"/>
+                    <line x1="40" y1="157" x2="736" y2="157"/>
+                    <line x1="40" y1="210" x2="736" y2="210"/>
+                  </g>
+                  <g font-size="10" fill="#8e8e93">
+                    <text x="8" y="54">24</text><text x="8" y="107">16</text><text x="8" y="161">8</text><text x="14" y="214">0</text>
+                  </g>
+                  <path d="M44,127.3 L156,111.3 L268,122.7 L380,102 L492,84 L604,94 L716,66 L716,210 L44,210 Z" fill="url(#gGmv)"/>
+                  <path d="M44,127.3 L156,111.3 L268,122.7 L380,102 L492,84 L604,94 L716,66" fill="none" stroke="#0071e3" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M44,167.3 L156,162 L268,172.7 L380,151.3 L492,146 L604,156.7 L716,140.7" fill="none" stroke="#c8102e" stroke-width="1.8" stroke-dasharray="5 4" stroke-linecap="round"/>
+                  <g fill="#0071e3">
+                    <circle cx="44" cy="127.3" r="3.1"/><circle cx="156" cy="111.3" r="3.1"/><circle cx="268" cy="122.7" r="3.1"/><circle cx="380" cy="102" r="3.1"/><circle cx="492" cy="84" r="3.1"/><circle cx="604" cy="94" r="3.1"/><circle cx="716" cy="66" r="4" fill="#fff" stroke="#0071e3" stroke-width="2.4"/>
+                  </g>
+                  <g font-size="10.5" fill="#8e8e93" text-anchor="middle">
+                    <text x="44" y="232">12-13</text><text x="156" y="232">12-14</text><text x="268" y="232">12-15</text><text x="380" y="232">12-16</text><text x="492" y="232">12-17</text><text x="604" y="232">12-18</text><text x="716" y="232">12-19</text>
+                  </g>
+                  <g font-size="10.5" fill="#1d1d1f" font-weight="600" text-anchor="middle">
+                    <text x="716" y="54">21.6</text><text x="492" y="72">18.9</text>
+                  </g>
+                  <g font-size="10.5" fill="#6e6e73" text-anchor="middle">
+                    <text x="604" y="120">1.0</text><text x="716" y="128">1.3</text>
+                  </g>
+                </svg>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head"><div class="panel-title">环比对比</div><span class="hint">较上一周期</span></div>
+              <div class="panel-body" style="padding:6px 16px 10px">
+                <div class="cmp-list">
+                  <div class="cmp-row"><span class="muted">GMV</span><div class="cmp-bar"><span style="width:82%;background:#0071e3"></span></div><span class="cmp-v"><span class="delta up">+18.2%</span></span></div>
+                  <div class="cmp-row"><span class="muted">支付订单数</span><div class="cmp-bar"><span style="width:62%;background:#0071e3"></span></div><span class="cmp-v"><span class="delta up">+12.4%</span></span></div>
+                  <div class="cmp-row"><span class="muted">客单价</span><div class="cmp-bar"><span style="width:26%;background:#c8102e"></span></div><span class="cmp-v"><span class="delta down">−1.9%</span></span></div>
+                  <div class="cmp-row"><span class="muted">退款额</span><div class="cmp-bar"><span style="width:34%;background:#c8102e"></span></div><span class="cmp-v"><span class="delta down">+6.3%</span></span></div>
+                  <div class="cmp-row"><span class="muted">退款率</span><div class="cmp-bar"><span style="width:22%;background:#1a7f45"></span></div><span class="cmp-v"><span class="delta up">−0.42pt</span></span></div>
+                  <div class="cmp-row"><span class="muted">新增用户</span><div class="cmp-bar"><span style="width:48%;background:#0071e3"></span></div><span class="cmp-v"><span class="delta up">+9.7%</span></span></div>
+                  <div class="cmp-row"><span class="muted">下单转化</span><div class="cmp-bar"><span style="width:44%;background:#1a7f45"></span></div><span class="cmp-v"><span class="delta up">+2.1pt</span></span></div>
+                  <div class="cmp-row"><span class="muted">佣金支出</span><div class="cmp-bar"><span style="width:38%;background:#0071e3"></span></div><span class="cmp-v"><span class="delta up">+7.6%</span></span></div>
+                </div>
+                <div class="hint" style="margin-top:10px;padding-top:9px;border-top:1px solid var(--line)">退款额上升但退款率下降，说明 GMV 增速快于退款；客单价小幅回落与活动凑单有关。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="page" data-page="goods">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">商品与分类分析</h2>
+              <p class="page-sub">销量、销售额、退款额、退款率与下单转化；分类可下钻到商品，指标与 03 订单明细可对账。</p>
+            </div>
+            <div class="page-actions">
+              <button class="btn btn-secondary" data-modal="modal-export-new"><svg class="i"><use href="#i-download"/></svg>导出</button>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">
+            <div class="subtabs">
+              <button class="subtab is-on" data-sub="goods-list">商品</button>
+              <button class="subtab" data-sub="cat-list">分类</button>
+            </div>
+            <select class="select" style="width:auto;min-width:132px"><option>全部子分类</option><option>外套</option><option>T 恤</option><option>裤装</option><option>鞋靴</option></select>
+            <select class="select" style="width:auto;min-width:126px"><option>按销售额排序</option><option>按销量排序</option><option>按退款率排序</option></select>
+            <div style="position:relative;width:220px">
+              <svg class="i" style="position:absolute;left:10px;top:10px;color:var(--text-3)"><use href="#i-search"/></svg>
+              <input class="input" style="padding-left:31px" placeholder="搜索商品或分类">
+            </div>
+            <span class="hint" style="margin-left:auto">统计区间 12-13 至 12-19 · 范围 全部</span>
+          </div>
+
+          <div class="panel" id="goods-list">
+            <table class="table">
+              <thead><tr><th>商品</th><th class="r">销量</th><th class="r">销售额</th><th class="r">退款额</th><th class="r">退款率</th><th class="r">下单转化</th><th class="r">操作</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><div class="cell-name">轻薄羽绒服 太空银</div><div class="cell-sub">SPU-9021 · 外套</div></td>
+                  <td class="r num">1,284</td><td class="r num">¥89.7 万</td><td class="r num">¥4.2 万</td><td class="r num">4.68%</td><td class="r num">82.1%</td>
+                  <td class="r"><button class="link-btn" data-toast="已打开商品 03 明细">明细</button></td>
+                </tr>
+                <tr>
+                  <td><div class="cell-name">高领羊毛衫 燕麦色</div><div class="cell-sub">SPU-8842 · 外套</div></td>
+                  <td class="r num">862</td><td class="r num">¥34.4 万</td><td class="r num">¥2.8 万</td><td class="r num">8.14%</td><td class="r num">76.3%</td>
+                  <td class="r"><button class="link-btn" data-toast="已打开商品 03 明细">明细</button></td>
+                </tr>
+                <tr>
+                  <td><div class="cell-name">直筒休闲裤 深灰</div><div class="cell-sub">SPU-7710 · 裤装</div></td>
+                  <td class="r num">2,041</td><td class="r num">¥52.8 万</td><td class="r num">¥1.9 万</td><td class="r num">3.60%</td><td class="r num">85.4%</td>
+                  <td class="r"><button class="link-btn" data-toast="已打开商品 03 明细">明细</button></td>
+                </tr>
+                <tr>
+                  <td><div class="cell-name">轻量运动鞋 白</div><div class="cell-sub">SPU-6624 · 鞋靴</div></td>
+                  <td class="r num">736</td><td class="r num">¥33.8 万</td><td class="r num">¥2.6 万</td><td class="r num">7.69%</td><td class="r num">71.8%</td>
+                  <td class="r"><button class="link-btn" data-toast="已打开商品 03 明细">明细</button></td>
+                </tr>
+                <tr>
+                  <td><div class="cell-name">基础圆领 T 恤 三件装</div><div class="cell-sub">SPU-5518 · T 恤</div></td>
+                  <td class="r num">1,602</td><td class="r num">¥15.7 万</td><td class="r num">¥0.4 万</td><td class="r num">2.55%</td><td class="r num">88.2%</td>
+                  <td class="r"><button class="link-btn" data-toast="已打开商品 03 明细">明细</button></td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="pagefoot"><span>第 1 / 6 页 · 共 41 个商品</span><div style="display:flex;gap:5px"><button class="btn btn-sm btn-secondary">上一页</button><button class="btn btn-sm btn-secondary">下一页</button></div></div>
+          </div>
+
+          <div class="panel is-hidden" id="cat-list">
+            <table class="table">
+              <thead><tr><th>分类</th><th class="r">销量</th><th class="r">销售额</th><th class="r">退款额</th><th class="r">退款率</th><th class="r">下单转化</th><th class="r">操作</th></tr></thead>
+              <tbody>
+                <tr><td><div class="cell-name">外套</div><div class="cell-sub">2 个子分类 · 12 个商品</div></td><td class="r num">2,146</td><td class="r num">¥124.1 万</td><td class="r num">¥7.0 万</td><td class="r num">5.64%</td><td class="r num">79.2%</td><td class="r"><button class="link-btn" data-toast="已下钻到「外套」的 12 个商品">下钻</button></td></tr>
+                <tr><td><div class="cell-name">裤装</div><div class="cell-sub">2 个子分类 · 9 个商品</div></td><td class="r num">2,604</td><td class="r num">¥61.2 万</td><td class="r num">¥2.1 万</td><td class="r num">3.43%</td><td class="r num">84.1%</td><td class="r"><button class="link-btn" data-toast="已下钻到「裤装」的 9 个商品">下钻</button></td></tr>
+                <tr><td><div class="cell-name">鞋靴</div><div class="cell-sub">3 个子分类 · 11 个商品</div></td><td class="r num">912</td><td class="r num">¥22.4 万</td><td class="r num">¥2.9 万</td><td class="r num">12.95%</td><td class="r num">68.4%</td><td class="r"><button class="link-btn" data-toast="已下钻到「鞋靴」的 11 个商品">下钻</button></td></tr>
+                <tr><td><div class="cell-name">T 恤</div><div class="cell-sub">1 个子分类 · 9 个商品</div></td><td class="r num">1,602</td><td class="r num">¥15.7 万</td><td class="r num">¥0.4 万</td><td class="r num">2.55%</td><td class="r num">88.2%</td><td class="r"><button class="link-btn" data-toast="已下钻到「T 恤」的 9 个商品">下钻</button></td></tr>
+              </tbody>
+            </table>
+            <div class="pagefoot"><span>共 4 个一级分类</span><span class="hint">分类销售额含子分类合计，不重复计算</span></div>
+          </div>
+
+          <div class="notice" style="margin-top:12px">
+            <svg class="i"><use href="#i-info"/></svg>
+            <div>口径：销量按支付成功件数、退款单列；商品 / 分类退款率 = 维度退款额 ÷ 维度销售额（整体退款率另按 ÷ GMV）；下单转化 = 支付订单数 ÷ 下单用户数。与 03 明细差异 &gt;0.5% 会触发对账告警。</div>
+          </div>
+        </section>
+        <section class="page" data-page="dist">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">分销分析</h2>
+              <p class="page-sub">分销员数、一级与二级佣金、已入账与待结算；退款回冲单列，待抵扣不重复计入；与 04 佣金余额口径一致。</p>
+            </div>
+            <div class="page-actions"><button class="btn btn-secondary" data-modal="modal-export-new"><svg class="i"><use href="#i-download"/></svg>导出</button></div>
+          </div>
+
+          <div class="kpis" style="grid-template-columns:repeat(5,1fr)">
+            <div class="kpi"><div class="kpi-k">分销员数</div><div class="kpi-v num">1,284</div><div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>46</span><span>本期新增</span></div></div>
+            <div class="kpi"><div class="kpi-k">一级佣金</div><div class="kpi-v">¥19,860</div><div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>8.1%</span><span>环比上周期</span></div></div>
+            <div class="kpi"><div class="kpi-k">二级佣金</div><div class="kpi-v">¥7,570</div><div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>6.2%</span><span>环比上周期</span></div></div>
+            <div class="kpi"><div class="kpi-k">已入账</div><div class="kpi-v">¥24,190</div><div class="kpi-foot"><span>已入账 02 余额</span></div></div>
+            <div class="kpi"><div class="kpi-k">待结算</div><div class="kpi-v">¥3,240</div><div class="kpi-foot"><span>待抵扣 ¥0，不重复计入</span></div></div>
+          </div>
+
+          <div class="chart-grid">
+            <div class="panel">
+              <div class="panel-head"><div class="panel-title">佣金支出趋势</div><div class="legend"><span><i style="background:#0071e3"></i>一级</span><span><i style="background:#9cc4f4"></i>二级</span><span class="hint">单位：元</span></div></div>
+              <div class="panel-body">
+                <div class="bars" style="height:150px">
+                  <div class="b"><i style="height:52%"></i><span>12-13</span></div>
+                  <div class="b"><i style="height:64%"></i><span>12-14</span></div>
+                  <div class="b"><i style="height:58%"></i><span>12-15</span></div>
+                  <div class="b"><i style="height:76%"></i><span>12-16</span></div>
+                  <div class="b"><i style="height:88%"></i><span>12-17</span></div>
+                  <div class="b"><i style="height:72%"></i><span>12-18</span></div>
+                  <div class="b on"><i style="height:100%"></i><span>12-19</span></div>
+                </div>
+                <div class="notice" style="margin-top:12px"><svg class="i"><use href="#i-info"/></svg><div>佣金按折后实付计算（10 营销口径）；退款回冲 ¥1,120 已在净额中扣除。</div></div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head"><div class="panel-title">Top 分销员</div><span class="hint">按佣金</span></div>
+              <div class="panel-body">
+                <div class="rank">
+                  <div class="rank-row"><span class="rank-no top">1</span><span class="rank-name">阿枝 · 138****6021</span><span class="rank-v">¥4,820</span></div>
+                  <div class="rank-row"><span class="rank-no top">2</span><span class="rank-name">小满 · 137****9012</span><span class="rank-v">¥3,960</span></div>
+                  <div class="rank-row"><span class="rank-no top">3</span><span class="rank-name">周周 · 135****4488</span><span class="rank-v">¥3,140</span></div>
+                  <div class="rank-row"><span class="rank-no">4</span><span class="rank-name">陈屿 · 186****7712</span><span class="rank-v">¥2,580</span></div>
+                  <div class="rank-row"><span class="rank-no">5</span><span class="rank-name">林小满 · 159****3308</span><span class="rank-v">¥2,110</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:12px">
+            <div class="panel-head"><div class="panel-title">分销员明细</div><span class="hint">共 1,284 人 · 仅展示前 5</span></div>
+            <table class="table">
+              <thead><tr><th>分销员</th><th>关系层级</th><th class="r">订单数</th><th class="r">佣金</th><th class="r">已入账</th><th class="r">待结算</th><th class="r">退款回冲</th></tr></thead>
+              <tbody>
+                <tr><td><div class="cell-name">阿枝</div><div class="cell-sub">D-10284 · 金卡</div></td><td><span class="chip chip-blue">一级</span></td><td class="r num">42</td><td class="r num">¥4,820</td><td class="r num">¥4,120</td><td class="r num">¥700</td><td class="r num">−¥120</td></tr>
+                <tr><td><div class="cell-name">小满</div><div class="cell-sub">D-10231 · 银卡</div></td><td><span class="chip chip-blue">一级</span></td><td class="r num">36</td><td class="r num">¥3,960</td><td class="r num">¥3,960</td><td class="r num">—</td><td class="r num">−¥80</td></tr>
+                <tr><td><div class="cell-name">周周</div><div class="cell-sub">D-10188 · 银卡</div></td><td><span class="chip chip-gray">二级</span></td><td class="r num">28</td><td class="r num">¥3,140</td><td class="r num">¥2,640</td><td class="r num">¥500</td><td class="r num">—</td></tr>
+                <tr><td><div class="cell-name">陈屿</div><div class="cell-sub">D-10140 · 金卡</div></td><td><span class="chip chip-gray">二级</span></td><td class="r num">24</td><td class="r num">¥2,580</td><td class="r num">¥2,580</td><td class="r num">—</td><td class="r num">−¥40</td></tr>
+                <tr><td><div class="cell-name">林小满</div><div class="cell-sub">D-10096 · 银卡</div></td><td><span class="chip chip-blue">一级</span></td><td class="r num">19</td><td class="r num">¥2,110</td><td class="r num">¥1,800</td><td class="r num">¥310</td><td class="r num">—</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="page" data-page="users">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">用户分析</h2>
+              <p class="page-sub">新增、新老客构成、复购率与客单价；新增数与 02 用户表可对账，复购按支付订单统计。</p>
+            </div>
+            <div class="page-actions"><button class="btn btn-secondary" data-modal="modal-export-new"><svg class="i"><use href="#i-download"/></svg>导出</button></div>
+          </div>
+
+          <div class="kpis">
+            <div class="kpi"><div class="kpi-k">新增用户</div><div class="kpi-v num">320</div><div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>9.7%</span><span>与 02 一致</span></div></div>
+            <div class="kpi"><div class="kpi-k">复购率</div><div class="kpi-v">28.6<small>%</small></div><div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>1.8pt</span><span>支付满 2 次用户</span></div></div>
+            <div class="kpi"><div class="kpi-k">客单价</div><div class="kpi-v">¥1,172.30</div><div class="kpi-foot"><span class="delta down"><svg class="i"><use href="#i-down"/></svg>1.9%</span><span>GMV ÷ 支付订单</span></div></div>
+            <div class="kpi"><div class="kpi-k">老客 GMV 占比</div><div class="kpi-v">62.4<small>%</small></div><div class="kpi-foot"><span class="delta up"><svg class="i"><use href="#i-up"/></svg>3.2pt</span><span>老客 ¥135.0 万</span></div></div>
+          </div>
+
+          <div class="chart-grid">
+            <div class="panel">
+              <div class="panel-head"><div class="panel-title">新增用户趋势</div><span class="hint">近 7 天 · 单位：人</span></div>
+              <div class="panel-body">
+                <div class="bars" style="height:170px">
+                  <div class="b"><i style="height:46%"></i><span>12-13 · 268</span></div>
+                  <div class="b"><i style="height:58%"></i><span>12-14 · 302</span></div>
+                  <div class="b"><i style="height:52%"></i><span>12-15 · 284</span></div>
+                  <div class="b"><i style="height:66%"></i><span>12-16 · 318</span></div>
+                  <div class="b"><i style="height:74%"></i><span>12-17 · 336</span></div>
+                  <div class="b"><i style="height:62%"></i><span>12-18 · 312</span></div>
+                  <div class="b on"><i style="height:70%"></i><span>12-19 · 320</span></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head"><div class="panel-title">新老客构成</div><span class="hint">按 GMV</span></div>
+              <div class="panel-body">
+                <div class="donut-wrap">
+                  <svg width="150" height="150" viewBox="0 0 150 150" role="img" aria-label="新老客 GMV 占比">
+                    <circle cx="75" cy="75" r="56" fill="none" stroke="#eef0f4" stroke-width="17"/>
+                    <circle cx="75" cy="75" r="56" fill="none" stroke="#0071e3" stroke-width="17" stroke-dasharray="219.6 351.9" stroke-linecap="round" transform="rotate(-90 75 75)"/>
+                    <circle cx="75" cy="75" r="56" fill="none" stroke="#a9caf2" stroke-width="17" stroke-dasharray="124.9 351.9" stroke-dashoffset="-227" stroke-linecap="round" transform="rotate(-90 75 75)"/>
+                    <text x="75" y="72" text-anchor="middle" font-size="20" font-weight="600" fill="#1d1d1f">36,840</text>
+                    <text x="75" y="92" text-anchor="middle" font-size="10.5" fill="#8e8e93">支付用户</text>
+                  </svg>
+                  <div class="donut-legend">
+                    <div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#0071e3;margin-right:6px"></i>老客 <b>62.4%</b> · ¥135.0 万</div>
+                    <div><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:#a9caf2;margin-right:6px"></i>新客 <b>37.6%</b> · ¥81.4 万</div>
+                    <div class="hint" style="margin-top:4px">老客定义：本期之前已有支付订单</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="panel" style="margin-top:12px">
+            <div class="panel-head"><div class="panel-title">新老客对比</div><span class="hint">本期 12-13 至 12-19</span></div>
+            <table class="table">
+              <thead><tr><th>分组</th><th class="r">支付用户</th><th class="r">支付订单</th><th class="r">客单价</th><th class="r">GMV</th><th class="r">复购率</th></tr></thead>
+              <tbody>
+                <tr><td><div class="cell-name">新客</div><div class="cell-sub">本期首次支付</div></td><td class="r num">1,046</td><td class="r num">1,120</td><td class="r num">¥778.20</td><td class="r num">¥81.4 万</td><td class="r num">19.9%</td></tr>
+                <tr><td><div class="cell-name">老客</div><div class="cell-sub">本期前已支付</div></td><td class="r num">726</td><td class="r num">726</td><td class="r num">¥1,859.50</td><td class="r num">¥135.0 万</td><td class="r num">41.2%</td></tr>
+                <tr><td><div class="cell-name">合计</div></td><td class="r num">1,772</td><td class="r num">1,846</td><td class="r num">¥1,172.30</td><td class="r num">¥216.4 万</td><td class="r num">28.6%</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="page" data-page="exports">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">导出任务</h2>
+              <p class="page-sub">异步生成，文件 7 天有效；需 <code>analytics:export</code>，创建与下载均写日志；单账号并发上限 3 个。</p>
+            </div>
+            <div class="page-actions"><button class="btn btn-primary" data-modal="modal-export-new"><svg class="i"><use href="#i-download"/></svg>新建导出</button></div>
+          </div>
+
+          <div class="filterbar">
+            <div class="fchips">
+              <button class="fchip is-on">全部 12</button>
+              <button class="fchip">生成中 1</button>
+              <button class="fchip">成功 9</button>
+              <button class="fchip">失败 1</button>
+              <button class="fchip">已过期 1</button>
+            </div>
+            <select class="select" style="min-width:120px"><option>全部范围</option><option>经营总览</option><option>商品</option><option>分类</option><option>分销</option><option>用户</option></select>
+            <div style="position:relative;width:200px">
+              <svg class="i" style="position:absolute;left:10px;top:10px;color:var(--text-3)"><use href="#i-search"/></svg>
+              <input class="input" style="padding-left:31px" placeholder="搜索任务号">
+            </div>
+            <span class="hint" style="margin-left:auto">当前并发 1 / 3</span>
+          </div>
+
+          <div class="panel">
+            <table class="table">
+              <thead><tr><th>任务</th><th>数据范围</th><th>时间区间</th><th>状态</th><th class="r">行数</th><th>生成时间</th><th>有效期至</th><th class="r">操作</th></tr></thead>
+              <tbody>
+                <tr>
+                  <td><div class="cell-name num">EXP-20261219-0042</div><div class="cell-sub">林若 · 全部范围</div></td>
+                  <td>经营总览</td><td class="num">12-13 至 12-19</td>
+                  <td><span class="chip chip-blue"><span class="dot"></span>生成中</span></td><td class="r num">—</td><td class="num">12-19 19:41</td><td class="muted">—</td>
+                  <td class="r"><button class="link-btn" disabled style="opacity:.4">下载</button></td>
+                </tr>
+                <tr>
+                  <td><div class="cell-name num">EXP-20261219-0038</div><div class="cell-sub">林若 · 全部范围</div></td>
+                  <td>商品</td><td class="num">12-01 至 12-19</td>
+                  <td><span class="chip chip-green"><span class="dot"></span>成功</span></td><td class="r num">41</td><td class="num">12-19 15:20</td><td class="num">12-26 15:20</td>
+                  <td class="r"><button class="link-btn" data-toast="已生成签名下载链接，10 分钟内有效">下载</button><button class="link-btn" data-toast="已复制任务参数">复用</button></td>
+                </tr>
+                <tr>
+                  <td><div class="cell-name num">EXP-20261219-0035</div><div class="cell-sub">陈屿 · 指定分类</div></td>
+                  <td>分类</td><td class="num">12-01 至 12-19</td>
+                  <td><span class="chip chip-green"><span class="dot"></span>成功</span></td><td class="r num">18</td><td class="num">12-19 11:02</td><td class="num">12-26 11:02</td>
+                  <td class="r"><button class="link-btn" data-toast="已生成签名下载链接，10 分钟内有效">下载</button></td>
+                </tr>
+                <tr>
+                  <td><div class="cell-name num">EXP-20261218-0029</div><div class="cell-sub">林若 · 全部范围</div></td>
+                  <td>用户</td><td class="num">11-01 至 11-30</td>
+                  <td><span class="chip chip-red"><span class="dot"></span>失败</span></td><td class="r num">—</td><td class="num">12-18 09:12</td><td class="muted">—</td>
+                  <td class="r"><button class="link-btn" data-toast="已重新提交，任务 EXP-20261219-0043">重试</button></td>
+                </tr>
+                <tr>
+                  <td><div class="cell-name num">EXP-20261210-0017</div><div class="cell-sub">林若 · 全部范围</div></td>
+                  <td>分销</td><td class="num">11-01 至 11-30</td>
+                  <td><span class="chip chip-gray"><span class="dot"></span>已过期</span></td><td class="r num">1,284</td><td class="num">12-10 17:40</td><td class="muted">12-17 17:40</td>
+                  <td class="r"><button class="link-btn" data-toast="文件已过期，请重新导出">已过期</button></td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="pagefoot"><span>第 1 / 3 页 · 共 12 个任务</span><div style="display:flex;gap:5px"><button class="btn btn-sm btn-secondary">上一页</button><button class="btn btn-sm btn-secondary">下一页</button></div></div>
+          </div>
+
+          <div class="notice" style="margin-top:12px">
+            <svg class="i"><use href="#i-info"/></svg>
+            <div>文件仅创建人可下载，链接为 10 分钟签名地址；过期任务需重新导出。失败任务保留参数，可一键重试。</div>
+          </div>
+        </section>
+
+        <section class="page" data-page="perms">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">权限与数据范围</h2>
+              <p class="page-sub">看板按角色授权数据范围，服务端逐接口与逐范围校验；切换范围、导出与下载均写日志。</p>
+            </div>
+            <div class="page-actions"><button class="btn btn-secondary" data-toast="数据范围按角色固定，请联系超管在 09 设置中调整角色范围">联系超管调整角色范围</button></div>
+          </div>
+
+          <div style="display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:12px;align-items:start">
+            <div class="panel">
+              <div class="panel-head"><div class="panel-title">角色与范围矩阵</div><span class="hint">本期实配</span></div>
+              <table class="table matrix">
+                <thead><tr><th>角色</th><th>数据范围</th><th>查看</th><th>导出</th><th>切换范围</th></tr></thead>
+                <tbody>
+                  <tr><td><div class="cell-name">运营负责人</div><div class="cell-sub">林若</div></td><td>全部</td><td class="yes">✓</td><td class="yes">✓</td><td class="yes">✓</td></tr>
+                  <tr><td><div class="cell-name">类目运营</div><div class="cell-sub">陈屿</div></td><td>指定分类：外套 / 裤装</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">锁定</td></tr>
+                  <tr><td><div class="cell-name">分销运营</div><div class="cell-sub">周周</div></td><td>全部分销数据（不含商品成本）</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">锁定</td></tr>
+                  <tr><td><div class="cell-name">客服</div><div class="cell-sub">小满</div></td><td>仅本人跟进订单</td><td class="yes">✓</td><td class="no">—</td><td class="no">锁定</td></tr>
+                  <tr><td><div class="cell-name">财务</div><div class="cell-sub">阿枝</div></td><td>全部（只读）</td><td class="yes">✓</td><td class="yes">✓</td><td class="no">锁定</td></tr>
+                </tbody>
+              </table>
+              <div style="padding:12px 14px;border-top:1px solid var(--line)">
+                <div class="notice"><svg class="i"><use href="#i-shield"/></svg><div>无 <code>analytics:read</code> 时接口返回 403 且不返回任何指标；范围越权同样 403，不返回部分数据。</div></div>
+              </div>
+            </div>
+
+            <div style="display:flex;flex-direction:column;gap:12px">
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">日志记录</div><span class="tag">只追加</span></div>
+                <div class="panel-body" style="display:flex;flex-direction:column;gap:9px;font-size:12px;color:var(--text-2)">
+                  <div class="mini-row"><span>切换数据范围</span><span class="sp">记录 from / to</span></div>
+                  <div class="mini-row"><span>创建导出任务</span><span class="sp">范围 + 参数</span></div>
+                  <div class="mini-row"><span>下载导出文件</span><span class="sp">任务号 + IP</span></div>
+                  <div class="mini-row"><span>越权访问</span><span class="sp">记录失败原因</span></div>
+                </div>
+              </div>
+              <div class="panel">
+                <div class="panel-head"><div class="panel-title">指标口径说明</div></div>
+                <div class="panel-body" style="display:flex;flex-direction:column;gap:8px;font-size:11.5px;color:var(--text-2);line-height:1.6">
+                  <div>GMV = 支付成功实付（含运费）；退款单列并给出净 GMV。</div>
+                  <div>退款率 = 退款额 ÷ GMV；客单价 = GMV ÷ 支付订单数。</div>
+                  <div>取消与未支付订单不计；时区 Asia/Shanghai。</div>
+                  <div>口径版本 v1 · 变更需同步标注。</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+        <section class="page" data-page="states">
+          <div class="page-head">
+            <div>
+              <h2 class="page-title">异常与边界态</h2>
+              <p class="page-sub">无数据空态、403 不返回数据、时间跨度超限、导出并发超限、文件过期、跑批延迟与对账差异，均给出明确原因与下一步。</p>
+            </div>
+            <div class="page-actions"><span class="hint">共 8 类</span></div>
+          </div>
+
+          <div class="state-grid" style="width:100%">
+            <div class="state-card">
+              <div class="state-head"><span class="state-name">无数据空态</span><span class="chip chip-gray">空</span></div>
+              <div class="state-body">
+                <div class="empty" style="padding:14px 6px"><svg class="i"><use href="#i-chart"/></svg><div class="t">该区间暂无数据</div><div class="s">12-15 无支付订单，指标显示「—」</div></div>
+                <div class="mini-box">不补 0、不画假曲线；引导切换区间</div>
+              </div>
+              <div class="state-cap">空态与 0 区分：0 是真实成交为 0，空态是无可统计数据。<code>ANL-N-13 / E-10</code></div>
+            </div>
+
+            <div class="state-card">
+              <div class="state-head"><span class="state-name">无权限</span><span class="chip chip-red">403</span></div>
+              <div class="state-body">
+                <div class="mini-box"><div class="mini-row"><b>查看 GMV</b><span class="sp">拒绝</span></div><div style="margin-top:5px;color:var(--red)">缺少 analytics:read</div></div>
+                <div class="mini-box">响应体不含任何指标字段，不返回部分数据</div>
+                <div class="mini-row"><button class="link-btn" data-modal="modal-forbid" style="margin-left:auto">查看 403</button></div>
+              </div>
+              <div class="state-cap">范围越权同样 403；前端隐藏不替代服务端校验。<code>ANL-E-01 / E-11</code></div>
+            </div>
+
+            <div class="state-card">
+              <div class="state-head"><span class="state-name">时间跨度超限</span><span class="chip chip-red">400</span></div>
+              <div class="state-body">
+                <div class="mini-box"><div class="mini-row"><b>2025-01-01 至 2026-12-31</b><span class="sp">730 天</span></div><div style="margin-top:5px;color:var(--red)">RANGE_TOO_LONG · 上限 366 天</div></div>
+                <div class="mini-row"><span class="chip chip-gray">建议收窄到近 30 天</span></div>
+              </div>
+              <div class="state-cap">结束早于开始返回 <code>RANGE_INVALID</code>，不发起查询。<code>ANL-E-03 / E-04</code></div>
+            </div>
+
+            <div class="state-card">
+              <div class="state-head"><span class="state-name">导出并发超限</span><span class="chip chip-amber">429</span></div>
+              <div class="state-body">
+                <div class="mini-box"><div class="mini-row"><b>已有 3 个任务</b><span class="sp">进行中</span></div><div style="margin-top:5px;color:var(--red)">EXPORT_CONCURRENCY_LIMIT</div></div>
+                <div class="mini-row"><span class="hint">等待现有任务完成或取消</span><button class="link-btn" style="margin-left:auto" data-modal="modal-export-limit">查看 429</button></div>
+              </div>
+              <div class="state-cap">单个任务行数上限 10 万，超出提示收窄范围。<code>ANL-E-05 / E-07</code></div>
+            </div>
+
+            <div class="state-card">
+              <div class="state-head"><span class="state-name">导出文件过期</span><span class="chip chip-gray">410</span></div>
+              <div class="state-body">
+                <div class="mini-box"><div class="mini-row"><b>EXP-20261210-0017</b><span class="sp">已过期</span></div><div style="margin-top:5px;color:var(--red)">EXPORT_EXPIRED · 生成后第 8 天</div></div>
+                <div class="mini-row"><span class="hint">有效期 7 天，需重新导出</span></div>
+              </div>
+              <div class="state-cap">越权下载他人文件返回 403；链接为 10 分钟签名地址。<code>ANL-E-06 / E-12</code></div>
+            </div>
+
+            <div class="state-card">
+              <div class="state-head"><span class="state-name">跑批延迟</span><span class="chip chip-amber">T+1</span></div>
+              <div class="state-body">
+                <div class="mini-box"><div class="mini-row"><b>数据更新至 12-17</b><span class="sp">12-18 未完成</span></div><div style="margin-top:5px">保留上一版汇总值，不覆盖</div></div>
+                <div class="mini-row"><span class="chip chip-amber">03:00 触发告警</span></div>
+              </div>
+              <div class="state-cap">02:30 未完成时保留旧数据并标注时间。<code>ANL-E-08</code></div>
+            </div>
+
+            <div class="state-card">
+              <div class="state-head"><span class="state-name">部分数据缺失</span><span class="chip chip-amber">缺日</span></div>
+              <div class="state-body">
+                <div class="mini-box"><div class="mini-row"><b>12-17 缺失</b><span class="sp">1 / 7 天</span></div><div style="margin-top:5px">灰条提示，其余日期正常展示</div></div>
+                <div class="mini-row"><span class="hint">不阻断查询，标注缺口</span></div>
+              </div>
+              <div class="state-cap">区间缺失不整段失败，按可用数据展示。<code>ANL-E-09</code></div>
+            </div>
+
+            <div class="state-card">
+              <div class="state-head"><span class="state-name">对账差异告警</span><span class="chip chip-red">0.6%</span></div>
+              <div class="state-body">
+                <div class="mini-box"><div class="mini-row"><b>汇总 vs 03 明细</b><span class="sp">差异 0.6%</span></div><div style="margin-top:5px;color:var(--red)">超过 0.5% 阈值，记录告警</div></div>
+                <div class="mini-row"><span class="hint">页面标注口径版本与差异</span></div>
+              </div>
+              <div class="state-cap">查询超 8 秒降级为简化结果并提示收窄时间。<code>ANL-E-13 / E-14</code></div>
+            </div>
+          </div>
+
+          <div class="stage-note" style="padding:0;margin-top:14px">
+            <span>深链：#overview #goods #dist #users #exports #perms #states</span>
+            <span>弹层：#export-new #export-limit #forbid #range-invalid</span>
+            <span>如页面卡顿可切换近 7 天，30 天全量查询会降级</span>
+          </div>
+        </section>
+
+      </div>
+    </div>
+  </div>
+  <div class="stage-note">
+    <span>图表为内联 SVG · 无图表库 · 无 emoji · 无外链资源</span>
+    <span>深链：#overview #goods #dist #users #exports #perms #states</span>
+    <span>弹层：#export-new #export-limit #forbid #range-invalid</span>
+  </div>
+</div>
+
+<div class="modal" id="modal-export-new" role="dialog" aria-modal="true" aria-labelledby="exTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="exTitle">新建导出</div><div class="dialog-sub">异步生成，文件 7 天有效；单账号并发上限 3 个</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="field"><label>数据范围</label><select class="select"><option>经营总览（8 指标 + 趋势）</option><option>商品明细</option><option>分类明细</option><option>分销员佣金</option><option>用户分析</option></select></div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field"><label>开始日期</label><input class="input num" value="2026-12-13"></div>
+        <div class="field"><label>结束日期</label><input class="input num" value="2026-12-19"></div>
+      </div>
+      <div class="field"><label>文件格式</label><select class="select"><option>CSV</option><option>XLSX</option></select></div>
+      <div class="mini-box"><div class="mini-row"><b>当前范围：全部</b><span class="sp">预计 41 行</span></div><div style="margin-top:5px">跨度上限 366 天，单文件 ≤10 万行；超出会提示收窄范围</div></div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>导出记录会写入日志，含范围与参数；文件仅本人可下载。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="任务已创建：EXP-20261219-0042，生成中">创建任务</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-export-limit" role="dialog" aria-modal="true" aria-labelledby="elTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="elTitle">导出任务已达上限</div><div class="dialog-sub">单账号同时进行中的任务最多 3 个</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="notice danger"><svg class="i"><use href="#i-alert"/></svg><div>429 <b>EXPORT_CONCURRENCY_LIMIT</b>：请等待现有任务完成，或取消排队中的任务后重试。</div></div>
+      <div class="mini-box" style="background:#fff"><div class="mini-row"><b>进行中 3 个</b><span class="sp">最早 19:41 创建</span></div><div style="margin-top:6px">单个任务平均 30 秒内完成</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-primary" data-close>知道了</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-forbid" role="dialog" aria-modal="true" aria-labelledby="fbTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="fbTitle">无权限查看</div><div class="dialog-sub">403 · 当前角色无该数据范围</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div class="empty" style="padding:6px 6px 0"><svg class="i"><use href="#i-lock"/></svg><div class="t">缺少 analytics:read</div><div class="s">接口不返回任何指标数据</div></div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><div>请联系超管在 09 设置中授权 <code>analytics:read</code> 或调整数据范围；本次访问已记录失败日志。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-primary" data-close>知道了</button></div>
+  </div>
+</div>
+
+<div class="modal" id="modal-range-invalid" role="dialog" aria-modal="true" aria-labelledby="rgTitle">
+  <div class="dialog">
+    <div class="dialog-head">
+      <div><div class="dialog-title" id="rgTitle">时间区间不可用</div><div class="dialog-sub">跨度上限 366 天，结束日期需晚于开始日期</div></div>
+      <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="dialog-body">
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+        <div class="field"><label>开始日期</label><input class="input num" value="2025-01-01"></div>
+        <div class="field"><label>结束日期</label><input class="input num" value="2026-12-31"></div>
+      </div>
+      <div class="notice danger"><svg class="i"><use href="#i-alert"/></svg><div>400 <b>RANGE_TOO_LONG</b>：当前跨度 730 天，请收窄到 366 天以内（如近 30 天）。</div></div>
+    </div>
+    <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已切换为近 30 天">改为近 30 天</button></div>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+  var $ = function(s, r){ return (r || document).querySelector(s); };
+  var $$ = function(s, r){ return Array.prototype.slice.call((r || document).querySelectorAll(s)); };
+  var toastEl = $('#toast'), timer = null;
+  function toast(msg){
+    if(!toastEl) return;
+    toastEl.textContent = msg;
+    toastEl.classList.add('is-show');
+    clearTimeout(timer);
+    timer = setTimeout(function(){ toastEl.classList.remove('is-show'); }, 2600);
+  }
+
+  var crumb = $('#crumbNow');
+  var names = { overview:'经营总览', goods:'商品与分类分析', dist:'分销分析', users:'用户分析', exports:'导出任务', perms:'权限与数据范围', states:'异常与边界态' };
+
+  function setPage(name){
+    $$('.page').forEach(function(p){ p.classList.toggle('is-active', p.getAttribute('data-page') === name); });
+    $$('#globalTabs button').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-page') === name); });
+    if(crumb && names[name]) crumb.textContent = names[name];
+    window.scrollTo({ top:0, behavior:'smooth' });
+  }
+
+  $$('[data-page]').forEach(function(b){
+    b.addEventListener('click', function(){ setPage(b.getAttribute('data-page')); });
+  });
+
+  $$('[data-sub]').forEach(function(b){
+    b.addEventListener('click', function(){
+      $$('[data-sub]').forEach(function(x){ x.classList.toggle('is-on', x === b); });
+      var t = b.getAttribute('data-sub');
+      $('#goods-list').classList.toggle('is-hidden', t !== 'goods-list');
+      $('#cat-list').classList.toggle('is-hidden', t !== 'cat-list');
+    });
+  });
+
+  function openModal(id){ var m = document.getElementById(id); if(m) m.classList.add('is-open'); }
+  function closeModal(m){ if(m) m.classList.remove('is-open'); }
+  $$('[data-modal]').forEach(function(b){
+    b.addEventListener('click', function(e){ e.preventDefault(); openModal(b.getAttribute('data-modal')); });
+  });
+  $$('[data-close]').forEach(function(b){
+    b.addEventListener('click', function(){ closeModal(b.closest('.modal')); });
+  });
+  $$('.modal').forEach(function(m){
+    m.addEventListener('click', function(e){ if(e.target === m) closeModal(m); });
+  });
+  document.addEventListener('keydown', function(e){
+    if(e.key === 'Escape') $$('.modal.is-open').forEach(closeModal);
+  });
+  document.addEventListener('click', function(e){
+    var t = e.target.closest('[data-toast]');
+    if(t) toast(t.getAttribute('data-toast'));
+  });
+
+  var modalMap = {
+    'export-new':{ id:'modal-export-new', page:'overview' },
+    'export-limit':{ id:'modal-export-limit', page:'exports' },
+    'forbid':{ id:'modal-forbid', page:'perms' },
+    'range-invalid':{ id:'modal-range-invalid', page:'overview' }
+  };
+
+  function applyHash(){
+    var h = (location.hash || '').replace('#','');
+    if(modalMap[h]){ setPage(modalMap[h].page); openModal(modalMap[h].id); return; }
+    if(names[h]){ setPage(h); return; }
+    setPage('overview');
+  }
+  applyHash();
+  window.addEventListener('hashchange', applyHash);
+})();
+</script>
+</body>
+</html>
