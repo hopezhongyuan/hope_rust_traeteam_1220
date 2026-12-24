@@ -1,6 +1,7 @@
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 
+use crate::inventory::{admin as inventory_admin, internal as inventory_internal};
 use crate::product::{admin, mp};
 use crate::state::AppState;
 
@@ -50,5 +51,71 @@ pub fn build_router(state: AppState) -> Router {
         .route("/mp/categories", get(mp::list_categories))
         .route("/mp/products", get(mp::list_products))
         .route("/mp/products/{id}", get(mp::get_product))
+        // 08 库存后台
+        .route(
+            "/admin/inventory/balances",
+            get(inventory_admin::list_balances),
+        )
+        .route("/admin/inventory/ledger", get(inventory_admin::list_ledger))
+        .route(
+            "/admin/inventory/in",
+            get(inventory_admin::list_stock_in).post(inventory_admin::create_stock_in),
+        )
+        .route(
+            "/admin/inventory/in/{id}",
+            get(inventory_admin::get_stock_in)
+                .patch(inventory_admin::update_stock_in)
+                .delete(inventory_admin::delete_stock_in),
+        )
+        .route(
+            "/admin/inventory/in/{id}/submit",
+            post(inventory_admin::submit_stock_in),
+        )
+        .route(
+            "/admin/inventory/out",
+            get(inventory_admin::list_stock_out).post(inventory_admin::create_stock_out),
+        )
+        .route(
+            "/admin/inventory/out/{id}",
+            get(inventory_admin::get_stock_out)
+                .patch(inventory_admin::update_stock_out)
+                .delete(inventory_admin::delete_stock_out),
+        )
+        .route(
+            "/admin/inventory/out/{id}/submit",
+            post(inventory_admin::submit_stock_out),
+        )
+        .route(
+            "/admin/inventory/stocktake",
+            get(inventory_admin::list_stocktake).post(inventory_admin::create_stocktake),
+        )
+        .route(
+            "/admin/inventory/stocktake/{id}",
+            get(inventory_admin::get_stocktake)
+                .patch(inventory_admin::update_stocktake)
+                .delete(inventory_admin::delete_stocktake),
+        )
+        .route(
+            "/admin/inventory/stocktake/{id}/recalculate",
+            post(inventory_admin::recalculate_stocktake),
+        )
+        .route(
+            "/admin/inventory/stocktake/{id}/submit",
+            post(inventory_admin::submit_stocktake),
+        )
+        // 08 内部契约（03 / 01 服务间）
+        .route("/internal/inventory/lock", post(inventory_internal::lock))
+        .route(
+            "/internal/inventory/deduct",
+            post(inventory_internal::deduct),
+        )
+        .route(
+            "/internal/inventory/release",
+            post(inventory_internal::release),
+        )
+        .route(
+            "/internal/inventory/initial-stock",
+            post(inventory_internal::initial_stock),
+        )
         .with_state(state)
 }

@@ -14,6 +14,7 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use shop_api::{build_router, AppState};
 use shop_domain::product::*;
+use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
 use shop_infra::product::ProductService;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
@@ -23,6 +24,13 @@ pub const WRITE: &str = "product:write";
 pub const SCHEDULE: &str = "product:schedule";
 pub const OPERATOR: i64 = 100;
 pub const ADMIN_USER: i64 = 900;
+
+pub const INV_READ: &str = "inventory:read";
+pub const INV_IN: &str = "inventory:in";
+pub const INV_OUT: &str = "inventory:out";
+pub const INV_STOCKTAKE: &str = "inventory:stocktake";
+pub const INV_INTERNAL: &str = "inventory:internal";
+pub const INV_OPERATOR: i64 = 200;
 
 static SCHEMA_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -285,6 +293,7 @@ pub struct TestEnv {
     pub router: Router,
     pub service: Arc<ProductService>,
     pub inventory: Arc<FakeInventory>,
+    pub inventory_service: Arc<InventoryService>,
     pub assets: Arc<FakeAssets>,
     pub notifications: Arc<FakeNotifications>,
     pub operation_log: Arc<FakeOperationLog>,
@@ -295,6 +304,15 @@ pub struct TestEnv {
 
 impl TestEnv {
     pub async fn new() -> Option<Self> {
+        Self::new_with_mode(false).await
+    }
+
+    /// 01 与 08 真实联调环境：ProductService 使用 SqlInventoryGateway 而非未联通桩/假网关。
+    pub async fn new_with_real_inventory() -> Option<Self> {
+        Self::new_with_mode(true).await
+    }
+
+    async fn new_with_mode(use_real_inventory: bool) -> Option<Self> {
         let url = std::env::var("TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .ok()?;
@@ -363,19 +381,34 @@ impl TestEnv {
         let assets = Arc::new(FakeAssets::new());
         let notifications = Arc::new(FakeNotifications::new(vec![ADMIN_USER]));
         let operation_log = Arc::new(FakeOperationLog::default());
+        let clock: Arc<dyn Clock> = Arc::new(FixedClock { now: fixed_now() });
+        let inventory_service = Arc::new(InventoryService::new(
+            pool.clone(),
+            operation_log.clone(),
+            clock.clone(),
+        ));
+        let gateway: Arc<dyn InventoryGateway> = if use_real_inventory {
+            Arc::new(SqlInventoryGateway::new(inventory_service.clone()))
+        } else {
+            inventory.clone()
+        };
         let service = Arc::new(ProductService::new(
             pool.clone(),
-            inventory.clone(),
+            gateway,
             assets.clone(),
             notifications.clone(),
             operation_log.clone(),
-            Arc::new(FixedClock { now: fixed_now() }),
+            clock,
         ));
-        let router = build_router(AppState::new(service.clone()));
+        let router = build_router(AppState::with_inventory(
+            service.clone(),
+            inventory_service.clone(),
+        ));
         Some(Self {
             router,
             service,
             inventory,
+            inventory_service,
             assets,
             notifications,
             operation_log,
@@ -452,6 +485,120 @@ pub async fn admin_schedule(
 
 pub async fn mp_get(env: &TestEnv, uri: &str) -> (StatusCode, Value) {
     request(&env.router, Method::GET, uri, None, None).await
+}
+
+pub async fn inv_request(
+    env: &TestEnv,
+    method: Method,
+    uri: &str,
+    permissions: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    request(
+        &env.router,
+        method,
+        uri,
+        Some((INV_OPERATOR, permissions)),
+        body,
+    )
+    .await
+}
+
+pub async fn inv_read(env: &TestEnv, uri: &str) -> (StatusCode, Value) {
+    inv_request(env, Method::GET, uri, INV_READ, None).await
+}
+
+pub async fn inv_internal(env: &TestEnv, uri: &str, body: Value) -> (StatusCode, Value) {
+    inv_request(env, Method::POST, uri, INV_INTERNAL, Some(body)).await
+}
+
+/// 创建商品与若干 SKU（不填初始库存，避免触发 01 的初始入库调用）。
+pub async fn create_inventory_product(
+    env: &TestEnv,
+    name: &str,
+    category_id: Option<i64>,
+    sku_codes: &[&str],
+) -> (i64, Vec<i64>) {
+    let multiple = sku_codes.len() > 1;
+    let spec_groups = if multiple {
+        json!([{
+            "name": "款式",
+            "values": (0..sku_codes.len()).map(|index| format!("款{index}")).collect::<Vec<_>>()
+        }])
+    } else {
+        json!([])
+    };
+    let skus: Vec<Value> = sku_codes
+        .iter()
+        .enumerate()
+        .map(|(index, code)| {
+            if multiple {
+                json!({
+                    "code": code,
+                    "price_cents": 1000,
+                    "spec_values": [format!("款{index}")]
+                })
+            } else {
+                json!({ "code": code, "price_cents": 1000 })
+            }
+        })
+        .collect();
+    let (status, body) = admin_write(
+        env,
+        Method::POST,
+        "/admin/products",
+        Some(json!({
+            "name": name,
+            "category_id": category_id,
+            "spec_groups": spec_groups,
+            "skus": skus
+        })),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "create inventory product failed: {body}"
+    );
+    let product_id = body["id"].as_i64().unwrap();
+    let mut ids: Vec<i64> = body["skus"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|sku| sku["id"].as_i64().unwrap())
+        .collect();
+    ids.sort_unstable();
+    (product_id, ids)
+}
+
+/// 通过后台入库单接口入库并提交，返回入库单详情。
+pub async fn seed_inventory(env: &TestEnv, sku_id: i64, qty: i32) -> Value {
+    let (status, created) = inv_request(
+        env,
+        Method::POST,
+        "/admin/inventory/in",
+        INV_IN,
+        Some(json!({
+            "items": [{ "sku_id": sku_id, "qty": qty }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "create stock-in failed: {created}");
+    let order_id = created["id"].as_i64().unwrap();
+    let (status, submitted) = inv_request(
+        env,
+        Method::POST,
+        &format!("/admin/inventory/in/{order_id}/submit"),
+        INV_IN,
+        None,
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "submit stock-in failed: {submitted}"
+    );
+    submitted
 }
 
 pub async fn create_category(env: &TestEnv, name: &str, parent_id: Option<i64>) -> i64 {

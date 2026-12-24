@@ -24,10 +24,10 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 ### 2.1 分层与依赖方向
 
-- `shop-domain`：01 商品模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
-- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询的 SQLx 事务服务与本地桩。
+- `shop-domain`：01 商品与 08 库存模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
+- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`。
 - `shop-api`：依赖 `shop-domain` 与 `shop-infra`；提供 HTTP 路由、`Principal` 鉴权适配、错误映射与二进制入口。
-- 02–10 模块仍为占位文件，未实现。
+- 02–07、09、10 模块仍为占位文件，未实现；08 库存模块已实现（见 §9）。
 
 ## 3. 01 商品模块实现
 
@@ -106,7 +106,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 | Trait | 冻结契约 / 方法 | 本地桩 | 行为 |
 | --- | --- | --- | --- |
-| `InventoryGateway` | 08 `POST /internal/inventory/initial-stock`：`product_id + sku_id + qty + idempotency_key`，幂等键 `initial:{product_id}`；另有 `available_stock(sku_ids)` 只读 | `UnconnectedInventoryGateway` | `is_connected=false`；`initial_stock` / `available_stock` 返回 `NotConnected`，不写库存、不伪造成功。读取可用库存时接口显式返回 `inventory_connected=false` 与 `null` 库存字段 |
+| `InventoryGateway` | 08 `POST /internal/inventory/initial-stock`：`product_id + sku_id + qty + idempotency_key`，幂等键 `initial:{product_id}`；另有 `available_stock(sku_ids)` 只读 | 默认：`SqlInventoryGateway`（08 真实实现，同库进程内调用）；仅测试显式注入 `UnconnectedInventoryGateway` | 真实实现：`initial_stock` 写 08 初始入库单/余额/`initial` 流水，`available_stock` 读 08 `on_hand - locked`，`is_connected=true`；`shop-api` 默认不再使用未联通桩。未联通桩仅在 01 桩单测中显式构造，返回 `NotConnected`，不写库存、不伪造成功 |
 | `AssetGateway` | 05 选择器/引用：只保存 `asset_id` 与素材服务返回的 URL；`resolve` + `register_reference` / `unregister_reference`（`POST/DELETE /internal/assets/references`） | `UnconnectedAssetGateway` | `is_connected=false`；调用返回 `NotConnected`，不写素材/引用数据；请求携带 `asset_id` 时保存失败 503 `ASSET_SERVICE_NOT_CONNECTED`，不使用客户端自带 URL |
 | `NotificationGateway` | 站内消息（创建人 + 商品管理员） | `UnconnectedNotificationGateway` | 返回 `NotConnected`；定时失败仍完成状态/任务/标签落库，通知失败只记告警日志 |
 | `OperationLogGateway` | 操作日志（操作人、动作、前后值） | `TracingOperationLogGateway` | 仅写 `tracing::info!`；持久化操作日志归 09，未实现 |
@@ -165,8 +165,9 @@ cargo test --workspace
 
 ## 7. 当前限制与未覆盖
 
-- 02–10 模块未实现；08 库存、05 素材、站内消息、09 鉴权/操作日志均为桩或适配层，真实联调未进行。
-- 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；OSS 直传、缓存/CDN 未实现，微信开发者工具与真机未验证。
+- 02–07、09、10 模块未实现；05 素材、站内消息、09 鉴权/操作日志均为桩或适配层，真实联调未进行。
+- 08 库存后端已实现并与 01 `InventoryGateway` 进程内联调（同一数据库）；03 订单模块未实现，内部锁库/扣减/释放仅按契约提供接口与测试，未与 03 实际联调。
+- 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；08 库存前端页面未实现（本任务仅后端）；OSS 直传、缓存/CDN 未实现，微信开发者工具与真机未验证。
 - 本模块自检不等于验收；独立复核与验收由质量负责人完成。
 
 ## 8. 前端（01 商品模块）运行与契约说明
@@ -198,3 +199,91 @@ cargo test --workspace
   2. `ProductUpdateRequest.skus[].price_cents` 为 `None/null` 时后端视为「不修改」而非清空为 null；前端在已保存价格被清空时本地阻断并提示输入新价格，避免界面空值与库内旧值不一致。
   3. `/admin/categories` 一级分类的 `product_count` 仅统计直接挂在一级的商品（业务上一级不挂商品故常为 0）；后台表格一级行展示「自身 + 二级子类商品数合计」与 MP/商品计数口径保持一致。
 - 自检命令：根目录 `npm run lint`、`npm run typecheck`、`npm test`（Vitest 18 项纯逻辑用例）、`npm run build`；在 8080 后端、5173 后台、5174 预览均已启动并执行过 `node e2e/seed-demo.mjs` 后运行 `node e2e/verify.mjs`（31 项端到端检查与 1440 / 375 截图输出至 `artifacts/`）。微信开发者工具模拟器、扫码与真机均未验证（当前环境无微信 IDE 与真机签名条件）。
+
+## 9. 08 库存模块实现
+
+### 9.1 数据表与迁移
+
+- 正向：[migrations/20261224120000_create_inventory_module.up.sql](migrations/20261224120000_create_inventory_module.up.sql)
+- 回退：[migrations/20261224120000_create_inventory_module.down.sql](migrations/20261224120000_create_inventory_module.down.sql)
+- 独立时间戳 `20261224120000`，未修改 01 迁移。
+
+表（10 张，含 1 张实现辅助表）：
+
+| 表 | 说明 |
+| --- | --- |
+| `inventory_balance` | `sku_id` 主键；`on_hand`、`locked`、`version`、`updated_at`；`ck_inventory_on_hand (on_hand >= 0)`、`ck_inventory_locked (locked >= 0 AND locked <= on_hand)` |
+| `inventory_ledger` | 只追加流水；`biz_type in/out/gain/loss/lock/unlock/deduct/initial`、带符号 `change_qty`、在库/锁定前后值、`doc_type/doc_no`、`operator_id/operator_name`；`uk_inventory_ledger_idem (idempotency_key)` 唯一；`idx_ledger_sku_created`、`idx_ledger_doc`、`idx_ledger_created` |
+| `stock_in_order` / `stock_in_item` | 入库单及明细；`uk_in_doc_no` 唯一；`uk_stock_in_initial_source (source_id) WHERE source_type='initial'` 保证每商品 1 张初始入库单；`uk_in_item_order_sku` 保证同一商品同 SKU 明细唯一；`qty > 0` |
+| `stock_out_order` / `stock_out_item` | 出库单及明细；`uk_out_doc_no` 唯一；`reason in ('other','sample','damage','internal_use')`；`qty > 0` |
+| `stocktake_order` / `stocktake_item` | 盘点单及明细；`uk_cnt_doc_no` 唯一；`scope in ('all','category','sku')`；`actual_qty >= 0`、`diff_qty = actual_qty - snapshot_qty` 约束；`uk_cnt_item_order_sku` |
+| `stocktake_draft_sku` | 盘点草稿锁表，`sku_id` 主键（全盘 / 分类 / 单 SKU 草稿统一写锁，冲突 409 `STOCKTAKE_DRAFT_EXISTS`） |
+| `inventory_doc_seq` | 实现辅助表（`prefix + seq_date` 主键，`last_seq`），保证同日单据号连续且草稿删除/清理后不复用（Q-02）；不属于业务数据 |
+
+迁移验证：本地 PostgreSQL 17.12 执行 up → down → up 成功，`cargo run --bin migrate` 在全新库记录 `20261224120000 create inventory module success=t`；集成测试 `inventory_migration_down_then_up_reversible` 覆盖 down → up。
+
+### 9.2 接口清单
+
+鉴权沿用请求头适配：`x-operator-id`（i64）与 `x-permissions`（逗号分隔）。后台读接口需 `inventory:read`；写接口分别需 `inventory:in` / `inventory:out` / `inventory:stocktake`；内部接口需 `inventory:internal`（03/01 服务间凭证待 09 实现，目前为本地适配）。
+
+后台接口：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/admin/inventory/balances` | `inventory:read` | 库存台账；`keyword`（商品名/SPU/SKU 编码，`%`/`_` 字面转义）、`category_id`（含一级下二级）、`stock_status`（`all`/`in_stock`/`zero_stock`/`low_stock`，阈值固定 10）、`page`、`page_size`；返回 `items/total/has_more/summary`，可用 = 在库 − 锁定，未建余额行的 SKU 展示 0/零库存；汇总含 SKU 数、在库/锁定/可用总量、低库存数、零库存数 |
+| GET | `/admin/inventory/ledger` | `inventory:read` | 库存流水；`sku_id`、`biz_type`、`doc_no`、`from`、`to`、`page`、`page_size`；始终限制 `created_at >= now - 730 天`，查询窗口早于保留期时返回 `retention_notice = "仅保留近 2 年"` |
+| GET | `/admin/inventory/in` | `inventory:read` | 入库单列表；`doc_no`、`status`、`source_type`、`from`、`to`、分页 |
+| POST | `/admin/inventory/in` | `inventory:in` | 新建入库草稿；自动生成 `RK+YYYYMMDD+3 位`；明细至少 1 行、数量 1–99999、同单 SKU 不重复；校验 SKU 未删除 |
+| GET | `/admin/inventory/in/{id}` | `inventory:read` | 入库单详情 |
+| PATCH | `/admin/inventory/in/{id}` | `inventory:in` | 编辑草稿备注/明细；已提交 409 `DOC_NOT_DRAFT` |
+| DELETE | `/admin/inventory/in/{id}` | `inventory:in` | 删除草稿；已提交 409 `DOC_NOT_DRAFT`；单号不复用 |
+| POST | `/admin/inventory/in/{id}/submit` | `inventory:in` | 提交入库：单事务锁余额行（按 `sku_id` 升序）→ 在库 + qty → 写 `in` 流水 → 单据提交；重复提交返回原单据与原流水 |
+| GET | `/admin/inventory/out` | `inventory:read` | 出库单列表；`doc_no`、`status`、`reason`、`from`、`to`、分页 |
+| POST | `/admin/inventory/out` | `inventory:out` | 新建出库草稿；`reason` 必填，枚举 `other`/`sample`/`damage`/`internal_use`（兼容中文「其他出库/样品/报损/内部领用」输入，响应附 `reason_label`）；自动生成 `CK+YYYYMMDD+3 位` |
+| GET | `/admin/inventory/out/{id}` | `inventory:read` | 出库单详情 |
+| PATCH | `/admin/inventory/out/{id}` | `inventory:out` | 编辑草稿原因/备注/明细；已提交 409 `DOC_NOT_DRAFT` |
+| DELETE | `/admin/inventory/out/{id}` | `inventory:out` | 删除草稿；已提交 409 `DOC_NOT_DRAFT` |
+| POST | `/admin/inventory/out/{id}/submit` | `inventory:out` | 提交出库：先逐行校验可用，再用 `UPDATE ... SET on_hand = on_hand - qty WHERE sku_id=? AND on_hand - locked >= qty` 条件扣减，写 `out` 负数流水；不足 409 `INSUFFICIENT_STOCK`（附 `available`/`requested`），条件更新 0 行且重查仍足够时 409 `CONCURRENT_STOCK_CHANGED`，整单回滚；重复提交返回原结果 |
+| GET | `/admin/inventory/stocktake` | `inventory:read` | 盘点单列表；`doc_no`、`status`、`scope`、`from`、`to`、分页；草稿附 `snapshot_stale` |
+| POST | `/admin/inventory/stocktake` | `inventory:stocktake` | 新建盘点草稿；`scope`=`all`/`category`（`category_id` 必填） / `sku`（`sku_id` 或 `sku_ids`）；写快照与 `stocktake_draft_sku` 锁；同 SKU 已有草稿 409 `STOCKTAKE_DRAFT_EXISTS`；自动生成 `PD+YYYYMMDD+3 位` |
+| GET | `/admin/inventory/stocktake/{id}` | `inventory:read` | 盘点单详情；含快照、实盘、差异、`current_on_hand`、`snapshot_stale`/`stale_skus` |
+| PATCH | `/admin/inventory/stocktake/{id}` | `inventory:stocktake` | 录入/修改实盘数（≥0 整数，否则 400 字段 `actual_qty`）与备注；差异 = 实盘 − 快照；已提交 409 `DOC_NOT_DRAFT` |
+| POST | `/admin/inventory/stocktake/{id}/recalculate` | `inventory:stocktake` | 按当前在库重算快照与差异（不写流水、不改余额） |
+| POST | `/admin/inventory/stocktake/{id}/submit` | `inventory:stocktake` | 提交盘点：须全部录入实盘；快照与当前在库不一致且未传 `{recalculate:true, confirm:true}` 时 409 `SNAPSHOT_STALE`（附差异明细），不生成流水；一致或重算确认后按差异更新在库并写 `gain`/`loss` 流水，差异 0 只提交单据不写流水；释放草稿锁；重复提交返回原结果 |
+| DELETE | `/admin/inventory/stocktake/{id}` | `inventory:stocktake` | 删除草稿并释放 `stocktake_draft_sku` 锁；已提交 409 `DOC_NOT_DRAFT` |
+
+内部接口（03 / 01 服务间契约；`idempotency_key` 可省略并按规则派生，若传入则必须与规则一致，否则 409 `IDEMPOTENCY_CONFLICT`）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/internal/inventory/lock` | 入参 `biz_no + sku_id + qty`（1–999），幂等键 `lock:{biz_no}:{sku_id}`；可用 ≥ qty 时条件更新 `locked += qty` 并写 `lock` 流水；不足 409 `INSUFFICIENT_STOCK` + 当前可用量；重复/并发同键返回原结果 |
+| POST | `/internal/inventory/deduct` | 幂等键 `deduct:{biz_no}:{sku_id}`；校验该业务单已锁数量与全局锁定，条件更新 `on_hand -= qty`、`locked -= qty` 并写 `deduct` 负数流水；扣减后不出现负数 |
+| POST | `/internal/inventory/release` | 幂等键 `release:{biz_no}:{sku_id}`；仅用于待支付取消与超时（由 03 判定并发起，08 不自动扫描/释放）；校验该单已锁且未扣减，条件更新 `locked -= qty` 并写 `unlock` 负数流水；重复调用返回原结果 |
+| POST | `/internal/inventory/initial-stock` | 入参 `product_id + sku_id + qty`（1–999），请求幂等键 `initial:{product_id}`；校验 SKU 存在（404 `SKU_NOT_FOUND`）且归属商品（409 `SKU_PRODUCT_MISMATCH`）；单事务生成/追加唯一 `source_type=initial`、`source_id=product_id` 的已提交入库单与 `initial` 流水；同一商品串行加锁，同 `product_id + sku_id` 并发/重复只入账一次并返回原结果；不同 SKU 追加到同一张初始入库单 |
+
+统一响应字段：锁/扣减/释放返回 `sku_id/on_hand/locked/available/ledger_id/doc_no`；初始入库返回 `product_id/sku_id/qty/on_hand/locked/available/ledger_id/doc_no/order_id`。
+
+### 9.3 并发、幂等与事务口径
+
+- **防超卖**：出库提交、内部扣减使用带 `on_hand - locked >= qty` 条件的原子更新并检查影响行数；多 SKU 按 `sku_id` 升序处理，失败整体回滚。
+- **锁库**：`UPDATE ... SET locked = locked + qty WHERE sku_id = ? AND on_hand - locked >= qty`；可用不足不写入任何流水。
+- **幂等**：`uk_inventory_ledger_idem` 唯一约束 + 单据行锁；同键并发插入唯一冲突时回滚后读取原流水返回；单据提交先锁定单据行（`FOR UPDATE`），已提交直接返回原结果（并发提交同一单据只生效一次）；初始入库按 `product_id` 使用 `pg_advisory_xact_lock` 串行，明细 `(order_id, sku_id)` 唯一。
+- **盘点**：不冻结交易；提交时按 `sku_id` 升序锁定余额行后再次比对当前在库与快照，不一致必须重算并二次确认；盘盈/盘亏后余额不得为负，且实盘低于已锁定数量时返回 409 `STOCKTAKE_BELOW_LOCKED` 拒绝盘亏。
+- **草稿过期**：草稿创建超过 30 天，访问/提交/编辑/删除时清理并返回 404 `DOC_EXPIRED`（列表请求也会清理全部超期草稿）；`shop-api` 启动后每小时执行一次清理任务。已提交单据不受影响。
+- **保留期**：流水与单据查询限制近 730 天，超期查询返回空结果（流水附「仅保留近 2 年」提示）或 404 `DOC_ARCHIVED`；归档清理任务与导出本期不做。
+- **操作日志**：所有后台写操作（创建/编辑/删除/提交/重算）与内部写操作、初始入库均调用 `OperationLogGateway`（当前 `TracingOperationLogGateway` 仅 tracing，持久化归 09）。
+
+### 9.4 实现口径与文档冲突处理
+
+1. **断言条数口径**：任务描述写「14 正常 / 19 异常」，冻结需求 [product-08-requirements.md](docs/product/product-08-requirements.md) §8 实际为 15 条正常 + 21 条异常；以需求文档 §8 为准并全部转为测试。
+2. **内部接口实现范围**：冻结文档 §0.6/§1.1/INV-API-06 写「本期只定义契约、不实现、不联调」；本次任务明确授权实现内部锁库/扣减/释放并替换 01 桩，故按 §11 契约实现内部接口与联调测试；03 订单实际流程仍未联调。
+3. **流水幂等键按 SKU 派生**：§4.2/§4.3 写 `in:{doc_no}` / `out:{doc_no}`，§11.6 写 `initial:{product_id}`，但一单/一商品可有多行/多 SKU 流水且 `idempotency_key` 全局唯一。实现：请求级初始入库幂等键仍为 `initial:{product_id}`（并由 `uk_stock_in_initial_source` + `uk_in_item_order_sku` 保证唯一），流水的唯一键按 SKU 派生：`in:{doc_no}:{sku_id}`、`out:{doc_no}:{sku_id}`、`stocktake:{doc_no}:{sku_id}`、`initial:{product_id}:{sku_id}`；内部接口与 §11 一致保持 `lock|deduct|release:{biz_no}:{sku_id}`。
+4. **初始入库与 01 事务**：01 在自身事务内创建商品/SKU 后调用 `InventoryGateway`，真实 08 实现使用独立事务且不读取未提交的 01 SKU 行（`initial_stock_trusted` 跳过 01 SKU 存在校验，归属由 01 保证；HTTP 内部接口仍完整校验）；为避免 01 事务持锁导致死锁，按 `product_id` 使用事务级 advisory lock 而非 `product` 行锁。01 调用时机调整到素材引用同步之后、事务提交之前，失败时 01 事务回滚。
+5. **表结构补充**：`stocktake_order` 增加 `item_count` 以返回单据统计；新增辅助计数器表 `inventory_doc_seq` 保证同日单号删除后不复用；`stocktake_draft_sku` 严格按 §5.5 仅保留 `sku_id` 主键。
+6. **出库原因枚举**：存储英文码 `other/sample/damage/internal_use`，输入兼容中文文案，响应返回 `reason` + `reason_label`。
+7. **出库提交判定顺序**：已提交单据重复提交先按幂等返回原结果，再对草稿校验；编辑/删除已提交单据仍返回 409 `DOC_NOT_DRAFT`。条件更新 0 行后重查可用，仍不足返回 409 `INSUFFICIENT_STOCK`（满足 INV-OUT-04/INV-E-02），重查足够才返回 409 `CONCURRENT_STOCK_CHANGED`（满足 §6.2）。
+8. **锁/释放/扣减流水数量符号**：`lock` 记 `+qty`（锁定增加）、`unlock` 记 `-qty`、`deduct` 记 `-qty`（在库与锁定同减），前后值均落库，可用 `on_hand - locked` 校验。
+9. **盘点重算入口**：提供独立 `POST .../recalculate`，提交接口同时支持 `{recalculate:true, confirm:true}` 单次重算并确认；差异非 0 提交不强制二次确认标志（UI 二次确认与备注由前端承担，`remark` 可在提交时写入）。
+10. **内部鉴权**：按 §11 作用域约定要求 `inventory:internal`，当前通过 `x-permissions` 请求头适配，09 令牌/服务凭证未实现，不能直接暴露公网。
+11. **低库存与筛选**：阈值固定 10；`in_stock`=可用>0（含低库存），`low_stock`=1..=10，`zero_stock`=可用≤0（未建余额行的 SKU 视为零库存）。
+12. **01 桩清理**：`shop-api` 默认注入 `SqlInventoryGateway`；`UnconnectedInventoryGateway` 仅保留为 01 明确未联通测试的显式测试替身，不再作为默认路径。

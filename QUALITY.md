@@ -126,3 +126,91 @@ F-01 回归测试：
 | 产品确认 [TECH.md](TECH.md) §3.4 的 13 项实现口径/偏差 | 已确认（2026-12-24），内容按现实现保留 | 产品 / 负责人 |
 | F-01 修复（未提交初始库存的草稿 SKU 移除不查询 08） | 已修复，55 项测试通过；待独立复核 | 03 / 质量负责人 |
 | 远端 CI（fmt / clippy / migrate / test） | 已通过：F-01 修复提交 `8501e5e`，[run 51589815821](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51589815821) `success`（Format / Clippy / Migration forward / Test 全绿）；历史提交 `f72e3d8` / `49a90d5` / `b4e146a` 均通过 | 质量负责人复核 |
+
+---
+
+# 08 库存模块自检（2026-12-24）
+
+> 本节为 03 自检记录，**自检不等于验收**；独立复核与验收由质量负责人完成。冻结需求 [product-08-requirements.md](docs/product/product-08-requirements.md) v0.4 §8 实际列 15 条正常 + 21 条异常（任务描述为 14 / 19，存在口径差异，按需求文档 §8 全覆盖）。
+
+## 6. 必跑检查（本地自检）
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 格式 | `cargo fmt --all -- --check` | 通过（exit 0） |
+| 静态检查 | `cargo clippy --workspace --all-targets -- -D warnings` | 通过（exit 0，无告警） |
+| 迁移正向 | `MIGRATION_DATABASE_URL=... cargo run --bin migrate`（全新库 `hope_ci`） | 成功；`_sqlx_migrations` 记录 `20261224093000` 与 `20261224120000` 均 `success=t`，共 16 张业务表（01 的 6 张 + 08 的 10 张） |
+| 迁移回退/重放 | `psql -f ...down.sql && psql -f ...up.sql`；集成测试 `inventory_migration_down_then_up_reversible` | 通过（up → down → up 及 down → up 均成功） |
+| 测试 | `DATABASE_URL=... cargo test --workspace` | 88 passed / 0 failed（6 单元 + 82 集成） |
+
+测试分布（08 新增 33 项）：
+
+| 测试目标 | 数量 | 说明 |
+| --- | --- | --- |
+| `inventory_tests` 集成 | 31 | §8 正常/异常断言、并发、约束、草稿过期、2 年保留期、迁移回退、初始入库 |
+| `inventory_gateway_tests` 集成 | 2 | 01 `InventoryGateway` 真实实现联调（AC-N-25、AC-E-25） |
+| 既有 01 测试 | 55 | 全部保持通过（6 单元 + 49 集成），未回归 |
+
+## 7. §8 验收断言覆盖（08）
+
+### 7.1 正常路径（15 条）
+
+| ID | 状态 | 覆盖说明 / 未覆盖原因 |
+| --- | --- | --- |
+| INV-N-01 | 覆盖 | `inv_n_01_stock_in_increases_on_hand_and_writes_ledger`：入库 100 → 在库 100/锁定 0/可用 100，流水 +100（0→100） |
+| INV-N-02 | 覆盖 | `inv_n_02_stock_out_decreases_on_hand_and_writes_negative_ledger`：出库 30 → 70，流水 −30（100→70） |
+| INV-N-03 | 覆盖（后端） | `inv_n_03_stocktake_loss_updates_balance_and_submitted_doc_is_readonly`：快照 70 实盘 65 → 盘亏 −5、在库 65、提交后 PATCH/DELETE 409 `DOC_NOT_DRAFT`；**前端只读展示未覆盖（无 08 前端）** |
+| INV-N-04 | 覆盖 | `inv_n_04_locked_stock_is_not_available_for_stock_out`：在库 70 锁定 20 → 可用 50，出库 51 被拒、50 成功 |
+| INV-N-05 | 覆盖（后端） | `inv_n_05_n_06_low_and_zero_stock_filters_and_summary`：可用 8 命中低库存且标 `low_stock`；**前端筛选交互未覆盖** |
+| INV-N-06 | 覆盖（后端） | 同上：可用 0 命中零库存、`stock_status=zero_stock`；**前端筛选交互未覆盖** |
+| INV-N-07 | 覆盖（后端） | `inv_n_07_search_spu_sku_category_and_pagination_total`：1,284 SKU，按商品名/SPU/SKU+分类筛选，分页 total 与尾页条数联动；**前端翻页交互未覆盖** |
+| INV-N-08 | 覆盖（后端） | `inv_n_08_ledger_fields_and_continuity`：流水类型/数量/前后值/单据号/操作人/时间齐全；**前端展示未覆盖** |
+| INV-N-09 | 覆盖 | `inv_n_09_n_10_n_11_lock_deduct_and_release_contract`：锁库 20 → 在库不变、锁定 20、可用 80 |
+| INV-N-10 | 覆盖 | 同上：扣减 20 → 在库/锁定各减 20，写 `deduct` 流水 |
+| INV-N-11 | 覆盖 | 同上：释放 20 → 锁定减 20、可用恢复，写 `unlock` 流水 |
+| INV-N-12 | 覆盖 | `inv_n_12_zero_diff_stocktake_submits_without_ledger`：差异 0 → 单据提交、余额不变、无 gain/loss 流水 |
+| INV-N-13 | 覆盖 | `inv_n_13_doc_numbers_sequential_and_unique_per_day`：`RK/CK/PD20261219` + 001/002，连续唯一；草稿删除后新单为 RK004（不复用） |
+| INV-N-14 | 部分覆盖 | `inv_n_14_timeout_release_is_called_by_03_and_idempotent`：锁定保持（08 不自动释放）且 03 调用释放后恢复、重复释放返回原结果；**03 订单超时判定模块未实现，仅按契约测试** |
+| INV-N-15 | 覆盖 | `inv_n_15_initial_stock_creates_one_order_and_two_initial_ledgers` + `ac_n_25_real_inventory_gateway_initial_stock_and_available_read`：P1 两 SKU 依次初始入库 → 1 张 `source_type=initial/source_id=P1` 单据（2 行明细）、+12/+8 两条 `initial` 流水、可用 12/8 |
+
+### 7.2 异常与边界（21 条）
+
+| ID | 状态 | 覆盖说明 / 未覆盖原因 |
+| --- | --- | --- |
+| INV-E-01 | 覆盖 | `inv_e_01_insufficient_stock_rejects_whole_out_order`：可用 70 出库 80 → 409 `INSUFFICIENT_STOCK` + 可用 70，余额/流水不变，草稿保留 |
+| INV-E-02 | 覆盖 | `inv_e_02_concurrent_stock_out_only_one_succeeds`：可用 70 并发两笔各 50 → 仅一笔成功、另一笔 409，最终在库 20 |
+| INV-E-03 | 覆盖 | `inv_e_03_db_check_constraints_reject_negative_and_invalid_balance`：`on_hand=-1` 被 DB CHECK 拒绝并回滚；`locked>on_hand` 被拒；幂等键唯一/单据号唯一约束均验证 |
+| INV-E-04 | 覆盖 | `inv_e_04_stale_snapshot_blocks_submit_until_recalculate`：快照 70 期间出库 5 → 直接提交 409 `SNAPSHOT_STALE` 且无流水；重算后差异 0 提交成功 |
+| INV-E-05 | 覆盖 | `inv_e_05_e_06_repeated_submit_is_idempotent`：入库单重复提交 3 次均返回原单据，只入库一次 |
+| INV-E-06 | 覆盖 | 同上：出库单重复提交 3 次均返回原结果，只扣减一次 |
+| INV-E-07 | 覆盖（后端） | `inv_e_07_e_16_permissions_enforced_server_side`：只读权限调用入库提交 403 `FORBIDDEN`、不落库；**失败日志仅 `tracing::warn!`，09 持久化操作日志未实现** |
+| INV-E-08 | 覆盖 | `inv_e_08_e_09_invalid_qty_returns_field_errors`：出库数量 0/−5 → 400 字段 `qty` 不落库；另覆盖出库原因必填/枚举 400 |
+| INV-E-09 | 覆盖 | 同上：盘点实盘 −1 → 400 字段 `actual_qty`，实盘保持为空 |
+| INV-E-10 | 覆盖 | `inv_e_10_stocktake_gain_updates_balance_and_ledger`：快照 10 实盘 20 → 盘盈 +10、余额 20、流水 +10，提交备注落库 |
+| INV-E-11 | 覆盖 | `inv_e_11_locked_stock_cannot_be_used_by_stock_out`：在库 100 锁定 100 出库 1 → 409 可用 0，锁定不变 |
+| INV-E-12 | 覆盖 | `inv_e_12_e_19_stocktake_draft_lock_blocks_second_draft`：同 SKU 已有草稿再建 → 409 `STOCKTAKE_DRAFT_EXISTS`，仅 1 张草稿、1 条锁 |
+| INV-E-13 | 覆盖 | `inv_e_13_submitted_stock_in_cannot_be_edited_or_deleted`：已提交入库单 PATCH/DELETE → 409 `DOC_NOT_DRAFT`，数据与余额不变 |
+| INV-E-14 | 覆盖 | `inv_e_14_concurrent_submit_same_order_only_applies_once`：同单据并发提交两次均 200，只入库一次、1 条流水 |
+| INV-E-15 | 覆盖 | `inv_e_15_repeated_release_returns_original_result`：重复释放 2 次返回原结果，锁定不重复减少，1 条 unlock 流水 |
+| INV-E-16 | 覆盖 | `inv_e_07_e_16_permissions_enforced_server_side`：无 `inventory:read` 打开台账 → 403 且不返回库存数据 |
+| INV-E-17 | 部分覆盖 | `inv_e_17_expired_drafts_cleaned_and_return_doc_expired`：草稿回拨 31 天 → 打开/提交返回 404 `DOC_EXPIRED` 并清理，盘点草稿释放锁，已提交单据不受影响；**`shop-api` 每小时后台清理任务的定时触发未单独集成测试（访问时清理已测）** |
+| INV-E-18 | 部分覆盖 | `inv_e_18_ledger_older_than_two_years_not_returned`：3 年前流水/单据查询无结果，流水提示「仅保留近 2 年」、单据 404 `DOC_ARCHIVED`；**归档清理任务与 2 年前数据物理清理未实现（仅查询层过滤）** |
+| INV-E-19 | 覆盖 | `inv_e_12_e_19_stocktake_draft_lock_blocks_second_draft`：全盘草稿含 SKU-A 后再建单 SKU 草稿 → 409，草稿 1 张、锁表仅 1 条 |
+| INV-E-20 | 覆盖 | `inv_e_20_e_21_initial_stock_concurrency_and_validation`：同 product_id+sku_id 并发 2 次 + 顺序重放 → 1 张单、1 条 initial 流水、库存只加 1 次，返回同一 ledger_id |
+| INV-E-21 | 覆盖 | 同上：qty 0/1000 → 400 `INVALID_QTY`；SKU 不属于商品 → 409 `SKU_PRODUCT_MISMATCH`；不存在 SKU → 404 `SKU_NOT_FOUND`，均不建单不入账 |
+
+### 7.3 01 联调断言（AC-N-25 / AC-E-25）
+
+| ID | 状态 | 覆盖说明 / 未覆盖原因 |
+| --- | --- | --- |
+| AC-N-25（真实 08） | 覆盖（后端进程内） | `ac_n_25_real_inventory_gateway_initial_stock_and_available_read`：`SqlInventoryGateway` 默认替换桩，01 保存 2 SKU 初始 12/8 → 08 生成 1 张 `source_type=initial/source_id=product_id` 单据（2 行明细），2 条 `initial` 流水，01 详情/列表读真实 08 可用 12/8、`inventory_connected=true`、01 表无库存字段；重放同 SKU 返回原结果不重复入库；**HTTP 跨进程调用未使用（同库进程内）；01 前端未重新验证** |
+| AC-E-25（真实 08） | 覆盖（后端进程内） | `ac_e_25_unsaved_initial_stock_does_not_create_inventory_docs`：填初始库存但保存失败 400 → 08 无入库单/流水/余额；未填初始库存草稿保存/修改 → 08 仍无任何数据；**01 前端取消交互未重新验证** |
+
+### 7.4 未覆盖项汇总与原因（08）
+
+1. **08 前端页面与交互**：台账/入库/出库/盘点/流水页面、弹层与 403 页属前端任务，本次仅实现后端；§8 中断言的前端展示/交互部分未验证。
+2. **03 订单实际联调**：03 模块未实现；锁库/扣减/释放仅按 §11 契约提供内部接口与测试，INV-N-14 的超时释放在真实订单链路中未验证。
+3. **09 鉴权与操作日志**：内部接口 `inventory:internal` 与后台权限仍为 `x-operator-id`/`x-permissions` 请求头适配；操作日志仅 `tracing`，未持久化；403 失败日志未落 09。
+4. **归档清理任务**：单据/流水超 2 年仅在查询层过滤并提示，未实现物理归档/清理任务；E-17 的后台定时清理任务未单独等待触发验证（访问时清理已验证）。
+5. **文档口径差异**：任务描述「14 正常 / 19 异常」与冻结需求 §8 的 15/21 不一致，按需求文档执行；冻结文档 §0.6/§1.1 写内部接口不实现，本次按任务授权实现并记录于 [TECH.md](TECH.md) §9.4。
+6. **05 素材未改动**；1224 / 1221 仓库未触碰；冻结文档 `docs/product/` 未修改。

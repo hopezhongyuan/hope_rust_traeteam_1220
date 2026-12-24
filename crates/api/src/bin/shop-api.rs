@@ -2,10 +2,12 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use shop_api::{build_router, AppState};
+use shop_domain::product::{Clock, InventoryGateway, OperationLogGateway};
 use shop_infra::db::{create_pool, DbConfig};
+use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
 use shop_infra::product::{
     ProductService, SystemClock, TracingOperationLogGateway, UnconnectedAssetGateway,
-    UnconnectedInventoryGateway, UnconnectedNotificationGateway,
+    UnconnectedNotificationGateway,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -24,15 +26,25 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = DbConfig::from_env();
     let pool = create_pool(&database_url, &config).await?;
 
+    let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+    let operation_log: Arc<dyn OperationLogGateway> = Arc::new(TracingOperationLogGateway);
+    let inventory_service = Arc::new(InventoryService::new(
+        pool.clone(),
+        operation_log.clone(),
+        clock.clone(),
+    ));
+    // 01 的 InventoryGateway 默认走 08 真实实现（同库进程内调用），不再使用未联通桩。
+    let inventory_gateway: Arc<dyn InventoryGateway> =
+        Arc::new(SqlInventoryGateway::new(inventory_service.clone()));
     let service = Arc::new(ProductService::new(
         pool,
-        Arc::new(UnconnectedInventoryGateway),
+        inventory_gateway,
         Arc::new(UnconnectedAssetGateway),
         Arc::new(UnconnectedNotificationGateway),
-        Arc::new(TracingOperationLogGateway),
-        Arc::new(SystemClock),
+        operation_log,
+        clock,
     ));
-    let state = AppState::new(service.clone());
+    let state = AppState::with_inventory(service.clone(), inventory_service.clone());
 
     let scheduler_service = service.clone();
     tokio::spawn(async move {
@@ -44,6 +56,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .await
             {
                 tracing::error!(error = %err, "schedule tick failed");
+            }
+        }
+    });
+
+    // 草稿保留 30 天：启动后定期清理超期草稿（访问时也会按单据清理）。
+    let cleanup_inventory = inventory_service.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(3600));
+        loop {
+            interval.tick().await;
+            if let Err(err) = cleanup_inventory.purge_expired_drafts().await {
+                tracing::error!(error = %err, "inventory draft cleanup failed");
             }
         }
     });

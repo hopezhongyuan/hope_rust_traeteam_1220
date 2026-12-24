@@ -57,6 +57,15 @@ impl ProductService {
         self.clock.now()
     }
 
+    /// 以相同连接池、时钟与操作日志构造 08 库存服务，供 API 状态与真实网关使用。
+    pub fn inventory_service(&self) -> crate::inventory::InventoryService {
+        crate::inventory::InventoryService::new(
+            self.pool.clone(),
+            self.operation_log.clone(),
+            self.clock.clone(),
+        )
+    }
+
     pub(crate) fn db_error(err: sqlx::Error) -> AppError {
         let text = err.to_string();
         if text.contains("uk_product_spu_code") {

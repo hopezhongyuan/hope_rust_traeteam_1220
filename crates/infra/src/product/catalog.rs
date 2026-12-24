@@ -701,8 +701,6 @@ impl ProductService {
         let newly_initial = self
             .apply_sku_inputs(&mut tx, &product, operator_id, &req.skus)
             .await?;
-        self.submit_initial_stock(product.id, &newly_initial)
-            .await?;
         Self::refresh_product_aggregates(&mut tx, product.id).await?;
         product = Self::load_product(&mut tx, product.id).await?;
 
@@ -719,6 +717,10 @@ impl ProductService {
             &new_refs,
         )
         .await?;
+        // 初始入库放在外部素材校验之后、事务提交之前：失败时 01 事务回滚；
+        // 真实 08 网关不读取未提交的 01 SKU 行（仅写 08 库存表），避免跨连接可见性问题。
+        self.submit_initial_stock(product.id, &newly_initial)
+            .await?;
 
         tx.commit().await.map_err(Self::db_error)?;
 
@@ -877,11 +879,10 @@ impl ProductService {
             }
         }
 
+        let mut newly_initial = Vec::new();
         if let Some(skus) = &req.skus {
-            let newly_initial = self
+            newly_initial = self
                 .apply_sku_inputs(&mut tx, &before, operator_id, skus)
-                .await?;
-            self.submit_initial_stock(product_id, &newly_initial)
                 .await?;
         }
         Self::refresh_product_aggregates(&mut tx, product_id).await?;
@@ -925,6 +926,8 @@ impl ProductService {
             &new_refs,
         )
         .await?;
+        self.submit_initial_stock(product_id, &newly_initial)
+            .await?;
 
         tx.commit().await.map_err(Self::db_error)?;
 

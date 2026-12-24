@@ -20,6 +20,7 @@
 | 版本 | 文件 | 内容 |
 | --- | --- | --- |
 | 20261224093000 | `20261224093000_create_product_module.{up,down}.sql` | 01 商品模块：`category`、`product`、`spec_group`、`spec_value`、`sku`、`sku_spec_value` |
+| 20261224120000 | `20261224120000_create_inventory_module.{up,down}.sql` | 08 库存模块：`inventory_balance`、`inventory_ledger`、`inventory_doc_seq`、`stock_in_order/item`、`stock_out_order/item`、`stocktake_order/item`、`stocktake_draft_sku` |
 
-- 正向与回退已在本地 PostgreSQL 17 验证（up → down → up）。
-- 回退脚本按外键逆序删除 6 张表；生产回退前须确认数据备份与单独审批。
+- 正向与回退已在本地 PostgreSQL 17 验证（up → down → up）；集成测试 `inventory_migration_down_then_up_reversible` 覆盖 08 迁移 down → up。
+- 回退脚本按外键/依赖逆序删除对应表；生产回退前须确认数据备份与单独审批。
