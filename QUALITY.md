@@ -32,7 +32,7 @@ test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
 test exit=0
 ```
 
-CI 配置：[.github/workflows/ci.yml](.github/workflows/ci.yml) 在 `push` / `pull_request` 到 `main` 时执行同一组三项命令。远端 CI 运行结果待推送后确认。
+CI 配置：[.github/workflows/ci.yml](.github/workflows/ci.yml) 在 `push` / `pull_request` 到 `main` 时执行同一组三项命令。远端 CI 已确认：commit `3840f00` 的 `ci` 工作流（[run 51549310027](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51549310027)）为 `success`，Format check / Clippy / Test 全部通过。
 
 ## 3. 冻结文档完整性
 
@@ -59,5 +59,5 @@ CI 配置：[.github/workflows/ci.yml](.github/workflows/ci.yml) 在 `push` / `p
 | --- | --- | --- |
 | 独立复核骨架分层、CI、迁移约定与文档完整性 | 待进行 | 质量负责人 |
 | 独立验收本轮交付 | 未验收 | 质量负责人 / 负责人 |
-| 推送后远端 CI 运行结果确认 | 待确认 | 03 Rust 架构与数据库提交证据后由质量负责人复核 |
+| 远端 CI 运行结果 | 已确认（commit `3840f00`，run 51549310027，`success`） | 质量负责人复核 |
 | 业务开发与测试用例转化 | 未开始（未批准） | 待负责人批准 |

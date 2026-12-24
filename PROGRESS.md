@@ -12,6 +12,7 @@
 | 23 份冻结文档原样入库 | 03 Rust 架构与数据库 | 已完成（23/23） | [docs/product/](docs/product/)、[QUALITY.md](QUALITY.md) |
 | 根目录五份文档整理 | 03 Rust 架构与数据库 | 已完成 | PROJECT.md / PRODUCT.md / TECH.md / PROGRESS.md / QUALITY.md |
 | fmt / clippy / test 本地自检 | 03 Rust 架构与数据库 | 通过（自检） | [QUALITY.md](QUALITY.md) |
+| 推送 main 与远端 CI | 03 Rust 架构与数据库 | 已推送；CI run 51549310027 成功 | [ci.yml](.github/workflows/ci.yml)、[QUALITY.md](QUALITY.md) |
 
 ## 2. 业务模块状态
 
@@ -31,5 +32,5 @@
 ## 3. 阻塞与待决
 
 - 当前骨架阶段无阻塞。
-- 业务开发、数据模型与首个迁移、测试用例转化、独立质量验收、CI 远端结果确认均待负责人批准或质量负责人独立复核。
+- 业务开发、数据模型与首个迁移、测试用例转化、独立质量验收均待负责人批准或质量负责人独立复核。
 - 冻结文档中如存在需确认的口径问题，进入开发前由负责人/产品确认，不自行裁定。
