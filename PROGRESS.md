@@ -50,7 +50,7 @@
 | 内部接口服务凭证（`x-service-token` / `SERVICE_API_TOKEN`）替换用户会话 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [inventory internal.rs](crates/api/src/inventory/internal.rs)、[asset internal.rs](crates/api/src/asset/internal.rs)、[TECH.md](TECH.md) §11.2 |
 | 操作日志持久化、脱敏、只追加、筛选与只读详情 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [service.rs](crates/infra/src/settings/service.rs)、[gateway.rs](crates/infra/src/settings/gateway.rs) |
 | §8 断言（正常 15 / 异常 26，S-E-01 因 02 未实现未覆盖）、既有测试鉴权切换更新 | 03 Rust 架构与数据库 | 已实现（新增 37 项设置测试），待独立验收 | [settings_tests.rs](crates/api/tests/settings_tests.rs)、[TECH.md](TECH.md) §11.4 |
-| fmt / clippy / migrate / 全量 test 与推送 main/CI | 03 Rust 架构与数据库 | 进行中 | [TECH.md](TECH.md) §11.5 |
+| fmt / clippy / migrate / 全量 test 与推送 main/CI | 03 Rust 架构与数据库 | 实现提交 `eaa0b62` 已推送 `main`；CI [run 51616751909](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51616751909) `success`（Format / Clippy / Migration / Test 全绿；全量 177 项测试通过），待独立验收 | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[TECH.md](TECH.md) §11.5 |
 
 ## 2. 业务模块状态
 

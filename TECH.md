@@ -481,3 +481,5 @@ cargo test --workspace
 
 - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 通过（全量测试数见提交说明与本文件历史）。
 - 真实 PostgreSQL 17.12 上验证迁移 up → down → up、`cargo run --bin migrate` 与全量集成测试。
+- 全量测试 177 项通过：01 商品 `category_tests` 11 + `product_admin_tests` 26 + `schedule_tests` 4 + `product_mp_tests` 8；05 素材 `asset_tests` 36 + `asset_gateway_tests` 7；08 库存 `inventory_tests` 32 + `inventory_gateway_tests` 2；09 设置 `settings_tests` 37；单元测试 domain 9 + infra 5（含 09 crypto 3 项）。
+- 实现提交 `eaa0b62` 已推送 `main`；CI [run 51616751909](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51616751909) `success`（Format / Clippy / Migration / Test 全绿）。
