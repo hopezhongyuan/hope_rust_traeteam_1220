@@ -595,10 +595,9 @@ async function copyPickerResult(): Promise<void> {
 }
 
 function switchToFullAccess(): void {
-  session.setRole('operator');
-  showToast('已切换为运营管理员（含 asset:read / upload / manage）');
-  void loadGroups();
-  void loadList();
+  void session.logout().then(() => {
+    navigate('/admin/login', { redirect: '/admin/assets', switch: '1' }, { replace: true });
+  });
 }
 
 watch(
@@ -822,7 +821,7 @@ onBeforeUnmount(() => {
           </div>
           <div style="display:flex;gap:10px;justify-content:center">
             <button type="button" class="btn btn-sm btn-secondary" @click="loadList">重试</button>
-            <button type="button" class="btn btn-sm btn-primary" data-testid="switch-asset-admin-btn" @click="switchToFullAccess">切换为运营管理员</button>
+            <button type="button" class="btn btn-sm btn-primary" data-testid="switch-asset-admin-btn" @click="switchToFullAccess">切换账号登录</button>
           </div>
         </div>
 
@@ -1008,7 +1007,7 @@ onBeforeUnmount(() => {
       <div v-if="!loading && loadErrorStatus === 403" class="as-page-state" data-testid="asset-list-403">
         <div class="empty-title">403 · 缺少 asset:read 权限</div>
         <div class="empty-desc">{{ loadError }}</div>
-        <button type="button" class="btn btn-sm btn-primary" @click="switchToFullAccess">切换为运营管理员</button>
+        <button type="button" class="btn btn-sm btn-primary" @click="switchToFullAccess">切换账号登录</button>
       </div>
       <div v-else-if="!loading && loadError" class="as-page-state">
         <div class="empty-title">列表加载失败</div>

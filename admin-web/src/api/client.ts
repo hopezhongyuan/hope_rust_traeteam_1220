@@ -18,18 +18,59 @@ export class ApiClientError extends Error {
 }
 
 type ForbiddenHandler = (err: ApiClientError, path: string, requiredPermission?: string) => void;
+type UnauthorizedHandler = (err: ApiClientError, path: string) => void;
+type PasswordChangeRequiredHandler = (err: ApiClientError) => void;
+
 let forbiddenHandler: ForbiddenHandler | null = null;
+let unauthorizedHandler: UnauthorizedHandler | null = null;
+let passwordChangeRequiredHandler: PasswordChangeRequiredHandler | null = null;
 
 export function onForbidden(handler: ForbiddenHandler | null): void {
   forbiddenHandler = handler;
 }
 
+export function onUnauthorized(handler: UnauthorizedHandler | null): void {
+  unauthorizedHandler = handler;
+}
+
+export function onPasswordChangeRequired(handler: PasswordChangeRequiredHandler | null): void {
+  passwordChangeRequiredHandler = handler;
+}
+
 export interface RequestOptions {
-  method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
   query?: Record<string, string | number | boolean | null | undefined>;
   skipForbiddenRedirect?: boolean;
+  skipAuthRedirect?: boolean;
   requiredPermission?: string;
+}
+
+function requestId(): string {
+  try {
+    return crypto.randomUUID().replace(/-/g, '');
+  } catch {
+    return `${Date.now().toString(16)}${Math.random().toString(16).slice(2, 10)}`;
+  }
+}
+
+export function inferRequiredPermission(method: string, path: string): string | undefined {
+  const m = method.toUpperCase();
+  if (path.startsWith('/admin/settings/')) return m === 'GET' ? undefined : 'role:write';
+  if (path.includes('/schedule')) return 'product:schedule';
+  if (path.startsWith('/admin/categories') || path.startsWith('/admin/products')) {
+    return m === 'GET' ? undefined : 'product:write';
+  }
+  if (path.startsWith('/admin/inventory/in')) return m === 'GET' ? 'inventory:read' : 'inventory:in';
+  if (path.startsWith('/admin/inventory/out')) return m === 'GET' ? 'inventory:read' : 'inventory:out';
+  if (path.startsWith('/admin/inventory/stocktake')) return m === 'GET' ? 'inventory:read' : 'inventory:stocktake';
+  if (path.startsWith('/admin/inventory/')) return 'inventory:read';
+  if (path.startsWith('/admin/assets')) {
+    if (m === 'GET') return 'asset:read';
+    if (path.includes('upload') || path.includes('ticket')) return 'asset:upload';
+    return 'asset:manage';
+  }
+  return undefined;
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -39,7 +80,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
   const qs = params.toString();
   const url = `${path}${qs ? `?${qs}` : ''}`;
-  const headers: Record<string, string> = { ...authHeaders() };
+  const headers: Record<string, string> = { ...authHeaders(), 'x-request-id': requestId() };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
 
   let res: Response;
@@ -65,8 +106,16 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   if (!res.ok) {
     const payload = (data || {}) as ApiErrorPayload;
     const err = new ApiClientError(res.status, payload, `请求失败（HTTP ${res.status}）`);
-    if (res.status === 403 && !options.skipForbiddenRedirect && forbiddenHandler) {
-      forbiddenHandler(err, path, options.requiredPermission);
+    if (res.status === 401) {
+      if (!options.skipAuthRedirect && unauthorizedHandler) {
+        unauthorizedHandler(err, path);
+      }
+    } else if (res.status === 403) {
+      if (err.code === 'PASSWORD_CHANGE_REQUIRED') {
+        passwordChangeRequiredHandler?.(err);
+      } else if (!options.skipForbiddenRedirect && !path.startsWith('/admin/auth/') && forbiddenHandler) {
+        forbiddenHandler(err, path, options.requiredPermission || inferRequiredPermission(options.method || 'GET', path));
+      }
     }
     throw err;
   }

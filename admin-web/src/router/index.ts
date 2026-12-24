@@ -23,6 +23,11 @@ const HASH_ALIASES: Record<string, string> = {
   upload: '/admin/assets/upload',
   'picker-single': '/admin/assets',
   'picker-multi': '/admin/assets',
+  login: '/admin/login',
+  settings: '/admin/settings/account',
+  account: '/admin/settings/account',
+  role: '/admin/settings/role',
+  'settings-log': '/admin/settings/log',
 };
 
 const PATH_TO_SHORT: Record<string, string> = {
@@ -37,6 +42,10 @@ const PATH_TO_SHORT: Record<string, string> = {
   '/admin/inventory/ledger': 'log',
   '/admin/assets': 'assets',
   '/admin/assets/upload': 'asset-upload',
+  '/admin/login': 'login',
+  '/admin/settings/account': 'account',
+  '/admin/settings/role': 'role',
+  '/admin/settings/log': 'settings-log',
 };
 
 export interface RouteState {
@@ -107,6 +116,18 @@ export function navigate(
     syncRoute();
   }
   window.scrollTo({ top: 0 });
+}
+
+/** 跳转带查询串的完整内部路径（如 401 后恢复原路由与筛选参数）。 */
+export function navigateFull(fullPath: string, options: { replace?: boolean } = {}): void {
+  const raw = fullPath.startsWith('/') ? fullPath.slice(1) : fullPath;
+  const [head, queryStr = ''] = raw.split('?');
+  const query: Record<string, string> = {};
+  new URLSearchParams(queryStr).forEach((value, key) => {
+    query[key] = value;
+  });
+  const path = head.startsWith('admin/') ? `/${head}` : HASH_ALIASES[head] || `/${head}`;
+  navigate(path, query, options);
 }
 
 window.addEventListener('popstate', syncRoute);

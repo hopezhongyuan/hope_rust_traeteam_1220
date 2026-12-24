@@ -4,6 +4,7 @@ import Icon from '../components/Icon.vue';
 import { api } from '../api/endpoints';
 import { navigate } from '../router';
 import { session } from '../stores/session';
+import { showToast } from '../stores/toast';
 
 const staleDraftId = ref<number | null>(null);
 const submittedInId = ref<number | null>(null);
@@ -31,8 +32,11 @@ function openForbidPage(): void {
 }
 
 function verifyReadonlyRedirect(): void {
-  session.setRole('inventory_readonly');
-  navigate('/admin/inventory/out/new');
+  if (!session.canInventoryOut) {
+    navigate('/admin/inventory/out/new');
+    return;
+  }
+  showToast('当前账号具备 inventory:out 权限；请使用「切换账号登录」换只读账号实测拦截', 4200);
 }
 </script>
 
@@ -96,7 +100,7 @@ function verifyReadonlyRedirect(): void {
         <div class="state-desc">读接口要求 inventory:read；入库、出库、盘点写操作分别要求 inventory:in / out / stocktake。缺权限时跳转 403 页并显示缺失权限码。</div>
         <div class="state-action">
           <button class="btn btn-primary btn-sm" @click="openForbidPage">查看库存 403 页</button>
-          <button class="btn btn-secondary btn-sm" @click="verifyReadonlyRedirect">用只读角色实测拦截</button>
+          <button class="btn btn-secondary btn-sm" @click="verifyReadonlyRedirect">验证出库权限拦截</button>
         </div>
       </div>
 

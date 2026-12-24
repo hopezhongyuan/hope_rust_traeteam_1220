@@ -1,0 +1,109 @@
+import { describe, expect, it } from 'vitest';
+import type { PermissionNode } from '../../api/types';
+import {
+  AUTHORITATIVE_BUSINESS_CODES,
+  allBusinessCodes,
+  buildPermissionPayload,
+  formatCountdown,
+  generateStrongPassword,
+  isAccountLocked,
+  isValidPhone,
+  lockRemainingSeconds,
+  logDiffRows,
+  nodeCheckState,
+  passwordChecks,
+  toggleNodeSelection,
+  validateAccountFields,
+} from '../settings';
+
+const tree: PermissionNode[] = [
+  {
+    code: 'product:menu',
+    name: '商品管理',
+    type: 'menu',
+    module: 'product',
+    children: [
+      { code: 'product:write', name: '编辑商品与 SKU', type: 'button', module: 'product', children: [] },
+      { code: 'product:schedule', name: '定时上下架', type: 'button', module: 'product', children: [] },
+    ],
+  },
+  {
+    code: 'order:menu',
+    name: '订单管理',
+    type: 'menu',
+    module: 'order',
+    children: [
+      { code: 'order:read', name: '查看订单', type: 'button', module: 'order', children: [] },
+    ],
+  },
+];
+
+describe('09 权限与密码纯函数', () => {
+  it('权威业务码为 31 个且无菜单结构码 / 清单外码', () => {
+    expect(AUTHORITATIVE_BUSINESS_CODES).toHaveLength(31);
+    expect(new Set(AUTHORITATIVE_BUSINESS_CODES).size).toBe(31);
+    expect(AUTHORITATIVE_BUSINESS_CODES).toContain('user:phone:read');
+    expect(AUTHORITATIVE_BUSINESS_CODES).toContain('role:write');
+    expect(AUTHORITATIVE_BUSINESS_CODES).not.toContain('product:menu');
+    expect(AUTHORITATIVE_BUSINESS_CODES).not.toContain('inventory:internal');
+    expect(AUTHORITATIVE_BUSINESS_CODES).not.toContain('order:export');
+  });
+
+  it('密码强度：8–20 位且同时含大小写字母与数字', () => {
+    expect(passwordChecks('12345678').valid).toBe(false);
+    expect(passwordChecks('abcdefgh1').valid).toBe(false);
+    expect(passwordChecks('ABCDEFGH1').valid).toBe(false);
+    expect(passwordChecks('Ab1').valid).toBe(false);
+    expect(passwordChecks('AdminPass1').valid).toBe(true);
+    expect(passwordChecks('A'.repeat(19) + 'a1').valid).toBe(false);
+    expect(passwordChecks('Ab1' + 'a'.repeat(17)).valid).toBe(true);
+    for (let i = 0; i < 20; i++) {
+      expect(passwordChecks(generateStrongPassword(12)).valid).toBe(true);
+    }
+  });
+
+  it('手机号与账号字段校验', () => {
+    expect(isValidPhone('13800001111')).toBe(true);
+    expect(isValidPhone('12800001111')).toBe(false);
+    expect(isValidPhone('1380000111')).toBe(false);
+    const errs = validateAccountFields(
+      { name: '王', phone: '123', password: '12345678', remark: 'x'.repeat(101) },
+      { requirePhone: true },
+    );
+    expect(Object.keys(errs).sort()).toEqual(['name', 'password', 'phone', 'remark']);
+  });
+
+  it('权限树父子联动：菜单级联子业务码且不提交菜单结构码', () => {
+    const menu = tree[0];
+    const someSelected = new Set(['product:write']);
+    expect(nodeCheckState(menu, someSelected)).toBe('indeterminate');
+    expect(nodeCheckState(menu, new Set(['product:write', 'product:schedule']))).toBe('checked');
+    expect(nodeCheckState(menu, new Set())).toBe('unchecked');
+
+    const checked = toggleNodeSelection(menu, true, ['order:read']);
+    expect(checked).toEqual(['order:read', 'product:schedule', 'product:write']);
+    const unchecked = toggleNodeSelection(menu, false, checked);
+    expect(unchecked).toEqual(['order:read']);
+
+    const single = toggleNodeSelection(tree[1].children[0], false, checked);
+    expect(single).toEqual(['product:schedule', 'product:write']);
+
+    const payload = buildPermissionPayload([...checked, 'product:menu', 'order:export'], tree);
+    expect(payload).toEqual(['order:read', 'product:schedule', 'product:write']);
+    expect(allBusinessCodes(tree)).toEqual(['order:read', 'product:schedule', 'product:write']);
+  });
+
+  it('锁定倒计时与只追加日志差异脱敏', () => {
+    expect(formatCountdown(900)).toBe('15:00');
+    expect(formatCountdown(65)).toBe('01:05');
+    const now = Date.parse('2026-12-24T12:00:00Z');
+    const future = new Date(now + 120_000).toISOString();
+    expect(lockRemainingSeconds(future, now)).toBe(120);
+    expect(isAccountLocked(future, now)).toBe(true);
+    expect(isAccountLocked('2026-12-24T11:59:00Z', now)).toBe(false);
+
+    const rows = logDiffRows({ role_name: '商品运营', password_hash: 'abc' }, { role_name: '只读审计', password_hash: 'def' });
+    expect(rows.find((r) => r.key === 'password_hash')?.beforeText).toBe('已隐藏');
+    expect(rows.find((r) => r.key === 'role_name')).toMatchObject({ beforeText: '商品运营', afterText: '只读审计', changed: true });
+  });
+});
