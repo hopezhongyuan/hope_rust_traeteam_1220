@@ -14,7 +14,7 @@
 | 08 / 05 契约 trait 与未联通桩、鉴权头适配、操作日志/通知桩 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [gateway.rs](crates/domain/src/product/gateway.rs)、[gateway.rs（桩）](crates/infra/src/product/gateway.rs)、[auth.rs](crates/api/src/auth.rs) |
 | F-01 修复：未提交初始库存的草稿 SKU 移除不查询 08 | 03 Rust 架构与数据库 | 已修复，待独立验收 | [catalog.rs](crates/infra/src/product/catalog.rs)、[product_admin_tests.rs](crates/api/tests/product_admin_tests.rs) |
 | fmt / clippy / migrate / test 本地自检 | 03 Rust 架构与数据库 | 通过（自检，55 项测试） | [QUALITY.md](QUALITY.md) |
-| 推送 main 与远端 CI | 03 Rust 架构与数据库 | 历史提交已通过 CI；本次 F-01 修复提交待推送后确认 | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[QUALITY.md](QUALITY.md) |
+| 推送 main 与远端 CI | 03 Rust 架构与数据库 | F-01 修复提交 `8501e5e` 已推送；CI [run 51589815821](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51589815821) `success` | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[QUALITY.md](QUALITY.md) |
 
 ## 2. 业务模块状态
 

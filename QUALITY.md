@@ -115,6 +115,8 @@ F-01 回归测试：
 - 迁移与应用账号分离通过 `DATABASE_URL` / `MIGRATION_DATABASE_URL` 环境变量约定，`.env.example` 仅占位符。
 - 文档口径偏差 13 项已确认（2026-12-24），见 [TECH.md](TECH.md) §3.4。
 
+提交历史核对（2026-12-24）：`main` 实际线性历史为 `4c6f7ee` → `f72e3d8` → `49a90d5` → `b4e146a` → `8501e5e`，未压平、未变基、未重写；当前验收工作区为浅克隆（`.git/shallow` 含 `49a90d5`、`b4e146a`），故本地 `git log` 仅显示 `b4e146a` 为 grafted，远端 GitHub API 与 `origin/main` 均确认完整父链存在。
+
 ## 5. 待独立验证与验收事项
 
 | 事项 | 状态 | 责任 |
@@ -123,4 +125,4 @@ F-01 回归测试：
 | 独立验收 01 后端主链路 | 未验收 | 质量负责人 / 负责人 |
 | 产品确认 [TECH.md](TECH.md) §3.4 的 13 项实现口径/偏差 | 已确认（2026-12-24），内容按现实现保留 | 产品 / 负责人 |
 | F-01 修复（未提交初始库存的草稿 SKU 移除不查询 08） | 已修复，55 项测试通过；待独立复核 | 03 / 质量负责人 |
-| 远端 CI（fmt / clippy / migrate / test） | 历史提交 `f72e3d8` / `49a90d5` / `b4e146a` 均已通过；本次 F-01 修复提交待推送后确认 | 03 / 质量负责人 |
+| 远端 CI（fmt / clippy / migrate / test） | 已通过：F-01 修复提交 `8501e5e`，[run 51589815821](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51589815821) `success`（Format / Clippy / Migration forward / Test 全绿）；历史提交 `f72e3d8` / `49a90d5` / `b4e146a` 均通过 | 质量负责人复核 |
