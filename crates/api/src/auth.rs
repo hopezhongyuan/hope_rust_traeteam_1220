@@ -2,25 +2,30 @@ use std::collections::HashSet;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
+use axum::http::HeaderMap;
 use shop_domain::asset::permission_set_has_super_admin;
-use shop_domain::product::AppError;
+use shop_domain::product::{AppError, ErrorKind};
+use shop_domain::settings::RequestMeta;
 
 use crate::error::ApiError;
 use crate::state::AppState;
 
-/// 当前操作人身份与权限点。
-///
-/// 09 设置模块尚未实现，本层暂以受信任网关头 `x-operator-id` / `x-permissions` 作为本地鉴权适配，
-/// 生产环境必须由 09 的会话/令牌鉴权替换，不能直接暴露给公网。
+/// 当前后台操作人身份与权限点（由 09 真实会话令牌解析，忽略任何伪造的 x-operator-id / x-permissions）。
 #[derive(Debug, Clone)]
 pub struct Principal {
     pub operator_id: i64,
+    pub operator_name: String,
+    pub role_id: i64,
+    pub role_name: String,
+    pub role_code: String,
     pub permissions: HashSet<String>,
+    pub is_super: bool,
+    pub session_id: i64,
 }
 
 impl Principal {
     pub fn require(&self, permission: &str) -> Result<(), ApiError> {
-        if self.permissions.contains(permission) {
+        if self.is_super_admin() || self.permissions.contains(permission) {
             Ok(())
         } else {
             tracing::warn!(
@@ -33,7 +38,11 @@ impl Principal {
     }
 
     pub fn is_super_admin(&self) -> bool {
-        permission_set_has_super_admin(&self.permissions)
+        self.is_super || permission_set_has_super_admin(&self.permissions)
+    }
+
+    pub fn has_permission(&self, permission: &str) -> bool {
+        self.is_super_admin() || self.permissions.contains(permission)
     }
 }
 
@@ -42,30 +51,126 @@ impl FromRequestParts<AppState> for Principal {
 
     async fn from_request_parts(
         parts: &mut Parts,
-        _state: &AppState,
+        state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let operator_id = parts
-            .headers
-            .get("x-operator-id")
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.trim().parse::<i64>().ok())
-            .ok_or_else(|| ApiError(AppError::unauthorized()))?;
-        let permissions = parts
-            .headers
-            .get("x-permissions")
-            .and_then(|value| value.to_str().ok())
-            .map(|value| {
-                value
-                    .split(',')
-                    .map(str::trim)
-                    .filter(|item| !item.is_empty())
-                    .map(ToString::to_string)
-                    .collect::<HashSet<_>>()
-            })
-            .unwrap_or_default();
+        let token = bearer_token(&parts.headers).ok_or_else(|| {
+            ApiError(AppError::new(
+                ErrorKind::Unauthorized,
+                "UNAUTHORIZED",
+                "未登录或缺少会话令牌",
+            ))
+        })?;
+        let admin = state
+            .settings
+            .authenticate_session(&token, parts.uri.path())
+            .await?;
         Ok(Self {
-            operator_id,
-            permissions,
+            operator_id: admin.operator_id,
+            operator_name: admin.operator_name,
+            role_id: admin.role_id,
+            role_name: admin.role_name,
+            role_code: admin.role_code,
+            permissions: admin.permissions,
+            is_super: admin.is_super,
+            session_id: admin.session_id,
         })
+    }
+}
+
+/// 服务间内部接口凭证：请求头 `x-service-token` 必须匹配环境变量 `SERVICE_API_TOKEN`。
+#[derive(Debug, Clone, Copy)]
+pub struct ServiceAuth;
+
+impl FromRequestParts<AppState> for ServiceAuth {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let expected = state.service_token.as_deref().ok_or_else(|| {
+            ApiError(AppError::new(
+                ErrorKind::ServiceUnavailable,
+                "SERVICE_AUTH_NOT_CONFIGURED",
+                "服务间凭证未配置",
+            ))
+        })?;
+        let provided = parts
+            .headers
+            .get("x-service-token")
+            .and_then(|value| value.to_str().ok())
+            .map(str::trim)
+            .unwrap_or_default();
+        if provided.is_empty() || !constant_time_eq(provided.as_bytes(), expected.as_bytes()) {
+            return Err(ApiError(AppError::new(
+                ErrorKind::Unauthorized,
+                "UNAUTHORIZED",
+                "服务凭证无效",
+            )));
+        }
+        Ok(Self)
+    }
+}
+
+fn bearer_token(headers: &HeaderMap) -> Option<String> {
+    let raw = headers.get("authorization")?.to_str().ok()?.trim();
+    let (scheme, token) = raw.split_once(' ')?;
+    if !scheme.eq_ignore_ascii_case("bearer") {
+        return None;
+    }
+    let token = token.trim();
+    if token.is_empty() {
+        None
+    } else {
+        Some(token.to_string())
+    }
+}
+
+fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
+    if left.len() != right.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (a, b) in left.iter().zip(right.iter()) {
+        diff |= a ^ b;
+    }
+    diff == 0
+}
+
+pub fn request_meta(headers: &HeaderMap) -> RequestMeta {
+    let request_id = headers
+        .get("x-request-id")
+        .and_then(|value| value.to_str().ok())
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.chars().take(40).collect::<String>())
+        .unwrap_or_else(|| {
+            shop_infra::settings::generate_token()
+                .chars()
+                .take(16)
+                .collect()
+        });
+    let ip = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .or_else(|| {
+            headers
+                .get("x-real-ip")
+                .and_then(|value| value.to_str().ok())
+        })
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| value.split(':').next().unwrap_or(value).to_string())
+        .filter(|value| value.parse::<std::net::IpAddr>().is_ok())
+        .or_else(|| Some("127.0.0.1".to_string()));
+    let user_agent = headers
+        .get("user-agent")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.chars().take(255).collect::<String>());
+    RequestMeta {
+        ip,
+        user_agent,
+        request_id,
     }
 }

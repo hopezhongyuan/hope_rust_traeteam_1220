@@ -10,6 +10,7 @@ pub enum ErrorKind {
     PayloadTooLarge,
     UnsupportedMediaType,
     TooManyRequests,
+    Locked,
     ServiceUnavailable,
     Internal,
 }
@@ -73,6 +74,10 @@ impl AppError {
 
     pub fn too_many_requests(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self::new(ErrorKind::TooManyRequests, code, message)
+    }
+
+    pub fn locked(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::Locked, code, message)
     }
 
     pub fn service_unavailable(code: impl Into<String>, message: impl Into<String>) -> Self {

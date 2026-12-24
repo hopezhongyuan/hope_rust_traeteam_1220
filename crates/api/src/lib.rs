@@ -6,6 +6,7 @@ pub mod error;
 pub mod inventory;
 pub mod product;
 pub mod routes;
+pub mod settings;
 pub mod state;
 
 pub use routes::build_router;

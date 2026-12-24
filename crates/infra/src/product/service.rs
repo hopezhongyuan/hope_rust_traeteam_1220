@@ -57,6 +57,11 @@ impl ProductService {
         self.clock.now()
     }
 
+    /// 暴露同一连接池供 09 设置模块构造会话/权限/操作日志服务。
+    pub fn pool(&self) -> PgPool {
+        self.pool.clone()
+    }
+
     /// 以相同连接池、时钟与操作日志构造 08 库存服务，供 API 状态与真实网关使用。
     pub fn inventory_service(&self) -> crate::inventory::InventoryService {
         crate::inventory::InventoryService::new(

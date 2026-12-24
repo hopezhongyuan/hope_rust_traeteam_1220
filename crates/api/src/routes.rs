@@ -1,9 +1,10 @@
-use axum::routing::{get, patch, post};
+use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 
 use crate::asset::{admin as asset_admin, internal as asset_internal};
 use crate::inventory::{admin as inventory_admin, internal as inventory_internal};
 use crate::product::{admin, mp};
+use crate::settings;
 use crate::state::AppState;
 
 async fn healthz() -> Json<serde_json::Value> {
@@ -13,6 +14,60 @@ async fn healthz() -> Json<serde_json::Value> {
 pub fn build_router(state: AppState) -> Router {
     Router::new()
         .route("/healthz", get(healthz))
+        // 09 设置：登录、会话与后台设置
+        .route("/admin/auth/login", post(settings::login))
+        .route("/admin/auth/logout", post(settings::logout))
+        .route(
+            "/admin/auth/change-password",
+            post(settings::change_password),
+        )
+        .route("/admin/auth/me", get(settings::me))
+        .route(
+            "/admin/settings/accounts",
+            get(settings::list_accounts).post(settings::create_account),
+        )
+        .route(
+            "/admin/settings/accounts/{id}",
+            get(settings::get_account)
+                .patch(settings::update_account)
+                .delete(settings::delete_account),
+        )
+        .route(
+            "/admin/settings/accounts/{id}/disable",
+            post(settings::disable_account),
+        )
+        .route(
+            "/admin/settings/accounts/{id}/enable",
+            post(settings::enable_account),
+        )
+        .route(
+            "/admin/settings/accounts/{id}/reset-password",
+            post(settings::reset_password),
+        )
+        .route(
+            "/admin/settings/accounts/{id}/unlock",
+            post(settings::unlock_account),
+        )
+        .route(
+            "/admin/settings/roles",
+            get(settings::list_roles).post(settings::create_role),
+        )
+        .route(
+            "/admin/settings/roles/{id}",
+            get(settings::get_role)
+                .patch(settings::update_role)
+                .delete(settings::delete_role),
+        )
+        .route(
+            "/admin/settings/roles/{id}/permissions",
+            put(settings::save_role_permissions).post(settings::save_role_permissions),
+        )
+        .route(
+            "/admin/settings/permissions",
+            get(settings::permission_tree),
+        )
+        .route("/admin/settings/logs", get(settings::list_logs))
+        .route("/admin/settings/logs/{id}", get(settings::get_log))
         .route(
             "/admin/categories",
             get(admin::list_categories).post(admin::create_category),

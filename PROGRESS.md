@@ -40,6 +40,18 @@
 | 独立验收整改 D1–D4（上传并发原子限流/批量配额、服务端解码真实宽高、01 分类引用提交失败补偿、08 盘点非 0 差异强制确认与备注） | 03 Rust 架构与数据库 | 已修复并推送 `e95e35b`；CI [run 51610047650](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51610047650) `success`（全量 137 项测试通过），待独立验收 | [service.rs](crates/infra/src/asset/service.rs)、[asset.rs](crates/domain/src/asset.rs)、[category.rs](crates/infra/src/product/category.rs)、[stocktake.rs](crates/infra/src/inventory/stocktake.rs)、[QUALITY.md](QUALITY.md) §9 |
 | 05 提交推送与远端 CI | 03 Rust 架构与数据库 | 实现提交 `d87d066` 已推送 `main`；CI [run 51603046384](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51603046384) `success`（Format / Clippy / Migration / Test 全绿） | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[QUALITY.md](QUALITY.md) §8 |
 
+## 1C. 当前任务（09 设置模块后端与全线鉴权改造）
+
+| 任务 | 责任 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| 09 数据库迁移（6 表 + 唯一索引 + 预置角色/权限种子 + 日志只追加触发器，up/down/up） | 03 Rust 架构与数据库 | 已实现，待独立验收 | [up](migrations/20261224180000_create_settings_module.up.sql)、[down](migrations/20261224180000_create_settings_module.down.sql) |
+| 登录/会话/改密/退出、失败锁定与解锁、停用/启用/重置/子账号管理 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [service.rs](crates/infra/src/settings/service.rs)、[api settings.rs](crates/api/src/settings.rs) |
+| 角色与权限树、预置/自定义角色保护、权限码校验与 01/05/08 全线鉴权切换 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [domain settings.rs](crates/domain/src/settings.rs)、[auth.rs](crates/api/src/auth.rs)、[TECH.md](TECH.md) §11 |
+| 内部接口服务凭证（`x-service-token` / `SERVICE_API_TOKEN`）替换用户会话 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [inventory internal.rs](crates/api/src/inventory/internal.rs)、[asset internal.rs](crates/api/src/asset/internal.rs)、[TECH.md](TECH.md) §11.2 |
+| 操作日志持久化、脱敏、只追加、筛选与只读详情 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [service.rs](crates/infra/src/settings/service.rs)、[gateway.rs](crates/infra/src/settings/gateway.rs) |
+| §8 断言（正常 15 / 异常 26，S-E-01 因 02 未实现未覆盖）、既有测试鉴权切换更新 | 03 Rust 架构与数据库 | 已实现（新增 37 项设置测试），待独立验收 | [settings_tests.rs](crates/api/tests/settings_tests.rs)、[TECH.md](TECH.md) §11.4 |
+| fmt / clippy / migrate / 全量 test 与推送 main/CI | 03 Rust 架构与数据库 | 进行中 | [TECH.md](TECH.md) §11.5 |
+
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |
@@ -52,7 +64,7 @@
 | 06 装修 | v0.3 | 未开发 | 未派工 |
 | 07 数据分析 | v0.4 | 未开发 | 未派工 |
 | 08 库存 | v0.4 | 后端已实现（含 01 真实网关联调），待独立验收；08 前端页面未实现；03 实际联调未开始 | 03 Rust 架构与数据库 |
-| 09 设置 | v0.4 | 未开发（01 仅请求头/日志适配） | 未派工 |
+| 09 设置 | v0.4 | 后端已实现（真实会话鉴权、角色权限、操作日志、服务凭证），待独立验收；S-E-01 依赖 02 未覆盖；前端 04 处理中 | 03 Rust 架构与数据库 |
 | 10 营销 | v0.4 | 未开发 | 未派工 |
 
 ## 3. 阻塞与待决

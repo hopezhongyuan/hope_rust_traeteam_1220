@@ -1354,11 +1354,10 @@ async fn asset_e_15_unregister_refs_decrement_then_asset_deletable() {
     let (_, detail) = asset_read(&env, &format!("/admin/assets/{asset_id}")).await;
     assert_eq!(detail["ref_count"], 2);
 
-    let (status, unregistered) = asset_request(
+    let (status, unregistered) = asset_internal_request(
         &env,
         Method::DELETE,
         "/internal/assets/references",
-        ASSET_INTERNAL,
         Some(json!({
             "asset_id": asset_id,
             "module": "product",
@@ -1383,11 +1382,10 @@ async fn asset_e_15_unregister_refs_decrement_then_asset_deletable() {
     assert_eq!(status, StatusCode::CONFLICT, "{blocked}");
     assert_eq!(blocked["code"], "ASSET_IN_USE");
 
-    let (status, unregistered) = asset_request(
+    let (status, unregistered) = asset_internal_request(
         &env,
         Method::DELETE,
         "/internal/assets/references",
-        ASSET_INTERNAL,
         Some(json!({
             "asset_id": asset_id,
             "module": "decoration",
@@ -1859,13 +1857,13 @@ async fn asset_reference_idempotent_and_validation() {
         })),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{forbidden}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{forbidden}");
+    assert_eq!(forbidden["code"], "UNAUTHORIZED");
 
-    let (status, deleted) = asset_request(
+    let (status, deleted) = asset_internal_request(
         &env,
         Method::DELETE,
         "/internal/assets/references",
-        ASSET_INTERNAL,
         Some(json!({
             "asset_id": asset_id,
             "module": "product",
@@ -1878,11 +1876,10 @@ async fn asset_reference_idempotent_and_validation() {
     assert_eq!(status, StatusCode::OK, "{deleted}");
     assert_eq!(deleted["removed"], true);
     assert_eq!(deleted["ref_count"], 0);
-    let (status, again) = asset_request(
+    let (status, again) = asset_internal_request(
         &env,
         Method::DELETE,
         "/internal/assets/references",
-        ASSET_INTERNAL,
         Some(json!({
             "asset_id": asset_id,
             "module": "product",

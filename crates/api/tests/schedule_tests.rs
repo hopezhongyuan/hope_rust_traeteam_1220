@@ -231,7 +231,7 @@ async fn schedule_overwrite_cancel_and_permission_boundary() {
 
     // 仅有 product:write 不能设置定时。
     let (status, body) = request(
-        &env.router,
+        &env,
         Method::POST,
         &format!("/admin/products/{product_id}/schedule"),
         Some((OPERATOR, WRITE)),

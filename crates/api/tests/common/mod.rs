@@ -18,10 +18,12 @@ use shop_domain::product::*;
 use shop_infra::asset::{AssetService, SqlAssetGateway};
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
 use shop_infra::product::ProductService;
+use shop_infra::settings::{hash_token, sha256_hex};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 use tower::ServiceExt;
 
+pub const SERVICE_TOKEN: &str = "test-service-token";
 pub const WRITE: &str = "product:write";
 pub const SCHEDULE: &str = "product:schedule";
 pub const OPERATOR: i64 = 100;
@@ -440,6 +442,10 @@ impl TestEnv {
     }
 
     async fn new_with_mode(use_real_inventory: bool, use_real_assets: bool) -> Option<Self> {
+        // 集成测试使用低开销 Argon2id 参数，生产默认 m=19456/t=2。
+        std::env::set_var("PASSWORD_HASH_MEMORY_KIB", "4096");
+        std::env::set_var("PASSWORD_HASH_ITERATIONS", "1");
+        std::env::set_var("PASSWORD_HASH_PARALLELISM", "1");
         let url = std::env::var("TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .ok()?;
@@ -539,11 +545,14 @@ impl TestEnv {
             operation_log.clone(),
             clock,
         ));
-        let router = build_router(AppState::new_with_services(
-            service.clone(),
-            inventory_service.clone(),
-            asset_service.clone(),
-        ));
+        let router = build_router(
+            AppState::new_with_services(
+                service.clone(),
+                inventory_service.clone(),
+                asset_service.clone(),
+            )
+            .with_service_token(Some(SERVICE_TOKEN.to_string())),
+        );
         Some(Self {
             router,
             service,
@@ -560,6 +569,108 @@ impl TestEnv {
         })
     }
 
+    /// 为测试身份惰性创建角色、子账号与会话，并返回真实会话令牌（不再使用伪造请求头）。
+    pub async fn auth_token(&self, operator_id: i64, permissions: &str) -> String {
+        let mut is_super = false;
+        let mut codes: Vec<String> = Vec::new();
+        for raw in permissions.split(',') {
+            let code = raw.trim();
+            if code.is_empty() {
+                continue;
+            }
+            if code == ASSET_SUPER_ADMIN {
+                is_super = true;
+            } else {
+                codes.push(code.to_string());
+            }
+        }
+        let role_code = format!("test_role_{operator_id}");
+        let role_name = format!("测试角色{operator_id}");
+        let user_name = format!("测试账号{operator_id}");
+        let phone_hash = sha256_hex(&format!("test-phone-{}-{}", self.schema, operator_id));
+        let token = format!(
+            "test-token-{}-{}-{}",
+            self.schema,
+            operator_id,
+            &sha256_hex(permissions)[..12]
+        );
+        let token_hash = hash_token(&token);
+        let mut tx = self.pool.begin().await.expect("begin auth tx");
+        let role_id: i64 = sqlx::query_scalar(
+            "INSERT INTO role (code, name, description, is_preset, is_system) \
+             VALUES ($1, $2, 'test', 0, 0) \
+             ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+        )
+        .bind(&role_code)
+        .bind(&role_name)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("upsert test role");
+        sqlx::query("DELETE FROM role_permission WHERE role_id = $1")
+            .bind(role_id)
+            .execute(&mut *tx)
+            .await
+            .expect("clear test role permissions");
+        if !codes.is_empty() {
+            sqlx::query(
+                "INSERT INTO role_permission (role_id, permission_id) \
+                 SELECT $1, id FROM permission WHERE code = ANY($2) AND type <> 'menu' \
+                 ON CONFLICT DO NOTHING",
+            )
+            .bind(role_id)
+            .bind(&codes)
+            .execute(&mut *tx)
+            .await
+            .expect("insert test role permissions");
+        }
+        if is_super {
+            sqlx::query("UPDATE admin_user SET is_super = 0 WHERE is_super = 1 AND id <> $1")
+                .bind(operator_id)
+                .execute(&mut *tx)
+                .await
+                .expect("clear previous super");
+        }
+        let is_super_value: i16 = if is_super { 1 } else { 0 };
+        sqlx::query(
+            "INSERT INTO admin_user \
+             (id, name, phone_cipher, phone_hash, phone_masked, password_hash, role_id, is_super, \
+              status, must_change_password, failed_count, created_by) \
+             VALUES ($1, $2, 'test', $3, '138****0000', 'test', $4, $5, 1, 0, 0, 1) \
+             ON CONFLICT (id) DO UPDATE SET role_id = EXCLUDED.role_id, is_super = EXCLUDED.is_super, \
+              status = 1, must_change_password = 0, failed_count = 0, locked_until = NULL, \
+              updated_at = now()",
+        )
+        .bind(operator_id)
+        .bind(&user_name)
+        .bind(&phone_hash)
+        .bind(role_id)
+        .bind(is_super_value)
+        .execute(&mut *tx)
+        .await
+        .expect("upsert test admin_user");
+        sqlx::query(
+            "SELECT setval(pg_get_serial_sequence('admin_user', 'id'), \
+             GREATEST((SELECT COALESCE(MAX(id), 1) FROM admin_user), 10000))",
+        )
+        .execute(&mut *tx)
+        .await
+        .expect("bump admin_user sequence");
+        sqlx::query(
+            "INSERT INTO admin_session \
+             (admin_user_id, token_hash, issued_at, expires_at, last_seen_at, revoked_at, ip, user_agent) \
+             VALUES ($1, $2, now(), now() + interval '8 hours', now(), NULL, '127.0.0.1', 'test-agent') \
+             ON CONFLICT (token_hash) DO UPDATE SET revoked_at = NULL, \
+              expires_at = EXCLUDED.expires_at, last_seen_at = now()",
+        )
+        .bind(operator_id)
+        .bind(&token_hash)
+        .execute(&mut *tx)
+        .await
+        .expect("upsert test session");
+        tx.commit().await.expect("commit auth tx");
+        token
+    }
+
     pub async fn cleanup(&self) {
         let _ = sqlx::query(&format!(
             "DROP SCHEMA IF EXISTS \"{}\" CASCADE",
@@ -570,7 +681,8 @@ impl TestEnv {
     }
 }
 
-pub async fn request(
+pub async fn request_on(
+    env: &TestEnv,
     router: &Router,
     method: Method,
     uri: &str,
@@ -579,9 +691,8 @@ pub async fn request(
 ) -> (StatusCode, Value) {
     let mut builder = Request::builder().method(method).uri(uri);
     if let Some((operator_id, permissions)) = operator {
-        builder = builder
-            .header("x-operator-id", operator_id.to_string())
-            .header("x-permissions", permissions);
+        let token = env.auth_token(operator_id, permissions).await;
+        builder = builder.header("authorization", format!("Bearer {token}"));
     }
     let request = if let Some(body) = body {
         builder
@@ -603,8 +714,50 @@ pub async fn request(
     (status, value)
 }
 
+pub async fn request(
+    env: &TestEnv,
+    method: Method,
+    uri: &str,
+    operator: Option<(i64, &str)>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    request_on(env, &env.router, method, uri, operator, body).await
+}
+
+/// 使用服务凭证调用内部接口（不携带用户会话）。
+pub async fn internal_request(
+    env: &TestEnv,
+    method: Method,
+    uri: &str,
+    token: Option<&str>,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder().method(method).uri(uri);
+    if let Some(token) = token {
+        builder = builder.header("x-service-token", token);
+    }
+    let request = if let Some(body) = body {
+        builder
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::to_vec(&body).unwrap()))
+            .unwrap()
+    } else {
+        builder.body(Body::empty()).unwrap()
+    };
+    let response = env.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).to_string()))
+    };
+    (status, value)
+}
+
 pub async fn admin_read(env: &TestEnv, uri: &str) -> (StatusCode, Value) {
-    request(&env.router, Method::GET, uri, Some((OPERATOR, "")), None).await
+    request(env, Method::GET, uri, Some((OPERATOR, "")), None).await
 }
 
 pub async fn admin_write(
@@ -613,7 +766,7 @@ pub async fn admin_write(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    request(&env.router, method, uri, Some((OPERATOR, WRITE)), body).await
+    request(env, method, uri, Some((OPERATOR, WRITE)), body).await
 }
 
 pub async fn admin_schedule(
@@ -622,11 +775,11 @@ pub async fn admin_schedule(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    request(&env.router, method, uri, Some((OPERATOR, SCHEDULE)), body).await
+    request(env, method, uri, Some((OPERATOR, SCHEDULE)), body).await
 }
 
 pub async fn mp_get(env: &TestEnv, uri: &str) -> (StatusCode, Value) {
-    request(&env.router, Method::GET, uri, None, None).await
+    request(env, Method::GET, uri, None, None).await
 }
 
 pub async fn inv_request(
@@ -636,14 +789,7 @@ pub async fn inv_request(
     permissions: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    request(
-        &env.router,
-        method,
-        uri,
-        Some((INV_OPERATOR, permissions)),
-        body,
-    )
-    .await
+    request(env, method, uri, Some((INV_OPERATOR, permissions)), body).await
 }
 
 pub async fn inv_read(env: &TestEnv, uri: &str) -> (StatusCode, Value) {
@@ -651,7 +797,47 @@ pub async fn inv_read(env: &TestEnv, uri: &str) -> (StatusCode, Value) {
 }
 
 pub async fn inv_internal(env: &TestEnv, uri: &str, body: Value) -> (StatusCode, Value) {
-    inv_request(env, Method::POST, uri, INV_INTERNAL, Some(body)).await
+    internal_request(env, Method::POST, uri, Some(SERVICE_TOKEN), Some(body)).await
+}
+
+pub async fn asset_internal_request(
+    env: &TestEnv,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    internal_request(env, method, uri, Some(SERVICE_TOKEN), body).await
+}
+
+pub async fn request_with_headers(
+    env: &TestEnv,
+    method: Method,
+    uri: &str,
+    headers: &[(&str, String)],
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let mut builder = Request::builder().method(method).uri(uri);
+    for (name, value) in headers {
+        builder = builder.header(*name, value);
+    }
+    let request = if let Some(body) = body {
+        builder
+            .header("content-type", "application/json")
+            .body(Body::from(serde_json::to_vec(&body).unwrap()))
+            .unwrap()
+    } else {
+        builder.body(Body::empty()).unwrap()
+    };
+    let response = env.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).to_string()))
+    };
+    (status, value)
 }
 
 /// 创建商品与若干 SKU（不填初始库存，避免触发 01 的初始入库调用）。
@@ -833,14 +1019,7 @@ pub async fn asset_request_as(
     uri: &str,
     body: Option<Value>,
 ) -> (StatusCode, Value) {
-    request(
-        &env.router,
-        method,
-        uri,
-        Some((operator_id, permissions)),
-        body,
-    )
-    .await
+    request(env, method, uri, Some((operator_id, permissions)), body).await
 }
 
 pub async fn asset_request(
@@ -1009,11 +1188,10 @@ pub async fn register_asset_reference(
     target_no: Option<&str>,
     field: &str,
 ) -> (StatusCode, Value) {
-    asset_request(
+    asset_internal_request(
         env,
         Method::POST,
         "/internal/assets/references",
-        ASSET_INTERNAL,
         Some(json!({
             "asset_id": asset_id,
             "module": module,

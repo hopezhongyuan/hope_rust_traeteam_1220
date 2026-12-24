@@ -375,7 +375,7 @@ async fn ac_n_22_other_operator_with_write_permission_updates_and_logs() {
     let version = created["version"].as_i64().unwrap();
 
     let (status, updated) = request(
-        &env.router,
+        &env,
         Method::PATCH,
         &format!("/admin/products/{product_id}"),
         Some((200, WRITE)),
@@ -1203,7 +1203,8 @@ async fn f01_unconnected_inventory_allows_unsubmitted_draft_specs_but_checks_ini
     ));
     let router = build_router(AppState::new(service));
 
-    let (status, created) = request(
+    let (status, created) = request_on(
+        &env,
         &router,
         Method::POST,
         "/admin/products",
@@ -1216,7 +1217,8 @@ async fn f01_unconnected_inventory_allows_unsubmitted_draft_specs_but_checks_ini
     let version = created["version"].as_i64().unwrap();
 
     // 08 未联通时，未提交过初始库存的默认草稿 SKU 移除不调用 08，流程可继续（F-01）。
-    let (status, updated) = request(
+    let (status, updated) = request_on(
+        &env,
         &router,
         Method::PATCH,
         &format!("/admin/products/{product_id}"),
@@ -1226,7 +1228,8 @@ async fn f01_unconnected_inventory_allows_unsubmitted_draft_specs_but_checks_ini
     .await;
     assert_eq!(status, StatusCode::OK, "{updated}");
     assert_eq!(updated["sku_count"], 12);
-    let (status, generated) = request(
+    let (status, generated) = request_on(
+        &env,
         &router,
         Method::POST,
         &format!("/admin/products/{product_id}/skus/generate-codes"),
@@ -1252,7 +1255,8 @@ async fn f01_unconnected_inventory_allows_unsubmitted_draft_specs_but_checks_ini
     .execute(&env.pool)
     .await
     .unwrap();
-    let (status, body) = request(
+    let (status, body) = request_on(
+        &env,
         &router,
         Method::PATCH,
         &format!("/admin/products/{legacy_id}"),
@@ -1279,7 +1283,8 @@ async fn f01_unconnected_inventory_allows_unsubmitted_draft_specs_but_checks_ini
     .execute(&env.pool)
     .await
     .unwrap();
-    let (status, body) = request(
+    let (status, body) = request_on(
+        &env,
         &router,
         Method::PATCH,
         &format!("/admin/products/{off_sale_id}"),
@@ -1309,7 +1314,7 @@ async fn ac_e_24_readonly_operator_gets_403_and_no_data_change() {
     let version = created["version"].as_i64().unwrap();
 
     let (status, body) = request(
-        &env.router,
+        &env,
         Method::PATCH,
         &format!("/admin/products/{product_id}"),
         Some((300, "")),
@@ -1320,7 +1325,7 @@ async fn ac_e_24_readonly_operator_gets_403_and_no_data_change() {
     assert_eq!(body["code"], "FORBIDDEN");
 
     let (status, body) = request(
-        &env.router,
+        &env,
         Method::POST,
         &format!("/admin/products/{product_id}/schedule"),
         Some((300, "")),

@@ -8,9 +8,8 @@ use shop_infra::asset::{AssetService, SqlAssetGateway};
 use shop_infra::db::{create_pool, DbConfig};
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
 use shop_infra::oss::RealOssGateway;
-use shop_infra::product::{
-    ProductService, SystemClock, TracingOperationLogGateway, UnconnectedNotificationGateway,
-};
+use shop_infra::product::{ProductService, SystemClock, UnconnectedNotificationGateway};
+use shop_infra::settings::SqlOperationLogGateway;
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -29,7 +28,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = create_pool(&database_url, &config).await?;
 
     let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-    let operation_log: Arc<dyn OperationLogGateway> = Arc::new(TracingOperationLogGateway);
+    let operation_log: Arc<dyn OperationLogGateway> =
+        Arc::new(SqlOperationLogGateway::new(pool.clone()));
     let inventory_service = Arc::new(InventoryService::new(
         pool.clone(),
         operation_log.clone(),

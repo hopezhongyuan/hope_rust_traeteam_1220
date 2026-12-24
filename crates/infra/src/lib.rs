@@ -6,3 +6,4 @@ pub mod db;
 pub mod inventory;
 pub mod oss;
 pub mod product;
+pub mod settings;

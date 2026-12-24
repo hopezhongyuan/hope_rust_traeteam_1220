@@ -1079,7 +1079,7 @@ async fn inv_e_07_e_16_permissions_enforced_server_side() {
     )
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
-    // 内部接口缺少 inventory:internal：403。
+    // 内部接口改用服务凭证，不再接受后台用户会话或 inventory:internal 权限头。
     let (status, body) = inv_request(
         &env,
         Method::POST,
@@ -1088,7 +1088,27 @@ async fn inv_e_07_e_16_permissions_enforced_server_side() {
         Some(json!({ "biz_no": "BIZ-E07", "sku_id": sku_id, "qty": 1 })),
     )
     .await;
-    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    assert_eq!(body["code"], "UNAUTHORIZED");
+    // 错误或缺失服务凭证同样拒绝。
+    let (status, body) = internal_request(
+        &env,
+        Method::POST,
+        "/internal/inventory/lock",
+        Some("wrong-service-token"),
+        Some(json!({ "biz_no": "BIZ-E07", "sku_id": sku_id, "qty": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
+    let (status, body) = internal_request(
+        &env,
+        Method::POST,
+        "/internal/inventory/lock",
+        None,
+        Some(json!({ "biz_no": "BIZ-E07", "sku_id": sku_id, "qty": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{body}");
     assert_eq!(balance_row(&env, sku_id).await, Some((50, 0)));
     env.cleanup().await;
 }

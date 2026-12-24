@@ -27,7 +27,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 - `shop-domain`：01 商品、05 素材与 08 库存模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
 - `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问。
 - `shop-api`：依赖 `shop-domain` 与 `shop-infra`；提供 HTTP 路由、`Principal` 鉴权适配、错误映射与二进制入口。
-- 02–04、06、07、09、10 模块仍为占位文件，未实现；05 素材与 08 库存模块已实现（见 §10、§9）。
+- 02–04、06、07、10 模块仍为占位文件，未实现；05 素材、08 库存与 09 设置模块已实现（见 §10、§9、§11）。
 
 ## 3. 01 商品模块实现
 
@@ -64,7 +64,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 ### 3.2 接口清单
 
-鉴权适配：09 设置模块未实现，当前由请求头 `x-operator-id`（i64）与 `x-permissions`（逗号分隔权限点）注入 `Principal`。这是本地适配，生产必须由 09 会话/令牌鉴权替换。写操作要求对应权限点，无权限返回 `403 {"code":"FORBIDDEN"}` 并记录 `tracing::warn!` 失败日志。
+鉴权适配：09 设置模块已实现（见 §11.2），原 `x-operator-id` / `x-permissions` 请求头适配已移除，统一改为 `Authorization: Bearer <会话令牌>` 真实会话鉴权；伪造请求头失效。写操作要求对应权限点，无权限返回 `403 {"code":"FORBIDDEN"}`。
 
 后台分类（写需 `product:write`，读需已认证）：
 
@@ -140,6 +140,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 - 配置样例：[.env.example](.env.example)，仅占位符；`.env` 及 `.env.*`（除 `.env.example`）已忽略。
 - 新增可选连接池参数：`DATABASE_MAX_CONNECTIONS`（默认 10）、`DATABASE_ACQUIRE_TIMEOUT_SECS`（默认 5）、`DATABASE_CONNECT_TIMEOUT_SECS`（默认 5）。
+- 09 设置配置：`PHONE_ENCRYPTION_KEY`（手机号密文 AES-256-GCM 密钥，生产必配）、`SERVICE_API_TOKEN`（内部接口静态服务凭证，未配置时内部接口 503）、可选 Argon2id 参数 `PASSWORD_HASH_MEMORY_KIB`（默认 19456）、`PASSWORD_HASH_ITERATIONS`（默认 2）、`PASSWORD_HASH_PARALLELISM`（默认 1）。
 - 05 OSS 配置：`OSS_ENDPOINT`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 必填（缺一即视为未配置，上传接口返回 503 `OSS_NOT_CONFIGURED`）；可选 `OSS_PUBLIC_BASE_URL`（原图公开访问基地址，默认由 bucket + endpoint 构造）、`OSS_REQUEST_TIMEOUT_SECS`（默认 10）。
 - 测试读取 `TEST_DATABASE_URL` 或 `DATABASE_URL`；未设置时集成测试打印跳过提示并返回（CI 已配置 PostgreSQL 服务，不会跳过）。
 
@@ -166,7 +167,7 @@ cargo test --workspace
 
 ## 7. 当前限制与未覆盖
 
-- 02–04、06、07、09、10 模块未实现；站内消息、09 鉴权/操作日志仍为 trait 桩或请求头适配；06 装修与 10 营销调用 05 引用接口的实际业务联调未进行。
+- 02–04、06、07、10 模块未实现；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库；06 装修与 10 营销调用 05 引用接口的实际业务联调未进行。
 - 08 库存后端已实现并与 01 `InventoryGateway` 进程内联调（同一数据库）；03 订单模块未实现，内部锁库/扣减/释放仅按契约提供接口与测试，未与 03 实际联调。
 - 05 素材后端已实现并与 01 `AssetGateway` 进程内联调（同一数据库）；真实 OSS Bucket 未联通验证（测试使用 `FakeOss`，真实适配的 V1 签名仅单测）；Redis 限流未接入（上传并发以 `upload_task` pending 记录 + 15 分钟凭据有效期判定）。
 - 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；05 素材/08 库存前端页面不在本次后端任务范围；微信开发者工具与真机未验证。
@@ -226,7 +227,7 @@ cargo test --workspace
 
 ### 9.2 接口清单
 
-鉴权沿用请求头适配：`x-operator-id`（i64）与 `x-permissions`（逗号分隔）。后台读接口需 `inventory:read`；写接口分别需 `inventory:in` / `inventory:out` / `inventory:stocktake`；内部接口需 `inventory:internal`（03/01 服务间凭证待 09 实现，目前为本地适配）。
+鉴权已切换为 09 真实会话（见 §11.2）：后台读接口需 `inventory:read`；写接口分别需 `inventory:in` / `inventory:out` / `inventory:stocktake`；内部接口改用 `x-service-token` 服务凭证（环境变量 `SERVICE_API_TOKEN`），不走用户会话。
 
 后台接口：
 
@@ -364,7 +365,7 @@ cargo test --workspace
 
 1. **批量凭据接口补充**：冻结 §11.1 仅列单张 `/admin/assets/upload-ticket`；为承载 BR-UP-04「单批 ≤20 张，超出整批拒绝」（E-12），新增 `POST /admin/assets/upload-tickets`（`files` 数组）；单张接口保持 §11.1 入参/返回不变。
 2. **`upload_task` 补充列**：冻结 §5.5 未列账号与原始文件名；新增 `created_by`（并发上限按账号统计）与 `file_name`（默认素材名），其余字段与 §5.5 一致。
-3. **超管标识**：09 未实现，暂以请求头权限点 `super_admin`（兼容 `*`）表示超管，用于 `purge` 与软删追溯；生产须由 09 角色体系替换。
+3. **超管标识**：09 已实现（见 §11），改为会话账号 `admin_user.is_super = 1` 认定超管，用于 `purge` 与软删追溯；原 `super_admin` 请求头标识已失效。
 4. **软删详情可读**：`GET /admin/assets/{id}` 对软删素材保留只读追溯（N-12「记录与原图仍在」）；「按 ID 直选 409」在 `/admin/assets/picker?selected_ids=` 与 01 保存引用时生效，默认列表/选择器始终排除软删。
 5. **并发上限与批量关系（D1 整改）**：pending 任务超过凭据有效期（15 分钟）后不再计入并发，防止中断任务永久阻塞账号；单张与批量凭据均在账号级事务咨询锁内计入/预占 pending 额度，批量按剩余额度整批接受或拒绝（429 `UPLOAD_CONCURRENCY_LIMIT`），不会出现先查后插竞态或批量绕过。
 6. **分组删除与软删素材**：仅有效素材数为 0 可删；分组内仅软删素材时通过 `asset.group_id ON DELETE SET NULL` 解除归属，软删记录保留至 30 天清理。
@@ -382,3 +383,101 @@ cargo test --workspace
 
 - 本地 PostgreSQL 17.12：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`MIGRATION_DATABASE_URL=... cargo run --bin migrate`、`cargo test --workspace` 通过。
 - 测试计数：11 单元（domain 9 + infra 2）+ 126 PostgreSQL 集成 = 137；其中 05 `asset_tests` 36 项 + `asset_gateway_tests` 7 项 + 单元 5 项，§8 12 正常 / 19 异常覆盖与 D1–D4 整改测试见 [QUALITY.md](QUALITY.md) §8。
+
+## 11. 09 设置模块实现与全线鉴权改造
+
+### 11.1 数据表与迁移
+
+- 正向：[migrations/20261224180000_create_settings_module.up.sql](migrations/20261224180000_create_settings_module.up.sql)
+- 回退：[migrations/20261224180000_create_settings_module.down.sql](migrations/20261224180000_create_settings_module.down.sql)
+- 独立时间戳 `20261224180000`，未修改既有迁移。本地 PostgreSQL 17.12 已验证 up → down → up（新库执行 `20261224180000_create_settings_module.{up,down,up}.sql`，最终 `role=5 / permission=41 / role_permission=55` 且表与触发器存在）；`cargo run --bin migrate` 在全新库记录 `20261224180000 create settings module` 成功；集成测试 `settings_migration_down_then_up_reversible` 覆盖 down → up。
+
+表（6 张 + 预置数据）：
+
+| 表 | 说明 |
+| --- | --- |
+| `role` | `code` 唯一 `uk_role_code`、`name` 唯一 `uk_role_name`、`description`、`is_preset`、`is_system`（仅超管）、`created_at`、`updated_at` |
+| `permission` | `code` 唯一 `uk_permission_code`、`name`、`type in (menu,button,api)`、`parent_id`、`module`、`sort_no`；种子 10 个菜单结构码 + 31 个 §5.4 业务鉴权码（共 41 项，角色只保存业务码） |
+| `role_permission` | 联合主键 `pk_role_permission (role_id, permission_id)`；外键级联删除 |
+| `admin_user` | 手机号密文/哈希/脱敏、Argon2id 密码哈希、`role_id`（单角色，`ON DELETE RESTRICT`）、`is_super`、`status`、`must_change_password`、`failed_count`（`ck_admin_failed >= 0`）、`locked_until`、`last_login_at/ip`、停用审计、`created_by` 与时间；`uk_admin_phone_hash (phone_hash)`、`uk_admin_super (is_super) WHERE is_super = 1` |
+| `admin_session` | `token_hash` 唯一（不存明文令牌）、`issued_at/expires_at/last_seen_at/revoked_at`、`ip/user_agent`；`idx_admin_session_user` |
+| `operation_log` | 只追加审计：操作人 ID/姓名/角色名快照、`module/action`、对象类型/ID/标签、`before_json/after_json`、`result`、`error_code/request_id`、`ip/user_agent`、`created_at`；`idx_log_created`、`idx_log_actor`、`idx_log_module` |
+
+实现补充（未改冻结文档，记录于此）：
+
+- `admin_user.password_history`（jsonb，默认 `[]`）：保存最近密码哈希，用于“不得与最近 3 次重复”（实现检查当前密码 + 历史哈希，实际更严格）。
+- `role.updated_at`：角色列表“更新时间”字段。
+- `operation_log` 触发器 `trg_operation_log_append_only` / `trg_operation_log_no_truncate` 在数据库层拒绝 UPDATE / DELETE / TRUNCATE（错误码 `55000`）；应用 DML 账号权限建议同步 `REVOKE UPDATE, DELETE, TRUNCATE ON operation_log`（迁移账号与应用账号分离约定不变）。
+- 预置五类角色：`super_admin`（`is_system=1`，全量 31 个业务码）、`product_ops`、`order_cs`、`finance`、`audit_readonly`；除超管外可改权限，不可删除或改编码。
+
+### 11.2 全线鉴权改造（真实会话 + 服务凭证）
+
+- **后台用户会话**：所有 `/admin/*`（除 `/admin/auth/login`）必须携带 `Authorization: Bearer <token>`；服务端对 token 做 SHA-256 后查询 `admin_session`，联查 `admin_user` 与 `role`。伪造的 `x-operator-id` / `x-permissions` 请求头完全不再读取，无会话时返回 401。
+- **会话规则**：签发后 8 小时绝对到期（`expires_at = issued_at + 8h`）；闲置 30 分钟失效（`last_seen_at` 每次有效请求刷新）；退出登录写入 `revoked_at`；停用、重置密码撤销该账号全部会话；改密撤销该账号其他设备会话（当前会话保留）；停用 / 过期 / 闲置后沿用旧 token 返回 401 `SESSION_EXPIRED`。
+- **首次改密限制**：`must_change_password = 1` 时仅放行 `/admin/auth/change-password` 与 `/admin/auth/logout`，其余后台接口返回 403 `PASSWORD_CHANGE_REQUIRED`（鉴权提取器按请求路径统一拦截）。
+- **权限码与超管旁路**：权限来源为 `role_permission JOIN permission` 的业务码（`type <> 'menu'`）；`is_super = 1` 的账号旁路全部权限检查。09 写接口统一要求 `role:write`；09 读接口登录即用；01 读写沿用既有口径（写 `product:write`/`product:schedule`，读已认证）；05 沿用 `asset:read/upload/manage` 与 `purge` 超管；08 沿用 `inventory:read/in/out/stocktake`。缺失权限返回 403 `FORBIDDEN` 且不进入业务写库；09 写接口的权限拒绝额外写入 `operation_log` 失败记录。
+- **服务间内部接口**：`/internal/inventory/{lock,deduct,release,initial-stock}` 与 `/internal/assets/references`（POST/DELETE）不再接受后台用户会话或 `x-permissions`，改为请求头 `x-service-token` 与启动环境变量 `SERVICE_API_TOKEN` 常量时间比对；缺失 / 错误凭证返回 401 `UNAUTHORIZED`，未配置 `SERVICE_API_TOKEN` 返回 503 `SERVICE_AUTH_NOT_CONFIGURED`。内部库存操作人记为系统（`operator_id = NULL`，流水 `operator_name = system`）。
+- **C 端令牌隔离**：小程序 token 不属于后台会话表，调用 `/admin/*` 一律 401，不返回任何后台数据；`/mp/*` 保持公开只读。
+
+### 11.3 接口清单
+
+公共 / 会话：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/admin/auth/login` | 公开 | 手机号 + 密码；严格按 §6.2 六步判定；成功返回 `token/expires_at/must_change_password/user/permissions`；失败按账号累计，第 5 次返回 423 `ACCOUNT_LOCKED`（`details.remaining_seconds/locked_until`） |
+| POST | `/admin/auth/logout` | 登录 | 当前会话立即失效，写日志 |
+| POST | `/admin/auth/change-password` | 登录（含首次改密） | 校验原密码、强度 8–20 含大小写与数字、最近密码不得复用；成功后撤销其他会话并清 `must_change_password` |
+| GET | `/admin/auth/me` | 登录 | 当前账号资料与权限码列表 |
+
+子账号（写需 `role:write`，读登录即用）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/admin/settings/accounts` | 列表；`keyword`（姓名/手机号/脱敏号）、`role_id`、`status`、`page`、`page_size` |
+| GET | `/admin/settings/accounts/{id}` | 详情（手机号仅脱敏值） |
+| POST | `/admin/settings/accounts` | 创建；姓名 2–20 字、手机号 11 位、角色存在、初始密码可指定或系统生成（响应 `generated_password`）；`must_change_password=1`；手机号重复 409 `PHONE_EXISTS`（含停用账号，附原账号状态） |
+| PATCH | `/admin/settings/accounts/{id}` | 编辑姓名、角色、备注；手机号不可改；超管不可降级、不可分配超管角色；角色变更后下一次请求实时按新权限判定 |
+| DELETE | `/admin/settings/accounts/{id}` | 固定拒绝：超管 409 `SUPER_ADMIN_PROTECTED`（“系统必须保留唯一超管”）、自己 409 `SELF_PROTECTED`、普通账号 409 `ACCOUNT_DELETE_NOT_ALLOWED`；写失败日志 |
+| POST | `/admin/settings/accounts/{id}/disable` | 停用；`reason` 必填、`note` 可选；会话立即失效；超管或自己 409 `SUPER_ADMIN_PROTECTED` / `SELF_PROTECTED` 并写失败日志 |
+| POST | `/admin/settings/accounts/{id}/enable` | 启用；清停用审计、失败计数与锁定 |
+| POST | `/admin/settings/accounts/{id}/reset-password` | 重置密码（`new_password` 可选，缺省生成并返回 `generated_password`）；撤销全部会话，`must_change_password=1` |
+| POST | `/admin/settings/accounts/{id}/unlock` | 手动解锁；`reason` 必填；未锁 409 `ACCOUNT_NOT_LOCKED`；清零失败计数并写日志 |
+
+角色与权限（写需 `role:write`，读登录即用）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/admin/settings/permissions` | 权限树（10 菜单 + 31 业务码，共 41 项；菜单为结构码） |
+| GET | `/admin/settings/roles` | 角色列表（名称、类型、成员数、权限数、更新时间） |
+| GET | `/admin/settings/roles/{id}` | 角色详情 + 已保存业务权限码 |
+| POST | `/admin/settings/roles` | 新建自定义角色；名称 2–12 字唯一、编码可选（缺省 `custom_xxxxxxxx`）、权限码可选；未知码 400 `UNKNOWN_PERMISSION_CODE` |
+| PATCH | `/admin/settings/roles/{id}` | 编辑名称/说明；编码不可改（预置 409 `SYSTEM_ROLE_PROTECTED`，自定义 409 `ROLE_CODE_IMMUTABLE`）；超管角色 409 `SYSTEM_ROLE_PROTECTED` |
+| DELETE | `/admin/settings/roles/{id}` | 超管角色 409 `SYSTEM_ROLE_PROTECTED`；被成员引用 409 `ROLE_IN_USE`（`details.member_count` + 前 3 名成员）；预置角色未引用 409 `SYSTEM_ROLE_PROTECTED`；自定义空角色删除成功并写日志 |
+| PUT / POST | `/admin/settings/roles/{id}/permissions` | 单事务全量覆盖权限；菜单码可传但不落库；未知码 400 `UNKNOWN_PERMISSION_CODE`；超管 409 `SYSTEM_ROLE_PROTECTED`；写前后值差异日志 |
+
+操作日志（登录即用）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/admin/settings/logs` | 筛选：`actor_id` / `actor`（ID 或姓名/角色模糊）、`module`、`action`、`result`（`1/0/success/fail/成功/失败`）、`from` / `to`（RFC3339 或 `YYYY-MM-DD`）、`page`、`page_size`；默认近 7 天倒序；强制 `created_at >= now - 365 天`，请求窗口早于保留期附 `retention_notice` |
+| GET | `/admin/settings/logs/{id}` | 只读详情（前后值、IP、请求 ID、UA）；超期 404 `LOG_EXPIRED`；不提供 PUT/DELETE（405） |
+
+### 11.4 口径、冲突与未覆盖
+
+- **S-E-01 未覆盖**：02 用户详情接口尚未实现，无法执行“商品运营无 `user:phone:read` 调用用户详情”; 权限机制本身由 `S-E-17` 与 01/05/08 的 403 测试覆盖，待 02 实现后补测。其余 §8 正常 15 条 / 异常 25 条均已转为 `settings_tests.rs` 断言（`S-E-01` 除外）。
+- **换角色后会话口径冲突**：S-BR-AUTH-06 写“换角色后旧会话立即失效”，S-BR-ACC-06 / S-N-07 / S-N-14 写“变更角色后下一次请求按新权限判定”。实现选择保留会话、每次请求实时读取角色权限（下一次请求即按新权限放行/拒绝），未在换角色时撤销会话；已记录待负责人确认。
+- **预置角色删除冲突**：S-E-03 要求被引用财务角色删除返回 `ROLE_IN_USE`，S-E-22 要求未引用预置角色删除返回 `SYSTEM_ROLE_PROTECTED`。实现顺序：系统超管角色固定 `SYSTEM_ROLE_PROTECTED`；其余预置角色先统计成员，有引用返回 `ROLE_IN_USE`，无引用返回 `SYSTEM_ROLE_PROTECTED`。
+- **09 写权限码**：§5.4 仅列 `role:write`、`shop:manage` 等设置类写权限且要求“不再新增未列出的业务码”。实现不新增码，09 全部写操作统一校验 `role:write`，读操作登录即用；`shop:manage` 已入权限树供 06 使用。
+- **密码历史**：实现保存最近 3 个历史哈希并同时校验当前密码，实际阻止复用当前及前 3 次密码（严于“最近 3 次”最低要求）。
+- **会话续期**：8 小时为签发后绝对到期，不因活动延长；30 分钟闲置每次有效请求刷新 `last_seen_at`。
+- **操作日志全局覆盖**：`shop-api` 默认将 01/05/08 既有 `OperationLogGateway` 落库实现替换为 `SqlOperationLogGateway`（写入同一 `operation_log`，含操作人/角色快照与脱敏）；因既有网关签名不含请求上下文，这些模块的日志 `ip/user_agent/request_id` 为 NULL，09 登录与设置操作日志含完整字段。
+- **归档清理**：S-LOG-07（P1）超期归档清理任务本期未实现；查询与详情已强制 1 年保留边界并返回提示。
+- **手机号加密**：`phone_cipher` 使用 AES-256-GCM；密钥取 `PHONE_ENCRYPTION_KEY`（64 位 hex 或 base64 32 字节），未配置时使用开发兜底值并记录为生产必配项。密码使用 Argon2id（默认 m=19456KiB / t=2 / p=1，可环境变量调整；集成测试下调为 m=4096 / t=1）。
+- **鉴权切换对既有测试的修改**：`tests/common/mod.rs` 将 `x-operator-id/x-permissions` 适配替换为惰性创建角色/子账号/会话并签发真实 Bearer 令牌，新增 `request_on`、`internal_request`、`request_with_headers`；`product_admin_tests.rs`（9 处直接 `request` 调用）与 `schedule_tests.rs`（1 处）改为传 `&env` / `request_on`；`inventory_tests.rs` 的 `inv_e_07_e_16_permissions_enforced_server_side` 内部接口断言由“缺少 `inventory:internal` 返回 403”改为“用户会话/错误凭证/缺失凭证返回 401 UNAUTHORIZED”；`asset_tests.rs` 中 4 处 `ASSET_INTERNAL` 内部引用调用改走服务凭证，1 处 `ASSET_READ` 调内部接口由期望 403 改为 401 UNAUTHORIZED；其余用例业务断言未改。
+- **新增测试**：`crates/api/tests/settings_tests.rs`（37 项：§8 断言、伪造头/C 端令牌、迁移 down→up、自动解锁与密码历史等）。
+
+### 11.5 自检结果
+
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 通过（全量测试数见提交说明与本文件历史）。
+- 真实 PostgreSQL 17.12 上验证迁移 up → down → up、`cargo run --bin migrate` 与全量集成测试。
