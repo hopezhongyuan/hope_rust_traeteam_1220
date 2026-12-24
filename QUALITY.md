@@ -1,6 +1,8 @@
 # HOPE 商城 · 质量与验证记录
 
-> 本页记录本地自检与断言覆盖情况。**自检不等于验收**；独立复核与验收由质量负责人完成，当前状态为“待独立验收”。
+> 本页记录本地自检与断言覆盖情况。**自检不等于验收**；独立复核与验收由质量负责人完成。
+>
+> **独立验收结论（2026-12-24，详见第 9 节）**：08 库存后端 §8 全量通过（未测项见 9.5）；05 素材后端**不通过**（阻断：ASSET-E-17 并发/批量限流失效、上传宽高信任客户端）；08 库存前端分支 `trae/agent-bca3838626c157e1`（`4d6b266`）**可合入 main**。
 
 ## 1. 自检环境
 
@@ -300,3 +302,212 @@ F-01 回归测试：
 6. **01 引用与主事务跨连接**：01 与 05 同库但 `AssetGateway` 为独立事务；引用同步本身原子，01 主事务提交/初始入库失败时通过反向 `sync_references` 补偿回滚；极端进程崩溃窗口未做异步对账（无 09 日志/对账任务）。
 7. **清理入口与恢复**：恢复接口固定 404 `ASSET_RESTORE_DISABLED`；清理仅提供超管后端接口（无前端入口），未验证 30 天定时任务（本期不提供定时清理）。
 8. **边界**：1224 / 1221 仓库未触碰；冻结文档 `docs/product/` 未修改；`admin-web/` 未修改；08 已有库存实现未改动（除共享 `ErrorKind` 新增 413/415/429 映射与 01 引用同步补偿外）。
+
+---
+
+# 9. 05 素材与 08 库存独立质量验收（2026-12-24）
+
+> 角色：05 独立质量与安全。方式：只读复核，未修改业务代码；自建 PostgreSQL 与真实服务进程，按断言逐条打真实接口并直查数据库。以下结论为独立实测，不采信自检结论；未测项单独列于 9.5，不写成通过。
+
+## 9.1 总结论
+
+| 范围 | 版本核对 | 结论 |
+| --- | --- | --- |
+| 08 库存后端 | `main` `2a9fccf`（文档 `670b87a`），规格 v0.4（15 正常 / 21 异常） | **通过**：§8 共 36 条断言独立实测全部通过；另有非阻断缺陷 D4 与未测项见 9.4/9.5 |
+| 05 素材后端 | `main` `d87d066`（文档 `2194fb4`），规格 v0.3（12 正常 / 19 异常） | **不通过**：§8 30 条通过、ASSET-E-17 失败；另有高缺陷 D2（服务端未校验真实宽高），需修复后复验 |
+| 01 网关接线 | `main` `2194fb4` | **通过**：01 默认路径为真实 `SqlInventoryGateway` / `SqlAssetGateway`，未联通桩不在生产路径；实测 01 商品/分类落真实 08/05 表 |
+| 08 前端分支 | `origin/trae/agent-bca3838626c157e1` `4d6b266`，只读检出 `/tmp/fe08` | **可合入 main**（意见与条件见 9.7；仅 `admin-web/`，与 main 无冲突，类型检查/构建/单测/1440 浏览器实测通过） |
+
+- 阻断项排序见 9.8；05 修复 D1、D2 后需复验，08 可验收但需跟踪 D4 及未测项。
+- 本轮未做性能压测、未连接真实 OSS Bucket（按要求另行批准）；未改业务代码，仅更新本文件。
+
+## 9.2 独立实测环境与证据
+
+- 数据库：本机独立 PostgreSQL 17.12（`hope_qa`、`hope_qa_b`、`hope_qa_mig`）；应用从 `main` 当前代码构建 `target/debug/shop-api`。
+- 真实 HTTP 双实例（均独立连接各自库）：
+  - A：`127.0.0.1:18090`（`hope_qa`），启动时清除全部 OSS 环境变量 → 验证 08 全量断言、01↔08 真实网关、OSS 未配置 503。
+  - B：`127.0.0.1:18091`（`hope_qa_b`），配置本地 OSS HTTP 边界替身（仅实现 HEAD/GET Range/DELETE，用于验证服务端契约）→ 验证 05 全量断言、01↔05 真实网关、超管清理。真实 OSS 未连接。
+- 方法：逐条真实接口调用 + 直查表/行（余额、流水、幂等键、锁表、引用、上传任务、软删/清理）；并发使用线程屏障同时发起真实请求；权限缺失用真实请求头调用并对比表计数。既有测试可运行并已全量复跑，但不作为独立通过的唯一依据。
+- 独立证据（共享目录，非交付物）：
+  - `/home/trae/qa05-08-evidence/inventory_probe.log`、`inventory_report.json`：68 PASS / 0 FAIL / 2 INFO
+  - `/home/trae/qa05-08-evidence/asset_probe.log`、`asset_report.json`：43 PASS / 2 FAIL（2 FAIL 均为 ASSET-E-17 并发/批量）
+  - `/home/trae/qa05-08-evidence/dim_spoof_probe.log`：真实 100×100 PNG 伪造为 1200×1200 的复现
+  - `/home/trae/qa05-08-evidence/supplemental_probe.log`：同一入库单并发提交、N-08 两处引用来源补测
+  - `/home/trae/qa05-08-evidence/qa_frontend.mjs`、`frontend_probe.log`、`frontend_report.json`、`fe08-screens/01..21-*.png`（1440×1000 截图）
+  - `/home/trae/qa05-08-evidence/shop-api-a.log`、`shop-api-b.log`、`vite-fe08.log`
+  - 说明：`frontend_report.json` 中 `FE-CONSOLE-ERRORS` 一项为脚本将预期的 409 与故障注入的 500 资源日志计为 console error；`FE-PAGE-ERRORS` 为空，业务 24 项均 PASS；另补测真实 API 403 跳转 403 页通过（`21-forbidden-api403.png`）。
+- 独立必跑检查：
+  - `cargo fmt --all -- --check`：通过（exit 0）
+  - `cargo clippy --workspace --all-targets -- -D warnings`：通过（exit 0）
+  - `cargo run --bin migrate`（全新库）：通过，20 张业务表
+  - `cargo test --workspace`：133 passed / 0 failed
+  - 迁移回退/重放独立 psql 验证：20 表 → 05/08 down 后剩 6 张 01 表 → 重新 up 后 20 表，通过
+  - 前端分支：`vue-tsc --noEmit` 通过；`vite build` 通过；`vitest run` 24 passed / 0 failed；Playwright 1440×1000 浏览器实测 24 项通过
+
+## 9.3 通过（按断言编号与证据）
+
+### 9.3.1 08 库存后端（§8 全部 36 条通过）
+
+| 断言编号 | 独立证据（真实接口 + 直查库） |
+| --- | --- |
+| INV-N-01 | 入库100：`balance=(100,0)`、可用100、流水 `in +100 0→100`、单号 `RK20261224001`；台账字段齐全 |
+| INV-N-02 | 出库30：`balance=(70,0)`、流水 `out -30 100→70`；单号 `CK20261224001` |
+| INV-N-03 | 快照70录入实盘65→差异-5；提交后 `balance=(65,0)`、`loss -5 70→65`；PATCH/DELETE 均 409 `DOC_NOT_DRAFT` |
+| INV-N-04 | 在库70锁定20→可用50；出库51 返回 409 `INSUFFICIENT_STOCK` 附 available=50/requested=51；锁定100出库1 返回可用0 |
+| INV-N-05 | 可用8命中 `stock_status=low_stock` 且 `low_stock=true`；阈值常量10 |
+| INV-N-06 | 未建余额行与可用0均命中 `zero_stock`；台账返回零库存行 |
+| INV-N-07 | 造 1,284 个 SKU：keyword/SPU 筛选 `total=1284`，20/50 分页条数与 `has_more` 正确，SKU 精确搜索 1 条；分类筛选由既有测试通过 |
+| INV-N-08 | 流水类型/数量/前后值/单据号/操作人 `admin:201`/时间齐全；0→100→70 连续；台账流水页显示 RK |
+| INV-N-09 | 锁库20：响应与表均为在库100/锁定20/可用80，重复调用同 `ledger_id`、1 条 lock 流水 |
+| INV-N-10 | 扣减20：在库80/锁定0/可用80，`deduct -20`，重复调用同结果、仅 1 条流水 |
+| INV-N-11 | 释放20：在库80/锁定0/可用80，`unlock -20`，重复3次同结果、仅 1 条流水 |
+| INV-N-12 | 差异0提交：单据 submitted，余额不变，无 gain/loss 流水 |
+| INV-N-13 | `RK/CK/PD` + `YYYYMMDD` + 001/002 同日连续；草稿删除不复用由既有测试 `inv_n_13` 通过 |
+| INV-N-14 | 锁库后等待 1.2s 未被 08 自动释放；调用方 release 后恢复且幂等（03 真实超时链路未实现，见 9.5） |
+| INV-N-15 | 商品初始12/8 → 1 张 `source_type=initial/source_id=商品` 入库单（2 行）、2 条 `initial` 流水、余额12/8；第二 SKU 追加同一张单；01 详情读真实可用 `[8,12]` 且 01 表无库存列 |
+| INV-E-01 | 可用70出库80：409 `INSUFFICIENT_STOCK` details 70/80，草稿保留，余额与流水不变 |
+| INV-E-02 | 在库70并发两笔50：仅1笔200、1笔409，余额20，1条出库流水；另在库10并发15笔各出1：10成功/5失败，余额0，10条流水 |
+| INV-E-03 | 直接 SQL 写 `on_hand=-1`、`locked>on_hand`、`locked=-1` 均被 `ck_inventory_*` 拒绝且余额不变；幂等键/单号唯一由既有测试通过 |
+| INV-E-04 | 快照70期间出库5（当前65）：直接提交409 `SNAPSHOT_STALE` 且无流水；recalculate 后快照65/差异0/stale=false，提交200且无盈亏流水 |
+| INV-E-05 | 入库单重复提交3次均200返回原单，余额100不变，in 流水仅1条 |
+| INV-E-06 | 出库单重复提交3次均200原结果，余额70不变，out 流水仅1条 |
+| INV-E-07 | 只读账号调用入库/出库/盘点/内部锁均403 `FORBIDDEN`；4 张业务表计数不变；失败日志仅 tracing（09 未测） |
+| INV-E-08 | 出库 qty=0/-5/100000 与原因空/非法均400且 `field=qty/reason`，不落库 |
+| INV-E-09 | 盘点实盘 -1 → 400 `field=actual_qty` |
+| INV-E-10 | 快照10实盘20 → `gain +10 10→20`，余额20，备注落库 |
+| INV-E-11 | 在库100锁定100出库1：409 `INSUFFICIENT_STOCK` available=0，锁定不变 |
+| INV-E-12 | 同 SKU 已有草稿再建：409 `STOCKTAKE_DRAFT_EXISTS`，仅1张草稿/1条锁；并发6次仅1成功；删草稿释放锁 |
+| INV-E-13 | 已提交入库/出库/盘点 PATCH/DELETE 均409 `DOC_NOT_DRAFT`，数据与余额不变 |
+| INV-E-14 | 同一入库单并发提交2次均200且只入账1次；内部 lock/deduct/release 同键各并发8次均200、唯一 ledger、余额只变一次 |
+| INV-E-15 | release 重复2/3次均返回原结果，锁定只减一次，unlock 流水1条 |
+| INV-E-16 | 无 `x-operator-id` → 401；无 `inventory:read` → 403 且响应不含库存数据 |
+| INV-E-17 | 31天入库/盘点草稿 GET → 404 `DOC_EXPIRED` 且行已删除、盘点锁释放；29天草稿仍可见 |
+| INV-E-18 | 3年前流水查询 total=0 且 `retention_notice=仅保留近 2 年`；3年前已提交单据 GET → 404 `DOC_ARCHIVED` |
+| INV-E-19 | 全盘草稿含已锁 SKU 时再建冲突409、仅1张草稿/1条锁；既有测试覆盖先全盘后单SKU，本轮覆盖对称场景与并发建草稿 |
+| INV-E-20 | 同 `product_id+sku_id` 并发8次 initial-stock 5：全部200同 `ledger_id`，1单/1明细/1条 initial 流水，余额5；顺序重放同结果 |
+| INV-E-21 | qty 0/1000 → 400 `INVALID_QTY`；不存在 SKU → 404；跨商品 SKU → 409 `SKU_PRODUCT_MISMATCH`；错误幂等键 → 409 `IDEMPOTENCY_CONFLICT`；均不建单不入账 |
+
+### 9.3.2 05 素材后端（§8 30/31 条通过；失败 1 条见 9.4）
+
+| 断言编号 | 独立证据（真实接口 + 直查库；上传走本地 OSS 边界替身） |
+| --- | --- |
+| ASSET-N-01 | 分组「商品主图」上传 1240×1240/422195B jpg → 200，字段/字节/尺寸/ref_count=0/mime=jpg 正确，分组计数1、列表1条、上传任务 success+asset_id |
+| ASSET-N-02 | 01 商品保存主图 → 素材 ref_count=1，来源 `product/spu/main_image`；分类图 → 来源 `category/category/image` |
+| ASSET-N-03 | 01 商品保存主图+2张轮播 → 3 素材各 ref_count=1（`main_image`/`image_0`/`image_1`）；删商品后均归0；多选顺序回填通过（06装修未实现，见 9.5） |
+| ASSET-N-04 | 重命名为「首页主图-01」→ 200，名称更新，url/object_key/尺寸/引用数不变；tracing 操作日志记录新旧名称 |
+| ASSET-N-05 | 3 张批量移动 → moved=3，库内 group_id 全更新，分组计数迁移，已有引用保持1 |
+| ASSET-N-06 | 空分组删除 → 200，列表不再出现，写日志 |
+| ASSET-N-07 | 软删后默认列表不可见、`deleted=true` 可见，`deleted_by`/`deleted_at` 落库，分组计数减1 |
+| ASSET-N-08 | 详情展示2处引用（product/SPU-7001/main_image 与 decoration/PAGE-7002/banner），ref_count=2，来源齐全（补测） |
+| ASSET-N-09 | `keyword=banner&ext=jpg&width=1200&height=600` 仅命中 2 条；`ext=jpeg` 归一为 jpg 命中 2 条 |
+| ASSET-N-10 | 对象缺失失败任务 `failed/ASSET_OBJECT_MISSING`；补传对象后同幂等键重试复用同 object_key 并成功，仅1条素材，重放返回同 ID |
+| ASSET-N-11 | 两张同名 `banner.jpg` 生成两条独立记录，引用互不影响（1/0） |
+| ASSET-N-12 | 软删20天：记录/URL/deleted_at 可追溯；默认列表与选择器不可见；原图对象保留至清理时被删（模拟 OSS；真实 OSS URL 未测） |
+| ASSET-E-01 | 6.2MB → 413 `ASSET_TOO_LARGE`，不建任务/素材 |
+| ASSET-E-02 | `a.gif` → 415 `ASSET_TYPE_UNSUPPORTED`，不建任务 |
+| ASSET-E-03 | 凭据阶段 MIME 与扩展名不一致 → 415 `ASSET_MIME_MISMATCH`；完成阶段 `a.jpg` 实为 GIF 字节 → 415，任务 `failed/ASSET_MIME_MISMATCH`，0 素材 |
+| ASSET-E-04 | 被引用删除 → 409 `ASSET_IN_USE` 返回 `references` 与来源；商品主图引用同样阻止；素材仍 active |
+| ASSET-E-05 | 含3张素材分组删除 → 409 `GROUP_NOT_EMPTY`（details asset_count=3），分组保留 |
+| ASSET-E-06 | 软删素材不出现在选择器；`selected_ids` 直选 → 409 `ASSET_DELETED` |
+| ASSET-E-07 | 只读账号 12 个写接口全部403（含删除），4张表计数不变、名称未改；失败操作日志仅 tracing（09 未测） |
+| ASSET-E-08 | 无 `asset:upload` 调上传凭据/批量凭据/完成回调均403，不返回凭证，不建任务/素材 |
+| ASSET-E-09 | 商品保存引用已软删素材 → 409 `ASSET_DELETED`，商品未落库、无悬空引用；内部登记同样409 |
+| ASSET-E-10 | 同名分组 → 409 `GROUP_NAME_DUPLICATE` |
+| ASSET-E-11 | 分组空名/21字 → 400 `GROUP_NAME_INVALID`（field=name），新建与重命名一致 |
+| ASSET-E-12 | 21张批量 → 400 `BATCH_LIMIT` 且0任务；20张批量 → 200 返回20张凭据（并发绕过见 9.4 D1） |
+| ASSET-E-13 | 400×400 png 允许入库并返回/持久 `size_warning=最短边建议 ≥600px` |
+| ASSET-E-14 | limit=1 且已选1：`limit_reached=true`、其余 `selectable=false`、原因「已达上限」；`selected_ids` 超上限 → 400 `SELECTION_LIMIT` |
+| ASSET-E-15 | 商品+装修2处引用 2→1→0 后可删除；分类软删后引用归0；商品删除后3张图引用归0 |
+| ASSET-E-16 | PATCH 传 `url`/`replace_url`/`object_key` 均400 `ASSET_REPLACE_UNSUPPORTED`，原 url/object_key/ref_count 不变 |
+| ASSET-E-17 | **失败**，见 9.4 D1：顺序3个后第4个429正常，但并发10个超发、批量20绕过 |
+| ASSET-E-18 | 软删10天调恢复 → 404 `ASSET_RESTORE_DISABLED`，仍 deleted |
+| ASSET-E-19 | 普通 manage 清理 → 403 `SUPER_ADMIN_REQUIRED` 记录保留；软删20天超管 → 409 `PURGE_NOT_DUE`；31天超管 → 200，行删除且模拟 OSS 对象已删；未配置 OSS 超管清理 → 503 且记录保留 |
+
+### 9.3.3 指定验证点对照
+
+| 验证点 | 结果 | 证据 |
+| --- | --- | --- |
+| 库存并发抢最后库存不超卖 / 条件更新 / CHECK | 通过 | 最后1件并发2笔1成功1失败；在库10并发15笔10成功；在库5并发12锁1笔5成功；多行反序并发整单回滚；CHECK 直接拒绝（9.3.1） |
+| 三个内部接口幂等键（lock/deduct/release） | 通过 | 顺序重放与并发8次同键均返回同一 `ledger_id`、仅1条流水；错误键409 `IDEMPOTENCY_CONFLICT`；缺内部权限403 |
+| `release` 只用于待支付取消与超时 | 通过（08 契约边界） | 无锁单 release 409；已扣减后 release 409；08 不自动释放、重复释放幂等；03 订单状态判定不在 08（见 9.5） |
+| 初始入库每商品一张单 | 通过 | 初始单2行明细/2条 initial 流水；并发8次同商品+SKU只加一次；第二SKU追加同单；三类异常400/404/409 |
+| 出库超可用 409 | 通过 | 可用70出库80 → 409 details 70/80，整单不落库；多行任一行不足整单不落库 |
+| 盘点快照差异与差异0不写流水 | 通过 | 差异过期直接提交409 `SNAPSHOT_STALE`；重算后差异0提交；0差异无 gain/loss 流水；盘盈 +10、盘亏 -5 流水正确 |
+| 单人盘点草稿锁 | 通过 | 同 SKU 全盘/分类/单SKU 草稿冲突409；并发6次仅1成功；锁表1条；删除/提交/30天过期释放锁 |
+| 素材引用只计有效引用 | 通过（附 D3 风险） | 商品/分类软删释放引用归0；解除引用2→1→0；登记幂等；分类失败补偿缺口见 9.4 D3 |
+| 被引用素材删除 409 | 通过 | 内部引用与真实商品主图/分类图引用均409 `ASSET_IN_USE` 并返回来源 |
+| 软删30天与超管清理 | 通过（模拟 OSS） | 20天可查/默认与选择器不可见/恢复404/清理409；31天超管200删行删对象；普通403；未配置OSS 503 |
+| 单批 20 与并发 3 限流 | **部分失败** | 单批21整批400+0任务、20张200通过；并发3**失败**（并发超发、批量20绕过），见 9.4 D1 |
+| OSS 未配置必须 503 不得假成功 | 通过 | 凭据/批量/完成回调/超管清理均503 `OSS_NOT_CONFIGURED`；无新任务/素材；pending任务保持 pending；清理记录保留 |
+| 选择器顺序回填与上限 | 通过 | selected_ids 乱序→按选择顺序返回 asset_id/url；单选 limit 强制1；多选默认9；上限1其余置灰；超限400 |
+| 不可替换 | 通过 | url/replace_url/object_key 均400 `ASSET_REPLACE_UNSUPPORTED`，原值不变 |
+| 桩是否已真接 | 通过 | `shop-api.rs` 默认注入 `SqlInventoryGateway`/`SqlAssetGateway`；生产代码仅 `UnconnectedNotificationGateway`（02/09 范围外）；实测 01 创建商品初始库存写 08、保存主图/分类图写 05 |
+| 权限码 `inventory:*` / `asset:*` 缺失 403 且不落库 | 通过 | 库存读/写/内部缺失均403且4表计数不变；素材12写+3读+2内部缺失均403且4表计数不变 |
+| 08 前端（1440 五页/弹层/禁用与409/重算/403/四态） | 通过 | 见 9.3.4 与 9.7 |
+
+### 9.3.4 08 前端分支（只读复核 `4d6b266`）
+
+| 页面/断言 | 结果与证据（Playwright，1440×1000，截图见 `fe08-screens/`） |
+| --- | --- |
+| `vue-tsc` / `vite build` / `vitest` | 通过：typecheck exit 0、build 成功、24 tests passed（含 inventory 单测6） |
+| P1 台账（INV-N-04/05/06/07） | 通过：标题/汇总/表格/低库存筛选/关键词搜索正常，`docW=bodyW=1440`；截图 `01-balance.png` |
+| P2/P3 入库单列表/新建/确认弹层 P11（INV-N-01/08/E-05） | 通过：新建→选SKU→提交确认弹层→提交200→单据只读「已提交」，库内余额 10→15；截图 `02..04` |
+| P4/P5 出库单/超可用禁用/P9（INV-E-01/02） | 通过：可用15填20时提交按钮禁用并显示超可用横幅；改5恢复可用；外部扣减后提交触发 409 `INSUFFICIENT_STOCK` 弹层（显示可用0/申请5，整单不落库）；截图 `05..07` |
+| P6/P7/P12 盘点/新建弹层/快照差异（INV-N-03/E-04/10/12） | 通过：新建弹层选SKU→快照20；录入实盘15显示差异−5；保存后外部出库5，刷新出现快照差异横幅；提交弹出 409 `SNAPSHOT_STALE` 重算弹层；按当前重算并提交200，余额15，该单无盈亏流水；截图 `08..13` |
+| P8 流水（INV-N-08/LED） | 通过：库存流水页展示 RK 等流水与筛选/分页，1440无横向溢出；截图 `14-ledger.png` |
+| P13 异常与边界态页 | 通过：`异常与边界态` 页渲染加载/空/失败/403等入口与说明；截图 `15-states.png` |
+| P10 403（AUTH-02） | 通过：viewer 访问台账跳403并显示缺失 `inventory:read` 与角色；只读角色访问出库新建显示缺失 `inventory:out`；真实 API 403 也跳403并显示 `FORBIDDEN` 与权限码；截图 `16/17/21` |
+| 加载/空/失败/正常四态 | 通过：台账页实测 `table-loading`（延迟响应）→表格、`table-empty`（无匹配+清除筛选）、`table-error`（500 模拟失败+重试恢复）；截图 `18..20` |
+| 1440 固定画布与弹层 | 通过：五页及异常页 `document.scrollWidth=body.scrollWidth=1440`，主区 `232..1440`；弹层宽 560/640 位于视口内，无按钮裁切 |
+
+## 9.4 失败（断言失败与缺陷）
+
+| 编号 | 级别与是否阻断 | 断言/规则 | 复现、根因与证据 |
+| --- | --- | --- | --- |
+| D1 | 高；**阻断 05 验收** | ASSET-E-17、ASSET-BR-UP-09、ASSET-BR-UP-04 | 顺序3个 pending 后第4个429正常、其他账号正常；但同账号**并发10个**单张 `POST /admin/assets/upload-ticket` 实测 200×6 / 429×4、`upload_task` pending=6（复跑另一次 200×5、pending=5）；`POST /admin/assets/upload-tickets` 一次为同账号创建20个 pending 凭据（pending=20），直接绕开并发3且随后单张即429。根因：`AssetService::issue_ticket`（`crates/infra/src/asset/service.rs:526-631`）在默认 READ COMMITTED 事务内先 `COUNT pending` 再 `INSERT`，无行锁/咨询锁/串行化；批量路径 `upload_tickets` 显式 `enforce_concurrency=false`（643-673）。证据：`asset_probe.log` / `asset_report.json` |
+| D2 | 高；**阻断 05 验收** | 需求 §0.2、§7.3、ASSET-AST-03（服务端校验真实宽高） | 用真实 100×100 PNG（IHDR=100×100）调用完成回调并填写 `width=1200,height=1200`：素材入库 200 且库内保存 1200×1200；随后 01 商品以该素材为主图创建成功（`product_id=2`）。根因：`complete_upload` 直接信任请求 `req.width/req.height`（`service.rs:713-720,823-837`），`validate_completed_object` 仅嗅探前32字节 MIME，不解析实际像素。证据：`dim_spoof_probe.log` |
+| D3 | 中；非阻断但发布前建议修复 | ASSET-REF-05（引用与业务保存同事务，失败整体回滚）/ 01↔05 | 01 分类新建/更新/软删在自身事务提交前调用 `sync_asset_references`（独立事务提交），且未像商品删除路径那样做失败补偿（`crates/infra/src/product/category.rs:198-208,284-293,424-443`）；若随后更新/提交失败或进程中断，引用已提前建立/解除，可能与分类实际状态不一致（素材可被提前删除或留悬空引用）。为静态审查确认，未做故障注入复现。 |
+| D4 | 中低；非阻断（08 §8 断言全过，但规则缺口） | 08 Q-04、§1.4、§4.4（差异非0二次确认并留备注） | 快照70、实盘65，直接 `POST /admin/inventory/stocktake/{id}/submit` 传 `{}`（无 confirm、无新 remark）仍返回 200 submitted，并沿用草稿旧备注；前端已强制备注与确认。根因：`submit_stocktake`（`crates/infra/src/stocktake.rs:513-685`）仅对快照差异使用 `recalculate/confirm`，未校验非0差异的 confirm 与备注。证据：`inventory_probe.log` 的 `EXTRA-ST-DIFF-CONFIRM`。 |
+
+## 9.5 未测（原因明确，不写成通过）
+
+| 未测项 | 原因与影响 |
+| --- | --- |
+| 真实 OSS 直传、HEAD/Range/DELETE、真实 Bucket URL 可访问性 | 本轮按指示不做真实 OSS 直传、无真实凭据；服务端契约用本地 OSS HTTP 边界替身验证（N-01/N-10/E-03/E-19/N-12）。真实云 OSS 签名、Bucket CORS、原图访问、对象删除需另行批准后补证 |
+| 性能压测/并发压测/长稳 | 用户明确本轮不做，需另行批准隔离环境、负载模型与停止线；本轮仅功能并发断言（如并发15笔出库） |
+| 03 订单锁库/扣减/超时释放真实链路（INV-N-14） | 03 未实现；仅验证 08 内部接口、不自动释放、幂等释放与拒绝无锁/已扣减释放；真实 03 超时判定与调用链未测 |
+| 06 装修 / 10 营销真实引用（ASSET-N-03） | 06/10 未实现；以 01 商品主图+轮播同契约与内部引用接口替代，真实装修/广告/社区保存未测 |
+| 09 会话鉴权与持久化操作日志 | 09 未实现；当前为 `x-operator-id`/`x-permissions` 请求头适配（不可直接暴露公网）与 tracing 日志；真实账号权限、失败日志落库、超管真实身份未测 |
+| 05 素材前端（素材中心网格/列表、上传队列、选择器 UI、异常弹层） | 未实现，不在本次复核分支；仅验证后端接口与选择器契约 |
+| 08 每小时后台草稿清理定时触发（INV-E-17） | 已验证访问时清理（31天404已删/29天保留）与启动代码存在（`shop-api.rs:78-88`）；未等待每小时定时器真实触发 |
+| 08 单据/流水 2 年物理归档清理（INV-E-18） | 未实现物理归档/清理任务，仅查询层过滤与提示；查询断言通过，2年存储治理未测 |
+| 01↔05/08 跨进程 HTTP 调用与超时重试 | 当前为同库进程内 gateway（真实实现但非独立服务进程）；跨进程网络拆分、重试/幂等对账未测 |
+| 真实多实例部署、Redis 限流 | 上传并发使用 PostgreSQL pending 计数且存在 D1 竞态；未接 Redis；多实例部署未测 |
+| 08 前端其余页面四态逐一故障注入、跨浏览器/真机 | 台账页四态已实测；其他列表页复用同一状态组件、编辑页有骨架/错误重试但未逐页注入；仅 Chrome headless 1440 实测 |
+| 多店铺素材隔离、回收站/恢复入口 | 需求待定/本期不做；无实现，未测 |
+| 01 前端在真实 08/05 联调后的回归 | 本轮只做后端真实网关与独立接口验证；01 前端未重新跑 E2E（AC-N-25/E-25 的前端交互未测） |
+
+## 9.6 补充观察与边界（不计为断言失败）
+
+- 08 `release` 无订单状态字段，无法区分「待支付取消/超时」与其他状态；实现以「存在 lock 且无 deduct」判定并拒绝已扣减/无锁释放，符合 Q-07（由 03 判定并发起）；真实 03 联动上线时需在 03 侧校验状态。
+- 08 快照差异时直接传 `recalculate=true&confirm=true` 可在单次提交事务内按当前在库重算并提交（实测200），与前端「重算并提交」一致；直接提交无参仍409 `SNAPSHOT_STALE`。
+- 05 操作日志已验证 tracing 含操作人、动作、前后值（`asset.upload/update/delete/purge/denied` 等）；持久化归 09。
+- 05 批次接口若循环中途失败（如第 N 个凭据冲突/OSS 失败）可能留下前面已建 pending 任务；本轮未作为断言失败，建议与 D1 一并处理批量原子性/排队语义。
+- 01 商品新建时若 08 初始入库成功后 01 主事务提交失败，只回滚引用，未回滚已入账初始库存（`catalog.rs:725-739`）；属极端故障窗口风险，未复现。
+
+## 9.7 08 前端分支合入意见
+
+- **意见：可合入 main**（不建议再拆）。
+- 依据：
+  1. 分支 `origin/trae/agent-bca3838626c157e1` 提交 `4d6b266`，改动仅 `admin-web/` 27 个文件；`git merge-tree main <branch>` 无冲突（merge-base `d87d066`，main 之后仅多 `PROGRESS.md`/`PROJECT.md`/`QUALITY.md` 文档提交）。
+  2. `vue-tsc`、`vite build`、`vitest`（24 passed）通过；1440 浏览器实测五页、弹层、超可用禁用与 409、盘点快照重算、403（含真实 API 403）、加载/空/失败/正常四态全部通过，无 `pageerror`。
+  3. 分支不含后端改动，不依赖修复 D1/D2 即可合入；但 05 后端修复前不得据此宣布 05 通过。
+- 合入条件/注意：走正常 PR 与仓库 CI（含 lint）；合并后 `admin-web` 仍使用本地角色请求头适配（09 上线替换）；本分支不含 05 素材前端；`fetchBalanceMap` 为前 100 条 + 关键词补查（在 1,300+ SKU 实测可用，非阻断，后续可优化）。
+
+## 9.8 阻断项排序
+
+1. **D1（高，阻断 05）**：ASSET-E-17 并发/批量上传限流失效。先修并发计数原子性（行锁/咨询锁/串行化或 Redis 原子计数），并明确批量20与并发3的关系（不得一次创建20个 pending 绕开上限）。
+2. **D2（高，阻断 05）**：完成回调未校验真实图片宽高，100×100 可伪造为 1200×1200 并绕过 01 商品/分类图尺寸规则。需服务端解析图片头（PNG IHDR / JPEG SOF / WebP）校验宽高与大小/MIME一致后入库。
+3. **D3（中，建议发布前修）**：01 分类图/分类软删引用同步缺少失败补偿，与 01 商品路径不一致；建议同事务或补反向补偿。
+4. **D4（中低，非阻断）**：08 盘点非0差异提交未在服务端强制 `confirm` 与备注，仅前端拦截；建议服务端补校验。
+5. **未测项**（真实 OSS、03/06/09/10、2年归档、定时清理、压测等）：按阶段与另行批准补齐证据；未补证前不得对外宣称已验收。
