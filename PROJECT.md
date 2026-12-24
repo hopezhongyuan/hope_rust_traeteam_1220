@@ -4,9 +4,9 @@
 
 ## 1. 当前结论
 
-- 仓库状态：已完成 01 商品模块后端主链路（分类 / 商品 / 规格 SKU / 小程序查询 / 定时上下架）与 08 库存模块后端（台账 / 入库 / 出库 / 盘点 / 流水 / 内部契约 / 01 真实网关联调）及 PostgreSQL 迁移；**待独立验收**。02–07、09、10 模块仍为占位，未开发；05 素材未改动。
+- 仓库状态：已完成 01 商品模块后端主链路（分类 / 商品 / 规格 SKU / 小程序查询 / 定时上下架）、08 库存模块后端（台账 / 入库 / 出库 / 盘点 / 流水 / 内部契约 / 01 真实网关联调）与 05 素材模块后端（分组 / 上传校验 / 列表筛选 / 编辑删除 / 引用 / 选择器 / OSS 适配 / 01 真实网关联调）及 PostgreSQL 迁移；**待独立验收**。02–04、06、07、09、10 模块仍为占位，未开发。
 - 业务范围：高并发 B2C 微信分销商城。管理端为 PC Web（固定 1440，不做响应式），消费端为微信小程序（375）；原生 iOS / Android 未立项。
-- 技术基线：唯一业务后端 Rust（Cargo workspace：api / domain / infra；Tokio + Axum + SQLx）；唯一关系库 PostgreSQL；Redis 用于缓存与限流（01 未接入缓存）；素材存 OSS（01 以 trait 隔离，未联通）。
+- 技术基线：唯一业务后端 Rust（Cargo workspace：api / domain / infra；Tokio + Axum + SQLx）；唯一关系库 PostgreSQL；Redis 用于缓存与限流（01 / 05 未接入缓存）；素材存 OSS（05 已实现 V1 签名直传/对象校验适配，未配置返回 503；01 通过 `AssetGateway` 走真实 05 实现）。
 - 冻结文档：来自共享目录 `review-20261219/` 的 23 份文件（10 份需求、12 份设计稿、1 份设计总览），入库时保持原样，未修改内容。
 
 ## 2. 文档入口
@@ -28,23 +28,23 @@
 | 02 | 用户模块 | v0.4（一致性修订 r2） | Q-01..Q-08（8/8） | 14 / 20 / 34 | 未开发 |
 | 03 | 订单模块 | v0.4（一致性修订 r2） | Q-01..Q-08（8/8） | 18 / 23 / 41 | 未开发 |
 | 04 | 分销员模块 | v0.3（一致性修订 r1） | Q-01..Q-08（8/8） | 17 / 20 / 37 | 未开发 |
-| 05 | 素材模块 | v0.3（一致性修订 r1） | Q-01..Q-06（6/6） | 12 / 19 / 31 | 未开发（01 仅 trait 桩） |
+| 05 | 素材模块 | v0.3（一致性修订 r1） | Q-01..Q-06（6/6） | 12 / 19 / 31 | 后端已实现（含 01 真实网关联调），待独立验收 |
 | 06 | 装修模块 | v0.3（一致性修订 r1） | Q-01..Q-06（6/6） | 18 / 21 / 39 | 未开发 |
 | 07 | 数据分析模块 | v0.4（一致性修订 r2） | Q-01..Q-06（6/6） | 17 / 18 / 35 | 未开发 |
 | 08 | 库存模块 | v0.4（一致性修订 r2） | Q-01..Q-08（8/8） | 15 / 21 / 36 | 后端已实现（含 01 真实网关联调），待独立验收；08 前端未实现 |
 | 09 | 设置模块 | v0.4（一致性修订 r2） | Q-01..Q-08（8/8） | 15 / 26 / 41 | 未开发（01 仅请求头/日志适配） |
 | 10 | 营销模块 | v0.4（一致性修订 r2） | Q-01..Q-08（8/8） | 16 / 23 / 39 | 未开发 |
-| 合计 | 10 个模块 | — | 76 项已确认 | 169 / 216 / 385 | 仅 01 后端主链路实现 |
+| 合计 | 10 个模块 | — | 76 项已确认 | 169 / 216 / 385 | 01 / 05 / 08 后端已实现 |
 
 > 版本、Q 状态与断言条数均按冻结需求文档逐份统计；模块明细与文档链接见 [PRODUCT.md](PRODUCT.md)。
 
 ## 4. 当前仓库事实
 
-- 代码：`shop-domain` / `shop-infra` / `shop-api` 实现 01 商品模块与 08 库存模块；`shop-api` 与 `migrate` 两个二进制。
-- 数据库：`migrations/20261224093000_create_product_module.{up,down}.sql`（01，6 张表）与 `migrations/20261224120000_create_inventory_module.{up,down}.sql`（08，10 张表含实现辅助表 `inventory_doc_seq`）；迁移正向与回退已验证（up → down → up）。
-- 外部依赖：08 库存已接真实实现，01 `InventoryGateway` 默认走 `SqlInventoryGateway`（同库进程内）；05 素材、站内消息、09 操作日志仍为 trait 隔离的未联通桩/适配层。
-- 鉴权：09 未实现，暂用 `x-operator-id` / `x-permissions` 请求头适配（含 `inventory:*` 与 `inventory:internal`），生产须替换。
-- 测试：6 单元 + 82 PostgreSQL 集成测试通过（本地自检，含 08 的 33 项）；断言覆盖与未覆盖项见 [QUALITY.md](QUALITY.md)。
+- 代码：`shop-domain` / `shop-infra` / `shop-api` 实现 01 商品模块、05 素材模块与 08 库存模块；`shop-api` 与 `migrate` 两个二进制。
+- 数据库：`migrations/20261224093000_create_product_module.{up,down}.sql`（01，6 张表）、`migrations/20261224120000_create_inventory_module.{up,down}.sql`（08，10 张表含实现辅助表 `inventory_doc_seq`）与 `migrations/20261224150000_create_asset_module.{up,down}.sql`（05，4 张表）；迁移正向与回退已验证（up → down → up）。
+- 外部依赖：08 库存与 05 素材已接真实实现，01 `InventoryGateway` 默认走 `SqlInventoryGateway`、`AssetGateway` 默认走 `SqlAssetGateway`（同库进程内）；05 默认 `RealOssGateway`（未配置时上传返回 503 `OSS_NOT_CONFIGURED`）；站内消息、09 操作日志仍为 trait 隔离的未联通桩/适配层。
+- 鉴权：09 未实现，暂用 `x-operator-id` / `x-permissions` 请求头适配（含 `inventory:*`、`asset:read/upload/manage/internal` 与 `super_admin`），生产须替换。
+- 测试：11 单元 + 122 PostgreSQL 集成测试通过（本地自检，含 05 的 40 项集成 + 5 项单元与 08 的 33 项）；断言覆盖与未覆盖项见 [QUALITY.md](QUALITY.md)。
 - CI：[.github/workflows/ci.yml](.github/workflows/ci.yml) 使用 PostgreSQL 17 service 执行 fmt、clippy、migrate、test。
 - 冻结文档：`docs/product/` 23 份未修改；未触碰 1224 / 1221。
 
@@ -62,9 +62,10 @@
 | D-008 | 2026-12-24 | F-01 修复：从未提交初始库存（`initial_stock` 为空/0）的草稿 SKU 规格移除不查询 08；已提交初始库存或非草稿 SKU 仍按原规则校验 08 | 修复 AC-N-03→AC-N-04 组合流程被 503 卡死，同时保留已有库存/流水保护 |
 | D-009 | 2026-12-24 | 按 08 需求 v0.4 实现库存后端：10 张表（含辅助计数器 `inventory_doc_seq`）、台账/入库/出库/盘点/流水、内部 lock/deduct/release/initial-stock 契约、权限 `inventory:*` 与 `inventory:internal` | 负责人明确授权 08 后端实现与 01 真实库存联调；其余模块与 05 素材不动 |
 | D-010 | 2026-12-24 | 01 `InventoryGateway` 默认替换为 `SqlInventoryGateway`（同库进程内真实实现），`UnconnectedInventoryGateway` 仅保留为显式测试替身；01 初始入库调用移到素材引用同步后、提交前；08 内流水幂等键按 SKU 派生（请求级 `initial:{product_id}` 不变） | 满足“桩不得残留为默认路径”与多 SKU 流水唯一键约束，避免 01 未提交事务可见性与行锁死锁；口径记录于 [TECH.md](TECH.md) §9.4 |
+| D-011 | 2026-12-24 | 按 05 需求 v0.3 实现素材后端：4 张表（`asset_group/asset/asset_reference/upload_task`）、OSS V1 直传/校验/清理适配、后台与选择器/内部引用接口、权限 `asset:*` 与 `super_admin`；01 `AssetGateway` 默认替换为 `SqlAssetGateway`（引用原子同步 + 主事务失败补偿） | 负责人明确授权 05 后端与 01 真实素材联调；实现口径（`upload_task.created_by/file_name`、批量凭据接口、软删详情可追溯、分组外键 SET NULL、上传并发以 DB 任务判定）记录于 [TECH.md](TECH.md) §10.4 |
 
 ## 6. 边界与待定
 
-- 待定：独立质量验收；05/09/02/10 真实联调与前端实现；03 订单与 08 内部接口实际联调；08 前端页面。
-- 已确认：[TECH.md](TECH.md) §3.4 的 13 项实现口径与偏差（2026-12-24）、§9.4 的 08 实现口径与文档冲突处理（2026-12-24）；F-01 已修复并补回归测试；08 后端自检通过 88 项测试（待独立验收）。
+- 待定：独立质量验收；05 前端页面、06/10 对 05 引用接口的实际联调、真实 OSS Bucket 联通验证；09 鉴权/操作日志持久化、02/03/10 真实联调；03 订单与 08 内部接口实际联调；08 前端页面。
+- 已确认：[TECH.md](TECH.md) §3.4 的 13 项实现口径与偏差（2026-12-24）、§9.4 的 08 实现口径与文档冲突处理（2026-12-24）、§10.4 的 05 实现口径（2026-12-24）；F-01 已修复并补回归测试；05/08 后端自检通过 133 项测试（待独立验收）。
 - 冻结文档原文中“等待批准 / 未开发”等状态描述保持原样；当前实际状态以本页与 [PROGRESS.md](PROGRESS.md) 为准。

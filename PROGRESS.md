@@ -27,6 +27,18 @@
 | §8 断言测试（正常 15 / 异常 21）与迁移/约束/并发测试 | 03 Rust 架构与数据库 | 已实现（08 新增 33 项，自检 88 项全过），待独立验收 | [inventory_tests.rs](crates/api/tests/inventory_tests.rs)、[QUALITY.md](QUALITY.md) |
 | 08 提交推送与远端 CI | 03 Rust 架构与数据库 | 实现提交 `2a9fccf` 已推送 `main`；CI [run 51597544482](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51597544482) `success`（Format / Clippy / Migration / Test 全绿） | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[QUALITY.md](QUALITY.md) |
 
+## 1B. 当前任务（05 素材模块后端）
+
+| 任务 | 责任 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| 05 数据库迁移（`asset_group`/`asset`/`asset_reference`/`upload_task` + 约束/索引，down/up 可逆） | 03 Rust 架构与数据库 | 已实现，待独立验收 | [up](migrations/20261224150000_create_asset_module.up.sql)、[down](migrations/20261224150000_create_asset_module.down.sql) |
+| 分组、素材列表/筛选、上传凭据与完成入库、改名/移动/批量移动/软删/批量删、清理与恢复占位 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [service.rs](crates/infra/src/asset/service.rs)、[admin.rs](crates/api/src/asset/admin.rs) |
+| 选择器（单选/多选、上限、已选顺序、软删 409）与内部引用登记/解除（幂等、原子同步） | 03 Rust 架构与数据库 | 已实现，待独立验收 | [service.rs](crates/infra/src/asset/service.rs)、[internal.rs](crates/api/src/asset/internal.rs) |
+| OSS V1 直传凭据与 HEAD/前缀校验/删除；未配置 503 不伪造成功 | 03 Rust 架构与数据库 | 已实现（真实 OSS Bucket 未联通，测试用 FakeOss），待独立验收 | [oss.rs](crates/infra/src/oss.rs)、[asset.rs](crates/domain/src/asset.rs) |
+| 01 `AssetGateway` 真实实现替换桩（管理后台/分类图/主图/轮播走真实素材表）与引用补偿 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [gateway.rs](crates/infra/src/asset/gateway.rs)、[service.rs（01）](crates/infra/src/product/service.rs)、[catalog.rs](crates/infra/src/product/catalog.rs) |
+| 05 §8 断言（正常 12 / 异常 19）与 01 联调测试 | 03 Rust 架构与数据库 | 已实现（05 新增 40 项集成 + 5 项单元；全量 133 项通过），待独立验收 | [asset_tests.rs](crates/api/tests/asset_tests.rs)、[asset_gateway_tests.rs](crates/api/tests/asset_gateway_tests.rs)、[QUALITY.md](QUALITY.md) §8 |
+| 05 提交推送与远端 CI | 03 Rust 架构与数据库 | 待提交推送 | [.github/workflows/ci.yml](.github/workflows/ci.yml) |
+
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |
@@ -35,7 +47,7 @@
 | 02 用户 | v0.4 | 未开发 | 未派工 |
 | 03 订单 | v0.4 | 未开发 | 未派工 |
 | 04 分销员 | v0.3 | 未开发 | 未派工 |
-| 05 素材 | v0.3 | 未开发（01 仅 trait 桩） | 未派工 |
+| 05 素材 | v0.3 | 后端已实现（含 01 真实网关联调），待独立验收；05 前端页面未在本任务范围 | 03 Rust 架构与数据库 |
 | 06 装修 | v0.3 | 未开发 | 未派工 |
 | 07 数据分析 | v0.4 | 未开发 | 未派工 |
 | 08 库存 | v0.4 | 后端已实现（含 01 真实网关联调），待独立验收；08 前端页面未实现；03 实际联调未开始 | 03 Rust 架构与数据库 |
@@ -46,6 +58,6 @@
 
 - 冻结文档的 13 项不一致/空缺已按验收断言实现并记录于 [TECH.md](TECH.md) §3.4，负责人已确认（2026-12-24）；未修改冻结文档。
 - F-01 已修复：未提交初始库存的草稿 SKU 移除不查询 08；已提交初始库存/非草稿 SKU 仍按原规则校验 08。
-- 05 素材、站内消息、09 鉴权/操作日志、03 订单真实联调未开始；08 后端内部契约与 01 真实库存已进程内联调并自检，03 订单实际调用与 08 前端页面待后续；08 的约束/迁移/并发测试见 [QUALITY.md](QUALITY.md) §6–§7。
+- 05 素材后端已实现并与 01 进程内联调（真实素材表/引用/软删校验），真实 OSS Bucket 未联通验证（测试用 FakeOss）；06 装修、10 营销引用调用与 05 前端页面待后续；站内消息、09 鉴权/操作日志、03 订单真实联调未开始；08 后端内部契约与 01 真实库存已进程内联调并自检，03 订单实际调用与 08 前端页面待后续；05/08 的约束/迁移/并发测试见 [QUALITY.md](QUALITY.md) §6–§8。
 - PC 后台与小程序前端已由 04 实现并通过本地自检（31 项端到端检查，截图证据未提交进仓库）；OSS 直传、缓存仍未实现，微信开发者工具/扫码/真机与独立质量验收待进行（见 [TECH.md](TECH.md) §8）。
-- 独立质量复核与验收待进行。
+- 独立质量复核与验收待进行（01 / 05 / 08 均自检通过，待独立验收）。

@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use shop_domain::product::*;
@@ -66,6 +66,19 @@ impl ProductService {
         )
     }
 
+    /// 以相同连接池、时钟与操作日志构造 05 素材服务。
+    pub fn asset_service(
+        &self,
+        oss: Arc<dyn shop_domain::asset::OssGateway>,
+    ) -> crate::asset::AssetService {
+        crate::asset::AssetService::new(
+            self.pool.clone(),
+            oss,
+            self.operation_log.clone(),
+            self.clock.clone(),
+        )
+    }
+
     pub(crate) fn db_error(err: sqlx::Error) -> AppError {
         let text = err.to_string();
         if text.contains("uk_product_spu_code") {
@@ -103,6 +116,23 @@ impl ProductService {
         }
     }
 
+    pub(crate) fn asset_gateway_error(err: GatewayError) -> AppError {
+        match err {
+            GatewayError::NotConnected { .. } => AppError::service_unavailable(
+                "ASSET_SERVICE_NOT_CONNECTED",
+                "05 素材服务未联通，无法完成操作",
+            ),
+            GatewayError::Remote { code, message } => match code.as_str() {
+                "ASSET_DELETED" => AppError::conflict("ASSET_DELETED", "素材已删除"),
+                "ASSET_NOT_FOUND" => AppError::not_found("ASSET_NOT_FOUND", "素材不存在"),
+                _ => {
+                    tracing::warn!(code, message, "asset gateway error");
+                    AppError::service_unavailable("ASSET_SERVICE_ERROR", "05 素材服务调用失败")
+                }
+            },
+        }
+    }
+
     pub(crate) async fn resolve_images(
         &self,
         inputs: &[ImageInput],
@@ -114,9 +144,11 @@ impl ProductService {
         let asset_ids: Vec<i64> = inputs.iter().filter_map(|i| i.asset_id).collect();
         let mut resolved_assets = HashMap::new();
         if !asset_ids.is_empty() {
-            resolved_assets = self.assets.resolve(&asset_ids).await.map_err(|err| {
-                Self::gateway_error(err, "ASSET_SERVICE_NOT_CONNECTED", "05 素材服务")
-            })?;
+            resolved_assets = self
+                .assets
+                .resolve(&asset_ids)
+                .await
+                .map_err(Self::asset_gateway_error)?;
         }
         let mut out = Vec::with_capacity(inputs.len());
         for input in inputs {
@@ -124,6 +156,12 @@ impl ProductService {
                 let info = resolved_assets.get(&asset_id).cloned().ok_or_else(|| {
                     AppError::not_found("ASSET_NOT_FOUND", format!("素材 {asset_id} 不存在"))
                 })?;
+                if info.deleted {
+                    return Err(AppError::conflict(
+                        "ASSET_DELETED",
+                        format!("素材 {asset_id} 已删除"),
+                    ));
+                }
                 if let (Some(width), Some(height), Some(size_bytes), Some(mime)) =
                     (info.width, info.height, info.size_bytes, info.mime.as_ref())
                 {
@@ -175,41 +213,43 @@ impl ProductService {
         old_refs: &[(i64, String)],
         new_refs: &[(i64, String)],
     ) -> Result<(), AppError> {
-        let old_set: HashSet<(i64, String)> = old_refs.iter().cloned().collect();
-        let new_set: HashSet<(i64, String)> = new_refs.iter().cloned().collect();
-        for (asset_id, field) in old_set.difference(&new_set) {
-            let reference = AssetReference {
-                asset_id: *asset_id,
+        self.assets
+            .sync_references(
                 module,
                 target_type,
                 target_id,
-                target_no: target_no.clone(),
-                field: field.clone(),
-            };
-            self.assets
-                .unregister_reference(reference)
-                .await
-                .map_err(|err| {
-                    Self::gateway_error(err, "ASSET_SERVICE_NOT_CONNECTED", "05 素材服务")
-                })?;
-        }
-        for (asset_id, field) in new_set.difference(&old_set) {
-            let reference = AssetReference {
-                asset_id: *asset_id,
+                target_no,
+                old_refs,
+                new_refs,
+            )
+            .await
+            .map_err(Self::asset_gateway_error)
+    }
+
+    /// 01 主事务失败时对已提交的外部引用做补偿回滚，避免留下悬空引用。
+    pub(crate) async fn rollback_asset_references(
+        &self,
+        module: &'static str,
+        target_type: &'static str,
+        target_id: i64,
+        target_no: Option<String>,
+        applied_old: &[(i64, String)],
+        applied_new: &[(i64, String)],
+    ) {
+        if let Err(err) = self
+            .assets
+            .sync_references(
                 module,
                 target_type,
                 target_id,
-                target_no: target_no.clone(),
-                field: field.clone(),
-            };
-            self.assets
-                .register_reference(reference)
-                .await
-                .map_err(|err| {
-                    Self::gateway_error(err, "ASSET_SERVICE_NOT_CONNECTED", "05 素材服务")
-                })?;
+                target_no,
+                applied_new,
+                applied_old,
+            )
+            .await
+        {
+            tracing::error!(error = %err, "asset reference rollback failed");
         }
-        Ok(())
     }
 
     pub(crate) async fn fetch_stock(&self, sku_ids: &[i64]) -> StockSnapshot {

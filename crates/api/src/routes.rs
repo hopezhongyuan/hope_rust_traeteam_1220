@@ -1,6 +1,7 @@
 use axum::routing::{get, patch, post};
 use axum::{Json, Router};
 
+use crate::asset::{admin as asset_admin, internal as asset_internal};
 use crate::inventory::{admin as inventory_admin, internal as inventory_internal};
 use crate::product::{admin, mp};
 use crate::state::AppState;
@@ -102,6 +103,49 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/admin/inventory/stocktake/{id}/submit",
             post(inventory_admin::submit_stocktake),
+        )
+        // 05 素材后台与选择器
+        .route(
+            "/admin/assets/groups",
+            get(asset_admin::list_groups).post(asset_admin::create_group),
+        )
+        .route(
+            "/admin/assets/groups/{id}",
+            patch(asset_admin::update_group).delete(asset_admin::delete_group),
+        )
+        .route(
+            "/admin/assets/upload-ticket",
+            post(asset_admin::upload_ticket),
+        )
+        .route(
+            "/admin/assets/upload-tickets",
+            post(asset_admin::upload_tickets),
+        )
+        .route("/admin/assets/move", post(asset_admin::move_assets))
+        .route(
+            "/admin/assets/batch-delete",
+            post(asset_admin::batch_delete_assets),
+        )
+        .route("/admin/assets/picker", get(asset_admin::picker))
+        .route(
+            "/admin/assets",
+            get(asset_admin::list_assets).post(asset_admin::complete_upload),
+        )
+        .route(
+            "/admin/assets/{id}",
+            get(asset_admin::get_asset)
+                .patch(asset_admin::update_asset)
+                .delete(asset_admin::delete_asset),
+        )
+        .route(
+            "/admin/assets/{id}/restore",
+            post(asset_admin::restore_asset),
+        )
+        .route("/admin/assets/{id}/purge", post(asset_admin::purge_asset))
+        // 05 内部引用契约（01 / 06 / 10 调用）
+        .route(
+            "/internal/assets/references",
+            post(asset_internal::register_reference).delete(asset_internal::unregister_reference),
         )
         // 08 内部契约（03 / 01 服务间）
         .route("/internal/inventory/lock", post(inventory_internal::lock))

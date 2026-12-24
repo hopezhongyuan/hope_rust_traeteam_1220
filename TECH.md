@@ -4,8 +4,8 @@
 
 - 唯一业务后端：Rust（Cargo workspace：api / domain / infra）。
 - 关系数据库：PostgreSQL（唯一主库）。
-- 缓存与限流：Redis（本期 01 未接入缓存，列表/详情直接读库，下架即时生效 ≤5s）。
-- 素材存储：OSS（05 未实现；01 通过 `AssetGateway` trait 隔离）。
+- 缓存与限流：Redis（01 / 05 未接入缓存，列表/详情直接读库，下架即时生效 ≤5s；05 上传并发以数据库上传任务约束）。
+- 素材存储：OSS（05 已实现 V1 签名直传凭据、HEAD/前缀读取与清理；未配置环境变量时上传接口明确返回 503 `OSS_NOT_CONFIGURED`；01 通过 `AssetGateway` 调用 05 真实实现）。
 - 前端形态：PC Web 管理后台（固定 1440，不做响应式）+ 微信小程序（375）；原生 App 未立项。
 
 ## 2. Cargo workspace 结构
@@ -24,10 +24,10 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 ### 2.1 分层与依赖方向
 
-- `shop-domain`：01 商品与 08 库存模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
-- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`。
+- `shop-domain`：01 商品、05 素材与 08 库存模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
+- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问。
 - `shop-api`：依赖 `shop-domain` 与 `shop-infra`；提供 HTTP 路由、`Principal` 鉴权适配、错误映射与二进制入口。
-- 02–07、09、10 模块仍为占位文件，未实现；08 库存模块已实现（见 §9）。
+- 02–04、06、07、09、10 模块仍为占位文件，未实现；05 素材与 08 库存模块已实现（见 §10、§9）。
 
 ## 3. 01 商品模块实现
 
@@ -107,7 +107,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 | Trait | 冻结契约 / 方法 | 本地桩 | 行为 |
 | --- | --- | --- | --- |
 | `InventoryGateway` | 08 `POST /internal/inventory/initial-stock`：`product_id + sku_id + qty + idempotency_key`，幂等键 `initial:{product_id}`；另有 `available_stock(sku_ids)` 只读 | 默认：`SqlInventoryGateway`（08 真实实现，同库进程内调用）；仅测试显式注入 `UnconnectedInventoryGateway` | 真实实现：`initial_stock` 写 08 初始入库单/余额/`initial` 流水，`available_stock` 读 08 `on_hand - locked`，`is_connected=true`；`shop-api` 默认不再使用未联通桩。未联通桩仅在 01 桩单测中显式构造，返回 `NotConnected`，不写库存、不伪造成功 |
-| `AssetGateway` | 05 选择器/引用：只保存 `asset_id` 与素材服务返回的 URL；`resolve` + `register_reference` / `unregister_reference`（`POST/DELETE /internal/assets/references`） | `UnconnectedAssetGateway` | `is_connected=false`；调用返回 `NotConnected`，不写素材/引用数据；请求携带 `asset_id` 时保存失败 503 `ASSET_SERVICE_NOT_CONNECTED`，不使用客户端自带 URL |
+| `AssetGateway` | 05 选择器/引用：只保存 `asset_id` 与素材服务返回的 URL；`resolve` + `register_reference` / `unregister_reference` / `sync_references`（`POST/DELETE /internal/assets/references`） | 默认：`SqlAssetGateway`（05 真实实现，同库进程内调用）；仅测试显式注入 `UnconnectedAssetGateway` | 真实实现读取 `asset` 表校验规格与软删状态，原子同步引用集合；素材已软删返回 409 `ASSET_DELETED`；`shop-api` 默认不再使用未联通桩，`UnconnectedAssetGateway` 仅保留为显式测试替身 |
 | `NotificationGateway` | 站内消息（创建人 + 商品管理员） | `UnconnectedNotificationGateway` | 返回 `NotConnected`；定时失败仍完成状态/任务/标签落库，通知失败只记告警日志 |
 | `OperationLogGateway` | 操作日志（操作人、动作、前后值） | `TracingOperationLogGateway` | 仅写 `tracing::info!`；持久化操作日志归 09，未实现 |
 | `Clock` | 当前时间 | `SystemClock` | 测试注入固定时钟 `2026-12-19T02:00:00Z`（北京时间 10:00） |
@@ -140,6 +140,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 - 配置样例：[.env.example](.env.example)，仅占位符；`.env` 及 `.env.*`（除 `.env.example`）已忽略。
 - 新增可选连接池参数：`DATABASE_MAX_CONNECTIONS`（默认 10）、`DATABASE_ACQUIRE_TIMEOUT_SECS`（默认 5）、`DATABASE_CONNECT_TIMEOUT_SECS`（默认 5）。
+- 05 OSS 配置：`OSS_ENDPOINT`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 必填（缺一即视为未配置，上传接口返回 503 `OSS_NOT_CONFIGURED`）；可选 `OSS_PUBLIC_BASE_URL`（原图公开访问基地址，默认由 bucket + endpoint 构造）、`OSS_REQUEST_TIMEOUT_SECS`（默认 10）。
 - 测试读取 `TEST_DATABASE_URL` 或 `DATABASE_URL`；未设置时集成测试打印跳过提示并返回（CI 已配置 PostgreSQL 服务，不会跳过）。
 
 ## 5. CI 与本地检查
@@ -165,9 +166,10 @@ cargo test --workspace
 
 ## 7. 当前限制与未覆盖
 
-- 02–07、09、10 模块未实现；05 素材、站内消息、09 鉴权/操作日志均为桩或适配层，真实联调未进行。
+- 02–04、06、07、09、10 模块未实现；站内消息、09 鉴权/操作日志仍为 trait 桩或请求头适配；06 装修与 10 营销调用 05 引用接口的实际业务联调未进行。
 - 08 库存后端已实现并与 01 `InventoryGateway` 进程内联调（同一数据库）；03 订单模块未实现，内部锁库/扣减/释放仅按契约提供接口与测试，未与 03 实际联调。
-- 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；08 库存前端页面未实现（本任务仅后端）；OSS 直传、缓存/CDN 未实现，微信开发者工具与真机未验证。
+- 05 素材后端已实现并与 01 `AssetGateway` 进程内联调（同一数据库）；真实 OSS Bucket 未联通验证（测试使用 `FakeOss`，真实适配的 V1 签名仅单测）；Redis 限流未接入（上传并发以 `upload_task` pending 记录 + 15 分钟凭据有效期判定）。
+- 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；05 素材/08 库存前端页面不在本次后端任务范围；微信开发者工具与真机未验证。
 - 本模块自检不等于验收；独立复核与验收由质量负责人完成。
 
 ## 8. 前端（01 商品模块）运行与契约说明
@@ -287,3 +289,93 @@ cargo test --workspace
 10. **内部鉴权**：按 §11 作用域约定要求 `inventory:internal`，当前通过 `x-permissions` 请求头适配，09 令牌/服务凭证未实现，不能直接暴露公网。
 11. **低库存与筛选**：阈值固定 10；`in_stock`=可用>0（含低库存），`low_stock`=1..=10，`zero_stock`=可用≤0（未建余额行的 SKU 视为零库存）。
 12. **01 桩清理**：`shop-api` 默认注入 `SqlInventoryGateway`；`UnconnectedInventoryGateway` 仅保留为 01 明确未联通测试的显式测试替身，不再作为默认路径。
+
+## 10. 05 素材模块实现
+
+### 10.1 数据表与迁移
+
+- 正向：[migrations/20261224150000_create_asset_module.up.sql](migrations/20261224150000_create_asset_module.up.sql)
+- 回退：[migrations/20261224150000_create_asset_module.down.sql](migrations/20261224150000_create_asset_module.down.sql)
+- 独立时间戳 `20261224150000`，未修改 01 / 08 迁移。本地 PostgreSQL 17.12 验证 `cargo run --bin migrate` 与 down → up（集成测试 `asset_migration_down_then_up_reversible`）。
+
+表（4 张）：
+
+| 表 | 说明 |
+| --- | --- |
+| `asset_group` | 单层分组：`name`（≤20 唯一 `uk_group_name`）、`sort`、`asset_count`（有效素材数冗余，`>=0`）、`created_by/created_at/updated_at` |
+| `asset` | 素材：`group_id`（可空，`ON DELETE SET NULL`）、`name`（≤60 允许重名）、`object_key`（`uk_asset_key` 唯一）、`url`、`mime`（`image/jpeg|png|webp`）、`ext`（`jpg|png|webp`）、`bytes`（1–5242880）、`width/height`（>0）、`ref_count`（>=0）、`uploaded_by`、`status`（`active|deleted`）、审计与软删 `deleted_at/deleted_by` |
+| `asset_reference` | 引用：`asset_id`（`ON DELETE CASCADE`）、`module`（`product|category|decoration|marketing|community`）、`target_type`、`target_id`、`target_no`、`field`、`created_at`；`uk_ref_unique (asset_id, module, target_type, target_id, field)`、`idx_ref_asset` |
+| `upload_task` | 上传任务：`idempotency_key`（`uk_task_idem` 唯一）、`object_key`、`file_name`、`status`（`pending|success|failed`）、`error_code`、`asset_id`、`created_by`、时间；`idx_task_owner_status` |
+
+实现补充列（§9.4 同类处理，已记录于此）：
+
+- `upload_task.created_by`：单账号并发 3 个上传按账号统计 pending 任务；`upload_task.file_name`：回调未传 `name` 时生成默认素材名；`idx_task_owner_status` 支撑并发计数。
+- `asset.group_id` 外键 `ON DELETE SET NULL`：仅空分组（有效素材数 0）可硬删；若分组内只剩软删素材，删除分组时软删记录失去分组但保留数据，避免违反「仅空分组可删」又避免阻塞删除。
+- `asset.bytes <= 5242880`、`width/height > 0`、`ref_count >= 0` 由 CHECK 兜底。
+
+### 10.2 接口清单
+
+鉴权沿用请求头适配：`x-operator-id`（i64）与 `x-permissions`（逗号分隔）。新增权限点：`asset:read`（列表/详情/分组列表/选择器）、`asset:upload`（上传凭据/批量凭据/完成入库）、`asset:manage`（改名/移动/删除/分组维护/恢复占位接口）、`asset:internal`（内部引用登记/解除）；`super_admin`（或 `*`）标识超管，用于软删记录清理。
+
+后台与选择器接口：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/admin/assets/groups` | `asset:read` | 分组列表：`id/name/sort/asset_count/created_by/created_at/updated_at`；`ORDER BY sort, created_at DESC` |
+| POST | `/admin/assets/groups` | `asset:manage` | 新建分组；名称必填 ≤20 字，重名 409 `GROUP_NAME_DUPLICATE`，空/超长 400 `GROUP_NAME_INVALID` |
+| PATCH | `/admin/assets/groups/{id}` | `asset:manage` | 重命名/改排序；不改素材 `group_id`，重名 409 `GROUP_NAME_DUPLICATE` |
+| DELETE | `/admin/assets/groups/{id}` | `asset:manage` | 仅有效素材数 0 可硬删；非空 409 `GROUP_NOT_EMPTY`（附 `asset_count`） |
+| GET | `/admin/assets` | `asset:read` | 筛选：`group_id`（`all`/`ungrouped`/ID）、`keyword`（名称包含忽略大小写，`%`/`_`/`!` 字面转义）、`ext`（jpg/jpeg/png/webp 归一）、`width`/`height`（精确）、`status`（`active` 默认/`deleted`/`all`）、`deleted=true`、`include_deleted=true`、`page`、`size`/`page_size`（默认 24，1–100）；默认 `created_at DESC, id DESC`；返回 `items/total/page/size/has_more` |
+| GET | `/admin/assets/{id}` | `asset:read` | 详情与引用来源；软删记录仍可按 ID 追溯（`status=deleted`、`deleted_at/by`），默认列表与选择器不可见 |
+| POST | `/admin/assets/upload-ticket` | `asset:upload` | 单张直传凭据：入参 `filename + size_bytes/bytes + mime + idempotency_key?`；返回 `idempotency_key/object_key/method=POST/upload_url/headers/expires_at/max_bytes` |
+| POST | `/admin/assets/upload-tickets` | `asset:upload` | 批量直传凭据：`files` ≤20，超过返回 400 `BATCH_LIMIT` 且整批不处理；全部文件先校验再建任务 |
+| POST | `/admin/assets` | `asset:upload` | 上传完成入库：入参 `object_key/name?/group_id?/width/height/idempotency_key`；服务端 HEAD + 读取文件头校验真实 MIME/字节数后入库；幂等重放返回原素材 |
+| PATCH | `/admin/assets/{id}` | `asset:manage` | 改名（≤60 字，允许重名）与/或移动分组（`group_id: null` 为未分组）；传 `url`/`object_key`/`replace_url` 返回 400 `ASSET_REPLACE_UNSUPPORTED` |
+| POST | `/admin/assets/move` | `asset:manage` | 批量移动：`ids + group_id`，返回 `moved/ids/group_id`；不改引用关系 |
+| DELETE | `/admin/assets/{id}` | `asset:manage` | 软删：引用数 >0 返回 409 `ASSET_IN_USE` 与 `details.references`；成功写 `deleted_at/deleted_by`，保留 30 天 |
+| POST | `/admin/assets/batch-delete` | `asset:manage` | 批量软删：任一素材被引用整批取消失败，返回 409 与阻塞列表 |
+| POST | `/admin/assets/{id}/restore` | `asset:manage` | 本期不提供恢复：始终 404 `ASSET_RESTORE_DISABLED`，数据保持软删 |
+| POST | `/admin/assets/{id}/purge` | 超管（`super_admin`/`*`） | 仅超管可清理软删满 30 天记录与 OSS 对象；非超管 403 `SUPER_ADMIN_REQUIRED`；非软删 409 `ASSET_NOT_DELETED`；未满 30 天 409 `PURGE_NOT_DUE` |
+| GET | `/admin/assets/picker` | `asset:read` | 选择器查询：`mode=single|multiple`（默认 multiple）、`limit`（single 固定 1；multiple 默认 9，1–50）、`ext`/`group_id`/`keyword`/`width`/`height`、`selected_ids`（逗号分隔，按选择顺序）、分页；仅返回 active；软删素材不出现在列表，`selected_ids` 含软删返回 409 `ASSET_DELETED`；超上限 `SELECTION_LIMIT`；返回 `selected`（按顺序的 `asset_id/url/name/ext/width/height`）、`limit_reached`、每项 `selected/selectable/unselectable_reason` |
+
+内部引用接口：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/internal/assets/references` | `asset:internal` | 登记引用：`asset_id/module/target_type/target_id/target_no/field`；按唯一键幂等，重复不重复计数；素材不存在 404、已软删 409 `ASSET_DELETED` |
+| DELETE | `/internal/assets/references` | `asset:internal` | 解除引用：按业务对象与位置（可带 `asset_id`）；幂等，引用数递减且不低于 0 |
+
+错误码补充：413 `ASSET_TOO_LARGE`、415 `ASSET_TYPE_UNSUPPORTED` / `ASSET_MIME_MISMATCH`、429 `UPLOAD_CONCURRENCY_LIMIT`、503 `OSS_NOT_CONFIGURED` / `OSS_UNAVAILABLE`、409 `ASSET_IN_USE` / `ASSET_DELETED` / `GROUP_NOT_EMPTY` / `GROUP_NAME_DUPLICATE`、400 `GROUP_NAME_INVALID` / `BATCH_LIMIT` / `ASSET_REPLACE_UNSUPPORTED` / `SELECTION_LIMIT`、404 `ASSET_RESTORE_DISABLED`、403 `SUPER_ADMIN_REQUIRED`。`ErrorKind` 新增 `PayloadTooLarge`(413) / `UnsupportedMediaType`(415) / `TooManyRequests`(429)。
+
+### 10.3 上传、并发、幂等、引用与删除口径
+
+- **直传 OSS**：`RealOssGateway` 读取 OSS 环境变量，生成 OSS V1 PostObject 凭据（`policy` 限制 `content-length-range` 1–5MB、`eq $key`、`eq $Content-Type`，`Signature = base64(HMAC-SHA1(secret, policy))`），浏览器直传；服务端不接收文件流。完成回调 HEAD 对象获取字节数与 Content-Type，再 Range GET 前 32 字节嗅探文件头（JPEG/PNG/WebP/GIF），按真实 MIME 与扩展名、HEAD Content-Type 交叉校验；未配置 OSS 时所有上传相关接口返回 503 `OSS_NOT_CONFIGURED`，不写任务/素材、不伪造成功。
+- **并发上限**：单账号 3 个上传进行中；按 `upload_task` 中该账号 `status='pending'` 且 `updated_at > now - 15min`（凭据有效期 900s）计数；`POST /admin/assets/upload-ticket` 第 4 个返回 429 `UPLOAD_CONCURRENCY_LIMIT`。批量凭据接口按单批请求处理（≤20 校验优先），逐张生成 pending 任务；同一幂等键重试不重复占并发槽。
+- **幂等与重试**：`uk_task_idem` + 任务行锁。相同 `idempotency_key` 重试复用同一 `object_key` 与任务记录，失败任务重置为 pending；完成回调成功后再次调用返回原素材，不新增记录；不同账号复用同一幂等键 409 `IDEMPOTENCY_CONFLICT`。
+- **校验**：扩展名仅 jpg/jpeg/png/webp（存 `jpg/png/webp`）；单张 ≤5MB（6.2MB 等返回 413）；单批 ≤20；400×400 等最短边 <600px 仅返回 `size_warning="最短边建议 ≥600px"`，不阻断；名称允许重名；不做内容去重、不裁剪不压缩。
+- **引用计数**：登记/解除与素材行 `FOR UPDATE` 串行；`asset_reference` 唯一键防止重复计数；`ref_count` 只在引用行实际新增/删除时 ±1；解除即删除引用行（失效引用不参与删除校验）。软删素材不可登记新引用（409 `ASSET_DELETED`）。
+- **删除**：软删前以实际引用行与 `ref_count` 双重判断，>0 返回 409 `ASSET_IN_USE` 与来源列表；成功后 `status=deleted`、写 `deleted_at/deleted_by`、分组有效计数 -1；数据保留 30 天，不提供恢复；仅超管可按满 30 天清理记录与 OSS 对象。
+- **01 联调与事务**：01 `AssetGateway` 默认注入 `SqlAssetGateway`；`sync_references` 在单事务内按素材 ID 升序锁定、先校验全部新增素材 active 再增删引用，任一素材已软删则整体回滚返回 409 `ASSET_DELETED`。01 在自身主事务内调用引用同步，若后续 `initial_stock` 或提交失败则调用反向 `sync_references` 补偿回滚；`resolve` 读取真实素材宽高/字节/MIME 并检查软删（避免与 `FakeAssets` 固定元数据不一致）。01 商品引用 `target_no` 取 SPU 编码（无编码时回退商品名），分类引用取分类名，供引用来源展示。
+- **分组计数**：上传完成/移动/软删时同步维护 `asset_group.asset_count`；非空判断按 `asset` 表有效素材计数，避免冗余漂移导致误删。
+- **审计**：上传完成 `asset.upload`、改名/移动/删除/清理 `asset.update|move|delete|purge`、分组增删改 `asset_group.create|update|delete` 均调用 `OperationLogGateway`（当前 `TracingOperationLogGateway` 仅 tracing，09 持久化未实现）；权限拒绝写操作记录 `*.denied` 日志条目与 `tracing::warn!`，不在素材表落任何变更。
+
+### 10.4 实现口径与文档偏差
+
+1. **批量凭据接口补充**：冻结 §11.1 仅列单张 `/admin/assets/upload-ticket`；为承载 BR-UP-04「单批 ≤20 张，超出整批拒绝」（E-12），新增 `POST /admin/assets/upload-tickets`（`files` 数组）；单张接口保持 §11.1 入参/返回不变。
+2. **`upload_task` 补充列**：冻结 §5.5 未列账号与原始文件名；新增 `created_by`（并发上限按账号统计）与 `file_name`（默认素材名），其余字段与 §5.5 一致。
+3. **超管标识**：09 未实现，暂以请求头权限点 `super_admin`（兼容 `*`）表示超管，用于 `purge` 与软删追溯；生产须由 09 角色体系替换。
+4. **软删详情可读**：`GET /admin/assets/{id}` 对软删素材保留只读追溯（N-12「记录与原图仍在」）；「按 ID 直选 409」在 `/admin/assets/picker?selected_ids=` 与 01 保存引用时生效，默认列表/选择器始终排除软删。
+5. **并发上限与批量关系**：pending 任务超过凭据有效期（15 分钟）后不再计入并发，防止中断任务永久阻塞账号；批量凭据请求不逐张做并发计数（前端按队列分批上传），单张凭据接口严格 3 个上限。
+6. **分组删除与软删素材**：仅有效素材数为 0 可删；分组内仅软删素材时通过 `asset.group_id ON DELETE SET NULL` 解除归属，软删记录保留至 30 天清理。
+7. **替换不支持**：`PATCH /admin/assets/{id}` 显式识别 `url`/`object_key`/`replace_url` 并返回 400 `ASSET_REPLACE_UNSUPPORTED`；不改原图、对象 key 与既有引用。
+8. **恢复占位接口**：为满足 E-18 提供 `POST /admin/assets/{id}/restore`，固定返回 404 `ASSET_RESTORE_DISABLED`，无恢复入口。
+9. **选择器上限**：`mode=single` 强制 `limit=1`；`multiple` 默认 9、可按调用方传入（1–50）；`selected_ids` 超过上限返回 400 `SELECTION_LIMIT`，未达上限但已满时返回 `limit_reached=true` 且未选项 `selectable=false`、`unselectable_reason="已达上限"`（E-14 前端置灰依据）。
+10. **格式与尺寸筛选**：`ext=jpeg` 归一为 `jpg`；宽高为精确匹配（满足 N-09 1200×600）；`deleted=true`/`status=deleted` 仅看软删；`include_deleted=true` 返回含软删的全部。
+11. **01 引用来源编号**：01 商品同步引用时 `target_no` 使用 `spu_code`（空则商品名），使引用来源可展示「商品 SPU-1042 · 主图」（N-02/N-08）；分类使用分类名。
+12. **真实 OSS 未联调**：`RealOssGateway` 实现 V1 签名（PostObject 策略、HEAD/GET Range/DELETE 签名）与 reqwest rustls 访问；测试使用 `FakeOss`（显式测试替身）覆盖全部断言，真实 OSS Bucket 凭证未在本地联通验证。
+13. **06 / 10 调用未联调**：N-03 装修轮播以 01 商品轮播同契约（多图 `asset_id` + 引用 + 上限/顺序/解除）覆盖；06 装修与 10 营销模块尚未实现，其页面保存调用待后续联调。
+
+### 10.5 自检结果
+
+- 本地 PostgreSQL 17.12：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`MIGRATION_DATABASE_URL=... cargo run --bin migrate`、`cargo test --workspace` 通过。
+- 测试计数：11 单元（domain 9 + infra 2）+ 122 PostgreSQL 集成 = 133；其中 05 新增 `asset_tests` 34 项 + `asset_gateway_tests` 6 项 + 单元 5 项，§8 12 正常 / 19 异常覆盖见 [QUALITY.md](QUALITY.md) §8。

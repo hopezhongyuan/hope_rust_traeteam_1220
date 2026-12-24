@@ -13,3 +13,7 @@ shop-domain = { path = "../domain" }
 sqlx.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
+base64.workspace = true
+hmac.workspace = true
+sha1.workspace = true
+reqwest.workspace = true

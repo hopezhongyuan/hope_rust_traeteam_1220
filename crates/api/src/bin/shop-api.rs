@@ -2,12 +2,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use shop_api::{build_router, AppState};
+use shop_domain::asset::OssGateway;
 use shop_domain::product::{Clock, InventoryGateway, OperationLogGateway};
+use shop_infra::asset::{AssetService, SqlAssetGateway};
 use shop_infra::db::{create_pool, DbConfig};
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
+use shop_infra::oss::RealOssGateway;
 use shop_infra::product::{
-    ProductService, SystemClock, TracingOperationLogGateway, UnconnectedAssetGateway,
-    UnconnectedNotificationGateway,
+    ProductService, SystemClock, TracingOperationLogGateway, UnconnectedNotificationGateway,
 };
 use tracing_subscriber::EnvFilter;
 
@@ -36,15 +38,28 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // 01 的 InventoryGateway 默认走 08 真实实现（同库进程内调用），不再使用未联通桩。
     let inventory_gateway: Arc<dyn InventoryGateway> =
         Arc::new(SqlInventoryGateway::new(inventory_service.clone()));
+    // 05 素材：默认注入真实 OSS 适配与 SqlAssetGateway；OSS 未配置时上传接口明确返回 503。
+    let oss: Arc<dyn OssGateway> = Arc::new(RealOssGateway::from_env());
+    let asset_service = Arc::new(AssetService::new(
+        pool.clone(),
+        oss,
+        operation_log.clone(),
+        clock.clone(),
+    ));
+    let asset_gateway = Arc::new(SqlAssetGateway::new(asset_service.clone()));
     let service = Arc::new(ProductService::new(
         pool,
         inventory_gateway,
-        Arc::new(UnconnectedAssetGateway),
+        asset_gateway,
         Arc::new(UnconnectedNotificationGateway),
         operation_log,
         clock,
     ));
-    let state = AppState::with_inventory(service.clone(), inventory_service.clone());
+    let state = AppState::new_with_services(
+        service.clone(),
+        inventory_service.clone(),
+        asset_service.clone(),
+    );
 
     let scheduler_service = service.clone();
     tokio::spawn(async move {

@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use async_trait::async_trait;
 use chrono::{DateTime, Utc};
@@ -42,6 +42,7 @@ pub struct AssetInfo {
     pub height: Option<u32>,
     pub size_bytes: Option<u64>,
     pub mime: Option<String>,
+    pub deleted: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -66,6 +67,43 @@ pub trait AssetGateway: Send + Sync {
     async fn register_reference(&self, reference: AssetReference) -> Result<(), GatewayError>;
 
     async fn unregister_reference(&self, reference: AssetReference) -> Result<(), GatewayError>;
+
+    /// 原子同步某业务对象的引用集合；默认实现逐条回退以兼容测试替身。
+    async fn sync_references(
+        &self,
+        module: &'static str,
+        target_type: &'static str,
+        target_id: i64,
+        target_no: Option<String>,
+        old_refs: &[(i64, String)],
+        new_refs: &[(i64, String)],
+    ) -> Result<(), GatewayError> {
+        let old_set: HashSet<(i64, String)> = old_refs.iter().cloned().collect();
+        let new_set: HashSet<(i64, String)> = new_refs.iter().cloned().collect();
+        for (asset_id, field) in old_set.difference(&new_set) {
+            self.unregister_reference(AssetReference {
+                asset_id: *asset_id,
+                module,
+                target_type,
+                target_id,
+                target_no: target_no.clone(),
+                field: field.clone(),
+            })
+            .await?;
+        }
+        for (asset_id, field) in new_set.difference(&old_set) {
+            self.register_reference(AssetReference {
+                asset_id: *asset_id,
+                module,
+                target_type,
+                target_id,
+                target_no: target_no.clone(),
+                field: field.clone(),
+            })
+            .await?;
+        }
+        Ok(())
+    }
 }
 
 #[async_trait]

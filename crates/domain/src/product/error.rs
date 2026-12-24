@@ -7,6 +7,9 @@ pub enum ErrorKind {
     Forbidden,
     NotFound,
     Conflict,
+    PayloadTooLarge,
+    UnsupportedMediaType,
+    TooManyRequests,
     ServiceUnavailable,
     Internal,
 }
@@ -58,6 +61,18 @@ impl AppError {
 
     pub fn conflict(code: impl Into<String>, message: impl Into<String>) -> Self {
         Self::new(ErrorKind::Conflict, code, message)
+    }
+
+    pub fn payload_too_large(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::PayloadTooLarge, code, message)
+    }
+
+    pub fn unsupported_media_type(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::UnsupportedMediaType, code, message)
+    }
+
+    pub fn too_many_requests(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::new(ErrorKind::TooManyRequests, code, message)
     }
 
     pub fn service_unavailable(code: impl Into<String>, message: impl Into<String>) -> Self {

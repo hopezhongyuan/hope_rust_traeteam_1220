@@ -1,8 +1,8 @@
 #![allow(dead_code)]
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::str::FromStr;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;
@@ -13,7 +13,9 @@ use chrono::{DateTime, TimeZone, Utc};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use shop_api::{build_router, AppState};
+use shop_domain::asset::{OssError, OssGateway, OssObjectHead, OssUploadTicket};
 use shop_domain::product::*;
+use shop_infra::asset::{AssetService, SqlAssetGateway};
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
 use shop_infra::product::ProductService;
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
@@ -31,6 +33,14 @@ pub const INV_OUT: &str = "inventory:out";
 pub const INV_STOCKTAKE: &str = "inventory:stocktake";
 pub const INV_INTERNAL: &str = "inventory:internal";
 pub const INV_OPERATOR: i64 = 200;
+
+pub const ASSET_READ: &str = "asset:read";
+pub const ASSET_UPLOAD: &str = "asset:upload";
+pub const ASSET_MANAGE: &str = "asset:manage";
+pub const ASSET_INTERNAL: &str = "asset:internal";
+pub const ASSET_SUPER_ADMIN: &str = "super_admin";
+pub const ASSET_ALL: &str = "asset:read,asset:upload,asset:manage";
+pub const ASSET_OPERATOR: i64 = 300;
 
 static SCHEMA_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -135,6 +145,7 @@ impl FakeAssets {
                 height: Some(1200),
                 size_bytes: Some(200 * 1024),
                 mime: Some("image/jpeg".to_string()),
+                deleted: false,
             },
         );
     }
@@ -157,6 +168,7 @@ impl FakeAssets {
                 height: Some(height),
                 size_bytes: Some(size_bytes),
                 mime: Some(mime.to_string()),
+                deleted: false,
             },
         );
     }
@@ -270,6 +282,114 @@ impl NotificationGateway for FakeNotifications {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct FakeObject {
+    pub content: Vec<u8>,
+    pub content_type: String,
+}
+
+pub struct FakeOss {
+    configured: AtomicBool,
+    pub objects: Mutex<HashMap<String, FakeObject>>,
+    pub deleted: Mutex<Vec<String>>,
+}
+
+impl FakeOss {
+    pub fn new() -> Self {
+        Self {
+            configured: AtomicBool::new(true),
+            objects: Mutex::new(HashMap::new()),
+            deleted: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn set_configured(&self, configured: bool) {
+        self.configured.store(configured, Ordering::SeqCst);
+    }
+
+    pub fn put_object(&self, key: &str, content_type: &str, content: Vec<u8>) {
+        self.objects.lock().unwrap().insert(
+            key.to_string(),
+            FakeObject {
+                content,
+                content_type: content_type.to_string(),
+            },
+        );
+    }
+
+    pub fn deleted_keys(&self) -> Vec<String> {
+        self.deleted.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl OssGateway for FakeOss {
+    fn is_configured(&self) -> bool {
+        self.configured.load(Ordering::SeqCst)
+    }
+
+    fn public_url(&self, object_key: &str) -> String {
+        format!("https://oss.test.example.com/{object_key}")
+    }
+
+    async fn presign_post(
+        &self,
+        object_key: &str,
+        content_type: &str,
+        expires_at: DateTime<Utc>,
+    ) -> Result<OssUploadTicket, OssError> {
+        if !self.is_configured() {
+            return Err(OssError::NotConfigured);
+        }
+        let mut headers = BTreeMap::new();
+        headers.insert("key".to_string(), object_key.to_string());
+        headers.insert("Content-Type".to_string(), content_type.to_string());
+        Ok(OssUploadTicket {
+            upload_url: "https://oss.test.example.com/upload".to_string(),
+            headers,
+            expires_at,
+        })
+    }
+
+    async fn head_object(&self, object_key: &str) -> Result<Option<OssObjectHead>, OssError> {
+        if !self.is_configured() {
+            return Err(OssError::NotConfigured);
+        }
+        let objects = self.objects.lock().unwrap();
+        Ok(objects.get(object_key).map(|object| OssObjectHead {
+            content_length: object.content.len() as u64,
+            content_type: Some(object.content_type.clone()),
+        }))
+    }
+
+    async fn read_prefix(
+        &self,
+        object_key: &str,
+        max_bytes: usize,
+    ) -> Result<Option<Vec<u8>>, OssError> {
+        if !self.is_configured() {
+            return Err(OssError::NotConfigured);
+        }
+        let objects = self.objects.lock().unwrap();
+        Ok(objects.get(object_key).map(|object| {
+            let mut prefix = object.content.clone();
+            prefix.truncate(max_bytes);
+            prefix
+        }))
+    }
+
+    async fn delete_object(&self, object_key: &str) -> Result<(), OssError> {
+        if !self.is_configured() {
+            return Err(OssError::NotConfigured);
+        }
+        let removed = self.objects.lock().unwrap().remove(object_key);
+        if removed.is_some() {
+            self.deleted.lock().unwrap().push(object_key.to_string());
+        }
+        Ok(())
+    }
+}
+
 #[derive(Default)]
 pub struct FakeOperationLog {
     pub entries: Mutex<Vec<OperationLogEntry>>,
@@ -294,6 +414,8 @@ pub struct TestEnv {
     pub service: Arc<ProductService>,
     pub inventory: Arc<FakeInventory>,
     pub inventory_service: Arc<InventoryService>,
+    pub asset_service: Arc<AssetService>,
+    pub oss: Arc<FakeOss>,
     pub assets: Arc<FakeAssets>,
     pub notifications: Arc<FakeNotifications>,
     pub operation_log: Arc<FakeOperationLog>,
@@ -304,15 +426,20 @@ pub struct TestEnv {
 
 impl TestEnv {
     pub async fn new() -> Option<Self> {
-        Self::new_with_mode(false).await
+        Self::new_with_mode(false, false).await
     }
 
     /// 01 与 08 真实联调环境：ProductService 使用 SqlInventoryGateway 而非未联通桩/假网关。
     pub async fn new_with_real_inventory() -> Option<Self> {
-        Self::new_with_mode(true).await
+        Self::new_with_mode(true, false).await
     }
 
-    async fn new_with_mode(use_real_inventory: bool) -> Option<Self> {
+    /// 01 与 05 真实联调环境：ProductService 使用 SqlAssetGateway 与真实素材表。
+    pub async fn new_with_real_assets() -> Option<Self> {
+        Self::new_with_mode(false, true).await
+    }
+
+    async fn new_with_mode(use_real_inventory: bool, use_real_assets: bool) -> Option<Self> {
         let url = std::env::var("TEST_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .ok()?;
@@ -379,6 +506,7 @@ impl TestEnv {
 
         let inventory = Arc::new(FakeInventory::new());
         let assets = Arc::new(FakeAssets::new());
+        let oss = Arc::new(FakeOss::new());
         let notifications = Arc::new(FakeNotifications::new(vec![ADMIN_USER]));
         let operation_log = Arc::new(FakeOperationLog::default());
         let clock: Arc<dyn Clock> = Arc::new(FixedClock { now: fixed_now() });
@@ -387,28 +515,42 @@ impl TestEnv {
             operation_log.clone(),
             clock.clone(),
         ));
+        let asset_service = Arc::new(AssetService::new(
+            pool.clone(),
+            oss.clone(),
+            operation_log.clone(),
+            clock.clone(),
+        ));
         let gateway: Arc<dyn InventoryGateway> = if use_real_inventory {
             Arc::new(SqlInventoryGateway::new(inventory_service.clone()))
         } else {
             inventory.clone()
         };
+        let asset_gateway: Arc<dyn AssetGateway> = if use_real_assets {
+            Arc::new(SqlAssetGateway::new(asset_service.clone()))
+        } else {
+            assets.clone()
+        };
         let service = Arc::new(ProductService::new(
             pool.clone(),
             gateway,
-            assets.clone(),
+            asset_gateway,
             notifications.clone(),
             operation_log.clone(),
             clock,
         ));
-        let router = build_router(AppState::with_inventory(
+        let router = build_router(AppState::new_with_services(
             service.clone(),
             inventory_service.clone(),
+            asset_service.clone(),
         ));
         Some(Self {
             router,
             service,
             inventory,
             inventory_service,
+            asset_service,
+            oss,
             assets,
             notifications,
             operation_log,
@@ -681,6 +823,189 @@ pub fn url_encode(value: &str) -> String {
         }
     }
     out
+}
+
+pub async fn asset_request_as(
+    env: &TestEnv,
+    operator_id: i64,
+    permissions: &str,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    request(
+        &env.router,
+        method,
+        uri,
+        Some((operator_id, permissions)),
+        body,
+    )
+    .await
+}
+
+pub async fn asset_request(
+    env: &TestEnv,
+    method: Method,
+    uri: &str,
+    permissions: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    asset_request_as(env, ASSET_OPERATOR, permissions, method, uri, body).await
+}
+
+pub async fn asset_read(env: &TestEnv, uri: &str) -> (StatusCode, Value) {
+    asset_request(env, Method::GET, uri, ASSET_READ, None).await
+}
+
+pub fn jpeg_bytes(size: usize) -> Vec<u8> {
+    let mut bytes = vec![0x11u8; size.max(4)];
+    bytes[0] = 0xFF;
+    bytes[1] = 0xD8;
+    bytes[2] = 0xFF;
+    bytes[3] = 0xE0;
+    bytes
+}
+
+pub fn png_bytes(size: usize) -> Vec<u8> {
+    let magic = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    let mut bytes = vec![0x22u8; size.max(8)];
+    bytes[..8].copy_from_slice(&magic);
+    bytes
+}
+
+pub fn webp_bytes(size: usize) -> Vec<u8> {
+    let mut bytes = vec![0x33u8; size.max(12)];
+    bytes[..4].copy_from_slice(b"RIFF");
+    bytes[8..12].copy_from_slice(b"WEBP");
+    bytes
+}
+
+pub fn gif_bytes(size: usize) -> Vec<u8> {
+    let mut bytes = vec![0x44u8; size.max(6)];
+    bytes[..6].copy_from_slice(b"GIF89a");
+    bytes
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn upload_asset_with_operator(
+    env: &TestEnv,
+    operator_id: i64,
+    permissions: &str,
+    filename: &str,
+    content: Vec<u8>,
+    content_type: &str,
+    width: u32,
+    height: u32,
+    group_id: Option<i64>,
+    name: Option<&str>,
+    idempotency_key: Option<&str>,
+) -> (StatusCode, Value) {
+    let mut ticket_body = json!({
+        "filename": filename,
+        "size_bytes": content.len(),
+        "mime": content_type
+    });
+    if let Some(key) = idempotency_key {
+        ticket_body["idempotency_key"] = json!(key);
+    }
+    let (status, ticket) = asset_request_as(
+        env,
+        operator_id,
+        permissions,
+        Method::POST,
+        "/admin/assets/upload-ticket",
+        Some(ticket_body),
+    )
+    .await;
+    if status != StatusCode::OK {
+        return (status, ticket);
+    }
+    let object_key = ticket["object_key"].as_str().unwrap().to_string();
+    let key = ticket["idempotency_key"].as_str().unwrap().to_string();
+    env.oss.put_object(&object_key, content_type, content);
+    let complete = json!({
+        "object_key": object_key,
+        "name": name.unwrap_or(filename),
+        "group_id": group_id,
+        "width": width,
+        "height": height,
+        "idempotency_key": key
+    });
+    asset_request_as(
+        env,
+        operator_id,
+        permissions,
+        Method::POST,
+        "/admin/assets",
+        Some(complete),
+    )
+    .await
+}
+
+pub async fn upload_asset_ok(
+    env: &TestEnv,
+    filename: &str,
+    content: Vec<u8>,
+    content_type: &str,
+    width: u32,
+    height: u32,
+    group_id: Option<i64>,
+) -> i64 {
+    let (status, body) = upload_asset_with_operator(
+        env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        filename,
+        content,
+        content_type,
+        width,
+        height,
+        group_id,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "upload asset failed: {body}");
+    body["id"].as_i64().unwrap()
+}
+
+pub async fn create_asset_group(env: &TestEnv, name: &str) -> i64 {
+    let (status, body) = asset_request(
+        env,
+        Method::POST,
+        "/admin/assets/groups",
+        ASSET_ALL,
+        Some(json!({ "name": name })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "create asset group failed: {body}");
+    body["id"].as_i64().unwrap()
+}
+
+pub async fn register_asset_reference(
+    env: &TestEnv,
+    asset_id: i64,
+    module: &str,
+    target_type: &str,
+    target_id: i64,
+    target_no: Option<&str>,
+    field: &str,
+) -> (StatusCode, Value) {
+    asset_request(
+        env,
+        Method::POST,
+        "/internal/assets/references",
+        ASSET_INTERNAL,
+        Some(json!({
+            "asset_id": asset_id,
+            "module": module,
+            "target_type": target_type,
+            "target_id": target_id,
+            "target_no": target_no,
+            "field": field
+        })),
+    )
+    .await
 }
 
 pub fn require_env() -> bool {

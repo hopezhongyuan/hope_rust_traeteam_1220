@@ -1,5 +1,6 @@
 //! API 层：HTTP 路由、鉴权适配与请求处理。
 
+pub mod asset;
 pub mod auth;
 pub mod error;
 pub mod inventory;

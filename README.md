@@ -1,15 +1,15 @@
 # HOPE 商城
 
-高并发 B2C 微信分销商城。当前仓库已实现 **01 商品模块后端主链路**（分类 / 商品 / 规格 SKU / 小程序查询 / 定时上下架），其余模块仍为占位；冻结产品文档保持原样。
+高并发 B2C 微信分销商城。当前仓库已实现 **01 商品、05 素材与 08 库存模块后端**，其余模块仍为占位；冻结产品文档保持原样。
 
 ## 当前状态
 
-- 后端：Rust Cargo workspace（`api` / `domain` / `infra`），Tokio + Axum + SQLx，实现 01 商品模块接口与事务服务。
-- 数据库：PostgreSQL 迁移 `migrations/20261224093000_create_product_module.{up,down}.sql`（6 张表），提供 `migrate` 二进制；迁移账号与应用账号分离。
-- 外部依赖：08 初始入库/可用库存、05 素材选择器/引用、站内消息、09 操作日志均以 trait 隔离并提供**显式未联通桩**，不写真实库存或素材数据。
-- 鉴权：09 未实现，暂以 `x-operator-id` / `x-permissions` 请求头适配，生产需替换。
+- 后端：Rust Cargo workspace（`api` / `domain` / `infra`），Tokio + Axum + SQLx，实现 01 商品、05 素材与 08 库存模块接口与事务服务。
+- 数据库：PostgreSQL 迁移 `migrations/20261224093000_create_product_module.{up,down}.sql`（01，6 张表）、`20261224120000_create_inventory_module.{up,down}.sql`（08，10 张表）、`20261224150000_create_asset_module.{up,down}.sql`（05，4 张表），提供 `migrate` 二进制；迁移账号与应用账号分离。
+- 外部依赖：08 库存与 05 素材已接真实实现（01 `InventoryGateway` / `AssetGateway` 默认走同库真实实现）；05 默认 `RealOssGateway`（未配置时上传返回 503 `OSS_NOT_CONFIGURED`）；站内消息、09 操作日志仍为 trait 隔离的未联通桩/适配层。
+- 鉴权：09 未实现，暂以 `x-operator-id` / `x-permissions` 请求头适配（含 `inventory:*`、`asset:*`、`super_admin`），生产需替换。
 - 文档：10 份需求文档、12 份设计稿、1 份设计总览原样入库至 [docs/product/](docs/product/)，未修改。
-- 测试：6 个领域单元测试 + 49 个 PostgreSQL 集成测试（覆盖 §8 断言与 F-01 回归，详见 [QUALITY.md](QUALITY.md)）；未覆盖项已列明。
+- 测试：11 个单元测试 + 122 个 PostgreSQL 集成测试（覆盖 01/05/08 §8 断言与联调，详见 [QUALITY.md](QUALITY.md)）；未覆盖项已列明。
 - 前端（自检通过，待独立验收）：`admin-web/`（Vue 3 + TS，固定 1440 管理后台）与 `miniprogram/`（WXML/WXSS/TS 原生小程序，源码在 `src/`、构建产物在 `dist/`）。运行方式见 [TECH.md](TECH.md) §8。
 
 ## 目录结构
@@ -17,8 +17,8 @@
 ```text
 crates/
   api/        Axum 路由、鉴权适配、错误映射、shop-api / migrate 二进制
-  domain/     01 领域类型、校验规则、外部契约 trait
-  infra/      SQLx 数据访问、事务服务、未联通网关桩
+  domain/     01/05/08 领域类型、校验规则、外部契约 trait
+  infra/      SQLx 数据访问、事务服务、真实网关与 OSS 适配
 admin-web/    PC 管理后台（Vue 3 + TS + Vite，固定 1440，端口 5173）
 miniprogram/  微信原生小程序源码（src/）与构建产物（dist/）及 375 WXML 预览配置
 e2e/          真实接口演示数据种子（seed-demo.mjs）与端到端自检脚本（verify.mjs）
@@ -31,7 +31,7 @@ docs/product/ 冻结产品文档 23 份
 
 - [PROJECT.md](PROJECT.md)：项目总览与决策记录
 - [PRODUCT.md](PRODUCT.md)：已定稿模块、版本与断言条数
-- [TECH.md](TECH.md)：技术基线、01 数据/接口/适配层、迁移与实现口径
+- [TECH.md](TECH.md)：技术基线、01/05/08 数据/接口/适配层、迁移与实现口径
 - [PROGRESS.md](PROGRESS.md)：任务责任与当前状态
 - [QUALITY.md](QUALITY.md)：自检结果、断言覆盖与待独立验证事项
 

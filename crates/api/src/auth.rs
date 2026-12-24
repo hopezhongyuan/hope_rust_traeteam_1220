@@ -2,6 +2,7 @@ use std::collections::HashSet;
 
 use axum::extract::FromRequestParts;
 use axum::http::request::Parts;
+use shop_domain::asset::permission_set_has_super_admin;
 use shop_domain::product::AppError;
 
 use crate::error::ApiError;
@@ -29,6 +30,10 @@ impl Principal {
             );
             Err(ApiError(AppError::forbidden()))
         }
+    }
+
+    pub fn is_super_admin(&self) -> bool {
+        permission_set_has_super_admin(&self.permissions)
     }
 }
 

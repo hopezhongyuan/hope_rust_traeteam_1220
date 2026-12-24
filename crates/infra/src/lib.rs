@@ -1,5 +1,6 @@
 //! 基础设施层：数据库、缓存、对象存储与 01 商品模块服务实现。
 
+pub mod asset;
 pub mod cache;
 pub mod db;
 pub mod inventory;

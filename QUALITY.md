@@ -215,3 +215,86 @@ F-01 回归测试：
 4. **归档清理任务**：单据/流水超 2 年仅在查询层过滤并提示，未实现物理归档/清理任务；E-17 的后台定时清理任务未单独等待触发验证（访问时清理已验证）。
 5. **文档口径差异**：任务描述「14 正常 / 19 异常」与冻结需求 §8 的 15/21 不一致，按需求文档执行；冻结文档 §0.6/§1.1 写内部接口不实现，本次按任务授权实现并记录于 [TECH.md](TECH.md) §9.4。
 6. **05 素材未改动**；1224 / 1221 仓库未触碰；冻结文档 `docs/product/` 未修改。
+
+---
+
+# 05 素材模块自检（2026-12-24）
+
+## 8. 必跑检查（本地自检）
+
+环境：PostgreSQL 17.12（本地独立测试库，每个测试创建独立 schema 并执行全部迁移）；Rust 1.96.0；`DATABASE_URL=postgres://postgres:postgres@127.0.0.1:5432/hope_test`；OSS 使用显式测试替身 `FakeOss`（真实 `RealOssGateway` 未联调，见 §8.4）。
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 格式 | `cargo fmt --all -- --check` | 通过 |
+| 静态检查 | `cargo clippy --workspace --all-targets -- -D warnings` | 通过 |
+| 迁移 | `MIGRATION_DATABASE_URL=... cargo run --bin migrate` | 通过；4 张素材表落库，down → up 由 `asset_migration_down_then_up_reversible` 覆盖 |
+| 测试 | `cargo test --workspace` | 133 项通过（11 单元 + 122 集成），0 失败 |
+
+05 新增测试：`crates/api/tests/asset_tests.rs` 34 项、`crates/api/tests/asset_gateway_tests.rs` 6 项、domain 单元 3 项、infra OSS 单元 2 项。
+
+## 8.1 正常路径（12 条）
+
+| ID | 状态 | 测试 / 证据 |
+| --- | --- | --- |
+| ASSET-N-01 | 覆盖 | `asset_n_01_upload_into_group_and_list_fields`：分组「商品主图」上传 1240×1240、422195 字节（412.30 KB）jpg → 入库成功、尺寸/字节/引用数 0/分组/列表/分组计数 1/`asset.upload` 日志 |
+| ASSET-N-02 | 覆盖（01 真实联调） | `asset_n_02_product_main_image_creates_real_reference`：`new_with_real_assets`，商品保存主图 `asset_id` → 素材 `ref_count=1`，来源 `product/spu/SPU-1042/main_image` |
+| ASSET-N-03 | 覆盖（以 01 商品轮播契约替代 06 装修） | `asset_n_03_product_carousel_refs_sync_on_update_and_delete`：3 图保存 → 3 条引用各 +1，URL 返回；更新移除 2 张 → 引用依次解除；删除商品 → 引用归 0 可删素材。**06 装修模块未实现，见 §8.4** |
+| ASSET-N-04 | 覆盖 | `asset_n_04_rename_asset_and_audit_log`：`IMG_2041.jpg` → `首页主图-01`，其他字段不变，日志记录前后名称与操作人 |
+| ASSET-N-05 | 覆盖 | `asset_n_05_batch_move_group_keeps_references`：3 张批量移动到「商品主图」，`group_id` 更新、引用不变、分组计数迁移 |
+| ASSET-N-06 | 覆盖 | `asset_n_06_delete_empty_group`：空分组「临时素材」删除成功，列表不再出现，写 `asset_group.delete` 日志 |
+| ASSET-N-07 | 覆盖 | `asset_n_07_soft_delete_hidden_by_default_visible_in_deleted_filter`：软删成功，默认列表不可见、`status=deleted` 可见，`deleted_by` 写入，分组计数 -1 |
+| ASSET-N-08 | 覆盖 | `asset_n_08_preview_shows_ref_count_and_sources`：商品与装修 2 处引用 → 详情 `ref_count=2` 且列出两来源对象与位置 |
+| ASSET-N-09 | 覆盖 | `asset_n_09_search_and_combined_filters`：`keyword=banner`（忽略大小写）+ `ext=jpg` + `width=1200&height=600` 仅命中 2 条；分组/分页/`jpeg` 归一验证 |
+| ASSET-N-10 | 覆盖 | `asset_n_10_retry_reuses_idempotency_key_and_single_record`：对象缺失回调失败 → 任务 failed；同幂等键重试成功 → 仅 1 条素材，重放返回同一 ID |
+| ASSET-N-11 | 覆盖 | `asset_n_11_duplicate_names_allowed_with_independent_refs`：两张同名 `banner.jpg` 生成不同 ID，引用互不影响 |
+| ASSET-N-12 | 覆盖（记录/原图 URL 数据层） | `asset_n_12_superadmin_can_query_soft_deleted_20_days`：软删 20 天后记录与原图 URL/`deleted_at` 可追溯；默认列表与选择器不可见（picker `selected_ids` 409）；**真实 OSS 原图 URL 可访问性未联通验证** |
+
+## 8.2 异常与边界（19 条）
+
+| ID | 状态 | 测试 / 证据 |
+| --- | --- | --- |
+| ASSET-E-01 | 覆盖 | `asset_e_01_file_too_large_rejected`：6.2MB → 413 `ASSET_TOO_LARGE`，不建任务/素材，提示 ≤5MB |
+| ASSET-E-02 | 覆盖 | `asset_e_02_gif_extension_rejected`：`a.gif` → 415 `ASSET_TYPE_UNSUPPORTED`，不建任务 |
+| ASSET-E-03 | 覆盖 | `asset_e_03_fake_jpg_with_gif_content_rejected_by_real_mime`：`a.jpg` 实为 GIF → 415 `ASSET_MIME_MISMATCH`，任务 failed `error_code` 落库，不入库 |
+| ASSET-E-04 | 覆盖（含 01 真实联调） | `asset_e_04_referenced_asset_cannot_be_deleted`（内部引用）+ `asset_e_04_product_main_image_reference_blocks_delete_and_releases`（真实商品主图）：409 `ASSET_IN_USE` 返回来源，素材仍 active 可用；解除后可删 |
+| ASSET-E-05 | 覆盖 | `asset_e_05_non_empty_group_cannot_be_deleted`：分组 42 张 → 409 `GROUP_NOT_EMPTY`（附 `asset_count=42`），分组保留 |
+| ASSET-E-06 | 覆盖 | `asset_e_06_soft_deleted_asset_hidden_in_picker_and_direct_select_409`：软删不出现在选择器搜索；`selected_ids` 直选 409 `ASSET_DELETED` |
+| ASSET-E-07 | 覆盖 | `asset_e_07_missing_manage_permission_403_and_failed_log`：无 `asset:manage` 删除 → 403，素材未删，写 `asset.delete.denied` 日志（`OperationLogGateway` + warning） |
+| ASSET-E-08 | 覆盖 | `asset_e_08_missing_upload_permission_no_credentials`：无 `asset:upload` 调凭据 → 403，不返回 `upload_url/object_key`，不建任务 |
+| ASSET-E-09 | 覆盖（01 真实联调 + 原子同步） | `asset_e_09_product_save_with_deleted_asset_409_no_dangling_reference`：商品保存引用已软删素材 → 409 `ASSET_DELETED`，商品未落库、无悬空引用；内部登记 409；`sync_references` 含失效素材时整体回滚，已有引用不变 |
+| ASSET-E-10 | 覆盖 | `asset_e_10_duplicate_group_name_conflict`：已存在「装修」再建 → 409 `GROUP_NAME_DUPLICATE` |
+| ASSET-E-11 | 覆盖 | `asset_e_11_invalid_group_name_400`：空名与 21 字 → 400 `GROUP_NAME_INVALID`（新建与重命名） |
+| ASSET-E-12 | 覆盖 | `asset_e_12_batch_over_20_rejected_whole_batch`：21 张 → 400 `BATCH_LIMIT`，整批不建任务；20 张边界成功返回 20 张凭据 |
+| ASSET-E-13 | 覆盖 | `asset_e_13_small_image_allowed_with_size_hint`：400×400 允许入库，返回并持久 `size_warning` 含 ≥600px |
+| ASSET-E-14 | 覆盖（后端可选项语义） | `asset_e_14_picker_limit_marks_remaining_unselectable`：多选上限 1 且已选 1 → `limit_reached=true`，其余素材 `selectable=false`、`unselectable_reason="已达上限"`；超上限 `selected_ids` 400 `SELECTION_LIMIT`。**前端置灰/提示交互未验证** |
+| ASSET-E-15 | 覆盖 | `asset_e_15_unregister_refs_decrement_then_asset_deletable`：2 处引用先后解除 2→1→0，减至 0 后才可删除；商品/分类/轮播删除在 gateway 测试覆盖 |
+| ASSET-E-16 | 覆盖 | `asset_e_16_replace_url_unsupported_and_original_unchanged`：PATCH 传 `url` → 400 `ASSET_REPLACE_UNSUPPORTED`，原图、`object_key`、引用均不变 |
+| ASSET-E-17 | 覆盖 | `asset_e_17_fourth_concurrent_upload_rejected_429`：同账号 3 个 pending 后第 4 个 → 429 `UPLOAD_CONCURRENCY_LIMIT`，前 3 个任务保持 pending 不受影响；其他账号不受影响 |
+| ASSET-E-18 | 覆盖 | `asset_e_18_restore_endpoint_disabled_404`：软删 10 天调用恢复 → 404 `ASSET_RESTORE_DISABLED`，数据保持 deleted |
+| ASSET-E-19 | 覆盖（超管标识为请求头适配） | `asset_e_19_purge_requires_super_admin_and_retains_record`：软删 31 天，普通 `asset:manage` 清理 → 403 `SUPER_ADMIN_REQUIRED` 记录保留；补测超管清理成功并删除 OSS 对象 |
+
+## 8.3 额外覆盖（非 §8 断言）
+
+| 测试 | 覆盖点 |
+| --- | --- |
+| `asset_group_rename_keeps_assets_and_validates_sort` | GRP-03 重命名历史素材归属不变、排序更新、重名 409、分组不存在 404 |
+| `asset_e_13` / `asset_picker_single_mode_and_selection_order` | 单选固定上限 1；多选按 `selected_ids` 顺序回填 `asset_id` 与原图 URL；未分组筛选 |
+| `asset_oss_not_configured_returns_explicit_error` | OSS 未配置上传凭据 503 `OSS_NOT_CONFIGURED`，不建任务/素材、不伪造成功 |
+| `asset_reference_idempotent_and_validation` | 引用登记/解除幂等、非法 module 400、内部接口缺 `asset:internal` 403 |
+| `asset_permissions_read_required_and_soft_delete_group_behavior` | 读接口需 `asset:read`；名称 >60 字 400；移动目标分组不存在 404 |
+| `asset_gateway_resolve_uses_real_asset_metadata` | 01 读取真实素材尺寸/字节/MIME（400×400 被 01 商品图规则拦截，800×800 通过） |
+| `asset_category_image_uses_real_asset_table_and_refs` | 01 分类图走真实素材表、更换/删除分类解除引用、软删素材保存分类图 409 |
+| `asset_migration_down_then_up_reversible` | 05 迁移 down → up 可逆与 4 张表校验 |
+| `oss::tests::*` | 真实 OSS 适配未配置状态与 V1 PostObject 字段/签名生成单测 |
+
+## 8.4 未覆盖项汇总与原因（05）
+
+1. **05 前端页面与交互**：素材中心网格/列表、上传队列进度与失败重试、预览/重命名/移动/删除二次确认弹层、选择器弹窗置灰与 403 页均属前端任务（04 负责 `admin-web/`）；本次仅实现后端接口与数据层，未改前端目录。
+2. **06 装修 / 10 营销真实调用**：06、10 模块未实现；N-03 以 01 商品轮播同契约覆盖多图引用与顺序/解除，06 装修页轮播、10 广告/社区图片保存时的引用登记联调待后续。
+3. **真实 OSS Bucket 联通**：`RealOssGateway` 实现 V1 签名与 HEAD/GET Range/DELETE，但本地无真实 OSS 凭证；全部断言通过显式 `FakeOss` 测试替身验证，真实 Bucket 直传、对象读取与清理未实测。
+4. **09 鉴权与操作日志持久化**：权限点、超管与内部接口凭证仍通过 `x-operator-id`/`x-permissions` 请求头适配；操作日志仍为 `TracingOperationLogGateway`/测试 `FakeOperationLog`，未落 09 持久化表；失败操作日志为 `OperationLogGateway` 条目 + `tracing::warn!`。
+5. **Redis 缓存/限流**：上传并发上限使用 PostgreSQL `upload_task` pending 记录（15 分钟凭据有效期）判定，未接入 Redis；多实例部署下依赖数据库行一致性，足够防超限但非 Redis 计数。
+6. **01 引用与主事务跨连接**：01 与 05 同库但 `AssetGateway` 为独立事务；引用同步本身原子，01 主事务提交/初始入库失败时通过反向 `sync_references` 补偿回滚；极端进程崩溃窗口未做异步对账（无 09 日志/对账任务）。
+7. **清理入口与恢复**：恢复接口固定 404 `ASSET_RESTORE_DISABLED`；清理仅提供超管后端接口（无前端入口），未验证 30 天定时任务（本期不提供定时清理）。
+8. **边界**：1224 / 1221 仓库未触碰；冻结文档 `docs/product/` 未修改；`admin-web/` 未修改；08 已有库存实现未改动（除共享 `ErrorKind` 新增 413/415/429 映射与 01 引用同步补偿外）。
