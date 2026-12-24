@@ -498,6 +498,9 @@ pub struct CommissionSnapshotRequest {
     pub user_id: i64,
     pub pay_amount: i32,
     pub distributor_id: Option<i64>,
+    /// 可选：商品 ID；缺省时 04 按订单明细查询（03 当前单 SKU 下单）。
+    #[serde(default)]
+    pub product_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

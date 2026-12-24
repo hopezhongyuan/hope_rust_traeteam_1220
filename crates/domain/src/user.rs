@@ -584,6 +584,24 @@ pub struct InternalBalanceChangeResponse {
     pub account: BalanceAccountView,
 }
 
+/// 02 提供给 04 的同事务入账结果（不单独开启事务，由调用方提交/回滚）。
+#[derive(Debug, Clone)]
+pub struct InternalBalanceCreditOutcome {
+    pub idempotent: bool,
+    pub ledger_id: i64,
+    pub change_cents: i64,
+    pub balance_after_cents: i64,
+}
+
+/// 02 提供给 04 的「最多扣减至 0」同事务回冲结果：余额不足时只扣到 0，不写负余额。
+#[derive(Debug, Clone)]
+pub struct InternalPartialDebitOutcome {
+    pub idempotent: bool,
+    pub debited_cents: i64,
+    pub balance_after_cents: i64,
+    pub ledger_id: Option<i64>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ArchiveResult {
     pub cutoff: DateTime<Utc>,

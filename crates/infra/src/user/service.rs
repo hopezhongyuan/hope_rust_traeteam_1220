@@ -1932,6 +1932,173 @@ impl UserService {
         })
     }
 
+    /// 04 佣金入账的同事务版本：使用调用方连接，不自行提交/回滚；幂等键重复返回原结果。
+    pub async fn internal_balance_credit_on(
+        &self,
+        conn: &mut PgConnection,
+        user_id: i64,
+        req: InternalBalanceChangeRequest,
+    ) -> Result<InternalBalanceCreditOutcome, AppError> {
+        let key = validate_required_idempotency_key(
+            req.idempotency_key.as_deref(),
+            MAX_IDEMPOTENCY_KEY_CHARS,
+        )?;
+        let biz_id = validate_biz_id(&req.biz_id)?;
+        let remark = validate_remark(req.remark.as_deref())?;
+        if req.amount_cents <= 0 {
+            return Err(AppError::validation("amount_cents", "入账金额必须大于 0"));
+        }
+        let now = Utc::now();
+        let account = lock_or_create_balance_account_conn(conn, user_id).await?;
+        if let Some(existing) = find_balance_ledger_by_key(conn, &key).await? {
+            if existing.user_id == user_id
+                && existing.biz_type == BALANCE_BIZ_COMMISSION
+                && existing.biz_id == biz_id
+                && existing.change_cents == req.amount_cents
+            {
+                return Ok(InternalBalanceCreditOutcome {
+                    idempotent: true,
+                    ledger_id: existing.id,
+                    change_cents: existing.change_cents,
+                    balance_after_cents: account.balance_cents,
+                });
+            }
+            return Err(idempotency_conflict());
+        }
+        let new_balance = account
+            .balance_cents
+            .checked_add(req.amount_cents)
+            .ok_or_else(|| AppError::validation("amount_cents", "余额超出范围"))?;
+        let updated: Option<i64> = sqlx::query_scalar(
+            "UPDATE balance_account SET balance_cents = balance_cents + $2, version = version + 1, \
+             updated_at = $3 WHERE user_id = $1 RETURNING balance_cents",
+        )
+        .bind(user_id)
+        .bind(req.amount_cents)
+        .bind(now)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        let Some(balance_after) = updated else {
+            return Err(user_not_found());
+        };
+        if balance_after != new_balance {
+            return Err(AppError::internal("余额更新结果不一致"));
+        }
+        let inserted: Option<BalanceLedgerRow> = sqlx::query_as(
+            "INSERT INTO balance_ledger \
+             (user_id, change_cents, balance_after_cents, biz_type, biz_id, idempotency_key, remark, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+             ON CONFLICT (idempotency_key) DO NOTHING RETURNING id, user_id, biz_type, \
+             change_cents, balance_after_cents, biz_id, idempotency_key, remark, created_at",
+        )
+        .bind(user_id)
+        .bind(req.amount_cents)
+        .bind(balance_after)
+        .bind(BALANCE_BIZ_COMMISSION)
+        .bind(&biz_id)
+        .bind(&key)
+        .bind(&remark)
+        .bind(now)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        let Some(inserted) = inserted else {
+            return Err(idempotency_conflict());
+        };
+        Ok(InternalBalanceCreditOutcome {
+            idempotent: false,
+            ledger_id: inserted.id,
+            change_cents: inserted.change_cents,
+            balance_after_cents: balance_after,
+        })
+    }
+
+    /// 04 退款回冲的同事务「最多扣减」版本：扣减 min(当前余额, max_amount_cents)，余额不足不写负余额，
+    /// 不扣减时不写流水；同一幂等键重复返回首次扣减结果（幂等）。
+    pub async fn internal_balance_debit_up_to_on(
+        &self,
+        conn: &mut PgConnection,
+        user_id: i64,
+        max_amount_cents: i64,
+        biz_id: &str,
+        idempotency_key: &str,
+        remark: Option<&str>,
+    ) -> Result<InternalPartialDebitOutcome, AppError> {
+        let key = validate_required_idempotency_key(Some(idempotency_key), MAX_IDEMPOTENCY_KEY_CHARS)?;
+        let biz_id = validate_biz_id(biz_id)?;
+        let remark = validate_remark(remark)?;
+        if max_amount_cents <= 0 {
+            return Err(AppError::validation("amount_cents", "扣减金额必须大于 0"));
+        }
+        let now = Utc::now();
+        let account = lock_or_create_balance_account_conn(conn, user_id).await?;
+        if let Some(existing) = find_balance_ledger_by_key(conn, &key).await? {
+            if existing.user_id == user_id
+                && existing.biz_type == BALANCE_BIZ_REVERSAL
+                && existing.biz_id == biz_id
+                && existing.change_cents < 0
+            {
+                return Ok(InternalPartialDebitOutcome {
+                    idempotent: true,
+                    debited_cents: -existing.change_cents,
+                    balance_after_cents: account.balance_cents,
+                    ledger_id: Some(existing.id),
+                });
+            }
+            return Err(idempotency_conflict());
+        }
+        let actual = account.balance_cents.min(max_amount_cents);
+        if actual <= 0 {
+            return Ok(InternalPartialDebitOutcome {
+                idempotent: false,
+                debited_cents: 0,
+                balance_after_cents: account.balance_cents,
+                ledger_id: None,
+            });
+        }
+        let updated: Option<i64> = sqlx::query_scalar(
+            "UPDATE balance_account SET balance_cents = balance_cents - $2, version = version + 1, \
+             updated_at = $3 WHERE user_id = $1 AND balance_cents >= $2 RETURNING balance_cents",
+        )
+        .bind(user_id)
+        .bind(actual)
+        .bind(now)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        let Some(balance_after) = updated else {
+            return Err(insufficient_balance());
+        };
+        let inserted: Option<BalanceLedgerRow> = sqlx::query_as(
+            "INSERT INTO balance_ledger \
+             (user_id, change_cents, balance_after_cents, biz_type, biz_id, idempotency_key, remark, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+             ON CONFLICT (idempotency_key) DO NOTHING RETURNING id, user_id, biz_type, \
+             change_cents, balance_after_cents, biz_id, idempotency_key, remark, created_at",
+        )
+        .bind(user_id)
+        .bind(-actual)
+        .bind(balance_after)
+        .bind(BALANCE_BIZ_REVERSAL)
+        .bind(&biz_id)
+        .bind(&key)
+        .bind(&remark)
+        .bind(now)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        let Some(inserted) = inserted else {
+            return Err(idempotency_conflict());
+        };
+        Ok(InternalPartialDebitOutcome {
+            idempotent: false,
+            debited_cents: actual,
+            balance_after_cents: balance_after,
+            ledger_id: Some(inserted.id),
+        })
+    }
+
     async fn resolve_balance_race(
         &self,
         user_id: i64,
@@ -2277,6 +2444,41 @@ async fn lock_or_create_balance_account(
     sqlx::query_as("SELECT balance_cents FROM balance_account WHERE user_id = $1 FOR UPDATE")
         .bind(user_id)
         .fetch_one(&mut **tx)
+        .await
+        .map_err(db_error)
+}
+
+async fn lock_or_create_balance_account_conn(
+    conn: &mut PgConnection,
+    user_id: i64,
+) -> Result<BalanceAccountRow, AppError> {
+    let existing: Option<BalanceAccountRow> =
+        sqlx::query_as("SELECT balance_cents FROM balance_account WHERE user_id = $1 FOR UPDATE")
+            .bind(user_id)
+            .fetch_optional(&mut *conn)
+            .await
+            .map_err(db_error)?;
+    if let Some(row) = existing {
+        return Ok(row);
+    }
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM \"user\" WHERE id = $1)")
+        .bind(user_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db_error)?;
+    if !exists {
+        return Err(user_not_found());
+    }
+    sqlx::query(
+        "INSERT INTO balance_account (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING",
+    )
+    .bind(user_id)
+    .execute(&mut *conn)
+    .await
+    .map_err(db_error)?;
+    sqlx::query_as("SELECT balance_cents FROM balance_account WHERE user_id = $1 FOR UPDATE")
+        .bind(user_id)
+        .fetch_one(&mut *conn)
         .await
         .map_err(db_error)
 }
