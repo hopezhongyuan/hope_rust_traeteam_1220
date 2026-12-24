@@ -592,7 +592,7 @@ cargo test --workspace
 - 新增单元测试：domain 3 项（用户校验/头像元数据/幂等键）+ infra 2 项（Mock 微信 code 校验、Real 微信未配置），单元测试合计 domain 12 + infra 7。
 - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 全量 223 项通过（集成 204 + 单元 19：01 商品 49、05 素材 43、08 库存 34、09 设置 38、02 用户 40；单元 domain 12、infra 7）。
 - 迁移：本地 PostgreSQL 17.12 新库 `cargo run --bin migrate` 成功记录 5 个迁移；`20261225120000` down → up 成功，表/序列/函数/触发器恢复（测试内同样覆盖）。
-- e2e：在本机 PostgreSQL 17.12 + 种子超管 + 演示数据下启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` 52 项全部通过（前端未改 02 页面；本次仅验证既有前端与 09 鉴权回归不受 02 后端影响）。
+- e2e：在本机 PostgreSQL 17.12 + 种子超管 + 演示数据下启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` 76 项全部通过（既有 52 项 + 02 用户前端补充 24 项；03 前端页面未在本次后端任务范围，本次验证既有前后端回归不被 03 后端影响）。
 - 未联调边界：真实微信 `jscode2session` / `getuserphonenumber` 与真机小程序未联调；真实 OSS Bucket 头像直传使用 FakeOss 与本地未配置返回 503 路径验证；04/10 实际业务调用内部契约未联调（仅内部契约测试覆盖）。
 
 ## 13. 03 订单模块实现（含售后）
@@ -698,4 +698,4 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 新增集成测试：`crates/api/tests/order_tests.rs` 52 项，逐条覆盖 §8 正常 18 条（ORD-N-01..N-18）与异常 23 条（ORD-E-01..E-23），并补充拒绝/退货退款流程、后台取消待支付、运单更正、内部备注、已取消订单异常退款、预支付重试、后台列表筛选与脱敏、对象/令牌隔离、地址校验、未知订单/非待支付回调、数据库约束与迁移 down→up 等用例。
 - 新增单元测试：domain 5 项（售后截止边界、实付分摊与单位分摊、退款上限/数量/零金额、地址/运单/凭证/幂等键校验、时间边界解析）；infra 2 项（微信支付官方协议签名/验签/篡改拒绝与 AES-GCM 回调解密、模拟预支付/退款与失败注入）。
 - 自检命令：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`MIGRATION_DATABASE_URL=... cargo run --bin migrate`、`cargo test --workspace` 全部通过：全量 284 项（PostgreSQL 集成 257 项含 03 的 52 项；单元测试 27 项：domain 18 + infra 9，其中 03 新增 domain 5 + infra 2）。本地 PostgreSQL 17.12 另验证 `20261225150000` 全量 up → down（12 张表与触发器清零）→ up（12 张表 + 2 触发器恢复）成功。
-- e2e：在本地 PostgreSQL 17.12 + 种子超管 + 演示数据 + 本地 OSS 替身下启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` 52 项全部通过（03 前端页面未在本次后端任务范围；本次验证 01/02/05/08/09 既有前后端回归未被 03 后端影响）。
+- e2e：在本地 PostgreSQL 17.12 + 种子超管 + 演示数据 + 本地 OSS 替身下启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` 76 项全部通过（既有 52 项 + 02 用户前端补充 24 项）（03 前端页面未在本次后端任务范围；本次验证 01/02/05/08/09 既有前后端回归未被 03 后端影响）。

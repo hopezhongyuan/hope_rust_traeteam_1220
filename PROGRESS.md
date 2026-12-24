@@ -83,7 +83,7 @@
 | 后台订单列表/详情/发货/运单更正/备注/取消（待支付释放、已支付仅退款不 release）与逐接口鉴权/操作日志 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [admin.rs](crates/infra/src/order/admin.rs)、[api admin.rs](crates/api/src/order/admin.rs) |
 | 10 营销 / 04 佣金 / 08 库存内部契约适配（08 真实同库联调；10/04 HTTP 与模拟适配未联调） | 03 Rust 架构与数据库 | 已实现（10/04 真实联调未开始），待独立验收 | [gateways.rs](crates/infra/src/order/gateways.rs) |
 | §8 断言（正常 18 / 异常 23）与补充并发/幂等/约束/边界测试 | 03 Rust 架构与数据库 | 已实现（新增 52 项集成 + 7 项单元），待独立验收 | [order_tests.rs](crates/api/tests/order_tests.rs)、[TECH.md](TECH.md) §13 |
-| fmt / clippy / migrate / 全量 test / e2e 与推送 main | 03 Rust 架构与数据库 | 自检通过（全量测试 284 项、e2e 52 项），提交见下 | [TECH.md](TECH.md) §13.6 |
+| fmt / clippy / migrate / 全量 test / e2e 与推送 main | 03 Rust 架构与数据库 | 自检通过（全量测试 284 项、e2e 76 项），提交见下 | [TECH.md](TECH.md) §13.6 |
 
 ## 2. 业务模块状态
 
