@@ -475,11 +475,13 @@ cargo test --workspace
 - **归档清理**：S-LOG-07（P1）超期归档清理任务本期未实现；查询与详情已强制 1 年保留边界并返回提示。
 - **手机号加密**：`phone_cipher` 使用 AES-256-GCM；密钥取 `PHONE_ENCRYPTION_KEY`（64 位 hex 或 base64 32 字节），未配置时使用开发兜底值并记录为生产必配项。密码使用 Argon2id（默认 m=19456KiB / t=2 / p=1，可环境变量调整；集成测试下调为 m=4096 / t=1）。
 - **鉴权切换对既有测试的修改**：`tests/common/mod.rs` 将 `x-operator-id/x-permissions` 适配替换为惰性创建角色/子账号/会话并签发真实 Bearer 令牌，新增 `request_on`、`internal_request`、`request_with_headers`；`product_admin_tests.rs`（9 处直接 `request` 调用）与 `schedule_tests.rs`（1 处）改为传 `&env` / `request_on`；`inventory_tests.rs` 的 `inv_e_07_e_16_permissions_enforced_server_side` 内部接口断言由“缺少 `inventory:internal` 返回 403”改为“用户会话/错误凭证/缺失凭证返回 401 UNAUTHORIZED”；`asset_tests.rs` 中 4 处 `ASSET_INTERNAL` 内部引用调用改走服务凭证，1 处 `ASSET_READ` 调内部接口由期望 403 改为 401 UNAUTHORIZED；其余用例业务断言未改。
-- **新增测试**：`crates/api/tests/settings_tests.rs`（37 项：§8 断言、伪造头/C 端令牌、迁移 down→up、自动解锁与密码历史等）。
+- **子账号列表关键词分流（D-01 修复）**：`GET /admin/settings/accounts` 的 `keyword` 按输入形态分流：完整 11 位有效手机号（`is_valid_phone`）仅按 `phone_hash` 精确匹配；其余关键词（姓名/脱敏号/部分数字）走 `name ILIKE OR phone_masked ILIKE` 模糊匹配（`%`/`_` 转义）。
+- **新增测试**：`crates/api/tests/settings_tests.rs`（38 项：§8 断言、伪造头/C 端令牌、迁移 down→up、自动解锁与密码历史、子账号完整手机号与模糊关键词搜索等）。
 
 ### 11.5 自检结果
 
 - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 通过（全量测试数见提交说明与本文件历史）。
 - 真实 PostgreSQL 17.12 上验证迁移 up → down → up、`cargo run --bin migrate` 与全量集成测试。
-- 全量测试 177 项通过：01 商品 `category_tests` 11 + `product_admin_tests` 26 + `schedule_tests` 4 + `product_mp_tests` 8；05 素材 `asset_tests` 36 + `asset_gateway_tests` 7；08 库存 `inventory_tests` 32 + `inventory_gateway_tests` 2；09 设置 `settings_tests` 37；单元测试 domain 9 + infra 5（含 09 crypto 3 项）。
+- 全量测试 178 项通过：01 商品 `category_tests` 11 + `product_admin_tests` 26 + `schedule_tests` 4 + `product_mp_tests` 8；05 素材 `asset_tests` 36 + `asset_gateway_tests` 7；08 库存 `inventory_tests` 32 + `inventory_gateway_tests` 2；09 设置 `settings_tests` 38；单元测试 domain 9 + infra 5（含 09 crypto 3 项）。
 - 实现提交 `eaa0b62` 已推送 `main`；CI [run 51616751909](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51616751909) `success`（Format / Clippy / Migration / Test 全绿）。
+- D-01 修复后本地复验：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（178 项）与 `npm run test:e2e`（52 项）全部通过；回归用例 `settings_acc_01_list_accounts_search_full_phone_and_fuzzy_keyword` 覆盖完整手机号 `phone_hash` 检索与非 11 位姓名/脱敏号模糊检索。

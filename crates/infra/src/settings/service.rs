@@ -896,13 +896,12 @@ impl SettingsService {
             .keyword
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty());
-        let phone_hash = keyword
-            .as_ref()
-            .filter(|value| is_valid_phone(value))
-            .map(|value| hash_phone(value));
-        let like = keyword
-            .as_ref()
-            .map(|value| format!("%{}%", escape_like(value)));
+        // 完整 11 位手机号按 phone_hash 精确匹配，其余关键词按姓名/脱敏号模糊匹配。
+        let (like, phone_hash) = match keyword.as_deref() {
+            Some(value) if is_valid_phone(value) => (None, Some(hash_phone(value))),
+            Some(value) => (Some(format!("%{}%", escape_like(value))), None),
+            None => (None, None),
+        };
         let total: i64 = sqlx::query_scalar(
             "SELECT COUNT(*) FROM admin_user u WHERE \
              ($1::text IS NULL OR u.name ILIKE $1 ESCAPE '\\' OR u.phone_masked ILIKE $1 ESCAPE '\\') \

@@ -207,6 +207,52 @@ async fn settings_n_01_create_account_and_audit_log() {
 }
 
 #[tokio::test]
+async fn settings_acc_01_list_accounts_search_full_phone_and_fuzzy_keyword() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_, token) = seed_super(&env, "13800000001", "AdminPass1").await;
+    create_account_ok(&env, &token, "Alice", "13900001111", 2, "InitPass123").await;
+    create_account_ok(&env, &token, "Bob", "13712345678", 2, "InitPass123").await;
+
+    // 完整 11 位手机号按 phone_hash 精确匹配。
+    let (status, by_phone) = auth_call(
+        &env,
+        Method::GET,
+        "/admin/settings/accounts?keyword=13900001111",
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{by_phone}");
+    assert_eq!(by_phone["total"], 1, "{by_phone}");
+    assert_eq!(by_phone["items"][0]["name"], "Alice");
+    assert_eq!(by_phone["items"][0]["phone_masked"], "139****1111");
+
+    // 非 11 位关键词仍走姓名/脱敏号模糊匹配。
+    for (keyword, expected_name) in [
+        ("alice", "Alice"),
+        ("139****1111", "Alice"),
+        ("1111", "Alice"),
+        ("Bob", "Bob"),
+    ] {
+        let (status, body) = auth_call(
+            &env,
+            Method::GET,
+            &format!("/admin/settings/accounts?keyword={keyword}"),
+            &token,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{keyword}: {body}");
+        assert_eq!(body["total"], 1, "{keyword}: {body}");
+        assert_eq!(body["items"][0]["name"], expected_name, "{keyword}: {body}");
+    }
+    env.cleanup().await;
+}
+
+#[tokio::test]
 async fn settings_n_02_first_login_forces_password_change() {
     if !require_env() {
         return;
