@@ -16,3 +16,12 @@
 # 日志与临时文件
 *.log
 /tmp/
+
+# 前端依赖、构建产物与本地证据
+node_modules/
+dist/
+miniprogram/dist/
+miniprogram/project.private.config.json
+coverage/
+artifacts/
+*.tsbuildinfo

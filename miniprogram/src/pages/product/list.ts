@@ -1,0 +1,240 @@
+import { fetchMpCategories, fetchMpProducts } from '../../api/request';
+import type { MpSort } from '../../types';
+import { mergeProductPages, nextSort, type CardViewModel } from '../../utils/format';
+
+function getStatusBarHeight(): number {
+  try {
+    if (typeof wx.getWindowInfo === 'function') {
+      const info = wx.getWindowInfo();
+      if (info && typeof info.statusBarHeight === 'number' && info.statusBarHeight > 0) return info.statusBarHeight;
+    }
+  } catch {
+    // fallback
+  }
+  return 20;
+}
+
+Page({
+  data: {
+    statusBarHeight: 20,
+    pageTitle: '商品列表',
+    categoryId: '',
+    initialCategoryId: '',
+    keyword: '',
+    sort: 'comprehensive' as MpSort,
+    chips: [{ id: '', name: '全部' }] as Array<{ id: string; name: string }>,
+    items: [] as CardViewModel[],
+    page: 1,
+    total: 0,
+    hasMore: false,
+    salesPending: true,
+    inventoryConnected: false,
+    loading: true,
+    loadingMore: false,
+    loadError: '',
+    moreError: '',
+    moreErrorDetail: '',
+    retryTargetPage: 1,
+    retryTargetMode: 'more' as 'more' | 'refresh',
+    showSalesNote: false,
+  },
+
+  searchTimer: null as number | null,
+  requestSeq: 0,
+
+  onLoad(query: Record<string, string | undefined>) {
+    const initialCat = query.category_id ? String(query.category_id) : '';
+    const title = query.title ? decodeURIComponent(query.title) : '商品列表';
+    this.setData({
+      statusBarHeight: getStatusBarHeight(),
+      categoryId: initialCat,
+      initialCategoryId: initialCat,
+      pageTitle: title,
+    });
+    void this.buildChips(initialCat);
+    void this.loadPage(1, 'initial');
+  },
+
+  onUnload() {
+    if (this.searchTimer !== null) clearTimeout(this.searchTimer);
+  },
+
+  onPullDownRefresh() {
+    void this.loadPage(1, 'refresh');
+  },
+
+  onReachBottom() {
+    void this.loadMore();
+  },
+
+  async buildChips(initialCat: string) {
+    try {
+      const res = await fetchMpCategories();
+      const tree = res.items || [];
+      let groupChildren = tree.flatMap((n) => n.children);
+      if (initialCat) {
+        for (const parent of tree) {
+          if (parent.children.some((c) => String(c.id) === initialCat)) {
+            groupChildren = parent.children;
+            break;
+          }
+        }
+      }
+      this.setData({
+        chips: [{ id: '', name: '全部' }, ...groupChildren.map((c) => ({ id: String(c.id), name: c.name }))],
+      });
+    } catch {
+      // chips are optional enhancement; list itself still renders
+    }
+  },
+
+  async loadPage(targetPage: number, mode: 'initial' | 'refresh' | 'more') {
+    if (mode === 'more') {
+      if (this.data.loading || this.data.loadingMore || !this.data.hasMore) return;
+      this.setData({ loadingMore: true, moreError: '' });
+    } else if (mode === 'initial') {
+      this.setData({ loading: true, loadError: '', moreError: '' });
+    } else {
+      this.setData({ moreError: '' });
+    }
+
+    const seq = ++this.requestSeq;
+    try {
+      const res = await fetchMpProducts({
+        category_id: this.data.categoryId ? Number(this.data.categoryId) : undefined,
+        keyword: this.data.keyword,
+        sort: this.data.sort,
+        page: targetPage,
+        page_size: 20,
+      });
+      if (seq !== this.requestSeq) return;
+      const merged = mergeProductPages(this.data.items, res.items || [], targetPage);
+      this.setData({
+        items: merged,
+        page: res.page || targetPage,
+        total: res.total || 0,
+        hasMore: Boolean(res.has_more),
+        salesPending: Boolean(res.sales_pending),
+        inventoryConnected: Boolean(res.inventory_connected),
+        loading: false,
+        loadingMore: false,
+        loadError: '',
+        moreError: '',
+        moreErrorDetail: '',
+      });
+    } catch (err) {
+      if (seq !== this.requestSeq) return;
+      const msg = err instanceof Error ? err.message : '网络异常';
+      if (mode === 'initial' && this.data.items.length === 0) {
+        this.setData({ loading: false, loadError: msg, loadingMore: false });
+      } else {
+        // 保留已加载内容，展示「加载失败，点击重试」
+        this.setData({
+          loading: false,
+          loadingMore: false,
+          moreError: '加载失败，点击重试',
+          moreErrorDetail: msg,
+          retryTargetPage: mode === 'more' ? targetPage : 1,
+          retryTargetMode: mode === 'more' ? 'more' : 'refresh',
+          hasMore: true,
+        });
+      }
+    } finally {
+      if (typeof wx.stopPullDownRefresh === 'function') wx.stopPullDownRefresh();
+    }
+  },
+
+  loadMore() {
+    return this.loadPage(this.data.page + 1, 'more');
+  },
+
+  onLoadMore() {
+    void this.loadPage(this.data.page + 1, 'more');
+  },
+
+  onRetryInitial() {
+    this.setData({ items: [], hasMore: false });
+    void this.loadPage(1, 'initial');
+  },
+
+  onRetryMore() {
+    void this.loadPage(this.data.retryTargetPage, this.data.retryTargetMode);
+  },
+
+  onSearchInput(e: WechatMiniprogram.CustomEvent<{ value: string }>) {
+    const value = e.detail.value;
+    this.setData({ keyword: value });
+    if (this.searchTimer !== null) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => {
+      void this.loadPage(1, this.data.items.length ? 'refresh' : 'initial');
+    }, 350) as unknown as number;
+  },
+
+  onSearchConfirm() {
+    if (this.searchTimer !== null) clearTimeout(this.searchTimer);
+    void this.loadPage(1, this.data.items.length ? 'refresh' : 'initial');
+  },
+
+  onClearSearch() {
+    if (this.searchTimer !== null) clearTimeout(this.searchTimer);
+    this.setData({ keyword: '' });
+    void this.loadPage(1, this.data.items.length ? 'refresh' : 'initial');
+  },
+
+  onSortTap(e: WechatMiniprogram.CustomEvent<{ sortby: 'comprehensive' | 'price' | 'sales' }>) {
+    const next = nextSort(this.data.sort, e.currentTarget.dataset.sortby);
+    if (next === this.data.sort) return;
+    this.setData({
+      sort: next,
+      showSalesNote: next === 'sales',
+    });
+    void this.loadPage(1, this.data.items.length ? 'refresh' : 'initial');
+  },
+
+  onChipTap(e: WechatMiniprogram.CustomEvent<{ catId: string }>) {
+    const catId = e.currentTarget.dataset.catId || '';
+    if (catId === this.data.categoryId) return;
+    this.setData({ categoryId: catId });
+    void this.loadPage(1, this.data.items.length ? 'refresh' : 'initial');
+  },
+
+  onEmptyPrimary() {
+    if (this.data.keyword.trim()) {
+      this.onClearSearch();
+      return;
+    }
+    this.onResetCategory();
+  },
+
+  onResetCategory() {
+    this.setData({ categoryId: '', keyword: '' });
+    void this.loadPage(1, 'initial');
+  },
+
+  onBack() {
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+    if (pages.length > 1) {
+      wx.navigateBack({ delta: 1 });
+    } else {
+      wx.redirectTo({ url: '/pages/category/index' });
+    }
+  },
+
+  onGoCategory() {
+    wx.redirectTo({ url: '/pages/category/index' });
+  },
+
+  onTapCard(e: WechatMiniprogram.CustomEvent<{ id: number }>) {
+    const id = Number(e.currentTarget.dataset.id);
+    wx.navigateTo({ url: `/pages/product/detail?id=${id}` });
+  },
+
+  onTabTap(e: WechatMiniprogram.CustomEvent<{ tab: string }>) {
+    const tab = e.currentTarget.dataset.tab;
+    if (tab === 'category') {
+      wx.redirectTo({ url: '/pages/category/index' });
+      return;
+    }
+    wx.showToast({ title: '该入口属未立项模块，本期仅开放分类与商品', icon: 'none' });
+  },
+});

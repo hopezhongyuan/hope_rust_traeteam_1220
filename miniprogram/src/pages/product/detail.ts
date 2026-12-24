@@ -1,0 +1,187 @@
+import { MpApiError, fetchMpCategories, fetchMpProductDetail } from '../../api/request';
+import type { MpCategoryNode, MpProductDetail } from '../../types';
+import { findCategoryPath } from '../../utils/format';
+import {
+  alignSelectionToGroups,
+  buildDetailSummary,
+  buildGroupViews,
+  computeSheetState,
+  initialSelectedSku,
+  selectSpecValue,
+} from '../../utils/spec';
+
+function getStatusBarHeight(): number {
+  try {
+    if (typeof wx.getWindowInfo === 'function') {
+      const info = wx.getWindowInfo();
+      if (info && typeof info.statusBarHeight === 'number' && info.statusBarHeight > 0) return info.statusBarHeight;
+    }
+  } catch {
+    // fallback
+  }
+  return 20;
+}
+
+Page({
+  data: {
+    statusBarHeight: 20,
+    productId: 0,
+    loading: true,
+    errorKind: '',
+    errorMessage: '',
+    product: null as MpProductDetail | null,
+    summary: null as ReturnType<typeof buildDetailSummary> | null,
+    groupViews: [] as ReturnType<typeof buildGroupViews>,
+    sheet: null as ReturnType<typeof computeSheetState> | null,
+    selectedIds: [] as number[],
+    sheetVisible: false,
+    chosenSummary: '',
+    hasChosenSpec: false,
+    swiperIndex: 0,
+  },
+
+  autoOpenSheet: false,
+  presetValueIds: [] as number[],
+  categoryTree: [] as MpCategoryNode[],
+
+  onLoad(query: Record<string, string | undefined>) {
+    const id = Number(query.id || 0);
+    this.autoOpenSheet = query.sheet === '1';
+    this.presetValueIds = query.valueIds
+      ? query.valueIds
+          .split(',')
+          .map((s) => Number(s))
+          .filter((n) => Number.isFinite(n) && n > 0)
+      : [];
+    this.setData({ statusBarHeight: getStatusBarHeight(), productId: id });
+    if (!id) {
+      this.setData({ loading: false, errorKind: 'not_found', errorMessage: '缺少商品 ID 参数' });
+      return;
+    }
+    void this.loadDetail();
+  },
+
+  async loadDetail() {
+    this.setData({ loading: true, errorKind: '', errorMessage: '' });
+    try {
+      const [product, catRes] = await Promise.all([
+        fetchMpProductDetail(this.data.productId),
+        fetchMpCategories().catch(() => null),
+      ]);
+      if (catRes && catRes.items) this.categoryTree = catRes.items;
+      const selectedIdsInit = alignSelectionToGroups(product, initialSelectedSku(product));
+      let selectedIds = selectedIdsInit;
+      if (this.presetValueIds.length) {
+        selectedIds = product.spec_groups.map((g, i) => {
+          const candidate = this.presetValueIds[i];
+          return g.values.some((v) => v.id === candidate) ? candidate : selectedIds[i];
+        });
+      }
+      this.applySelection(product, selectedIds, {
+        sheetVisible: this.autoOpenSheet,
+        chosenSummary: '',
+        hasChosenSpec: false,
+      });
+    } catch (err) {
+      if (err instanceof MpApiError && (err.statusCode === 409 || err.code === 'PRODUCT_OFF_SALE')) {
+        this.setData({
+          loading: false,
+          errorKind: 'off_sale',
+          errorMessage: '该商品已下架，暂时无法在小程序浏览购买，可返回分类查看其他在售商品。',
+        });
+      } else if (err instanceof MpApiError && err.statusCode === 404) {
+        this.setData({ loading: false, errorKind: 'not_found', errorMessage: err.message || '商品不存在或已删除' });
+      } else {
+        this.setData({
+          loading: false,
+          errorKind: 'network',
+          errorMessage: err instanceof Error ? err.message : '网络异常，请稍后重试',
+        });
+      }
+    }
+  },
+
+  applySelection(
+    product: MpProductDetail,
+    selectedIds: number[],
+    extra: { sheetVisible?: boolean; chosenSummary?: string; hasChosenSpec?: boolean } = {},
+  ) {
+    const categoryPath = this.categoryTree.length ? findCategoryPath(this.categoryTree, product.category_id) : '精选分类';
+    const summary = buildDetailSummary(product, categoryPath);
+    this.setData({
+      product,
+      summary,
+      loading: false,
+      errorKind: '',
+      selectedIds,
+      groupViews: buildGroupViews(product, selectedIds),
+      sheet: computeSheetState(product, selectedIds),
+      sheetVisible: extra.sheetVisible !== undefined ? extra.sheetVisible : this.data.sheetVisible,
+      chosenSummary: extra.chosenSummary !== undefined ? extra.chosenSummary : this.data.chosenSummary,
+      hasChosenSpec: extra.hasChosenSpec !== undefined ? extra.hasChosenSpec : this.data.hasChosenSpec,
+    });
+  },
+
+  onSwiperChange(e: WechatMiniprogram.CustomEvent<{ current: number }>) {
+    this.setData({ swiperIndex: e.detail.current || 0 });
+  },
+
+  onRetry() {
+    void this.loadDetail();
+  },
+
+  onBack() {
+    const pages = typeof getCurrentPages === 'function' ? getCurrentPages() : [];
+    if (pages.length > 1) wx.navigateBack({ delta: 1 });
+    else wx.redirectTo({ url: '/pages/category/index' });
+  },
+
+  onBackCategory() {
+    wx.redirectTo({ url: '/pages/category/index' });
+  },
+
+  onOpenSheet() {
+    if (this.data.summary && this.data.summary.bottomSoldOut) return;
+    this.setData({ sheetVisible: true });
+  },
+
+  onCloseSheet() {
+    this.setData({ sheetVisible: false });
+  },
+
+  onSelectValue(e: WechatMiniprogram.CustomEvent<{ groupId: number; valueId: number }>) {
+    const product = this.data.product;
+    if (!product) return;
+    const { groupId, valueId } = e.currentTarget.dataset;
+    const res = selectSpecValue(product, this.data.selectedIds, Number(groupId), Number(valueId));
+    if (res.blockedMessage) {
+      wx.showToast({ title: res.blockedMessage, icon: 'none' });
+      return;
+    }
+    this.applySelection(product, res.nextIds);
+  },
+
+  onConfirmSpec() {
+    const { product, sheet } = this.data;
+    if (!product || !sheet || sheet.confirmDisabled) return;
+    const stockNote = product.inventory_connected ? `库存 ${sheet.stockText}` : '08 库存未联通，库存待确认';
+    this.setData({
+      sheetVisible: false,
+      hasChosenSpec: true,
+      chosenSummary: `${sheet.selectedText} · ${stockNote}`,
+    });
+    wx.showToast({
+      title: product.inventory_connected ? '规格已选择（下单属后续模块）' : '已选规格；08 库存未联通',
+      icon: 'none',
+    });
+  },
+
+  onShareTap() {
+    wx.showToast({ title: '可通过右上角胶囊菜单转发商品', icon: 'none' });
+  },
+
+  onStubService(e: WechatMiniprogram.CustomEvent<{ type: string }>) {
+    const type = e.currentTarget.dataset.type;
+    wx.showToast({ title: type === 'shop' ? '店铺装修模块未开发（06）' : '在线客服模块未开发', icon: 'none' });
+  },
+});

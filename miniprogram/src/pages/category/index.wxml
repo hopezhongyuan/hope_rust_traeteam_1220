@@ -1,0 +1,91 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">分类</view>
+  <view class="page-body">
+    <!-- 加载态：骨架 -->
+    <view wx:if="{{loading}}" class="mcat-skel" data-state="loading">
+      <view class="rail-skel">
+        <view wx:for="{{[1, 2, 3, 4, 5]}}" wx:key="*this" class="skeleton rail-skel-item"></view>
+      </view>
+      <view class="panel-skel">
+        <view class="skeleton panel-skel-title"></view>
+        <view class="panel-skel-grid">
+          <view wx:for="{{[1, 2, 3, 4, 5, 6]}}" wx:key="*this" class="skeleton panel-skel-tile"></view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 失败态：首次失败整页重试 -->
+    <view wx:elif="{{loadError && !nodes.length}}" class="state-block" data-state="error">
+      <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+      <view class="state-title">分类加载失败</view>
+      <view class="state-desc">{{loadError}}</view>
+      <view class="state-actions">
+        <button class="btn-pill" data-testid="mp-retry-category" bindtap="onRetry">重新加载</button>
+      </view>
+    </view>
+
+    <!-- 空态：无启用一级分类 -->
+    <view wx:elif="{{!nodes.length}}" class="state-block" data-state="empty">
+      <view class="state-icon"><image class="state-icon-img" src="/assets/icons/grid.svg" mode="aspectFit" /></view>
+      <view class="state-title">暂无启用分类</view>
+      <view class="state-desc">后台启用的分类会展示在这里，请稍后再来看看。</view>
+      <view class="state-actions">
+        <button class="btn-pill btn-pill-outline" bindtap="onRetry">刷新</button>
+      </view>
+    </view>
+
+    <!-- 成功态：一级导轨 + 二级宫格 -->
+    <view wx:else class="mcat" data-state="success">
+      <scroll-view scroll-y class="rail">
+        <view
+          wx:for="{{nodes}}"
+          wx:key="id"
+          class="rail-item {{index === activeIndex ? 'is-active' : ''}}"
+          data-index="{{index}}"
+          bindtap="onSelectRail"
+        >
+          <image wx:if="{{item.image_url && !item.image_placeholder}}" class="rail-img" src="{{item.image_url}}" mode="aspectFill" />
+          <view wx:else class="rail-img rail-img-ph">1:1</view>
+          <text class="rail-name">{{item.name}}</text>
+        </view>
+      </scroll-view>
+
+      <scroll-view scroll-y class="mcat-panel">
+        <view class="mcat-head">
+          <text class="mcat-title">{{activeNode.name}}</text>
+          <text class="mcat-count num">{{activeNode.children.length}} 个分类</text>
+        </view>
+        <view wx:if="{{refreshError}}" class="retry-banner" bindtap="onRetry">刷新失败：{{refreshError}}（点击重试）</view>
+        <view wx:if="{{activeNode.children.length}}" class="mcat-grid">
+          <view
+            wx:for="{{activeNode.children}}"
+            wx:key="id"
+            wx:for-item="child"
+            class="mcat-tile"
+            data-id="{{child.id}}"
+            data-name="{{child.name}}"
+            bindtap="onTapChild"
+          >
+            <image wx:if="{{child.image_url && !child.image_placeholder}}" class="mcat-img" src="{{child.image_url}}" mode="aspectFill" />
+            <view wx:else class="mcat-img mcat-img-ph">1:1</view>
+            <view class="mcat-name">{{child.name}}</view>
+            <view class="mcat-sub">查看商品</view>
+          </view>
+        </view>
+        <view wx:else class="panel-empty">
+          <view class="state-title">该分类暂无启用的二级分类</view>
+          <view class="state-desc">可切换左侧其他一级分类继续浏览。</view>
+        </view>
+        <view class="mcat-hint">仅展示启用分类；停用分类隐藏入口，其下已上架商品不受影响。</view>
+      </scroll-view>
+    </view>
+  </view>
+
+  <view class="mtab">
+    <view class="mtab-item" data-tab="home" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/home.svg" mode="aspectFit" /><text>首页</text></view>
+    <view class="mtab-item is-active" data-tab="category" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/grid.svg" mode="aspectFit" /><text>分类</text></view>
+    <view class="mtab-item" data-tab="cart" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text>购物车</text></view>
+    <view class="mtab-item" data-tab="mine" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/user.svg" mode="aspectFit" /><text>我的</text></view>
+  </view>
+</view>

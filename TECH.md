@@ -162,5 +162,35 @@ cargo test --workspace
 ## 7. 当前限制与未覆盖
 
 - 02–10 模块未实现；08 库存、05 素材、站内消息、09 鉴权/操作日志均为桩或适配层，真实联调未进行。
-- 前端（PC 后台与小程序页面）、OSS 直传、缓存/CDN 未实现；相关前端断言未覆盖，详见 [QUALITY.md](QUALITY.md)。
+- 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；OSS 直传、缓存/CDN 未实现，微信开发者工具与真机未验证。
 - 本模块自检不等于验收；独立复核与验收由质量负责人完成。
+
+## 8. 前端（01 商品模块）运行与契约说明
+
+### 8.1 目录与命令
+
+- `admin-web/`：Vue 3.5 + TypeScript 5.7 + Vite 6，固定 1440（侧栏 232 + 主区 1208，内边距 32，内容区 1144），不做响应式。
+  - 启动：`npm run dev:admin`（`http://localhost:5173/`）。
+  - 深链：`#cat` 分类管理、`#list` 商品列表、`#edit`（可加 `?id=`）商品编辑、`#schedule` 商品列表并打开定时弹层、`#catmodal` 新建分类弹层、`#403` 无权限页；亦兼容 `#/admin/category`、`#/admin/product`、`#/admin/product/edit?id=`、`#/admin/403`。
+  - 列表筛选与页码写入 URL query 并记录返回地址，编辑页返回时保留筛选分页状态。
+- `miniprogram/`：原生微信小程序（WXML/WXSS/TS），源码在 `src/`，`npm run build --workspace=miniprogram` 用 `tsc` 编译 TS 并拷贝静态资源到 `miniprogram/dist/`。`project.config.json` 配置 `miniprogramRoot: "dist/"`、`appid: touristappid`（本地联调需在开发者工具勾选不校验合法域名；生产须替换正式 appid 与 HTTPS 域名）。
+  - 小程序页面：`pages/category/index`（M1）、`pages/product/list`（M2）、`pages/product/detail`（M3 + 选规格弹层 M4）。
+  - 本地请求基地址：`miniprogram/src/config.ts` 的 `API_BASE_URL`（默认 `http://127.0.0.1:8080`），仅依赖 `/mp/*` 公开接口。
+- 375 WXML/WXSS 浏览器模拟预览：`npm run dev:mp-preview`（`http://localhost:5174/`）。直接加载 `miniprogram/src` 的 WXML/WXSS 与页面 TS 逻辑，通过 `wx.request` 适配层请求同源代理到 8080 的 `/mp/*`；深链支持 `#m1`–`#m4` 与 `#/pages/...`。该预览用于无 Linux 微信 IDE 环境下的渲染与交互自检，**不替代微信开发者工具或真机验收**。预览工具栏的「异常注入」与「演示售罄夹具」仅作用于预览适配层，不进入产品代码。
+
+### 8.2 接口、鉴权与构建代理
+
+- 仅调用 TECH §3.2 已合入的 `/admin/*` 与 `/mp/*`，不修改 Rust 业务代码。
+- 09 鉴权未上线，后台通过 Vite dev/preview 的 `server.proxy` / `preview.proxy` 将 `/admin`、`/mp`、`/healthz` 同源转发到 `http://127.0.0.1:8080`（避免后端未配置 CORS 导致浏览器跨域失败；生产应由网关同源反代）。后台请求携带本地适配头 `x-operator-id`、`x-permissions`；顶栏侧栏可切换「商品运营 / 客服只读 / 排期专员」预设角色验证服务端鉴权。
+- 写操作在请求加载后禁重复提交；`product:write` / `product:schedule` 写接口返回 403 时全局跳转 `#403` 无权限页并展示服务端 `message`/`code`，支持一键切回运营身份。并发版本冲突展示 `VERSION_CONFLICT` 并提供刷新最新版本按钮。
+- 金额一律从整数分格式化（`formatCents` / `formatPriceRange` 两位小数、千分位、`tabular-nums`）；价格录入通过字符串整数解析转分，拒绝三位小数、0、负数与超 ¥9,999,999.99 值；全站仅内联/本地 SVG 线性图标，无 emoji，字号限定在 34/28/22/17/15/13/12/11 及 9.5/9。
+
+### 8.3 05 / 08 未联通桩与后端边界（前端不改 Rust）
+
+- **05 素材选择器 / OSS 直传**：弹层内显式预留「打开素材选择器」按钮与「未联通」标签，点击展示 `ASSET_SERVICE_NOT_CONNECTED` 说明，不返回假 `asset_id`、不伪造上传成功；同时提供契约允许的 `ImageInput.url` 录入通道与本地文件尺寸/大小/格式预校验（本地校验通过后明确提示 OSS 未联通无法上传）。
+- **08 初始库存与可用库存**：接口返回 `inventory_connected=false`、`available_stock/stock_total/sold_out` 为 `null` 时，后台与小程序均显示「— / 库存未联通 / 库存待 08 联通」，绝不把 null 当作 0 库存伪造售罄。初始库存填 >0 保存时调用真实保存接口，服务端返回 503 `INVENTORY_NOT_CONNECTED` 并回滚，前端如实展示回滚文案。
+- **后端限制记录（供后端/负责人后续决策，前端未改 Rust）**：
+  1. 08 未联通时 `rebuild_specs` 无法回读库存而拒绝**任何** SKU 移除（503 `INVENTORY_NOT_CONNECTED`）。因此「先仅名称保存草稿（已落库 1 条默认 SKU）→ 再添加规格保存」会因移除默认 SKU 被回滚；新建商品先配好规格再首次保存（或首次批量生成编码时自动保存）不受此限。是否对从未提交初始库存的草稿 SKU 放行移除，待后端/负责人确认。
+  2. `ProductUpdateRequest.skus[].price_cents` 为 `None/null` 时后端视为「不修改」而非清空为 null；前端在已保存价格被清空时本地阻断并提示输入新价格，避免界面空值与库内旧值不一致。
+  3. `/admin/categories` 一级分类的 `product_count` 仅统计直接挂在一级的商品（业务上一级不挂商品故常为 0）；后台表格一级行展示「自身 + 二级子类商品数合计」与 MP/商品计数口径保持一致。
+- 自检命令：根目录 `npm run lint`、`npm run typecheck`、`npm test`（Vitest 18 项纯逻辑用例）、`npm run build`；在 8080 后端、5173 后台、5174 预览均已启动并执行过 `node e2e/seed-demo.mjs` 后运行 `node e2e/verify.mjs`（31 项端到端检查与 1440 / 375 截图输出至 `artifacts/`）。微信开发者工具模拟器、扫码与真机均未验证（当前环境无微信 IDE 与真机签名条件）。

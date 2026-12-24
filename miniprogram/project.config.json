@@ -1,0 +1,20 @@
+{
+  "description": "HOPE 商城 01 商品模块原生微信小程序（源码 src/，构建产物 dist/）",
+  "miniprogramRoot": "dist/",
+  "compileType": "miniprogram",
+  "projectname": "hope-product-mp",
+  "appid": "touristappid",
+  "setting": {
+    "es6": true,
+    "postcss": true,
+    "minified": true,
+    "urlCheck": false,
+    "coverView": true,
+    "ignoreUploadUnusedFiles": true
+  },
+  "packOptions": {
+    "ignore": [
+      { "type": "suffix", "value": ".ts" }
+    ]
+  }
+}

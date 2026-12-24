@@ -1,0 +1,36 @@
+{
+  "name": "hope-product-frontend",
+  "private": true,
+  "version": "0.1.0",
+  "description": "01 商品模块前端：固定 1440 PC 管理后台与 375 微信原生小程序",
+  "workspaces": [
+    "admin-web",
+    "miniprogram"
+  ],
+  "scripts": {
+    "dev:admin": "npm run dev --workspace=admin-web",
+    "dev:mp-preview": "npm run dev --workspace=miniprogram",
+    "lint": "eslint admin-web/src miniprogram/src miniprogram/preview e2e",
+    "typecheck": "npm run typecheck --workspace=admin-web && npm run typecheck --workspace=miniprogram",
+    "test": "vitest run",
+    "build": "npm run build --workspace=admin-web && npm run build --workspace=miniprogram",
+    "test:e2e": "node e2e/verify.mjs"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.17.0",
+    "@types/node": "22.10.5",
+    "@vitejs/plugin-vue": "5.2.1",
+    "eslint": "9.17.0",
+    "eslint-plugin-vue": "9.32.0",
+    "globals": "15.14.0",
+    "miniprogram-api-typings": "4.0.1",
+    "playwright-core": "1.66.1",
+    "tsx": "4.19.2",
+    "typescript": "5.7.2",
+    "typescript-eslint": "8.19.1",
+    "vite": "6.0.7",
+    "vitest": "2.1.8",
+    "vue-eslint-parser": "9.4.3",
+    "vue-tsc": "2.2.0"
+  }
+}

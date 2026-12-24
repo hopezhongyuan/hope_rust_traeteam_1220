@@ -10,6 +10,7 @@
 - 鉴权：09 未实现，暂以 `x-operator-id` / `x-permissions` 请求头适配，生产需替换。
 - 文档：10 份需求文档、12 份设计稿、1 份设计总览原样入库至 [docs/product/](docs/product/)，未修改。
 - 测试：6 个领域单元测试 + 47 个 PostgreSQL 集成测试（覆盖 §8 断言，详见 [QUALITY.md](QUALITY.md)）；未覆盖项已列明。
+- 前端（自检通过，待独立验收）：`admin-web/`（Vue 3 + TS，固定 1440 管理后台）与 `miniprogram/`（WXML/WXSS/TS 原生小程序，源码在 `src/`、构建产物在 `dist/`）。运行方式见 [TECH.md](TECH.md) §8。
 
 ## 目录结构
 
@@ -18,6 +19,9 @@ crates/
   api/        Axum 路由、鉴权适配、错误映射、shop-api / migrate 二进制
   domain/     01 领域类型、校验规则、外部契约 trait
   infra/      SQLx 数据访问、事务服务、未联通网关桩
+admin-web/    PC 管理后台（Vue 3 + TS + Vite，固定 1440，端口 5173）
+miniprogram/  微信原生小程序源码（src/）与构建产物（dist/）及 375 WXML 预览配置
+e2e/          真实接口演示数据种子（seed-demo.mjs）与端到端自检脚本（verify.mjs）
 migrations/   PostgreSQL 迁移（成对 up/down）
 docs/product/ 冻结产品文档 23 份
 .github/workflows/ci.yml  CI：fmt / clippy / migrate / test（PostgreSQL 17）

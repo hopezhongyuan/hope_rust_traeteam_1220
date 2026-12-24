@@ -1,0 +1,79 @@
+import { reactive } from 'vue';
+
+const HASH_ALIASES: Record<string, string> = {
+  cat: '/admin/category',
+  list: '/admin/product',
+  edit: '/admin/product/edit',
+  schedule: '/admin/product',
+  '403': '/admin/403',
+  catmodal: '/admin/category',
+};
+
+const PATH_TO_SHORT: Record<string, string> = {
+  '/admin/category': 'cat',
+  '/admin/product': 'list',
+  '/admin/product/edit': 'edit',
+  '/admin/403': '403',
+};
+
+export interface RouteState {
+  path: string;
+  query: Record<string, string>;
+  fullKey: string;
+}
+
+function parseLocation(hash: string): { path: string; query: Record<string, string>; raw: string } {
+  const raw = hash.replace(/^#/, '') || 'list';
+  const [head, queryStr = ''] = raw.split('?');
+  const query: Record<string, string> = {};
+  new URLSearchParams(queryStr).forEach((value, key) => {
+    query[key] = value;
+  });
+  const cleanHead = head.startsWith('/') ? head : `/${head}`;
+  const mapped = cleanHead.startsWith('/admin/') ? cleanHead : HASH_ALIASES[head] || '/admin/product';
+  if (head === 'schedule' || cleanHead === '/schedule') query.openSchedule = query.openSchedule || '1';
+  if (head === 'catmodal') query.openModal = 'create';
+  return { path: mapped, query, raw };
+}
+
+export const route = reactive<RouteState>({
+  path: '/admin/product',
+  query: {},
+  fullKey: 'list',
+});
+
+export function syncRoute(): void {
+  const parsed = parseLocation(window.location.hash);
+  route.path = parsed.path;
+  route.query = parsed.query;
+  route.fullKey = `${parsed.path}?${new URLSearchParams(parsed.query).toString()}`;
+}
+
+export function navigate(
+  pathOrShort: string,
+  query: Record<string, string | number | boolean | undefined> = {},
+  options: { replace?: boolean } = {},
+): void {
+  const isShort = Boolean(HASH_ALIASES[pathOrShort]);
+  const path = isShort ? HASH_ALIASES[pathOrShort] : pathOrShort;
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(query)) {
+    if (v !== undefined && v !== '') params.set(k, String(v));
+  }
+  if (pathOrShort === 'schedule' && !params.has('openSchedule')) params.set('openSchedule', '1');
+  const qs = params.toString();
+  const short = !isShort && PATH_TO_SHORT[path] ? PATH_TO_SHORT[path] : pathOrShort === 'schedule' ? 'schedule' : PATH_TO_SHORT[path] || path;
+  const hash = `#${short}${qs ? `?${qs}` : ''}`;
+  if (options.replace) {
+    history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
+    syncRoute();
+  } else {
+    history.pushState(null, '', `${location.pathname}${location.search}${hash}`);
+    syncRoute();
+  }
+  window.scrollTo({ top: 0 });
+}
+
+window.addEventListener('popstate', syncRoute);
+window.addEventListener('hashchange', syncRoute);
+syncRoute();

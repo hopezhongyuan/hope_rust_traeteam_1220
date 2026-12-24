@@ -1,0 +1,132 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack" aria-label="返回"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text class="mnav-title">{{pageTitle}}</text>
+  </view>
+
+  <view class="page-body">
+    <view class="msearch">
+      <image class="msearch-icon" src="/assets/icons/search.svg" mode="aspectFit" />
+      <input
+        class="msearch-input"
+        type="text"
+        confirm-type="search"
+        placeholder="搜索商品名称"
+        placeholder-class="msearch-ph"
+        value="{{keyword}}"
+        bindinput="onSearchInput"
+        bindconfirm="onSearchConfirm"
+      />
+      <button wx:if="{{keyword}}" class="msearch-clear" data-testid="search-clear" bindtap="onClearSearch">清除</button>
+    </view>
+
+    <view class="msort">
+      <button class="msort-btn {{sort === 'comprehensive' ? 'is-active' : ''}}" data-sortby="comprehensive" bindtap="onSortTap">综合</button>
+      <button class="msort-btn {{sort === 'price_asc' || sort === 'price_desc' ? 'is-active' : ''}}" data-sortby="price" bindtap="onSortTap">
+        <text>价格</text>
+        <view wx:if="{{sort === 'price_desc'}}" class="sort-arrow desc"></view>
+        <view wx:else class="sort-arrow"></view>
+      </button>
+      <button class="msort-btn {{sort === 'sales' ? 'is-active' : ''}}" data-sortby="sales" bindtap="onSortTap">
+        <text>销量</text><text class="sort-tag">待接入</text>
+      </button>
+    </view>
+
+    <view wx:if="{{showSalesNote}}" class="msort-note">销量按近 30 天支付件数排序，本期数据待接入，统一按 0 处理，暂按综合顺序展示。</view>
+
+    <scroll-view scroll-x class="mchips">
+      <view class="mchips-inner">
+        <button
+          wx:for="{{chips}}"
+          wx:key="id"
+          class="mchip {{categoryId === item.id ? 'is-active' : ''}}"
+          data-cat-id="{{item.id}}"
+          bindtap="onChipTap"
+        >{{item.name}}</button>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{moreError}}" class="retry-banner" bindtap="onRetryMore">{{moreErrorDetail}}（点击重试）</view>
+
+    <!-- 加载态：首屏骨架 3 行 -->
+    <view wx:if="{{loading && !items.length}}" class="mlist" data-state="loading">
+      <view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="mcard mcard-skel">
+        <view class="skeleton skel-img"></view>
+        <view class="mcard-body">
+          <view class="skeleton skel-line-lg"></view>
+          <view class="skeleton skel-line-sm"></view>
+          <view class="skeleton skel-line-md"></view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 首次失败态 -->
+    <view wx:elif="{{loadError && !items.length}}" class="state-block" data-state="error">
+      <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+      <view class="state-title">商品加载失败</view>
+      <view class="state-desc">{{loadError}}</view>
+      <view class="state-actions">
+        <button class="btn-pill" data-testid="list-retry-btn" bindtap="onRetryInitial">重新加载</button>
+        <button class="btn-pill btn-pill-outline" bindtap="onGoCategory">返回分类</button>
+      </view>
+    </view>
+
+    <!-- 空态：搜索无结果 / 分类无商品 -->
+    <view wx:elif="{{!items.length}}" class="state-block list-empty" data-state="empty">
+      <view class="state-icon"><image class="state-icon-img" src="/assets/icons/empty.svg" mode="aspectFit" /></view>
+      <view class="state-title">{{keyword ? '未找到相关商品' : '该分类暂无在售商品'}}</view>
+      <view class="state-desc">{{keyword ? '没有匹配当前关键词的在售商品，试试其他关键词。' : '商品下架后会从列表移除，可看看其他分类。'}}</view>
+      <view class="state-actions">
+        <button class="btn-pill" data-testid="empty-primary-btn" bindtap="onEmptyPrimary">{{keyword ? '清除搜索' : '去其他分类'}}</button>
+        <button wx:if="{{categoryId}}" class="link-btn" bindtap="onResetCategory">查看全部在售商品</button>
+      </view>
+    </view>
+
+    <!-- 成功态列表 -->
+    <scroll-view wx:else scroll-y class="list-scroll" lower-threshold="80" bindscrolltolower="onLoadMore" data-state="success">
+      <view class="mcount">
+        <text>共 <text class="num">{{total}}</text> 件在售</text>
+        <text>仅展示已上架</text>
+      </view>
+      <view class="mlist">
+        <view
+          wx:for="{{items}}"
+          wx:key="id"
+          class="mcard"
+          data-id="{{item.id}}"
+          bindtap="onTapCard"
+        >
+          <image wx:if="{{item.main_image_url}}" class="mcard-img" src="{{item.main_image_url}}" mode="aspectFill" />
+          <view wx:else class="mcard-img mcard-img-ph">1:1</view>
+          <view class="mcard-body">
+            <view class="mcard-name">{{item.name}}</view>
+            <view class="mcard-tags">
+              <text class="mtag">{{item.skuTag}}</text>
+              <text wx:if="{{item.allSoldOutLabel}}" class="mtag warn">全部售罄</text>
+            </view>
+            <view class="mcard-foot">
+              <view class="mprice num">
+                <text wx:if="{{!item.pricePending}}" class="rmb">¥</text>{{item.priceValue}}<text wx:if="{{item.priceFrom}}" class="from">起</text>
+              </view>
+              <text class="mstock">{{item.stockLabel}}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+      <view class="mmore">
+        <view wx:if="{{loadingMore}}" class="more-tip">加载中…</view>
+        <button wx:elif="{{moreError}}" class="more-btn retry" data-testid="load-more-retry" bindtap="onRetryMore">加载失败，点击重试</button>
+        <button wx:elif="{{hasMore}}" class="more-btn" data-testid="load-more-btn" bindtap="onLoadMore">上拉加载更多 · 第 {{page}} 页</button>
+        <view wx:else class="more-tip">没有更多了</view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <view class="mtab">
+    <view class="mtab-item" data-tab="home" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/home.svg" mode="aspectFit" /><text>首页</text></view>
+    <view class="mtab-item is-active" data-tab="category" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/grid.svg" mode="aspectFit" /><text>分类</text></view>
+    <view class="mtab-item" data-tab="cart" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text>购物车</text></view>
+    <view class="mtab-item" data-tab="mine" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/user.svg" mode="aspectFit" /><text>我的</text></view>
+  </view>
+</view>

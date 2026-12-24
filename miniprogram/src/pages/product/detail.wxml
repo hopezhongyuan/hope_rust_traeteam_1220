@@ -1,0 +1,128 @@
+<view class="page-root detail-root">
+  <!-- 加载态 -->
+  <block wx:if="{{loading}}">
+    <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+    <view class="mnav"><view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>商品详情</view>
+    <view class="detail-skel" data-state="loading">
+      <view class="skeleton skel-swiper"></view>
+      <view style="padding:16px">
+        <view class="skeleton skel-price"></view>
+        <view class="skeleton skel-name"></view>
+        <view class="skeleton skel-row"></view>
+      </view>
+    </view>
+  </block>
+
+  <!-- 已下架 / 不存在 / 失败态 -->
+  <block wx:elif="{{errorKind}}">
+    <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+    <view class="mnav"><view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>商品详情</view>
+    <view class="state-block" data-state="{{errorKind}}">
+      <view class="state-icon"><image class="state-icon-img" src="/assets/icons/{{errorKind === 'network' ? 'alert' : 'lock'}}.svg" mode="aspectFit" /></view>
+      <view class="state-title" data-testid="detail-state-title">{{errorKind === 'off_sale' ? '商品已下架' : errorKind === 'not_found' ? '商品不存在或已删除' : '加载失败'}}</view>
+      <view class="state-desc">{{errorMessage}}</view>
+      <view class="state-actions">
+        <button wx:if="{{errorKind === 'network'}}" class="btn-pill" data-testid="detail-retry-btn" bindtap="onRetry">点击重试</button>
+        <button class="btn-pill {{errorKind === 'network' ? 'btn-pill-outline' : ''}}" data-testid="detail-back-cat" bindtap="onBackCategory">返回分类</button>
+      </view>
+    </view>
+  </block>
+
+  <!-- 正常详情 -->
+  <block wx:else>
+    <scroll-view scroll-y class="mbody">
+      <view class="mswiper-wrap">
+        <swiper wx:if="{{summary.slides.length}}" class="mswiper" bindchange="onSwiperChange">
+          <swiper-item wx:for="{{summary.slides}}" wx:key="*this">
+            <image class="mswiper-img" src="{{item}}" mode="aspectFill" />
+          </swiper-item>
+        </swiper>
+        <view wx:else class="mswiper ms-ph">主图 1:1</view>
+        <view wx:if="{{summary.slides.length > 1}}" class="mdots">
+          <view wx:for="{{summary.slides}}" wx:key="*this" class="mdot {{index === swiperIndex ? 'on' : ''}}"></view>
+        </view>
+      </view>
+
+      <view class="mdetail-body">
+        <view class="mprice-line">
+          <text class="mprice-lg num">{{summary.priceRangeText}}</text>
+          <text class="tag">{{summary.priceTag}}</text>
+        </view>
+        <view class="mname">{{product.name}}</view>
+        <view class="mmeta">
+          <text class="num">{{summary.stockLabel}}</text>
+          <text>{{summary.catPathLabel}}</text>
+          <text class="num">{{summary.skuCountLabel}}</text>
+          <text>{{summary.discountLabel}}</text>
+        </view>
+
+        <view wx:if="{{!summary.inventoryConnected}}" class="stock-stub-note">08 库存服务未联通：可用库存返回 null，本页不伪造库存或售罄状态。</view>
+
+        <view class="mrow" data-testid="select-row" bindtap="onOpenSheet">
+          <view style="min-width:0">
+            <view class="mrow-label">已选</view>
+            <view class="mrow-value">{{hasChosenSpec ? chosenSummary : sheet.selectedText}}</view>
+          </view>
+          <view class="mrow-right"><text>选规格</text><image class="chev-icon" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+        </view>
+
+        <view class="mdetail-title">商品详情</view>
+        <rich-text wx:if="{{summary.hasDetailHtml}}" class="md-rich" nodes="{{product.detail_html}}"></rich-text>
+        <view wx:else class="md-empty">暂无图文详情</view>
+      </view>
+    </scroll-view>
+
+    <view class="mfloat-nav" style="top: {{statusBarHeight}}px">
+      <view class="mfbtn" bindtap="onBack" aria-label="返回"><image class="mfbtn-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+      <view class="mfbtn" bindtap="onShareTap" aria-label="分享"><image class="mfbtn-icon" src="/assets/icons/more.svg" mode="aspectFit" /></view>
+    </view>
+
+    <view class="mbar">
+      <view class="mbar-icons">
+        <view class="mbar-ico" data-type="shop" bindtap="onStubService"><image class="mbar-ico-img" src="/assets/icons/shop.svg" mode="aspectFit" /><text>店铺</text></view>
+        <view class="mbar-ico" data-type="cs" bindtap="onStubService"><image class="mbar-ico-img" src="/assets/icons/user.svg" mode="aspectFit" /><text>客服</text></view>
+      </view>
+      <button class="bar-main {{summary.bottomSoldOut ? 'soldout' : ''}}" disabled="{{summary.bottomSoldOut}}" data-testid="open-sheet-btn" bindtap="onOpenSheet">{{summary.bottomSoldOut ? '已售罄' : '选规格'}}</button>
+    </view>
+
+    <!-- 选规格弹层 M4（售罄态由 sheet 状态驱动） -->
+    <view wx:if="{{sheetVisible}}" class="msheet-mask" data-testid="sheet-mask" bindtap="onCloseSheet"></view>
+    <view wx:if="{{sheetVisible}}" class="msheet" data-testid="spec-sheet">
+      <view class="msheet-head">
+        <image wx:if="{{product.main_image_url}}" class="msheet-img" src="{{product.main_image_url}}" mode="aspectFill" />
+        <view wx:else class="msheet-img ms-ph">1:1</view>
+        <view style="min-width:0">
+          <view class="msheet-price num"><text class="cur">¥</text>{{sheet.priceText}}</view>
+          <view class="msheet-stock num">库存 <text class="stock-b">{{sheet.stockText}}</text></view>
+        </view>
+        <button class="msheet-close" aria-label="关闭" bindtap="onCloseSheet"><image class="msheet-close-img" src="/assets/icons/close.svg" mode="aspectFit" /></button>
+      </view>
+
+      <scroll-view scroll-y class="msheet-body">
+        <view class="msheet-sel">已选 <text class="sel-b" data-testid="sheet-selected-text">{{sheet.selectedText}}</text></view>
+        <view wx:for="{{groupViews}}" wx:key="id" wx:for-item="group" class="mgroup">
+          <view class="mgroup-name">{{group.name}} <text class="g-count">{{group.countText}}</text></view>
+          <view class="mvals">
+            <button
+              wx:for="{{group.values}}"
+              wx:key="id"
+              wx:for-item="val"
+              class="mval {{val.isActive ? 'is-active' : ''}} {{val.soldClass ? 'is-sold' : ''}}"
+              data-group-id="{{group.id}}"
+              data-value-id="{{val.id}}"
+              bindtap="onSelectValue"
+            ><text>{{val.value}}</text><text wx:if="{{val.showSoldBadge}}" class="sold">售罄</text></button>
+          </view>
+        </view>
+        <view wx:if="{{sheet.alertVisible}}" class="msheet-alert" data-testid="sheet-sold-alert">
+          <image class="alert-icon" src="/assets/icons/alert.svg" mode="aspectFit" />
+          <text>{{sheet.alertText}}</text>
+        </view>
+      </scroll-view>
+
+      <view class="msheet-foot">
+        <button class="sheet-confirm {{sheet.confirmDisabled ? 'disabled' : ''}}" disabled="{{sheet.confirmDisabled}}" data-testid="sheet-confirm-btn" bindtap="onConfirmSpec">{{sheet.confirmText}}</button>
+      </view>
+    </view>
+  </block>
+</view>

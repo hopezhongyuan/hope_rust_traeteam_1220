@@ -1,0 +1,13 @@
+{
+  "pages": [
+    "pages/category/index",
+    "pages/product/list",
+    "pages/product/detail"
+  ],
+  "window": {
+    "navigationStyle": "custom",
+    "backgroundColor": "#f5f5f7",
+    "backgroundTextStyle": "dark"
+  },
+  "sitemapLocation": "sitemap.json"
+}
