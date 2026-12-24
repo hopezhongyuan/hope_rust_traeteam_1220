@@ -196,6 +196,7 @@ function activeInventoryTab(path: string): boolean {
         <Icon name="home" :size="15" />工作台<span class="nav-tail">06</span>
       </button>
       <button class="nav-item nav-pending" @click="pendingModule('订单', '03')"><Icon name="doc" :size="15" />订单<span class="nav-tail">03</span></button>
+      <button class="nav-item nav-pending" @click="pendingModule('售后', '02+')"><Icon name="refresh" :size="15" />售后<span class="nav-tail">02+</span></button>
       <button class="nav-item nav-pending" @click="pendingModule('分销', '04')"><Icon name="user" :size="15" />分销<span class="nav-tail">04</span></button>
 
       <div class="side-foot">
