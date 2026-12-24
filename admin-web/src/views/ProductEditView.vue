@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import Icon from '../components/Icon.vue';
-import AssetInputDialog from '../components/AssetInputDialog.vue';
+import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
 import ScheduleDialog from '../components/ScheduleDialog.vue';
 import { api } from '../api/endpoints';
 import { ApiClientError } from '../api/client';
@@ -12,6 +12,7 @@ import type {
   ProductCreateRequest,
   ProductUpdateRequest,
   ScheduleState,
+  PickerSelected,
 } from '../api/types';
 import { navigate, route, syncRoute } from '../router';
 import { session } from '../stores/session';
@@ -71,9 +72,30 @@ const versionConflict = ref(false);
 let hydrating = false;
 let loadedRouteId = '';
 
-// 图片选择弹层
+// 05 真实素材选择器
 const assetDialogOpen = ref(false);
 const assetDialogMode = ref<'main' | 'carousel' | 'detail'>('main');
+const assetPickerMode = computed<'single' | 'multiple'>(() => (assetDialogMode.value === 'main' ? 'single' : 'multiple'));
+const assetPickerLimit = computed(() => (assetDialogMode.value === 'main' ? 1 : 9));
+const assetPickerSelectedIds = computed<number[]>(() => {
+  if (assetDialogMode.value === 'main') {
+    return mainImage.value?.asset_id ? [mainImage.value.asset_id] : [];
+  }
+  if (assetDialogMode.value === 'carousel') {
+    return images.value.map((item) => item.asset_id).filter((id): id is number => Boolean(id));
+  }
+  return [];
+});
+const assetPickerTitle = computed(() => {
+  if (assetDialogMode.value === 'main') return '选择商品主图';
+  if (assetDialogMode.value === 'carousel') return '选择轮播图（按选择顺序回填）';
+  return '选择详情插图';
+});
+const assetPickerCaller = computed(() => {
+  if (assetDialogMode.value === 'main') return '01 商品 · 主图（需 1:1、≥800×800、≤5MB）';
+  if (assetDialogMode.value === 'carousel') return '01 商品 · 轮播图（需 1:1、≥800×800、≤5MB，确认后整体按顺序回填）';
+  return '01 商品 · 详情插图（原图 URL 插入富文本）';
+});
 
 const level1Options = computed(() => categories.value.filter((c) => c.level === 1));
 const level2Options = computed(() => {
@@ -198,7 +220,7 @@ const checklist = computed<CheckItem[]>(() => {
       title: pricesOk ? `价格区间 ${localPriceRange.value}，均为有效正整数分` : '存在未填写或超出 ¥0.01–¥9,999,999.99 的 SKU 价格',
       sub: inventoryConnected.value
         ? `可用库存合计 ${detail.value?.stock_total ?? 0} 件`
-        : '08 库存未联通：库存为 0 不阻止上架，可用库存当前显示「—」',
+        : '保存商品后由 08 实时计算可用库存',
     },
   ];
 });
@@ -375,20 +397,35 @@ function openAssetDialog(mode: 'main' | 'carousel' | 'detail'): void {
   assetDialogOpen.value = true;
 }
 
-function onAssetConfirm(img: ImageInput): void {
-  if (assetDialogMode.value === 'main') mainImage.value = img;
-  else if (assetDialogMode.value === 'carousel') {
-    if (images.value.length >= 9) {
+function toImageInput(item: PickerSelected): ImageInput {
+  return { asset_id: item.asset_id, url: item.url };
+}
+
+function onAssetConfirm(picked: PickerSelected[]): void {
+  if (!picked.length) {
+    assetDialogOpen.value = false;
+    return;
+  }
+  if (assetDialogMode.value === 'main') {
+    mainImage.value = toImageInput(picked[0]);
+    showToast(`已选择主图（asset_id ${picked[0].asset_id}），保存商品后同步引用`);
+  } else if (assetDialogMode.value === 'carousel') {
+    if (picked.length > 9) {
       showToast('轮播图最多 9 张');
       return;
     }
-    images.value = [...images.value, img];
+    images.value = picked.map(toImageInput);
+    showToast(`已按选择顺序回填 ${picked.length} 张轮播图，保存商品后同步引用`);
   } else {
-    detailHtml.value = `${detailHtml.value}<p><img src="${img.url}" alt="详情图" style="max-width:100%;height:auto" /></p>`;
+    const tags = picked
+      .map((item) => `<p><img src="${item.url.replace(/"/g, '&quot;')}" data-asset-id="${item.asset_id}" alt="详情图" style="max-width:100%;height:auto" /></p>`)
+      .join('');
+    detailHtml.value = `${detailHtml.value}${tags}`;
     nextTick(() => {
       syncRichDom();
       dirty.value = true;
     });
+    showToast(`已插入 ${picked.length} 张素材原图到详情`);
   }
   assetDialogOpen.value = false;
 }
@@ -489,9 +526,6 @@ function removeSpecValue(g: SpecGroupDraft, value: string): void {
   const removedCount = beforeCount - skuRows.value.length;
   if (removedCount > 0) {
     showToast(`已移除规格值「${value}」，联动移除 ${removedCount} 条 SKU（保存后生效，编码仍占用）`, 4000);
-    if (!inventoryConnected.value) {
-      skuCodeBanner.value = '提示：08 库存服务未联通，服务端在保存时会因无法校验被移除 SKU 的库存而返回 503 INVENTORY_NOT_CONNECTED。';
-    }
   }
   dirty.value = true;
 }
@@ -560,8 +594,13 @@ async function saveDraftCore(silentToast = false): Promise<ProductAdminDetail | 
 
   const specPayload = specGroups.value.map((g) => ({ name: g.name.trim(), values: g.values.map((v) => v.trim()) }));
   const { inputs: skusPayload } = buildSkuInputs(skuRows.value, { specsReadonly: specsReadonly.value });
-  const mainPayload: ImageInput | null = mainImage.value?.url ? { url: mainImage.value.url } : null;
-  const imagesPayload: ImageInput[] = images.value.filter((i) => i.url).map((i) => ({ url: i.url as string }));
+  const mainPayload: ImageInput | null =
+    mainImage.value && (mainImage.value.asset_id || mainImage.value.url)
+      ? { asset_id: mainImage.value.asset_id ?? undefined, url: mainImage.value.url || undefined }
+      : null;
+  const imagesPayload: ImageInput[] = images.value
+    .filter((i) => i.asset_id || i.url)
+    .map((i) => ({ asset_id: i.asset_id ?? undefined, url: i.url || undefined }));
 
   try {
     let saved: ProductAdminDetail;
@@ -606,9 +645,6 @@ async function saveDraftCore(silentToast = false): Promise<ProductAdminDetail | 
       if (err.code === 'VERSION_CONFLICT') versionConflict.value = true;
       if (err.field) fieldErrors[err.field] = err.message;
       if (err.field === 'code' || err.code === 'SKU_CODE_TAKEN') skuCodeBanner.value = err.message;
-      if (err.code === 'INVENTORY_NOT_CONNECTED') {
-        serverBanner.value = `${err.message}：08 库存未联通桩使服务端无法完成初始入库或移除库存校验，本次事务已回滚，未写入库存、未伪造成功。`;
-      }
       if (err.code === 'PUBLISH_VALIDATION_FAILED' && err.details?.errors?.length) {
         serverBanner.value = `${err.message}：${err.details.errors.join('；')}`;
       }
@@ -754,8 +790,8 @@ const scheduleSummary = computed(() => {
       </div>
     </div>
 
-    <div class="stub-strip">
-      <span><b>外部契约桩提示：</b>05 素材选择器 / OSS 直传未联通（图片走 URL 契约）；08 库存未联通（可用库存显示「—」，初始库存 &gt;0 提交将被 503 拒绝并回滚，不伪造成功）。</span>
+    <div class="notice" style="margin-bottom:16px">
+      <Icon name="info" :size="14" /><span>图片与库存已联通：图片保存后同步 05 素材引用；初始库存仅草稿首次填写并生成 08 初始入库单，可用库存取服务端实时值。</span>
     </div>
 
     <div v-if="!session.canWrite" class="notice notice-amber" style="margin-bottom:16px">
@@ -851,14 +887,14 @@ const scheduleSummary = computed(() => {
       <div class="card">
         <div class="card-head">
           <div class="card-title"><span class="sec-index">02</span>图片与详情</div>
-          <span class="hint">05 素材选择器预留（未联通）· 当前支持 ImageInput.url 契约录入</span>
+          <span class="hint">05 素材中心真实选择 · 回填 asset_id 与原图 URL · 保存后同步引用</span>
         </div>
         <div class="card-body">
           <div class="form-grid">
             <div class="field" data-field-anchor="images">
               <label>主图 <span class="req">*</span></label>
               <div class="upload-row">
-                <div class="upload-fill is-main">
+                <div class="upload-fill is-main" :data-asset-id="mainImage?.asset_id || ''" data-testid="main-image-slot">
                   <span class="fill-tag">主图</span>
                   <img v-if="mainImage?.url" :src="mainImage.url" alt="主图" />
                   <span v-else style="font-size:11px">未设置</span>
@@ -874,13 +910,13 @@ const scheduleSummary = computed(() => {
             <div class="field">
               <label>轮播图</label>
               <div class="upload-row">
-                <div v-for="(img, idx) in images" :key="`${img.url}-${idx}`" class="upload-fill">
+                <div v-for="(img, idx) in images" :key="`${img.url}-${idx}`" class="upload-fill" :data-asset-id="img.asset_id || ''" data-testid="carousel-slot">
                   <span class="fill-tag">{{ idx + 1 }}</span>
                   <img :src="img.url || ''" alt="轮播图" />
                   <button class="fill-del" aria-label="移除轮播图" @click="images.splice(idx, 1)"><Icon name="close" :size="10" /></button>
                 </div>
-                <button v-if="images.length < 9" class="upload-tile" type="button" data-testid="carousel-add-btn" @click="openAssetDialog('carousel')">
-                  <Icon name="plus" :size="17" /><span>添加 {{ images.length }}/9</span>
+                <button class="upload-tile" type="button" data-testid="carousel-add-btn" @click="openAssetDialog('carousel')">
+                  <Icon name="plus" :size="17" /><span>选择轮播 {{ images.length }}/9</span>
                 </button>
               </div>
               <div class="field-hint">1–9 张设计规范；按 TECH §3.4.2 服务端上架允许 0 张，保存最多 9 张</div>
@@ -895,7 +931,7 @@ const scheduleSummary = computed(() => {
                   <button class="rich-tool" type="button" style="text-decoration:underline" @click="execRich('underline')">U</button>
                   <button class="rich-tool" type="button" @click="execRich('formatBlock', 'h2')">标题</button>
                   <button class="rich-tool" type="button" @click="execRich('insertUnorderedList')">列表</button>
-                  <button class="rich-tool" type="button" @click="openAssetDialog('detail')"><Icon name="img" :size="13" />图片 URL</button>
+                  <button class="rich-tool" type="button" data-testid="detail-image-btn" @click="openAssetDialog('detail')"><Icon name="img" :size="13" />素材插图</button>
                   <span style="flex:1"></span>
                   <button class="rich-tool" type="button" data-testid="toggle-html-source" @click="richSourceMode = !richSourceMode">{{ richSourceMode ? '返回可视化' : 'HTML 源码' }}</button>
                 </div>
@@ -909,7 +945,7 @@ const scheduleSummary = computed(() => {
                 ></div>
                 <textarea v-if="richSourceMode" v-model="detailHtml" class="rich-src" data-testid="rich-source"></textarea>
               </div>
-              <div class="field-hint">富文本 Q-08；图片经 URL 插入并以 HTML 保存（详情图 asset_id 未单列落库，见 TECH §3.4.7）；05 素材选择器未联通。</div>
+              <div class="field-hint">富文本 Q-08；点击「素材插图」从素材中心选择并按顺序插入原图 URL（详情图 asset_id 未单列落库，见 TECH §3.4.7）。</div>
             </div>
           </div>
         </div>
@@ -1019,11 +1055,11 @@ const scheduleSummary = computed(() => {
                   <div v-else-if="rowErrors[idx].initialStock" class="cell-error">{{ rowErrors[idx].initialStock }}</div>
                 </td>
                 <td>
-                  <span class="num" style="font-size:12px">{{ inventoryConnected ? row.availableStock ?? 0 : '—' }}</span>
-                  <div class="price-sub">{{ inventoryConnected ? '08 可用库存' : '08 未联通，不显示伪造值' }}</div>
+                  <span class="num" style="font-size:12px" data-testid="sku-available-stock" :data-sku-id="row.id || ''">{{ inventoryConnected ? row.availableStock ?? 0 : '—' }}</span>
+                  <div class="price-sub">{{ inventoryConnected ? '08 可用库存' : '保存后读取 08 可用库存' }}</div>
                 </td>
                 <td class="td-right">
-                  <span v-if="!inventoryConnected" class="chip chip-amber">库存待 08</span>
+                  <span v-if="!inventoryConnected" class="chip chip-gray">待保存</span>
                   <span v-else class="chip" :class="row.soldOut ? 'chip-gray' : 'chip-green'">{{ row.soldOut ? '售罄' : '可售' }}</span>
                 </td>
               </tr>
@@ -1035,7 +1071,7 @@ const scheduleSummary = computed(() => {
           <div class="sku-summary-left">
             <span>SKU <b>{{ skuRows.length }}</b> / 200</span>
             <span>本地价格区间 <b data-testid="local-price-range">{{ localPriceRange }}</b></span>
-            <span>总可用库存 <b>{{ inventoryConnected ? detail?.stock_total ?? 0 : '—（08 未联通）' }}</b></span>
+            <span>总可用库存 <b data-testid="total-available-stock">{{ inventoryConnected ? detail?.stock_total ?? 0 : '—（保存后读取）' }}</b></span>
           </div>
           <span class="hint">初始库存仅草稿态首次填写；提交时服务端调用 08 initial-stock（幂等键 initial:{product_id}）</span>
         </div>
@@ -1067,8 +1103,8 @@ const scheduleSummary = computed(() => {
             </div>
             <div v-if="detail?.schedule_failed" class="cell-error" style="white-space:normal;margin-top:8px">上次定时失败原因：{{ detail.schedule_fail_reason || '未返回原因' }}</div>
             <div class="field-hint" style="margin-top:10px">已上架仅可定时下架，草稿 / 已下架仅可定时上架；每商品最多 1 条待执行任务，重复设置覆盖旧值。</div>
-            <div class="notice notice-amber" style="margin-top:12px">
-              <Icon name="alert" :size="14" /><div>库存为 0 不阻止上架，08 联通后全 0 商品会在小程序标记「已售罄」。当前 08 未联通，可用库存未知时不伪造售罄结论。</div>
+            <div class="notice" style="margin-top:12px">
+              <Icon name="info" :size="14" /><div>库存为 0 不阻止上架；上架后若全部 SKU 可用库存为 0，小程序会标记「已售罄」。初始库存提交时生成 08 初始入库单。</div>
             </div>
           </div>
         </div>
@@ -1088,7 +1124,17 @@ const scheduleSummary = computed(() => {
       </div>
     </template>
 
-    <AssetInputDialog :open="assetDialogOpen" :title="assetDialogMode === 'main' ? '主图 · 05 素材与 URL 录入' : assetDialogMode === 'carousel' ? '轮播图 · 05 素材与 URL 录入' : '详情图 · URL 插入富文本'" @confirm="onAssetConfirm" @close="assetDialogOpen = false" />
+    <AssetPickerDialog
+      :open="assetDialogOpen"
+      :mode="assetPickerMode"
+      :limit="assetPickerLimit"
+      :selected-ids="assetPickerSelectedIds"
+      :title="assetPickerTitle"
+      :caller-label="assetPickerCaller"
+      confirm-text="确认回填"
+      @confirm="onAssetConfirm"
+      @close="assetDialogOpen = false"
+    />
 
     <ScheduleDialog
       :open="scheduleOpen"

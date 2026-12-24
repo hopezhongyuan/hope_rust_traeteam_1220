@@ -14,6 +14,8 @@ import StocktakeListView from './views/StocktakeListView.vue';
 import StocktakeEntryView from './views/StocktakeEntryView.vue';
 import InventoryLedgerView from './views/InventoryLedgerView.vue';
 import InventoryStatesView from './views/InventoryStatesView.vue';
+import AssetCenterView from './views/AssetCenterView.vue';
+import AssetUploadView from './views/AssetUploadView.vue';
 import { navigate, route } from './router';
 import { ROLE_PRESETS, session } from './stores/session';
 import { showToast, toastState } from './stores/toast';
@@ -37,7 +39,13 @@ onForbidden((err: ApiClientError, apiPath: string, requiredPermission?: string) 
   }, { replace: true });
 });
 
-const viewKey = computed(() => `${route.path}|${route.query.id || ''}|${route.query.mode || ''}|${session.roleKey}`);
+const viewKey = computed(() => {
+  if (isInventoryPath(route.path)) {
+    return `${route.path}|${route.query.id || ''}|${route.query.mode || ''}|${session.roleKey}`;
+  }
+  // 商品编辑自保存后会 replace 路由 id（内部已用 loadedRouteId 去重），不可因 key 变化重挂载表单。
+  return `${route.path}|${session.roleKey}`;
+});
 
 const routeDeniedPermission = computed(() => {
   const perm = requiredInventoryPermission(route.path, route.query);
@@ -74,6 +82,8 @@ const activeView = computed(() => {
   if (route.path.startsWith('/admin/inventory/stocktake/')) return StocktakeEntryView;
   if (route.path === '/admin/inventory/ledger') return InventoryLedgerView;
   if (route.path === '/admin/inventory/states') return InventoryStatesView;
+  if (route.path === '/admin/assets') return AssetCenterView;
+  if (route.path === '/admin/assets/upload') return AssetUploadView;
   return ProductListView;
 });
 
@@ -95,6 +105,8 @@ const crumb = computed(() => {
   if (route.path.startsWith('/admin/inventory/stocktake/')) return '盘点录入';
   if (route.path === '/admin/inventory/ledger') return '库存流水';
   if (route.path === '/admin/inventory/states') return '异常与边界态';
+  if (route.path === '/admin/assets') return route.query.view === 'list' ? '素材列表' : '素材中心';
+  if (route.path === '/admin/assets/upload') return '上传素材';
   return '商品列表';
 });
 
@@ -108,7 +120,7 @@ watch(
 );
 
 function pendingModule(label: string, code: string): void {
-  showToast(`${label}属模块 ${code}，本期未开发或未联通，入口仅作占位`);
+  showToast(`${label}属模块 ${code}，本期前端页面未联通，入口仅作占位`);
 }
 
 function activeInventoryTab(path: string): boolean {
@@ -124,7 +136,7 @@ function activeInventoryTab(path: string): boolean {
         <div class="brand-mark">HP</div>
         <div>
           <div class="brand-name">HOPE 商城</div>
-          <div class="brand-sub">管理后台 · {{ inInventory ? '库存' : '商品' }}</div>
+          <div class="brand-sub">管理后台 · {{ inInventory ? '库存' : route.path.startsWith('/admin/assets') ? '素材' : '商品' }}</div>
         </div>
       </div>
 
@@ -167,11 +179,30 @@ function activeInventoryTab(path: string): boolean {
         <Icon name="lock" :size="15" />无权限页（403）
       </button>
 
+      <div class="nav-label">素材（05）</div>
+      <button
+        class="nav-item"
+        :class="{ 'is-active': route.path === '/admin/assets' || route.path === '/admin/assets/upload' }"
+        data-testid="nav-assets"
+        @click="navigate('/admin/assets')"
+      >
+        <Icon name="img" :size="15" />素材中心
+      </button>
+      <button
+        class="nav-item is-sub"
+        :class="{ 'is-active': route.path === '/admin/assets/upload' }"
+        data-testid="nav-asset-upload"
+        @click="navigate('/admin/assets/upload')"
+      >
+        <Icon name="upload" :size="15" />上传队列
+      </button>
+
       <div class="nav-label">经营（其他模块）</div>
       <button class="nav-item nav-pending" @click="pendingModule('工作台', '06')">
         <Icon name="home" :size="15" />工作台<span class="nav-tail">06</span>
       </button>
       <button class="nav-item nav-pending" @click="pendingModule('订单', '03')"><Icon name="doc" :size="15" />订单<span class="nav-tail">03</span></button>
+      <button class="nav-item nav-pending" @click="pendingModule('售后', '02+')"><Icon name="refresh" :size="15" />售后<span class="nav-tail">02+</span></button>
       <button class="nav-item nav-pending" @click="pendingModule('分销', '04')"><Icon name="user" :size="15" />分销<span class="nav-tail">04</span></button>
 
       <div class="side-foot">
@@ -191,10 +222,14 @@ function activeInventoryTab(path: string): boolean {
 
     <div class="admin-main">
       <header class="admin-top">
-        <div class="crumb"><span>{{ inInventory ? '库存' : '商品' }}</span><span class="sep">/</span><b>{{ crumb }}</b></div>
+        <div class="crumb"><span>{{ inInventory ? '库存' : route.path.startsWith('/admin/assets') ? '素材' : '商品' }}</span><span class="sep">/</span><b>{{ crumb }}</b></div>
         <div class="top-right">
           <span v-if="inInventory" class="chip chip-green">单仓 · 默认仓</span>
-          <span v-else class="chip chip-amber">05 素材未联通</span>
+          <span v-else class="chip chip-blue">05 素材 / 08 库存已联通</span>
+          <a class="top-chip" href="http://localhost:5174/" target="_blank" rel="noopener" title="打开小程序 375 模拟预览">
+            <Icon name="shop" :size="12" />小程序预览（5174）
+          </a>
+          <span class="top-chip"><Icon name="clock" :size="12" />定时上下架</span>
           <span class="num">{{ nowLabel }}</span>
           <div class="avatar">{{ session.role.avatar }}</div>
         </div>
