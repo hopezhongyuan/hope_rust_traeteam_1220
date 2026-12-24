@@ -328,8 +328,8 @@ function onKeydown(event: KeyboardEvent): void {
 }
 
 watch(
-  () => props.open,
-  (open) => {
+  () => [props.open, props.mode, props.limit] as const,
+  ([open]) => {
     if (open) {
       applyOpenState();
       unsubscribeUpload = uploadStore.onSuccess(handleUploaded);
