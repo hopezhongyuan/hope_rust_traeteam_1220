@@ -439,6 +439,10 @@ impl FakeMarketing {
         self.inner.lock().unwrap().quote_override = Some(value);
     }
 
+    pub fn clear_quote_override(&self) {
+        self.inner.lock().unwrap().quote_override = None;
+    }
+
     pub fn set_coupon_unavailable(&self) {
         self.inner.lock().unwrap().coupon_unavailable = true;
     }

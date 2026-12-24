@@ -69,6 +69,9 @@ impl OrderService {
         db.code().as_deref() == Some("23505") && db.constraint() == Some(constraint)
     }
 
+    /// 单据号发号：在业务事务连接上调用 PostgreSQL 序列 nextval。
+    /// nextval 不属于事务状态，业务事务回滚不会回收序号；并发由序列原子递增保证不重号。
+    /// 复用事务连接，不额外占用连接池。格式仍为前缀 + Asia/Shanghai 日期 + 定宽序号。
     pub(crate) async fn next_doc_no(
         conn: &mut PgConnection,
         prefix: &str,
@@ -76,19 +79,20 @@ impl OrderService {
         now: DateTime<Utc>,
     ) -> Result<String, AppError> {
         let date = shanghai_date(now);
-        let seq: i32 = sqlx::query_scalar(
-            "INSERT INTO order_doc_seq (prefix, seq_date, last_seq) VALUES ($1, $2, 1) \
-             ON CONFLICT (prefix, seq_date) DO UPDATE \
-             SET last_seq = order_doc_seq.last_seq + 1 \
-             RETURNING last_seq",
-        )
-        .bind(prefix)
-        .bind(date)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(Self::db_error)?;
+        let sql = match prefix {
+            "HP" => "SELECT nextval('order_no_seq')",
+            "AS" => "SELECT nextval('after_sale_no_seq')",
+            "RF" => "SELECT nextval('refund_no_seq')",
+            _ => return Err(AppError::internal("未知单据号前缀")),
+        };
+        let seq: i64 = sqlx::query_scalar(sql)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(Self::db_error)?;
+        let modulus = 10i64.pow(width as u32);
+        let daily_seq = seq % modulus;
         Ok(format!(
-            "{prefix}{}{seq:0width$}",
+            "{prefix}{}{daily_seq:0width$}",
             date.format("%Y%m%d"),
             width = width
         ))

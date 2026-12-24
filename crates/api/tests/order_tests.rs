@@ -3004,6 +3004,195 @@ async fn ord_db_constraints_enforced() {
 }
 
 #[tokio::test]
+async fn ord_doc_no_not_reused_after_failed_order_and_retry_succeeds() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 9900, 1).await;
+    let (token, _user_id, address_id) =
+        new_user_with_address(&env, "ord-docno", "13800000061").await;
+    let nonce = "doc-no-retry";
+
+    // 第一次：库存不足导致业务事务回滚
+    let (status, body) = submit_order(&env, &token, sku_id, 2, address_id, None, Some(nonce)).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "INSUFFICIENT_STOCK");
+    assert_eq!(order_count(&env).await, 0);
+    let failed_quotes = env.marketing.quote_calls();
+    assert_eq!(failed_quotes.len(), 1);
+    let failed_order_no = failed_quotes[0].order_no.clone();
+    assert_eq!(
+        failed_quotes[0].idempotency_key,
+        format!("quote:{failed_order_no}")
+    );
+
+    // 补货后同 nonce 重试成功：单号与 quote 幂等键都不得复用
+    seed_inventory(&env, sku_id, 2).await;
+    let (status, order) =
+        submit_order(&env, &token, sku_id, 2, address_id, None, Some(nonce)).await;
+    assert_eq!(status, StatusCode::OK, "{order}");
+    let order_no = order["order_no"].as_str().unwrap().to_string();
+    assert_eq!(order_no.len(), 18);
+    assert!(order_no.starts_with("HP20261219"));
+    assert_ne!(order_no, failed_order_no);
+    let quotes = env.marketing.quote_calls();
+    assert_eq!(quotes.len(), 2);
+    assert_eq!(quotes[1].order_no, order_no);
+    assert_eq!(quotes[1].idempotency_key, format!("quote:{order_no}"));
+    assert_ne!(quotes[1].idempotency_key, failed_quotes[0].idempotency_key);
+    assert_eq!(order_count(&env).await, 1);
+
+    // 报价非法导致回滚后再次下单，同样不复用单号
+    env.marketing.set_quote_override(MarketingQuoteResult {
+        item_amount: 9900,
+        member_discount_amount: 0,
+        coupon_discount_amount: 0,
+        pay_amount: 9800,
+        coupon_instance_id: None,
+    });
+    let (status, body) = submit_order(&env, &token, sku_id, 1, address_id, None, None).await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["code"], "QUOTE_AMOUNT_INVALID");
+    let quotes = env.marketing.quote_calls();
+    let invalid_order_no = quotes.last().unwrap().order_no.clone();
+    assert_ne!(invalid_order_no, order_no);
+    env.marketing.clear_quote_override();
+    let second = order_ok(&env, &token, sku_id, 1, address_id).await;
+    let second_no = second["order_no"].as_str().unwrap().to_string();
+    assert_ne!(second_no, invalid_order_no);
+    assert_ne!(second_no, order_no);
+    assert_eq!(order_count(&env).await, 2);
+
+    // 原有幂等语义不回归：同 nonce 重复提交返回原订单，不再调用 quote
+    let quote_calls_before = env.marketing.quote_call_count();
+    let (status, again) =
+        submit_order(&env, &token, sku_id, 2, address_id, None, Some(nonce)).await;
+    assert_eq!(status, StatusCode::OK, "{again}");
+    assert_eq!(again["order_no"], order_no);
+    assert_eq!(env.marketing.quote_call_count(), quote_calls_before);
+    assert_eq!(order_count(&env).await, 2);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ord_doc_no_unique_under_concurrent_orders() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 1000, 20).await;
+    let (_token, user_id, address_id) =
+        new_user_with_address(&env, "ord-docno-concurrent", "13800000062").await;
+    let mut order_nos = std::collections::HashSet::new();
+    // 测试连接池上限 5，每次下单事务内还会经 08 内部契约再借 1 条连接，故每轮 4 并发。
+    for round in 0..2 {
+        let mut handles = Vec::new();
+        for index in 0..4 {
+            let service = env.order.clone();
+            handles.push(tokio::spawn(async move {
+                service
+                    .mp_create_order(
+                        user_id,
+                        OrderCreateRequest {
+                            sku_id,
+                            qty: 1,
+                            address_id,
+                            coupon_instance_id: None,
+                            nonce: Some(format!("concurrent-{round}-{index}")),
+                            buyer_note: None,
+                        },
+                    )
+                    .await
+            }));
+        }
+        for handle in handles {
+            let detail = handle.await.unwrap().expect("concurrent order failed");
+            assert_eq!(detail.order_no.len(), 18);
+            assert!(detail.order_no.starts_with("HP20261219"));
+            assert!(
+                order_nos.insert(detail.order_no.clone()),
+                "duplicate order_no {}",
+                detail.order_no
+            );
+        }
+    }
+    assert_eq!(order_nos.len(), 8);
+    assert_eq!(order_count(&env).await, 8);
+    assert_eq!(balance_of(&env, sku_id).await, (20, 8));
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn order_doc_no_sequence_migration_up_down_up() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let sequences = ["order_no_seq", "after_sale_no_seq", "refund_no_seq"];
+    for sequence in sequences {
+        let mut tx = env.pool.begin().await.unwrap();
+        let first: i64 = sqlx::query_scalar(&format!("SELECT nextval('{sequence}')"))
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap();
+        tx.rollback().await.unwrap();
+        let second: i64 = sqlx::query_scalar(&format!("SELECT nextval('{sequence}')"))
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+        assert!(
+            second > first,
+            "{sequence} must not reuse a rolled back value"
+        );
+    }
+
+    let migrations_dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("migrations");
+    let down = std::fs::read_to_string(
+        migrations_dir.join("20261225160000_order_doc_no_sequences.down.sql"),
+    )
+    .unwrap();
+    let up = std::fs::read_to_string(
+        migrations_dir.join("20261225160000_order_doc_no_sequences.up.sql"),
+    )
+    .unwrap();
+    let mut conn = env.pool.acquire().await.unwrap();
+    sqlx::raw_sql(&down).execute(&mut *conn).await.unwrap();
+    for sequence in sequences {
+        let reg: Option<String> =
+            sqlx::query_scalar(&format!("SELECT to_regclass('{sequence}')::text"))
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+        assert!(reg.is_none(), "{sequence} should be dropped by down");
+    }
+    let legacy: Option<String> = sqlx::query_scalar("SELECT to_regclass('order_doc_seq')::text")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert!(legacy.is_some(), "legacy order_doc_seq should remain");
+
+    sqlx::raw_sql(&up).execute(&mut *conn).await.unwrap();
+    for sequence in sequences {
+        let reg: Option<String> =
+            sqlx::query_scalar(&format!("SELECT to_regclass('{sequence}')::text"))
+                .fetch_one(&mut *conn)
+                .await
+                .unwrap();
+        assert!(reg.is_some(), "{sequence} should exist after up");
+    }
+    let value: i64 = sqlx::query_scalar("SELECT nextval('order_no_seq')")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert!(value >= 1);
+    env.cleanup().await;
+}
+
+#[tokio::test]
 async fn order_migration_down_then_up_reversible() {
     if !require_env() {
         return;
