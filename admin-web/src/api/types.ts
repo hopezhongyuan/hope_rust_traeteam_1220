@@ -193,6 +193,13 @@ export interface ApiErrorPayload {
       current_on_hand?: number;
       actual_qty?: number | null;
     }>;
+    references?: AssetReferenceView[];
+    ref_count?: number;
+    assets?: Array<{ asset_id: number; name: string; references?: AssetReferenceView[] }>;
+    asset_count?: number;
+    limit?: number;
+    count?: number;
+    selected_count?: number;
     [key: string]: unknown;
   } | null;
 }
@@ -446,4 +453,163 @@ export interface AdminProductQuery {
   deleted?: boolean;
   page?: number;
   page_size?: number;
+}
+
+export interface AssetGroupItem {
+  id: number;
+  name: string;
+  sort: number;
+  asset_count: number;
+  created_by: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssetGroupListResponse {
+  items: AssetGroupItem[];
+}
+
+export interface AssetItem {
+  id: number;
+  name: string;
+  group_id: number | null;
+  group_name: string | null;
+  object_key: string;
+  url: string;
+  mime: string;
+  ext: string;
+  bytes: number;
+  width: number;
+  height: number;
+  ref_count: number;
+  uploaded_by: number;
+  status: 'active' | 'deleted' | string;
+  size_warning: string | null;
+  created_at: string;
+  updated_at: string;
+  deleted_at: string | null;
+  deleted_by: number | null;
+}
+
+export interface AssetReferenceView {
+  id: number;
+  asset_id: number;
+  module: string;
+  target_type: string;
+  target_id: number;
+  target_no: string | null;
+  field: string;
+  created_at: string;
+}
+
+export interface AssetDetail extends AssetItem {
+  references: AssetReferenceView[];
+}
+
+export interface AssetListResponse {
+  items: AssetItem[];
+  total: number;
+  page: number;
+  size: number;
+  has_more: boolean;
+}
+
+export interface UploadTicketRequest {
+  filename: string;
+  size_bytes: number;
+  mime?: string | null;
+  idempotency_key?: string;
+}
+
+export interface UploadTicket {
+  idempotency_key: string;
+  object_key: string;
+  method: string;
+  upload_url: string;
+  headers: Record<string, string>;
+  expires_at: string;
+  max_bytes: number;
+}
+
+export interface UploadCompleteRequest {
+  object_key: string;
+  name?: string;
+  group_id?: number | null;
+  width: number;
+  height: number;
+  idempotency_key: string;
+}
+
+export interface AssetUpdateRequest {
+  name?: string;
+  group_id?: number | null;
+}
+
+export interface AssetMoveResponse {
+  moved: number;
+  ids: number[];
+  group_id: number | null;
+}
+
+export interface AssetDeleteResponse {
+  id: number;
+  deleted: boolean;
+  deleted_at: string | null;
+}
+
+export interface BatchDeleteResponse {
+  deleted: number;
+  ids: number[];
+}
+
+export interface PickerItem extends AssetItem {
+  selected: boolean;
+  selectable: boolean;
+  unselectable_reason: string | null;
+}
+
+export interface PickerSelected {
+  asset_id: number;
+  url: string;
+  name: string;
+  ext: string;
+  width: number;
+  height: number;
+}
+
+export interface PickerResponse {
+  mode: 'single' | 'multiple' | string;
+  limit: number;
+  selected_count: number;
+  limit_reached: boolean;
+  items: PickerItem[];
+  selected: PickerSelected[];
+  total: number;
+  page: number;
+  size: number;
+  has_more: boolean;
+}
+
+export interface AssetListQuery {
+  group_id?: string;
+  keyword?: string;
+  ext?: string;
+  width?: number;
+  height?: number;
+  status?: 'active' | 'deleted' | 'all';
+  page?: number;
+  size?: number;
+}
+
+export interface AssetPickerQuery {
+  mode: 'single' | 'multiple';
+  limit: number;
+  group_id?: string;
+  ext?: string;
+  keyword?: string;
+  width?: number;
+  height?: number;
+  selected_ids?: string;
+  page?: number;
+  size?: number;
 }
