@@ -39,7 +39,7 @@ async function apiJson(pathname, method = 'GET', body = undefined) {
     method,
     headers: {
       'x-operator-id': '1001',
-      'x-permissions': 'product:write,product:schedule,asset:read,asset:upload,asset:manage',
+      'x-permissions': 'product:write,product:schedule,asset:read,asset:upload,asset:manage,inventory:read',
       'content-type': 'application/json',
     },
     body: body === undefined ? undefined : JSON.stringify(body),
@@ -82,6 +82,56 @@ async function pickAssetsInOpenPicker(page, group, orderedItems, screenshotName 
   if (screenshotName) await shootAdmin(page, screenshotName);
   await page.click('[data-testid="picker-confirm-btn"]');
   await page.waitForSelector('[data-testid="asset-picker-modal"]', { state: 'detached', timeout: 15000 });
+}
+
+async function waitForApiValue(fn, predicate, label, timeoutMs = 15000) {
+  const deadline = Date.now() + timeoutMs;
+  let last;
+  while (Date.now() < deadline) {
+    last = await fn();
+    if (predicate(last)) return last;
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`超时等待：${label}；最后返回 ${JSON.stringify(last)}`);
+}
+
+async function createStockedPublishedProduct() {
+  const cats = (await apiJson('/admin/categories')).items.filter((c) => c.level === 2 && c.status === 1);
+  assert(cats.length > 0, '没有可上架商品的末级分类');
+  const img = (await findCompliantAssetGroup({ count: 1, minSide: 800, maxBytes: 5 * 1024 * 1024 })).compliant[0];
+  const ts = String(Date.now()).slice(-8);
+  const spu = `SPU-INV-${ts}`;
+  const combos = [
+    { vals: ['云白', 'S'], qty: 8, price: 8900 },
+    { vals: ['云白', 'M'], qty: 6, price: 9900 },
+    { vals: ['云白', 'L'], qty: 10, price: 10900 },
+    { vals: ['曜石黑', 'S'], qty: 2, price: 11900 },
+    { vals: ['曜石黑', 'M'], qty: 3, price: 12500 },
+    { vals: ['曜石黑', 'L'], qty: 7, price: 12900 },
+  ];
+  const created = await apiJson('/admin/products', 'POST', {
+    name: `库存联调针织衫${ts}`,
+    spu_code: spu,
+    category_id: cats[0].id,
+    main_image: { asset_id: img.id, url: img.url },
+    images: [],
+    detail_html: '<p>08 真实库存联调详情</p>',
+    spec_groups: [
+      { name: '颜色', values: ['云白', '曜石黑'] },
+      { name: '尺码', values: ['S', 'M', 'L'] },
+    ],
+    skus: combos.map((c, i) => ({
+      code: `SKU-INV-${ts}-${i}`,
+      price_cents: c.price,
+      initial_stock: c.qty,
+      spec_values: c.vals,
+    })),
+  });
+  assert(created && created.id, `创建库存联调商品失败：${JSON.stringify(created)}`);
+  const pub = await apiJson(`/admin/products/${created.id}/publish`, 'POST');
+  assert(pub && pub.status === 'on_sale', `上架库存联调商品失败：${JSON.stringify(pub)}`);
+  const mpDetail = await fetch(`${API}/mp/products/${created.id}`).then((r) => r.json());
+  return { id: created.id, spu, mpDetail };
 }
 
 async function auditVisual(page, label, rootSelector = 'body') {
@@ -358,19 +408,37 @@ async function main() {
   pass('保存商品后主图/轮播 asset_id 落库、引用同步路径生效，各素材引用数 +1');
   await shootAdmin(page, '07d-admin-edit-real-asset-selected.png');
 
-  // 08 初始库存未联通桩：填 5 件保存 -> 503 回滚提示，不伪造成功
-  await page.fill('[aria-label="初始库存"]', '5');
+  // 08 真实库存：草稿首次填写初始库存 5 -> 生成真实初始入库单（source_type=initial），可用库存取台账真实值
+  const spuForStock = await page.inputValue('[data-testid="spu-input"]');
+  await page.locator('[aria-label="初始库存"]').first().fill('5');
   await page.click('[data-testid="bottom-save-draft"]');
-  await page.waitForFunction(() => {
-    const el = document.querySelector('[data-testid="edit-server-banner"]');
-    return el && el.textContent.includes('08') && el.textContent.includes('回滚');
-  }, { timeout: 15000 });
-  const invMsg = await page.textContent('[data-testid="edit-server-banner"]');
-  pass('PC 08 初始库存桩未联通：提交 5 件被服务端 503 拒绝并回滚（不伪造成功）', invMsg.trim().slice(0, 90));
-  await page.screenshot({ path: path.join(SHOTS, '08-admin-inventory-08-stub.png') });
-  await page.fill('[aria-label="初始库存"]', '');
-  await page.click('[data-testid="bottom-save-draft"]');
-  await page.waitForTimeout(1200);
+  const detailAfterStock = await waitForApiValue(
+    () => apiJson(`/admin/products/${savedForImagesId}`),
+    (d) => d.inventory_connected === true && Array.isArray(d.skus) && d.skus.some((s) => s.initial_stock === 5 && s.available_stock === 5),
+    '初始库存入库后可用库存更新为 5',
+  );
+  const stockedSku = detailAfterStock.skus.find((s) => s.initial_stock === 5 && s.available_stock === 5);
+  const stockOrders = await apiJson('/admin/inventory/in?source_type=initial&page_size=100');
+  const stockOrder = stockOrders.items.find((o) => o.source_id === savedForImagesId);
+  assert(stockOrder, `未找到 source_type=initial 且 source_id=${savedForImagesId} 的初始入库单`);
+  assert(stockOrder.status === 'submitted' && stockOrder.doc_no.startsWith('RK'), `初始入库单状态/单号异常：${JSON.stringify(stockOrder)}`);
+  const stockOrderDetail = await apiJson(`/admin/inventory/in/${stockOrder.id}`);
+  const stockItem = stockOrderDetail.items.find((i) => i.sku_id === stockedSku.id);
+  assert(stockItem && stockItem.qty === 5, `初始入库单明细缺少 SKU ${stockedSku.id} 数量 5：${JSON.stringify(stockOrderDetail.items)}`);
+  const balances = await apiJson(`/admin/inventory/balances?keyword=${encodeURIComponent(spuForStock)}&page_size=100`);
+  const balRow = balances.items.find((b) => b.sku_id === stockedSku.id);
+  assert(balRow && balRow.available === 5 && balRow.on_hand - balRow.locked === 5, `库存台账可用库存非 5：${JSON.stringify(balRow)}`);
+  await page.waitForFunction(
+    (skuId) => document.querySelector(`[data-testid="sku-available-stock"][data-sku-id="${skuId}"]`)?.textContent?.trim() === '5',
+    stockedSku.id,
+    { timeout: 10000 },
+  );
+  assert((await page.locator('[data-testid="total-available-stock"]').innerText()).trim() === '5', '页面总可用库存未显示真实值 5');
+  assert(!(await page.locator('body').innerText()).includes('08 未联通'), '商品编辑页仍显示 08 未联通占位文案');
+  pass('PC 初始库存 5 走真实初始入库单入库，页面与台账可用库存均为真实值 5', `${stockOrder.doc_no} · 入库明细 qty=${stockItem.qty} · 可用 ${balRow.available}`);
+  await page.locator('[data-testid="total-available-stock"]').scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollBy(0, -260));
+  await shootAdmin(page, '08-admin-inventory-initial-stock-in.png');
 
   // 保存并上架
   await page.click('[data-testid="bottom-save-publish"]');
@@ -378,6 +446,10 @@ async function main() {
   assert(await page.isDisabled('[data-testid="spu-input"]'), '上架后 SPU 编码必须只读');
   pass('PC 补全后保存并上架成功，上架后 SPU 与规格只读（AC-N-06 / AC-N-18 / AC-E-16）');
   const createdId = page.url().match(/[?&]id=(\d+)/)?.[1];
+  const ordersAfterPublish = await apiJson('/admin/inventory/in?source_type=initial&page_size=100');
+  const productOrdersAfterPublish = ordersAfterPublish.items.filter((o) => o.source_id === Number(createdId));
+  assert(productOrdersAfterPublish.length === 1, `重复保存/上架不应重复生成初始入库单，实测 ${productOrdersAfterPublish.length} 张`);
+  pass('初始库存重复保存与上架复用同一初始入库单，不重复入库');
 
   // 清理仅名称草稿（下架/草稿可直接删除）
   await apiJson(`/admin/products/${nameOnlyId}`, 'DELETE');
@@ -539,26 +611,59 @@ async function main() {
   await mp.waitForSelector('#mp-screen [data-state="success"]', { timeout: 15000 });
   pass('M2 首次请求失败展示错误页，网络恢复后点击重试成功加载真实数据');
 
-  // M3 商品详情与选规格（08 未联通真实状态）
-  await mp.goto(`${MP_PREVIEW}/#m3`, { waitUntil: 'networkidle' });
+  // M3 商品详情与选规格（08 真实库存展示与 SKU 可用库存核对）
+  const stockedProd = await createStockedPublishedProduct();
+  const mpDetail = stockedProd.mpDetail;
+  assert(mpDetail.inventory_connected === true && typeof mpDetail.stock_total === 'number', '联调商品小程序未返回真实库存连接状态');
+  const mpOrders = await apiJson('/admin/inventory/in?source_type=initial&page_size=100');
+  const mpOrder = mpOrders.items.find((o) => o.source_id === stockedProd.id);
+  assert(mpOrder && mpOrder.status === 'submitted', '联调商品缺少已提交初始入库单');
+  const mpOrderDetail = await apiJson(`/admin/inventory/in/${mpOrder.id}`);
+  const expectedTotalQty = 8 + 6 + 10 + 2 + 3 + 7;
+  assert(mpOrder.total_qty === expectedTotalQty && mpOrderDetail.items.length === 6, `初始入库单合计/明细行数不符：${mpOrder.total_qty}`);
+  const mpBalances = await apiJson(`/admin/inventory/balances?keyword=${encodeURIComponent(stockedProd.spu)}&page_size=100`);
+  for (const sku of mpDetail.skus) {
+    const bal = mpBalances.items.find((b) => b.sku_id === sku.id);
+    assert(bal && bal.available === sku.available_stock, `SKU ${sku.id} 小程序可用库存 ${sku.available_stock} 与台账 ${bal?.available} 不一致`);
+  }
+  assert(mpDetail.stock_total === expectedTotalQty, `小程序库存汇总 ${mpDetail.stock_total} 与入库合计 ${expectedTotalQty} 不符`);
+  pass('联调商品初始库存生成真实入库单，小程序 SKU 可用库存与 08 台账逐一一致', `${mpOrder.doc_no} · 合计 ${mpDetail.stock_total} 件`);
+
+  await mp.goto(`${MP_PREVIEW}/#m3?id=${mpDetail.id}`, { waitUntil: 'networkidle' });
   await mp.waitForSelector('#mp-screen .mprice-lg');
-  await mp.waitForTimeout(400);
+  const stockSummaryLabel = `库存 ${mpDetail.stock_total} 件`;
+  await mp.waitForFunction((label) => document.querySelector('#mp-screen')?.textContent?.includes(label), stockSummaryLabel, { timeout: 10000 });
   const detailText = await mp.textContent('#mp-screen');
-  assert(detailText.includes('¥89.00–¥129.00'), '详情价格区间应为 ¥89.00–¥129.00');
-  assert(detailText.includes('08') && detailText.includes('未联通'), '详情应如实标注 08 未联通');
+  assert(detailText.includes(mpDetail.price_display || '¥89.00–¥129.00'), `详情价格区间应与接口一致：${mpDetail.price_display}`);
+  assert(detailText.includes(stockSummaryLabel), `详情应展示真实汇总库存「${stockSummaryLabel}」，实际 ${detailText.slice(0, 120)}`);
+  assert(!detailText.includes('待 08 联通') && !detailText.includes('08 库存服务未联通') && !detailText.includes('库存未联通(08)'), '详情仍展示库存未联通占位文案');
+  assert((await mp.locator('.stock-stub-note').count()) === 0, '库存已联通时不得渲染 .stock-stub-note 占位提示');
   await auditVisual(mp, 'mp-m3', '#mp-screen');
   await shootPhone(mp, 'mp-03-detail-m3.png');
+
   await mp.click('[data-testid="open-sheet-btn"]');
   await mp.waitForSelector('[data-testid="spec-sheet"]');
-  await mp.locator('.mgroup').nth(1).locator('.mval').nth(1).click();
+  const group0 = mpDetail.spec_groups[0];
+  const group1 = mpDetail.spec_groups[1];
+  const idxColor = group0.values.findIndex((v) => v.value === '云白');
+  const idxSize = group1.values.findIndex((v) => v.value === 'M');
+  await mp.locator('.mgroup').nth(0).locator('.mval').nth(idxColor).click();
+  await mp.locator('.mgroup').nth(1).locator('.mval').nth(idxSize).click();
+  const colorId = group0.values[idxColor].id;
+  const sizeId = group1.values[idxSize].id;
+  const chosenSku = mpDetail.skus.find((s) => s.spec_value_ids.includes(colorId) && s.spec_value_ids.includes(sizeId));
+  assert(chosenSku, '未找到云白/M 对应的 SKU');
+  const chosenStockLabel = `${chosenSku.available_stock} 件`;
+  await mp.waitForFunction((txt) => document.querySelector('.msheet-stock .stock-b')?.textContent?.trim() === txt, chosenStockLabel, { timeout: 5000 });
   const sheetSel = await mp.textContent('[data-testid="sheet-selected-text"]');
-  assert(sheetSel.includes('M'), `选择尺码 M 后已选文案应含 M，实际 ${sheetSel}`);
+  assert(sheetSel.includes('云白') && sheetSel.includes('M'), `选规格已选文案异常：${sheetSel}`);
+  assert(!(await mp.isDisabled('[data-testid="sheet-confirm-btn"]')), '有真实可用库存的 SKU 确认按钮不应禁用');
   await shootPhone(mp, 'mp-04-spec-sheet.png');
   await mp.click('[data-testid="sheet-confirm-btn"]');
   await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
   const chosenRow = await mp.textContent('.mrow-value');
-  assert(chosenRow.includes('M'), '确认规格后已选行应更新');
-  pass('M3 详情展示区间价格与 08 未联通说明，选规格弹层可选择并确认（不伪造下单）');
+  assert(chosenRow.includes('云白') && chosenRow.includes('M'), `确认规格后已选行异常：${chosenRow}`);
+  pass('M3 小程序展示真实库存而非占位文案，规格弹层展示真实 SKU 可用库存并可确认', `${sheetSel.trim()} · 库存 ${chosenStockLabel}`);
 
   // M4 售罄态（预览层显式夹具）
   await mp.goto('about:blank');

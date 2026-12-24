@@ -220,7 +220,7 @@ const checklist = computed<CheckItem[]>(() => {
       title: pricesOk ? `价格区间 ${localPriceRange.value}，均为有效正整数分` : '存在未填写或超出 ¥0.01–¥9,999,999.99 的 SKU 价格',
       sub: inventoryConnected.value
         ? `可用库存合计 ${detail.value?.stock_total ?? 0} 件`
-        : '08 库存未联通：库存为 0 不阻止上架，可用库存当前显示「—」',
+        : '保存商品后由 08 实时计算可用库存',
     },
   ];
 });
@@ -526,9 +526,6 @@ function removeSpecValue(g: SpecGroupDraft, value: string): void {
   const removedCount = beforeCount - skuRows.value.length;
   if (removedCount > 0) {
     showToast(`已移除规格值「${value}」，联动移除 ${removedCount} 条 SKU（保存后生效，编码仍占用）`, 4000);
-    if (!inventoryConnected.value) {
-      skuCodeBanner.value = '提示：08 库存服务未联通，服务端在保存时会因无法校验被移除 SKU 的库存而返回 503 INVENTORY_NOT_CONNECTED。';
-    }
   }
   dirty.value = true;
 }
@@ -648,9 +645,6 @@ async function saveDraftCore(silentToast = false): Promise<ProductAdminDetail | 
       if (err.code === 'VERSION_CONFLICT') versionConflict.value = true;
       if (err.field) fieldErrors[err.field] = err.message;
       if (err.field === 'code' || err.code === 'SKU_CODE_TAKEN') skuCodeBanner.value = err.message;
-      if (err.code === 'INVENTORY_NOT_CONNECTED') {
-        serverBanner.value = `${err.message}：08 库存未联通桩使服务端无法完成初始入库或移除库存校验，本次事务已回滚，未写入库存、未伪造成功。`;
-      }
       if (err.code === 'PUBLISH_VALIDATION_FAILED' && err.details?.errors?.length) {
         serverBanner.value = `${err.message}：${err.details.errors.join('；')}`;
       }
@@ -796,8 +790,8 @@ const scheduleSummary = computed(() => {
       </div>
     </div>
 
-    <div class="stub-strip">
-      <span><b>库存提示：</b>08 库存未联通（可用库存显示「—」，初始库存 &gt;0 提交将被 503 拒绝并回滚，不伪造成功）。商品图片已从 05 素材中心真实选择并在保存后同步引用。</span>
+    <div class="notice" style="margin-bottom:16px">
+      <Icon name="info" :size="14" /><span>图片与库存已联通：图片保存后同步 05 素材引用；初始库存仅草稿首次填写并生成 08 初始入库单，可用库存取服务端实时值。</span>
     </div>
 
     <div v-if="!session.canWrite" class="notice notice-amber" style="margin-bottom:16px">
@@ -1061,11 +1055,11 @@ const scheduleSummary = computed(() => {
                   <div v-else-if="rowErrors[idx].initialStock" class="cell-error">{{ rowErrors[idx].initialStock }}</div>
                 </td>
                 <td>
-                  <span class="num" style="font-size:12px">{{ inventoryConnected ? row.availableStock ?? 0 : '—' }}</span>
-                  <div class="price-sub">{{ inventoryConnected ? '08 可用库存' : '08 未联通，不显示伪造值' }}</div>
+                  <span class="num" style="font-size:12px" data-testid="sku-available-stock" :data-sku-id="row.id || ''">{{ inventoryConnected ? row.availableStock ?? 0 : '—' }}</span>
+                  <div class="price-sub">{{ inventoryConnected ? '08 可用库存' : '保存后读取 08 可用库存' }}</div>
                 </td>
                 <td class="td-right">
-                  <span v-if="!inventoryConnected" class="chip chip-amber">库存待 08</span>
+                  <span v-if="!inventoryConnected" class="chip chip-gray">待保存</span>
                   <span v-else class="chip" :class="row.soldOut ? 'chip-gray' : 'chip-green'">{{ row.soldOut ? '售罄' : '可售' }}</span>
                 </td>
               </tr>
@@ -1077,7 +1071,7 @@ const scheduleSummary = computed(() => {
           <div class="sku-summary-left">
             <span>SKU <b>{{ skuRows.length }}</b> / 200</span>
             <span>本地价格区间 <b data-testid="local-price-range">{{ localPriceRange }}</b></span>
-            <span>总可用库存 <b>{{ inventoryConnected ? detail?.stock_total ?? 0 : '—（08 未联通）' }}</b></span>
+            <span>总可用库存 <b data-testid="total-available-stock">{{ inventoryConnected ? detail?.stock_total ?? 0 : '—（保存后读取）' }}</b></span>
           </div>
           <span class="hint">初始库存仅草稿态首次填写；提交时服务端调用 08 initial-stock（幂等键 initial:{product_id}）</span>
         </div>
@@ -1109,8 +1103,8 @@ const scheduleSummary = computed(() => {
             </div>
             <div v-if="detail?.schedule_failed" class="cell-error" style="white-space:normal;margin-top:8px">上次定时失败原因：{{ detail.schedule_fail_reason || '未返回原因' }}</div>
             <div class="field-hint" style="margin-top:10px">已上架仅可定时下架，草稿 / 已下架仅可定时上架；每商品最多 1 条待执行任务，重复设置覆盖旧值。</div>
-            <div class="notice notice-amber" style="margin-top:12px">
-              <Icon name="alert" :size="14" /><div>库存为 0 不阻止上架，08 联通后全 0 商品会在小程序标记「已售罄」。当前 08 未联通，可用库存未知时不伪造售罄结论。</div>
+            <div class="notice" style="margin-top:12px">
+              <Icon name="info" :size="14" /><div>库存为 0 不阻止上架；上架后若全部 SKU 可用库存为 0，小程序会标记「已售罄」。初始库存提交时生成 08 初始入库单。</div>
             </div>
           </div>
         </div>

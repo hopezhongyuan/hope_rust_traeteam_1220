@@ -117,7 +117,7 @@ function pendingModule(label: string, code: string): void {
       <div class="nav-label">经营</div>
       <button class="nav-item nav-pending" @click="pendingModule('订单', '03')"><Icon name="doc" :size="15" />订单<span class="nav-tail">03</span></button>
       <button class="nav-item nav-pending" @click="pendingModule('售后', '02+')"><Icon name="refresh" :size="15" />售后<span class="nav-tail">02+</span></button>
-      <button class="nav-item nav-pending" @click="pendingModule('库存（08 未联通）', '08')"><Icon name="tag" :size="15" />库存<span class="nav-tail">08</span></button>
+      <button class="nav-item nav-pending" @click="pendingModule('库存管理', '08')"><Icon name="tag" :size="15" />库存管理<span class="nav-tail">08</span></button>
       <button class="nav-item nav-pending" @click="pendingModule('分销', '04')"><Icon name="user" :size="15" />分销<span class="nav-tail">04</span></button>
 
       <div class="side-foot">
@@ -139,8 +139,7 @@ function pendingModule(label: string, code: string): void {
       <header class="admin-top">
         <div class="crumb"><span>{{ route.path.startsWith('/admin/assets') ? '素材' : '商品' }}</span><span class="sep">/</span><b>{{ crumb }}</b></div>
         <div class="top-right">
-          <span v-if="route.path.startsWith('/admin/assets')" class="chip chip-blue">05 素材 · /admin/assets</span>
-          <span v-else class="chip chip-amber">08 库存未联通 · 05 素材已联通</span>
+          <span class="chip chip-blue">05 素材 / 08 库存已联通</span>
           <a class="top-chip" href="http://localhost:5174/" target="_blank" rel="noopener" title="打开小程序 375 模拟预览">
             <Icon name="shop" :size="12" />小程序预览（5174）
           </a>
