@@ -6,6 +6,7 @@ use sqlx::FromRow;
 
 use shop_domain::order::*;
 use shop_domain::product::AppError;
+use shop_domain::settings::sanitize_log_value;
 
 use super::model::*;
 use super::service::OrderService;
@@ -16,6 +17,26 @@ struct RefundItemRow {
     sku_id: i64,
     qty: i32,
     refund_amount: i32,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct CancelledPaidAnomalyRow {
+    order_no: Option<String>,
+    refund_no: Option<String>,
+}
+
+fn cancelled_order_paid_response(
+    order_no: &str,
+    transaction_id: &str,
+    order_status: &str,
+) -> PaymentNotifyResponse {
+    PaymentNotifyResponse {
+        result: "anomaly_refund".to_string(),
+        order_no: Some(order_no.to_string()),
+        transaction_id: Some(transaction_id.to_string()),
+        order_status: Some(order_status.to_string()),
+        anomaly: Some("cancelled_order_paid".to_string()),
+    }
 }
 
 pub(crate) struct PaidEffectsOutcome {
@@ -30,6 +51,20 @@ impl OrderService {
         sqlx::query_as::<_, PaymentRow>(
             "SELECT id, order_id, transaction_id, pay_amount, status, idempotency_key, paid_at, created_at \
              FROM payment WHERE transaction_id = $1",
+        )
+        .bind(transaction_id)
+        .fetch_optional(conn)
+        .await
+        .map_err(Self::db_error)
+    }
+
+    async fn load_cancelled_paid_anomaly(
+        conn: &mut sqlx::PgConnection,
+        transaction_id: &str,
+    ) -> Result<Option<CancelledPaidAnomalyRow>, AppError> {
+        sqlx::query_as::<_, CancelledPaidAnomalyRow>(
+            "SELECT order_no, refund_no FROM order_anomaly \
+             WHERE type = 'cancelled_order_paid' AND transaction_id = $1",
         )
         .bind(transaction_id)
         .fetch_optional(conn)
@@ -232,7 +267,10 @@ impl OrderService {
                 ));
             }
             tx.commit().await.map_err(Self::db_error)?;
-            self.drive_paid_side_effects(&order).await;
+            // 已支付后又取消的订单：重复回调仅幂等返回，不再驱动 08 扣减 / 10 paid / 04 快照副作用。
+            if order.status != ORDER_STATUS_CANCELLED {
+                self.drive_paid_side_effects(&order).await;
+            }
             return Ok(PaymentNotifyResponse {
                 result: "idempotent_success".to_string(),
                 order_no: Some(order.order_no),
@@ -240,6 +278,43 @@ impl OrderService {
                 order_status: Some(order.status),
                 anomaly: None,
             });
+        }
+
+        // 已取消订单异常退款的幂等记录：同一 transaction_id 只落一条 cancelled_order_paid 异常并只生成一笔退款。
+        // 重放（含并发）直接返回首次异常退款结果，不再新建退款/异常记录。
+        if let Some(existing) =
+            Self::load_cancelled_paid_anomaly(&mut tx, &event.transaction_id).await?
+        {
+            if existing.order_no.as_deref() == Some(order.order_no.as_str())
+                && event.amount_cents == order.pay_amount
+            {
+                tx.commit().await.map_err(Self::db_error)?;
+                return Ok(cancelled_order_paid_response(
+                    &order.order_no,
+                    &event.transaction_id,
+                    &order.status,
+                ));
+            }
+            Self::insert_anomaly(
+                &mut tx,
+                "duplicate_txn_conflict",
+                Some(&order.order_no),
+                Some(&event.transaction_id),
+                existing.refund_no.as_deref(),
+                json!({
+                    "existing_order_no": existing.order_no,
+                    "order_no": order.order_no,
+                    "existing_anomaly": "cancelled_order_paid",
+                    "callback_amount": event.amount_cents,
+                }),
+                "open",
+            )
+            .await?;
+            tx.commit().await.map_err(Self::db_error)?;
+            return Err(AppError::conflict(
+                "PAYMENT_TRANSACTION_CONFLICT",
+                "支付交易号已用于其他订单或金额不一致",
+            ));
         }
 
         if event.amount_cents != order.pay_amount {
@@ -367,6 +442,67 @@ impl OrderService {
             ORDER_STATUS_CANCELLED => {
                 let refund_no = Self::next_doc_no(&mut tx, "RF", 6, now).await?;
                 let idempotency_key = format!("refund:{refund_no}");
+                let anomaly_insert = sqlx::query_scalar::<_, i64>(
+                    "INSERT INTO order_anomaly \
+                     (type, order_no, transaction_id, refund_no, detail, status, created_at) \
+                     VALUES ('cancelled_order_paid', $1, $2, $3, $4, 'manual_refund', now()) \
+                     RETURNING id",
+                )
+                .bind(&order.order_no)
+                .bind(&event.transaction_id)
+                .bind(&refund_no)
+                .bind(sanitize_log_value(&json!({
+                    "transaction_id": event.transaction_id,
+                    "amount": order.pay_amount,
+                    "action": "auto_refund",
+                })))
+                .fetch_one(&mut *tx)
+                .await;
+                match anomaly_insert {
+                    Ok(_) => {}
+                    Err(err)
+                        if Self::is_unique_violation(
+                            &err,
+                            "uk_order_anomaly_cancelled_paid_txn",
+                        ) =>
+                    {
+                        tx.rollback().await.map_err(Self::db_error)?;
+                        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+                        if let Some(existing) =
+                            Self::load_cancelled_paid_anomaly(&mut conn, &event.transaction_id)
+                                .await?
+                        {
+                            if existing.order_no.as_deref() == Some(order.order_no.as_str())
+                                && event.amount_cents == order.pay_amount
+                            {
+                                return Ok(cancelled_order_paid_response(
+                                    &order.order_no,
+                                    &event.transaction_id,
+                                    &order.status,
+                                ));
+                            }
+                        }
+                        drop(conn);
+                        self.record_anomaly_on_pool(
+                            "duplicate_txn_conflict",
+                            Some(&order.order_no),
+                            Some(&event.transaction_id),
+                            None,
+                            json!({
+                                "order_no": order.order_no,
+                                "existing_anomaly": "cancelled_order_paid",
+                                "callback_amount": event.amount_cents,
+                            }),
+                            "open",
+                        )
+                        .await;
+                        return Err(AppError::conflict(
+                            "PAYMENT_TRANSACTION_CONFLICT",
+                            "支付交易号已用于其他订单或金额不一致",
+                        ));
+                    }
+                    Err(err) => return Err(Self::db_error(err)),
+                }
                 let refund: RefundRow = sqlx::query_as::<_, RefundRow>(
                     "INSERT INTO refund \
                      (refund_no, order_id, after_sale_id, amount, status, idempotency_key, created_at) \
@@ -382,20 +518,6 @@ impl OrderService {
                 .fetch_one(&mut *tx)
                 .await
                 .map_err(Self::db_error)?;
-                Self::insert_anomaly(
-                    &mut tx,
-                    "cancelled_order_paid",
-                    Some(&order.order_no),
-                    Some(&event.transaction_id),
-                    Some(&refund_no),
-                    json!({
-                        "transaction_id": event.transaction_id,
-                        "amount": order.pay_amount,
-                        "action": "auto_refund",
-                    }),
-                    "manual_refund",
-                )
-                .await?;
                 Self::insert_order_log(
                     &mut tx,
                     order.id,
@@ -433,13 +555,11 @@ impl OrderService {
                         "system",
                     )
                     .await;
-                Ok(PaymentNotifyResponse {
-                    result: "anomaly_refund".to_string(),
-                    order_no: Some(order.order_no),
-                    transaction_id: Some(event.transaction_id),
-                    order_status: Some(order.status),
-                    anomaly: Some("cancelled_order_paid".to_string()),
-                })
+                Ok(cancelled_order_paid_response(
+                    &order.order_no,
+                    &event.transaction_id,
+                    &order.status,
+                ))
             }
             other => {
                 Self::insert_anomaly(
