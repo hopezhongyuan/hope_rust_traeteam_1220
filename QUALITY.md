@@ -487,7 +487,7 @@ F-01 回归测试：
 ## 9.0 结论（先写）
 
 - **09 独立验收通过（2026-12-25 定向复验后）**：初验唯一阻断项 **D-01（中危，P0 / S-ACC-01，子账号列表完整 11 位手机号搜索返回 0）** 已在 `ccfe830` 修复；本次仅定向复验该条，9/9 通过（完整 11 位手机号 `total=1` 且命中正确；姓名/脱敏号/部分可见数字模糊命中；脱敏号直接搜索可用；边界/转义/组合筛选正常），新增回归用例 `settings_acc_01_list_accounts_search_full_phone_and_fuzzy_keyword` 真实存在且单独运行通过（1 passed）。**无剩余阻断项。**
-- 规格 `docs/product/product-09-requirements.md` v0.4 §8：**正常 15/15 通过；异常 25/26 通过，1 项未测（S-E-01，依赖 02 用户详情接口，不得记为通过；属已知缺口，待 02 落地后补测）**。
+- 规格 `docs/product/product-09-requirements.md` v0.4 §8：**正常 15/15 通过；异常 26/26 通过（S-E-01 初验时依赖 02 未测，已于 2026-12-25 02 用户模块独立验收补测通过，见 §9.2.2 与文末 02 小节）**。
 - 前端（初验实测，D-01 修复未改变前端交互）：`npm run test:e2e` **52/52 通过**；另跑独立 UI 探针 **8/8 通过**（真实登录全站无 401、401 跳登录保留路由并回跳、403/423 状态、权限码控制菜单与按钮、角色页/日志页/子账号页关键交互）。
 - 低危缺陷 3 项（D-02/D-03/D-04）+ 观察项 6 项，均不阻断，见 §9.5。
 - 验收对象：初验 `main = 41a8f38`（本地浅克隆，任务所述 eaa0b62 / accc5dd / 1a2c5fc 不在本地历史，按 main 工作树实测）；D-01 定向复验 `main = ccfe830`（含报告提交 `28ff87d`，仅复验 D-01，未重跑全量）。未修改任何产品代码，仅原位更新本文件。
@@ -532,7 +532,7 @@ F-01 回归测试：
 
 | ID | 结果 | 独立证据（实测要点） |
 | --- | --- | --- |
-| S-E-01 | **未测** | 依赖 02 用户详情接口（未实现）；按任务要求标「未测」，不记为通过。权限机制本身由 S-E-17 与 01/05/08 的 403 用例覆盖 |
+| S-E-01 | 通过（2026-12-25 02 独立验收补测） | 内置商品运营（有 `user:read`、无 `user:phone:read`）普通用户详情 200 仅返回脱敏号（无 `phone_full`/全量号/密文）；`?include_phone=true` 与 `?full_phone=true` 均 403 `FORBIDDEN`、不返回手机号并写 `operation_log user.phone_view result=0 error_code=FORBIDDEN`（审计仅含脱敏号）；后台用户列表仍为脱敏值；有 `user:phone:read` 账号查看全量返回 `phone_full` 并写成功审计。证据：`/home/trae/qa02-evidence/backend_report.json`（`U-E-16 + 09 S-E-01`）、`logs/backend_probe.stdout`、文末 02 小节 §02.2/02.3 |
 | S-E-02 | 通过 | S-E-02：重复手机号 409 `PHONE_EXISTS` 字段 `phone`，账号数不变；e2e 字段级提示 + 原账号入口通过 |
 | S-E-03 | 通过 | S-E-03：财务角色 3 成员 → 删除 409 `ROLE_IN_USE`，`member_count=3`、前 3 名成员返回、角色保留；e2e 拦截弹层与「去改派」通过 |
 | S-E-04 | 通过 | S-E-04：超管停用自己 409 `SUPER_ADMIN_PROTECTED`，`status` 仍 1，失败日志落库；e2e 超管行置灰 |
@@ -570,7 +570,7 @@ F-01 回归测试：
 | 角色权限：41 个权限码、预置角色不可删不可改编码、可调权限；结构码只展示不作鉴权 | 通过（口径观察 O-1） | ROLE-PERM-41/CODES、S-ROLE-05、S-E-12/22/26、S-N-14/15；菜单码不落库、`role_permission` 仅 31 业务码；前端 10 菜单标注「结构码 · 不作鉴权」 |
 | 操作日志：只追加（UPDATE/DELETE/TRUNCATE 被触发器拒绝）、手机号脱敏、密码不记录 | 通过 | S-E-07-API/DB-APP/DB-TRIGGER、S-LOG-02/03/04/05、S-E-15/25；应用账号权限拒绝 + owner 触发器 55000 |
 | 前端：真实登录后全站不再 401、401 跳登录、403/423 状态、权限码控制按钮；`npm run test:e2e` 52 项 | 通过 | `e2e-verify.log` 52/52；`frontend_probe.log` 8/8（FE-LOGIN-NO-401、FE-401-REDIRECT、FE-403-PAGE、FE-423-LOCK、FE-PERM-BUTTONS、FE-ROLE-PAGE、FE-LOG-PAGE、FE-ACC-SEARCH-PHONE）；截图见 §9.6 |
-| S-E-01 | 未测 | 依赖 02 用户详情接口，未实现 |
+| S-E-01 | 通过（补测） | 2026-12-25 02 独立验收：普通详情脱敏、无权限取完整手机号 403 + 失败审计；证据见文末 02 小节 |
 
 ## 9.4 前端验收（独立复跑）
 
@@ -622,7 +622,7 @@ F-01 回归测试：
 
 ## 9.6 未测项、范围外与证据路径
 
-- **未测**：S-E-01（02 用户详情接口未实现）；真实 C 端 token 联调（C 端签发器未实现，已用 JWT 形态伪令牌等价验证 401）；归档清理定时任务（未实现）；真实 OSS 上传（按要求不做，素材夹具为等价库内数据）。
+- **未测**：真实 C 端 token 联调（初验时 C 端签发器未实现，已用 JWT 形态伪令牌等价验证 401；真实 C 端 token 互斥与「C 端 ↔ 后台 ↔ 服务」令牌隔离已于 2026-12-25 02 独立验收补测，见文末 02 小节）；归档清理定时任务（未实现）；真实 OSS 上传（按要求不做，素材夹具为等价库内数据）。S-E-01 已于 2026-12-25 02 独立验收补测通过，不再列为未测。
 - **按要求未做**：发布、部署、压测、真实 OSS；未触碰 1224 / 1221 仓库；未修改 `docs/product/`、产品代码与测试；仅原位更新本文件。
 - **证据目录**：`/home/trae/qa09-evidence/`
   - `01-migrate.log`、`02-db-schema.txt`、`03-migration-reversible.txt`、`04-seed-admin.log`、`05-login-seed.json`：迁移与种子复现
@@ -631,4 +631,155 @@ F-01 回归测试：
   - `frontend_probe.mjs`、`frontend_probe.log`、`frontend_report.json`、`fe09-screens/`：8 项独立 UI 探针与 13 张截图
   - `shop-api.log`、`vite-admin.log`、`vite-mp.log`：运行日志
   - `d01_reverify.mjs`、`d01_reverify.log`、`d01_reverify_report.json`、`d01-regression-test.log`、`shop-api-d01.log`：D-01 定向复验（9/9）与回归用例单独运行记录
-- **阻断项清单**：无（初验 D-01 已修复并定向复验通过）；低危缺陷 D-02/D-03/D-04 与观察项 O-1..O-6 不阻断，可在后续迭代处理；S-E-01 保持未测，待 02 用户详情接口落地后补测。
+- **阻断项清单**：无（初验 D-01 已修复并定向复验通过）；低危缺陷 D-02/D-03/D-04 与观察项 O-1..O-6 不阻断，可在后续迭代处理；S-E-01 已于 2026-12-25 02 独立验收补测通过（不再未测）。
+
+# 02 用户模块独立验收（2026-12-25）
+
+## 02.0 结论（先写）
+
+- **02 用户模块独立验收通过，无阻断项**。验收对象 `hope_rust_traeteam_1220` `main = 41007f7`（含 02 后端与 04 后台/小程序前端合并提交）；按本机独立环境实测（全新库、迁移、种子超管、`WECHAT_ADAPTER=mock`、admin-web 1440 + 小程序 375 预览、本地 OSS PostObject 兼容替身），不采信开发自测结论；未修改任何产品代码、迁移与冻结文档，仅原位更新本文件。
+- 规格 `docs/product/product-02-requirements.md` v0.4 §8：**正常 14/14 通过；异常 20/20 通过**（U-E-15 与 U-N-10 合并验证，U-E-16 在权限/09 S-E-01 用例中验证，U-E-17 由重启触发归档后独立复核）。
+- 独立后端探针 **42 项：41 通过，1 失败**；唯一失败为低危接口错误格式偏差 **D-02-01**（`POST /admin/users/{id}/disable` 缺 `reason` 字段返回 422 `text/plain`，非统一 JSON 400），不影响禁用必填校验与前端拦截，不阻断。另独立归档校验 3/3 通过。
+- **09 `S-E-01` 补测通过**（§9 已同步更新为通过）：内置商品运营（有 `user:read`、无 `user:phone:read`）普通用户详情 200 仅脱敏；`?include_phone=true` / `?full_phone=true` 均 403 `FORBIDDEN`、不返回手机号并写 `operation_log user.phone_view result=0 error_code=FORBIDDEN`（仅脱敏号）；列表仍脱敏；有 `user:phone:read` 时返回 `phone_full` 并写成功审计。
+- 前端：独立复跑 `npm run test:e2e` **76/76 PASS**（02 新增 24 项全通过）；独立 UI 探针 **15/15 PASS**（后端 42 + 归档 3 为独立黑盒探针，UI 15 项覆盖后台与小程序 375 预览，含异常态）；页面未捕获异常 0；实测字号集合 `[9, 9.5, 11, 12, 13, 15, 17, 22, 28, 34]`，0 越界 01 基线、0 emoji、`tabular-nums` 生效。
+- 缺陷：低危 2 项（D-02-01、D-02-02）+ 观察项 6 项，均不阻断；未测项见 02.7（真实微信接口/开发者工具/真机、生产 OSS Bucket、04/10 真实业务联调均标「未测」）。
+- 04 记录的 4 处文档差异核对结论见 02.5：标签/备注/黑名单/地址收敛与 M4 获得/消耗筛选实现与需求一致；资料版本口径与字号阶梯实现自洽但需产品文档收敛。
+
+## 02.1 独立环境与可复现性
+
+| 项 | 实测 |
+| --- | --- |
+| 数据库 | 全新隔离库 `hope_qa02`（PostgreSQL 17.12，本地二进制 `/home/trae/pg17`）；迁移账号 `qa02_migrator` 与应用账号 `qa02_app` 分离，应用账号对 `operation_log` 回收 UPDATE/DELETE/TRUNCATE |
+| 迁移 | `./target/debug/migrate` 成功，`_sqlx_migrations` 5 条均 `success=true`（含 `20261225120000 create user module`），39 张表；临时库 `20261225120000` down → 表数 0 → up → 12 张表 + `user_level=4` 可逆（[06-migration-reversible.txt](/home/trae/qa02-evidence/logs/06-migration-reversible.txt)） |
+| 种子超管 | 按 [e2e/README.md](e2e/README.md) 原脚本 `uv run --with argon2-cffi --with cryptography` 复现 `13800000001/AdminPass1`；`POST /admin/auth/login` 200 返回超管令牌 |
+| 后端 | `cargo build --bin shop-api --bin migrate`（rustc 1.96.0）；`shop-api` 绑定 `127.0.0.1:8080`：`APP_ENV=development`、`WECHAT_ADAPTER=mock`、`SERVICE_API_TOKEN=qa02-service-token`、`PHONE_ENCRYPTION_KEY` 未设（README 默认开发兜底）；`OSS_*` 指向本地 OSS PostObject 兼容替身 `http://hope-assets.127.0.0.1.nip.io:19000`（**非生产 OSS Bucket**） |
+| 前端 | `npm ci`；admin-web Vite `127.0.0.1:5173`、小程序预览 `127.0.0.1:5174`；Chrome headless（`/opt/google/chrome/chrome`），后台 1440×960，小程序 `#preview-phone` 375×812（预览为 WXML/WXSS 浏览器模拟，**非微信开发者工具/真机**） |
+| 前置数据 | `node e2e/seed-demo.mjs` 写入 31 商品与分类；经真实 05 上传流程（ticket → 本地 OSS 替身 → 完成入库）写入 8 张 800×800 PNG 素材（素材表 8 条，未使用真实 OSS） |
+
+证据：`/home/trae/qa02-evidence/reset_env.sh`、`start_services.sh`、`logs/01-migrate.log`、`logs/02-seed-admin.log`、`logs/03-db-schema.txt`、`logs/04-seed-demo.log`、`logs/05-seed-assets.log`/`05-seed-assets.json`、`logs/06-migration-reversible.txt`、`logs/shop-api.log`、`logs/oss-stub.log`、`logs/vite-admin.log`、`logs/vite-mp.log`。
+
+## 02.2 §8 验收断言逐条结果
+
+独立后端探针：`/home/trae/qa02-evidence/probe_backend.mjs`，结果 `backend_report.json`、`logs/backend_probe.stdout`；归档独立校验 `probe_archive_check.mjs`、`logs/archive_probe.log`。
+
+### 02.2.1 正常路径（14 条）
+
+| ID | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| U-N-01 | 通过 | 新微信 `mock-login` + 新手机号 `mock-phone` 登录 200：`status=authenticated`、`is_new_user=true`、`U`+6 位编号、普通会员、积分 0、余额 ¥0.00、脱敏号、默认头像/微信用户、7 天令牌；库内 `phone_hash=SHA-256`、`point_account`/`balance_account`/identity/登录审计齐备；响应无全量号与密文 |
+| U-N-02 | 通过 | 已绑定 openid 不带 `phone_code` 直登 200，同 `user_no`、`is_new_user=false`、新 token 不同 |
+| U-N-03 | 通过 | ticket → 本地 OSS 直传 → PATCH `avatar_object_key` + 昵称「小满」：200，头像为 OSS 地址、`avatar_is_default=false`、`profile_completed=true`、`need_profile=false`，写 `profile_update` 审计 |
+| U-N-04 | 通过 | `/mp/me` 手机号 `138****xxxx`（前 3 后 4）；响应不含全量号、`v1:` 密文、手机号哈希；昵称/头像/等级/积分/余额字段齐全 |
+| U-N-05 | 通过 | 25 条积分流水（10 正 + 15 负）：首屏 20 条、`has_more=true`；第 2 页 5 条、`has_more=false`；按 `id` 倒序；`balance_after` 逐条连续且最新=账户余额 450；累计获得 800 / 消耗 350；越界页空、`total` 不变；`page_size=100` 封顶 20 |
+| U-N-06 | 通过 | 04 入账 7390 分后再入账 1250 分：余额 8640 分=¥86.40，流水 +1250、`balance_after=8640`、`biz_type=commission`，`/mp/me` 一致 |
+| U-N-07 | 通过 | SQL 生成合法 AES-256-GCM 密文夹具 1,286 用户：3 位前缀 `198` 命中 1286（按注册时间倒序首条可验证）；8 位前缀 `19810000` 命中 1000（第 50 页 20 条、越界页空且 total 不变）；完整 11 位精确命中 1；昵称大小写不敏感/子串、用户 ID 精确（部分不匹配）；等级 2=500、禁用=200、组合=100（子集区间）；`page_size` 封顶 100；列表全部脱敏且无全量号/密文；2 位数字不按手机号前缀命中（专用边界账号验证） |
+| U-N-08 | 通过 | 空原因/非法原因/超长备注 400 且字段定位（`reason`/`note`）；合规禁用 200 → 状态 0、原因「异常交易：独立验收风控核查」、`disabled_by=1`/`disabled_by_name=系统超管`/`disabled_at`；旧 token 下一次请求 403 `ACCOUNT_DISABLED`（实测 6ms，<5s）且无业务数据；登录（openid 与手机号路径）均 403 不发 token；列表/详情展示禁用与原因；`user_status_log disable` 1 条 + `operation_log user.disable` 含脱敏号 |
+| U-N-09 | 通过 | 先写资产 123 分 / 456 分并禁用，再启用：200 状态恢复、禁用字段清空、资产不变（积分 123 / 余额 ¥4.56）、`enable` 审计与操作日志各 1 条；旧 token 不复活（401）；重新登录 200 且资产保留 |
+| U-N-10 | 通过 | 未确认 409 `PHONE_BOUND_OTHER`（`details.phone_masked/rebind_required`）；确认换绑 200 进入同一 `user_no`，积分 300/余额 8640/等级「银卡会员」保留；旧 openid `unbound_at` 置位且保留历史、新 openid 绑定同 `user_id`、旧会话失效、`rebind` 审计；旧 openid 再登录 `phone_required` 不签发（U-E-15），新 openid 免手机号直登 |
+| U-N-11 | 通过 | 等级值 2：`/mp/me` 与后台详情均显示「银卡会员」；`PATCH /admin/users/{id}` 不存在（404/405），C 端 profile 忽略 `level_value`，无修改入口 |
+| U-N-12 | 通过 | 跳过资料：`nickname=微信用户`、`avatar_url=/assets/default-avatar.png`、`avatar_is_default=true`、`profile_completed=false`、`need_profile=true` |
+| U-N-13 | 通过 | 回冲 1250 分：余额 7390 分=¥73.90，新增 `commission_reversal` 流水 −1250、`balance_after=7390`；`biz_type=commission_reversal` 筛选 total=1；倒序正确 |
+| U-N-14 | 通过 | 写入 `payment_rebate +80`、`refund_reversal −40`、`exchange_deduct −100` 均落库可见，`biz_type` 精确筛选正确，无「抵现」「签到」类型流水；0 变动/空 `biz_type` 400 拒绝 |
+
+### 02.2.2 异常与边界（20 条）
+
+| ID | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| U-E-01 | 通过 | 手机号已绑其他账号：新微信登录 409 `PHONE_BOUND_OTHER` + `details.phone_masked/rebind_required`；不签发 token、不新建用户、不新增 identity、不自动合并；原微信仍可登录原账号 |
+| U-E-02 | 通过 | 过期（now-301）与伪造/空登录 code 均 401 `CODE_INVALID` 且无用户创建；伪造/过期 phone_code 返回 400 `PHONE_AUTH_FAILED`（手机号授权路径，符合 U-AUTH-11） |
+| U-E-03 | 通过 | 同一 login code 首次 200 建档、重放 401 `CODE_INVALID` 不发 token、不重复建号；phone_code 重放（换新 login code）同样 401 `CODE_INVALID` |
+| U-E-04 | 通过 | 禁用用户：openid 登录、手机号路径登录、`/mp/auth/refresh` 均 403 `ACCOUNT_DISABLED` 且无 token；重新启用后旧 token 不复活 |
+| U-E-05 | 通过 | 同佣金回调 3 次：首次 `idempotent=false`，后两次 `idempotent=true` 返回同一流水 id、余额只 +1250 一次、库内 1 条流水；同键不同金额 409 `IDEMPOTENCY_CONFLICT` 且余额不变 |
+| U-E-06 | 通过 | 3 轮各以余额 150 并发两笔回冲 100：每轮结果严格 [200, 409]（失败 `INSUFFICIENT_BALANCE`），最终余额 50、仅 1 条 −100 流水、不为负 |
+| U-E-07 | 通过 | 余额 150 回冲 200 → 409 `INSUFFICIENT_BALANCE`，余额仍 150，无新增流水 |
+| U-E-08 | 通过 | 积分 0 扣 100 → 409 `INSUFFICIENT_POINTS`，余额 0，无负向流水 |
+| U-E-09 | 通过 | 积分/余额入账/回冲 6 组缺键或空白键均 400 `IDEMPOTENCY_KEY_REQUIRED`；积分 65 字/余额 81 字超长 400；均无落账 |
+| U-E-10 | 通过 | `mock-phone-denied` / `mock-phone-decrypt-fail` 均 400 `PHONE_AUTH_FAILED`（`details.retryable=true`），不建号、不占用手机号；恢复授权后同号登录首次建档；无 `phone_code` 仅返回 `phone_required` 不发 token |
+| U-E-11 | 通过 | 昵称 1 字/21 字/空/空白/trim 后 1 字均 400 `VALIDATION_ERROR field=nickname` 且不改库；`  小满  ` trim 后保存、20 字边界成功 |
+| U-E-12 | 通过 | 3MB ticket 413 `AVATAR_TOO_LARGE`、gif 415 `AVATAR_TYPE_UNSUPPORTED`、MIME 不一致 415 `AVATAR_MIME_MISMATCH`；3MB 实际对象 413、GIF 内容伪装 png 415、1200×600 非 1:1 400 `AVATAR_NOT_SQUARE`；直传 `avatar_url` 400 `AVATAR_URL_NOT_ALLOWED`；他人前缀/路径穿越/不存在对象 400；失败均保留原头像与原版本、不写 `profile_update` 审计、库内无微信临时链接 |
+| U-E-13 | 通过 | 重复禁用 409 `USER_ALREADY_DISABLED`「已是禁用状态」，`user_status_log disable` 与 `operation_log user.disable` 均不新增；重复启用 409 `USER_ALREADY_ENABLED` |
+| U-E-14 | 通过 | 无 `user:write` 账号调用禁用 403 `FORBIDDEN`、状态不变、无状态审计、写失败操作日志；前端按钮 `disabled` 且 title 提示缺少 `user:write`（02.3 权限与 UI 探针） |
+| U-E-15 | 通过 | 换绑后旧 openid 登录返回 200 `status=phone_required`、无 token、不直接登录（与 U-N-10 合并验证） |
+| U-E-16 | 通过 | 无 `user:phone:read`（自定义只读 + 内置商品运营）：普通详情 200 仅 `phone_masked`、`phone_full=null`、无密文/全量号；`include_phone=true` 与 `full_phone=true` 均 403 `FORBIDDEN`、响应无全量号、写失败审计（仅脱敏号）；列表对超管也仅脱敏；有 `user:phone:read` 时返回 `phone_full` 并写成功审计（日志不落全量号） |
+| U-E-17 | 通过 | 用户近 1 条积分/余额流水 + 3 年前各 1 条：重启 `shop-api` 触发启动归档后，超期流水移入 `*_ledger_archive`（金额/余额/biz_type/幂等键/archived_at/created_at 完整可追溯），在线各保留 1 条；账户快照 `200\|250\|0#500` 归档前后不变；接口只返回在线流水且账户一致 |
+| U-E-18 | 通过 | 禁用后等待 3 秒再携带旧 token：`/mp/me`、余额流水、`/mp/auth/refresh` 全部 403 `ACCOUNT_DISABLED`，响应不含 `user_no`/`phone_masked`/`items` 等业务数据 |
+| U-E-19 | 通过 | SQL 直写 `balance_account=-1`、`point_account=-5` 均被 CHECK 拒绝并回滚、原值保持；流水 UPDATE/DELETE/TRUNCATE 均被触发器/权限拒绝、原流水保留 |
+| U-E-20 | 通过 | 同一回冲事件 3 次：仅首次 `idempotent=false` 扣 300（1000→700），后两次 `idempotent=true` 返回原流水、余额保持 700、库内 1 条回冲流水 −300 |
+
+## 02.3 必测要点核对（任务清单）
+
+| 要点 | 结果 | 证据 |
+| --- | --- | --- |
+| 后台列表/搜索/筛选/分页 | 通过 | 探针 U-N-07（1286 用户）；UI `UI-ADMIN-LIST`（脱敏、昵称/ID/手机号前缀、等级+状态联动 643/129、20+分页、空态、首屏 503 重试、刷新失败保留 20 行） |
+| 详情、脱敏与 `user:phone:read` | 通过 | 探针 `AUTH-PERM-PHONE-READ` / `U-E-16`；UI `UI-ADMIN-DETAIL`/`UI-ADMIN-PERM`（超管默认脱敏→查看全量→审计→隐藏；只读/商品运营 403 仍脱敏并记失败审计；看号账号可看全量仍禁写） |
+| 禁用/启用（原因必填、旧令牌立即失效且启用后不复活、重复禁用 409 与审计） | 通过 | 探针 U-N-08/U-N-09/U-E-13/U-E-14/U-E-18；UI `UI-ADMIN-DISABLE-ENABLE`（未选原因/101 字备注拦截、禁用后列表/详情原因+操作人、旧 token 403、启用后旧 token 不复活、重复禁用 409「已是禁用状态」且审计不增） |
+| 无权限按钮禁用与 403 | 通过 | UI `UI-ADMIN-PERM`/`UI-ADMIN-403`：无 `user:write` 列表/详情/侧栏按钮 disabled + 提示，接口 403 + 失败审计；无 `user:read` 403 页展示缺失权限码 `user:read` 且不渲染列表 |
+| C 端模拟微信登录、协议勾选、手机号授权（模拟） | 通过 | 探针 U-AUTH-08/U-N-01/U-N-02/U-E-01/U-E-02/U-E-03/U-E-10；UI `UI-MP-LOGIN`（两份协议独立勾选/取消重新禁用、取消授权与解密失败不落库不占号、恢复后建档进 M2） |
+| 昵称/头像校验 | 通过 | 探针 U-N-03/U-E-11/U-E-12；UI `UI-MP-SETUP`（1/21 字拦截、3MB 与 1200×600 拒绝且保留原默认头像、合规头像经 ticket→本地 OSS 直传→保存展示 OSS 图） |
+| 个人中心、积分/余额流水分页与筛选 | 通过 | 探针 U-N-04/U-N-05/U-N-06/U-N-13/U-N-14；UI `UI-MP-MINE`/`UI-MP-POINTS`/`UI-MP-BALANCE`（50 积分分页 20/40/50，获得/消耗跨页筛选 20+5，M5 25 条 20+5，余额 ¥73.90 与 ±¥12.50 按元展示，无充值/提现入口，空态与首屏/第 2 页失败保留重试） |
+| 令牌刷新轮换与退出、禁用用户客服页不泄露个人数据 | 通过 | 探针 U-AUTH-07-EXTRA（刷新轮换旧 token 401、退出撤销、7 天、仅存哈希）；UI `UI-MP-MINE`（手动续期旧 401/新 200、退出清本地并撤销）、`UI-MP-DISABLED`（个人中心与登录均独立禁用提示 + 联系客服，不渲染手机号/昵称/编号/积分） |
+| C/后台/服务令牌隔离、伪造头 401、逐对象鉴权 | 通过 | 探针 `AUTH-ISOLATION`（C↔后台↔内部三端互斥 401、错误服务凭证 401）、`AUTH-FORGED-HEADERS`（四类伪造头 401）、`AUTH-OBJECT-OWNERSHIP`（C 端携带他人 `user_id` 仍只返回自身；后台逐权限码拦截） |
+| 09 S-E-01 补测 | 通过 | 探针 `U-E-16 + 09 S-E-01`（自定义只读与内置商品运营两账号）；UI `UI-ADMIN-PERM` 商品运营前端 403 + 脱敏；§9 已同步更新 |
+
+## 02.4 前端验收（独立复跑 + 独立 UI 探针）
+
+- **`npm run test:e2e` 独立复核：76/76 PASS**（`ALL E2E PASSED: 76 checks`；含既有 52 项与 02 新增 24 项；`fontViolations=0`）。结果：`/home/trae/qa02-evidence/logs/e2e-results.json`（工作区副本 `artifacts/e2e-results.json`）、`logs/e2e-verify.log`、`e2e-screenshots/`（37 张）与工作区 `artifacts/screenshots/02-*.png`。控制台 6 条错误均为用例刻意触发的 409/403/404 业务响应（另 1 条 404 来自既有 01 商品用例）。
+- **独立 UI 探针：15/15 PASS**（`probe_ui.mjs`、`ui_report.json`、`logs/ui_probe.stdout`；截图 `/home/trae/qa02-evidence/screens/` 11 张）：
+  - 后台 1440：未登录跳真实登录并回跳、列表脱敏/搜索/分页/筛选/空态/两块失败恢复、详情脱敏与查看全量审计/隐藏、404/500 重试、权限按钮禁用/查看 403/无权限 403 页/商品运营只读、禁用原因必填与备注 100 字、旧 token 403、启用不复活、重复禁用 409 提示且审计不增、银卡展示与无标签/黑名单/调账入口；
+  - 小程序 375 预览（`#preview-phone` 实测 375×812）：协议独立勾选、授权取消/解密失败不占号、姓名/头像校验与真实文件直传本地 OSS、个人中心脱敏/等级/资产/地址占位提示不跳转、手动续期轮换与退出、跳过资料默认态与完善入口、积分 50 条分页与获得/消耗跨页筛选、余额 25 条分页与按元展示/空态/无充值提现、换绑取消/确认与旧会话失效/旧 openid 需重绑、禁用用户个人中心与登录独立客服页无个人数据、全局字号/emoji/横向溢出审计。
+- 视觉与规格字号对照：实测 02 页面计算字号集合 `[9, 9.5, 11, 12, 13, 15, 17, 22, 28, 34]`，全部落在仓库 01 基线 `34/28/22/17/15/13/12/11/9.5/9`，0 越界；`tabular-nums` 在数字元素生效；0 emoji；页面未捕获异常 0；点击 404 仅出现在刻意访问不存在用户 `999999999` 的接口（业务 404 态）。与 02 需求 §9 列举字号的差异见 02.5 第 4 项。
+
+## 02.5 04 记录的 4 处文档差异核对（是否与需求一致）
+
+| # | 04 记录差异 | 独立核对结论 | 证据与建议 |
+| --- | --- | --- | --- |
+| 1 | 标签/备注/黑名单/地址收敛 | **与需求一致**。需求 §1.2 明确排除用户标签与分组、人工调账、充值/提现、自助注销、多账号合并；§3.4/§7.1 无标签/黑名单/收货地址接口与页面。实现：无标签/黑名单/收货地址功能与入口；「备注」= 禁用补充说明（≤100 字，前后端均校验）；「黑名单」= 禁用/启用状态；设计稿 M3 的「收货地址 02+」保留为占位行，点击仅 toast 提示「不在 02 范围，本期未开放」且不跳转，无假页面 | 探针 U-N-08/U-E-11/U-N-09、UI `UI-ADMIN-LEVEL-DOC`/`UI-MP-MINE`。建议：无需改代码；若后续排期收货地址，另立需求 |
+| 2 | M4 获得/消耗筛选实现 | **与需求一致（可接受口径）**。需求 U-PTS-02/03 与设计 M4 仅要求类型筛选、每页 20 与倒序；后端仅支持精确 `biz_type` 过滤，前端按后端页（20/页）顺序拉取并筛选正/负变动凑满 20 条 +1 探测 `hasMore`。独立构造「最新 25 条全为负、较早 25 条全为正」夹具：获得筛选首屏 20 条全正且可加载更多，二次加载到 25 条并显示「没有更多了」；消耗筛选同为 20+5；全部 50 条为 20→40→50 | UI `UI-MP-POINTS`。观察 O-02-02：深页每次从后端第 1 页重扫、且 `maxBackendPages=200`（约 4,000 条）上限，超大数据量下筛选可能截断/`hasMore` 误判，建议后续在内部契约支持方向筛选 |
+| 3 | 资料版本口径 | **实现与 TECH §12.5.8 一致，但与需求 §7.6「服务端幂等（同一资料版本）」存在口径偏差（低危 D-02-02）**。后端支持可选 `version` 乐观锁：同内容重复提交 200 且不递增版本/不重复审计、旧版本不同内容 409 `VERSION_CONFLICT`、不传版本无条件更新并递增版本；但 `/mp/me` 不返回 `version`，小程序资料保存请求仅传 `nickname` + 可选 `avatar_object_key`，未传 `version`，依赖按钮 `saving` 禁重复提交 + 同内容幂等 | 探针 `PROFILE-VERSION-EXTRA`、UI `UI-MP-SETUP`（抓包确认请求无 `version`、`/mp/me` 无 `version`）。建议：文档明确按「内容幂等 + 按钮防重」或 `/mp/me` 增加 `version` 由前端回传，二者收敛其一 |
+| 4 | 字号阶梯 | **实现与 01 仓库基线及 02 设计稿页脚一致，但与 02 需求 §9 列举值不一致（文档内部亦矛盾，观察 O-02-01）**。01 需求 §9 为 `34/28/22/17/15/13/12/11`（表格正文 13.5），02 需求 §9 写「沿用 01 同一阶梯，不新增字号」却列举 `32/27/26/21/14.5/13.5/13/12.5/12/11.5/11/10.5/10`；02 设计稿 CSS 实际混用 32/27/26/21/14.5/13.5/12.5/11.5/10.5/10 及 17/18/19/20/22/28/30，页脚标注 34/28/22/17/15/13/12/11。实现统一为 01 基线，02 全页面实测集合 `[9, 9.5, 11, 12, 13, 15, 17, 22, 28, 34]`，0 越界、无新增字号 | UI `UI-VISUAL-375` 与 `ui_report.json` audits。建议：产品/设计收敛 02 §9 与设计稿 CSS 到 01 基线，避免后续多端各按一套字号 |
+
+## 02.6 缺陷与观察项
+
+| 编号 | 级别 | 是否阻断 | 摘要 |
+| --- | --- | --- | --- |
+| D-02-01 | 低 | 否 | `POST /admin/users/{id}/disable` 缺必填 `reason` 字段返回 422 `text/plain`（Axum JSON 反序列化默认），不符合统一 JSON 错误契约与 400 字段级口径 |
+| D-02-02 | 低 | 否 | 资料版本乐观锁未在小程序端启用：`/mp/me` 不返回 `version`、前端保存不传 `version`，跨端并发不同内容后写覆盖；与需求 §7.6「同一资料版本」口径偏差（TECH 已声明） |
+| O-02-01 | 观察 | 否 | 02 需求 §9 字号阶梯与 01 基线/实现/设计稿页脚不一致（详见 02.5 第 4 项），文档需收敛 |
+| O-02-02 | 观察 | 否 | M4 获得/消耗筛选翻页每次从后端第 1 页重扫，且有 200 个后端页（约 4,000 条）上限，超大数据量可能截断或 `hasMore` 误判；建议后端支持方向筛选 |
+| O-02-03 | 观察 | 否 | 后台禁用弹层补充说明 `maxlength=120` 而业务上限 100，输入 101–120 字后由提交校验报错拦截（有计数器与错误提示、无数据风险）；建议 `maxlength=100` |
+| O-02-04 | 观察 | 否 | 默认头像 URL `/assets/default-avatar.png` 在仓库/预览静态资源中无对应文件；当前后台与小程序均按 `avatar_is_default` 用首字/本地 SVG 渲染默认态，未产生可见破图，若后续直接渲染该 URL 将 404 |
+| O-02-05 | 观察 | 否 | 09 需求 S-E-01 字面为「调用用户详情接口 → 403」，02 实现口径/TECH §12.5.7 为「普通详情 200 脱敏、显式申请全量 403 + 失败审计」，本次按任务口径验收通过；建议 09 文档同步收紧表述 |
+| O-02-06 | 观察 | 否 | 后台用户列表手机号前缀检索先按状态/等级取全量再内存解密过滤（TECH §12.5.6 已记录取舍）；1,286 用户实测正常，用户规模继续增长时存在内存/响应时延风险，未做压测 |
+
+**D-02-01（低危）缺必填 `reason` 字段返回 422 纯文本**
+- 位置：`POST /admin/users/{id}/disable`（[admin.rs](crates/api/src/user/admin.rs#L72-L87)、`AdminUserDisableRequest` [user.rs](crates/domain/src/user.rs#L537-L541)），Axum `Json` 提取失败默认响应。
+- 复现：超管 Bearer，请求体 `{}` → `HTTP 422 Unprocessable Entity`，`content-type: text/plain`，正文 `Failed to deserialize the JSON body into the target type: missing field 'reason' at line 1 column 2`。
+- 期望：按 TECH §12.2 统一 JSON 错误 `{code,message,field}` 返回 400（如 `{"reason":""}` 已返回 400 `VALIDATION_ERROR field=reason`）。
+- 实际：422 纯文本，字段级错误不可被前端/调用方按既有错误契约解析；不改变状态、无数据风险，前端因必选下拉与本地校验不会触发。
+- 影响与建议：仅 API 调用方；建议在 Axum 侧统一 JSON rejection 映射为 400 JSON（或对该请求体把 `reason` 设为 `Option<String>` 并在 `validate_disable_reason` 处理空值），并排查其他非 Option 必填 JSON 字段。证据：`probe_backend.mjs` `ERR-FORMAT-DISABLE-OMIT-REASON`、`logs/backend_probe.stdout`、`backend_report.json`。
+
+**D-02-02（低危）资料保存乐观锁未端到端启用**
+- 位置：[service.rs](crates/infra/src/user/service.rs#L909-L998)（`version` 可选）、[setup.ts](miniprogram/src/pages/profile/setup.ts#L130-L163)（仅提交 `nickname`/`avatar_object_key`）、[service.rs](crates/infra/src/user/service.rs#L23-L29)（`PROFILE_SELECT` 不返回 `version`）。
+- 复现：抓包确认资料保存请求无 `version`、`/mp/me` 无 `version`；两设备先后以不同昵称保存均 200（后写覆盖）；客户端重复点击由 `saving` 禁用按钮；同内容重复提交 200 不递增版本/不重复审计（已测）。
+- 期望：需求 §7.6「按钮禁用 + 服务端幂等（同一资料版本）」；实际：同内容幂等成立，但跨端并发不同内容无 409 冲突保护，版本乐观锁仅对显式传入 `version` 的调用方生效。
+- 影响与建议：轻微并发覆盖风险，无安全/资产影响；建议 `/mp/me` 返回 `version` 并由资料页回传，或把文档统一为内容幂等口径。证据：`PROFILE-VERSION-EXTRA`、`UI-MP-SETUP`。
+
+**观察项（不阻断，摘要见上表）**：O-02-01 字号文档口径；O-02-02 M4 深页/4000 条上限与重复拉取；O-02-03 备注 textarea `maxlength=120`；O-02-04 默认头像 URL 静态文件缺失（当前无可见破图）；O-02-05 09 S-E-01 字面与 02 口径差异；O-02-06 后台列表内存解密检索性能取舍。
+
+## 02.7 未测项、范围外与证据路径
+
+- **未测（不得记为已联调）**：
+  - 真实微信接口（`jscode2session`、`getuserphonenumber`）与微信开发者工具/扫码/真机：**未测**；本次全部使用后端 `WECHAT_ADAPTER=mock` 与 375 浏览器预览桥接模拟，不视为真实微信联调。
+  - 生产/真实阿里云 OSS Bucket 头像直传（签名、跨域、公网访问、HEAD/Range）：**未测**；本次使用本地 OSS PostObject 兼容替身 `http://hope-assets.127.0.0.1.nip.io:19000`，非生产 OSS。
+  - 04 佣金/10 营销真实业务链路调用内部契约、真实结算/退款/积分发放场景：**未测**（仅内部契约接口级验证与夹具写入）。
+  - Redis 缓存/限流：02 未接入，本次未测。
+  - 生产密钥与部署：`PHONE_ENCRYPTION_KEY` 使用 README 开发兜底；网关剥离伪造 `x-forwarded-for`、HTTPS 等未测。
+  - 6 小时归档周期：仅验证启动触发归档，长周期定时未等待；未做 k6 压测/长稳（按要求不做）。
+- **按要求未做**：发布、部署、压测、真实 OSS；未改产品代码、迁移、`docs/product/` 冻结文档；未触碰 1224 / 1221 仓库；仅原位更新本文件（新增 02 小节 + 更新 09 S-E-01）。
+- **证据目录**：`/home/trae/qa02-evidence/`
+  - 环境与复现：`reset_env.sh`、`start_services.sh`、`seed_admin.py`、`seed_assets02.mjs`、`oss_stub.mjs`（本地 OSS 替身）、`logs/01-migrate.log`、`02-seed-admin.log`、`03-db-schema.txt`、`04-seed-demo.log`、`05-seed-assets.log`/`.json`、`06-migration-reversible.txt`、`shop-api.log`、`oss-stub.log`、`vite-admin.log`、`vite-mp.log`
+  - 后端独立探针：`probe_backend.mjs`、`logs/backend_probe.stdout`、`backend_report.json`（42 项：41 通过 / 1 失败 D-02-01）
+  - 归档独立校验：`probe_archive_check.mjs`、`logs/archive_probe.log`（3/3 通过）
+  - 前端 e2e 复跑：`logs/e2e-verify.log`、`logs/e2e-results.json`、`e2e-screenshots/`（37 张，另工作区 `artifacts/`）
+  - 独立 UI 探针：`probe_ui.mjs`、`logs/ui_probe.stdout`、`ui_report.json`（15/15 通过 + 字号/emoji/错误审计）、`screens/`（11 张：后台列表/详情/禁用弹层/403 + 小程序登录/我的/积分/余额/禁用/登录禁用/换绑 375）
+- **阻断项清单**：无。低危 D-02-01 / D-02-02 与观察项 O-02-01..06 不阻断验收，可在后续迭代处理；09 S-E-01 已补测通过。
