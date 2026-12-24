@@ -1,5 +1,10 @@
 {
   "pages": [
+    "pages/login/index",
+    "pages/mine/index",
+    "pages/profile/setup",
+    "pages/points/ledger",
+    "pages/balance/ledger",
     "pages/category/index",
     "pages/product/list",
     "pages/product/detail"

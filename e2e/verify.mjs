@@ -9,6 +9,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
+import { runUser02E2e } from './user02-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -1074,6 +1075,28 @@ async function main() {
   await mp.goto(`${MP_PREVIEW}/#/pages/product/detail?id=${draftIdFor404}`, { waitUntil: 'networkidle' });
   await mp.waitForSelector('#mp-screen [data-state="not_found"]');
   pass('草稿商品小程序不可见，访问详情返回 404 不存在态（AC-N-03）');
+
+  // ================= 02 用户模块补充端到端自检（既有 52 项通过后执行） =================
+  await runUser02E2e({
+    browser,
+    API,
+    ADMIN,
+    MP_PREVIEW,
+    pass,
+    assert,
+    apiFetch,
+    apiJson,
+    rawLogin,
+    refreshAdminToken,
+    uiLoginOnCurrentPage,
+    createReadyAccount,
+    uniquePhone,
+    auditVisual,
+    shootAdmin,
+    shootPhone,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
 
   await browser.close();
 

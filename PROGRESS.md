@@ -52,12 +52,33 @@
 | §8 断言（正常 15 / 异常 26，S-E-01 因 02 未实现未覆盖）、既有测试鉴权切换更新 | 03 Rust 架构与数据库 | 已实现（新增 37 项设置测试），待独立验收 | [settings_tests.rs](crates/api/tests/settings_tests.rs)、[TECH.md](TECH.md) §11.4 |
 | fmt / clippy / migrate / 全量 test 与推送 main/CI | 03 Rust 架构与数据库 | 实现提交 `eaa0b62` 已推送 `main`；CI [run 51616751909](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51616751909) `success`（Format / Clippy / Migration / Test 全绿；全量 177 项测试通过），待独立验收 | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[TECH.md](TECH.md) §11.5 |
 
+## 1D. 当前任务（02 用户模块前端）
+
+| 任务 | 责任 | 状态 | 证据 |
+| --- | --- | --- | --- |
+| 后台用户列表 `/admin/user`（搜索/等级/状态筛选/分页、刷新保留筛选返回状态、A3 禁用弹层与 A4 启用弹层） | 04 多端前端工程师 | 已实现并自检通过，待独立验收 | [UserListView.vue](admin-web/src/views/UserListView.vue)、[UserDisableDialog.vue](admin-web/src/components/user/UserDisableDialog.vue)、[UserEnableDialog.vue](admin-web/src/components/user/UserEnableDialog.vue) |
+| 后台用户详情 `/admin/user/detail`（资料/绑定记录/积分余额/流水分页/状态审计、手机号按权限脱敏与查看审计、禁用/启用、四态与 403/404） | 04 多端前端工程师 | 已实现并自检通过，待独立验收 | [UserDetailView.vue](admin-web/src/views/UserDetailView.vue)、[users.ts](admin-web/src/api/users.ts)、[user.css](admin-web/src/styles/user.css) |
+| 小程序 02 会话层（C 端 token 本地存储、7 天有效期、单飞刷新轮换、旧 token 失效、403 禁用清理、弱网刷新失败不清 token）与资料/头像上传/流水接口封装 | 04 多端前端工程师 | 已实现并自检通过，待独立验收 | [user.ts（api）](miniprogram/src/api/user.ts)、[request.ts](miniprogram/src/api/request.ts)、[session.ts](miniprogram/src/utils/session.ts) |
+| 小程序 M1 `pages/login/index`、M2 `pages/profile/setup`、M3 `pages/mine/index`、M4 `pages/points/ledger`、M5 `pages/balance/ledger`（WXML/WXSS/TS + 本地 SVG 图标） | 04 多端前端工程师 | 已实现并自检通过，待独立验收 | [app.json](miniprogram/src/app.json)、[app.wxss](miniprogram/src/app.wxss)、`miniprogram/src/pages/{login,mine,profile,points,balance}/` |
+| 小程序 375 浏览器预览适配（`wx.login`/`getPhoneNumber`/`chooseAvatar`/`wx.uploadFile`/存储桥接，保留既有 `#m1–#m4` 与按钮 ID，新增 `#u1–#u5` 与完整路径深链） | 04 多端前端工程师 | 已实现（预览层桥接非微信真机） | [main.ts](miniprogram/preview/main.ts)、[wxml.ts](miniprogram/preview/wxml.ts) |
+| 单测、类型检查、构建与 e2e（既有 52 项 + 新增 24 项 02 项 = 76 项全绿） | 04 多端前端工程师 | 本地自检全绿，待独立质量验收 | [user.test.ts](admin-web/src/utils/__tests__/user.test.ts)、[user02.test.ts](miniprogram/src/utils/__tests__/user02.test.ts)、[user02-verify.mjs](e2e/user02-verify.mjs) |
+
+**02 前端自决口径记录（未改冻结文档、`crates/`、`migrations/`、`TECH.md`）**：
+
+1. 范围外不做：用户标签/分组（§1.2 明确排除）、多账号合并、人工调账、充值/提现、自助注销。派工描述提到的「标签/备注/黑名单/收货地址」按文档与已实现接口界定：标签不做；备注对应禁用 `note`（≤100 字）；黑名单对应文档内禁用/启用；收货地址无 02 接口与 §7.1 页面定义，仅按设计稿保留个人中心占位行并提示未开放，不做假页面。
+2. 禁用原因取后端合法值与 §4.4 一致的「违规 / 异常交易 / 账号安全 / 其他」（设计稿弹层写「违规内容」，后端 `normalize_disable_reason` 只认「违规」，故用「违规」）。启用接口不接收请求体，A4 为纯二次确认弹层，不提交不存在的 `启用说明` 参数。
+3. 设计稿列表「注册时间」起止输入在 `AdminUserListQuery` 与 TECH §12.2 中无对应参数，为避免假筛选省略该日期框（不发送后端不支持的参数、不做当前页假过滤）。
+4. M4「全部 / 获得 / 消耗」：后端仅支持精确 `biz_type` 过滤不支持正负方向，「全部」按页 20 直查后端；「获得 / 消耗」按后端页（20/页）顺序拉取筛选正/负变动凑满视图页 20 条 +1 探测 `hasMore`，保证倒序与 `balance_after` 连续（见 `ledgerPage.ts` 单测）。M5 无类型筛选条与设计一致。
+5. 资料保存：`/mp/me` 不返回 `version`，按后端不传版本即无条件更新口径只传 `nickname` 与可选 `avatar_object_key`（绝不直传 `avatar_url`）。M2 路由严格按 §7.1 字面路径 `pages/profile/setup`（扁平页面文件）。登录跳转：仅 `is_new_user && need_profile` 新用户进 M2，已绑定老用户（含跳过资料用户）直登回 M3，避免每次登录重复强制填资料。
+6. 字号阶梯沿用仓库 `main.css`/`app.wxss` 与 `e2e` `auditVisual` 统一阶梯 `34/28/22/17/15/13/12/11/9.5/9`（02 设计稿页脚亦标注 `34/28/22/17/15/13/12/11`），所有 02 新页面通过 `auditVisual` 且无 emoji。
+7. 模拟与未验证边界：微信 `jscode2session`/`getuserphonenumber` 使用后端 `WECHAT_ADAPTER=mock` 模拟口径；浏览器预览中 `wx.login`、`getPhoneNumber`、`chooseAvatar`、`wx.uploadFile` 为预览桥接模拟，**未与真实微信平台联调，微信开发者工具/扫码/真机未验证**。头像直传走后端真实 `RealOssGateway` 与后端魔数/尺寸/1:1 校验，本地联调使用本地 OSS V1 兼容存储服务（非阿里云生产 OSS Bucket）。e2e 中的测试积分/余额流水通过内部契约 `x-service-token` 写入，前端页面不调用内部接口。
+
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |
 | --- | --- | --- | --- |
 | 01 商品 | v0.5 | 后端主链路已实现，待独立验收；PC 后台与小程序前端已实现并完成本地自检（待独立验收；微信开发者工具/真机未验证）；实现口径/偏差 13 项已确认（2026-12-24，见 [TECH.md](TECH.md) §3.4、§8.3）；F-01 已修复 | 03 Rust 架构与数据库 / 04 多端前端工程师 |
-| 02 用户 | v0.4 | 未开发 | 未派工 |
+| 02 用户 | v0.4 | 后端已实现（`f65ddb2`，TECH §12），待独立验收；PC 后台用户列表/详情/禁用启用与小程序 M1–M5 前端已实现并通过本地自检（待独立质量验收；微信授权为 mock 模拟，真实微信/真机与生产 OSS 未联通） | 03 Rust 架构与数据库 / 04 多端前端工程师 |
 | 03 订单 | v0.4 | 未开发 | 未派工 |
 | 04 分销员 | v0.3 | 未开发 | 未派工 |
 | 05 素材 | v0.3 | 后端已实现（含 01 真实网关联调），待独立验收；05 前端页面未在本任务范围 | 03 Rust 架构与数据库 |

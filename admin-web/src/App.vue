@@ -20,6 +20,8 @@ import LoginView from './views/LoginView.vue';
 import SettingsAccountView from './views/SettingsAccountView.vue';
 import SettingsRoleView from './views/SettingsRoleView.vue';
 import SettingsLogView from './views/SettingsLogView.vue';
+import UserListView from './views/UserListView.vue';
+import UserDetailView from './views/UserDetailView.vue';
 import ChangePasswordModal from './components/settings/ChangePasswordModal.vue';
 import { navigate, route } from './router';
 import { clearSessionLocal, openChangePassword, session } from './stores/session';
@@ -75,12 +77,20 @@ const viewKey = computed(() => {
   if (isInventoryPath(route.path)) {
     return `${route.path}|${route.query.id || ''}|${route.query.mode || ''}|${session.roleKey}`;
   }
+  if (route.path.startsWith('/admin/user')) {
+    return `${route.path}|${route.query.id || ''}|${session.roleKey}`;
+  }
   return `${route.path}|${session.roleKey}`;
 });
 
+function requiredUserPermission(path: string): string | null {
+  if (path === '/admin/user' || path.startsWith('/admin/user/')) return 'user:read';
+  return null;
+}
+
 const routeDeniedPermission = computed(() => {
   if (!session.isAuthenticated || session.mustChangePassword) return null;
-  const perm = requiredInventoryPermission(route.path, route.query);
+  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path);
   if (!perm || route.path === '/admin/403') return null;
   return session.hasPermission(perm) ? null : perm;
 });
@@ -92,8 +102,10 @@ watch(
     if (denied && route.path !== '/admin/403') {
       navigate('/admin/403', {
         perm: denied,
-        message: `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
-        from: route.path,
+        message: route.path.startsWith('/admin/user')
+          ? `当前角色缺少 ${denied} 权限，无法访问用户管理页面。`
+          : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
+        from: route.fullKey,
       }, { replace: true });
     }
   },
@@ -119,6 +131,8 @@ const activeView = computed(() => {
   if (route.path === '/admin/settings/account') return SettingsAccountView;
   if (route.path === '/admin/settings/role') return SettingsRoleView;
   if (route.path === '/admin/settings/log') return SettingsLogView;
+  if (route.path === '/admin/user') return UserListView;
+  if (route.path === '/admin/user/detail') return UserDetailView;
   return ProductListView;
 });
 
@@ -127,7 +141,10 @@ const inInventory = computed(() =>
   (route.path === '/admin/403' && Boolean(route.query.perm?.startsWith('inventory:') || route.query.from?.startsWith('/admin/inventory'))),
 );
 
+const inUser = computed(() => route.path.startsWith('/admin/user'));
+
 const sectionLabel = computed(() => {
+  if (inUser.value) return '用户';
   if (inInventory.value) return '库存';
   if (route.path.startsWith('/admin/assets')) return '素材';
   if (route.path.startsWith('/admin/settings') || route.path === '/admin/403' && route.query.perm === 'role:write') return '设置';
@@ -152,6 +169,8 @@ const crumb = computed(() => {
   if (route.path === '/admin/settings/account') return '子账号';
   if (route.path === '/admin/settings/role') return '角色与权限';
   if (route.path === '/admin/settings/log') return '操作日志';
+  if (route.path === '/admin/user') return '用户列表';
+  if (route.path === '/admin/user/detail') return '用户详情';
   return '商品列表';
 });
 
@@ -244,6 +263,18 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
         </button>
       </template>
 
+      <template v-if="session.canUserRead">
+        <div class="nav-label">用户（02）</div>
+        <button
+          class="nav-item is-sub"
+          :class="{ 'is-active': route.path.startsWith('/admin/user') }"
+          data-testid="nav-users"
+          @click="navigate('/admin/user')"
+        >
+          <Icon name="user" :size="15" />用户列表
+        </button>
+      </template>
+
       <div class="nav-label">设置（09）</div>
       <button
         class="nav-item is-sub"
@@ -301,7 +332,8 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
       <header class="admin-top">
         <div class="crumb"><span>{{ sectionLabel }}</span><span class="sep">/</span><b>{{ crumb }}</b></div>
         <div class="top-right">
-          <span v-if="inInventory" class="chip chip-green">单仓 · 默认仓</span>
+          <span v-if="inUser" class="chip chip-blue">手机号默认脱敏</span>
+          <span v-else-if="inInventory" class="chip chip-green">单仓 · 默认仓</span>
           <span v-else-if="inSettings" class="chip chip-blue">09 设置 · 真实会话</span>
           <span v-else class="chip chip-blue">09 会话已联通</span>
           <a class="top-chip" href="http://localhost:5174/" target="_blank" rel="noopener" title="打开小程序 375 模拟预览">

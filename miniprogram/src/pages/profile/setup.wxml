@@ -1,0 +1,70 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <button class="mback" aria-label="返回" bindtap="onBack"><image class="u-back-ico" src="/assets/icons/back.svg" mode="aspectFit" /></button>
+    <text>完善资料</text>
+    <text class="u-nav-right">1 / 1</text>
+  </view>
+
+  <scroll-view wx:if="{{loading}}" scroll-y class="page-body u-mbody" style="background:#fff">
+    <view class="setup-skel" data-state="loading" style="padding:36px 22px">
+      <view class="skeleton" style="width:92px;height:92px;border-radius:50%;margin:0 auto 24px"></view>
+      <view class="skeleton" style="height:110px;border-radius:14px"></view>
+    </view>
+  </scroll-view>
+
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">资料加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions"><button class="btn-pill" bindtap="onRetry" data-testid="setup-retry-btn">重新加载</button></view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="page-body" data-state="success" style="background:#fff">
+    <view class="u-setup">
+      <view class="u-avatar-pick">
+        <button class="u-avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar" disabled="{{uploadingAvatar || saving}}" data-testid="setup-choose-avatar" aria-label="选择头像">
+          <view class="u-avatar-big">
+            <image wx:if="{{avatarPreview && !avatarIsDefault}}" class="u-avatar-img" src="{{avatarPreview}}" mode="aspectFill" />
+            <image wx:else class="u-avatar-default-ico" src="/assets/icons/avatar.svg" mode="aspectFit" />
+          </view>
+          <view class="u-edit-dot"><image class="u-edit-dot-img" src="/assets/icons/camera.svg" mode="aspectFit" /></view>
+        </button>
+        <view class="u-avatar-tip">{{uploadingAvatar ? '头像正在直传 OSS…' : hasNewAvatar ? '头像已上传，点击保存后生效' : '点击选择头像（自动转存 OSS）'}}</view>
+      </view>
+
+      <view class="u-mcard-form">
+        <view class="u-mfield">
+          <text class="u-mfield-label">昵称</text>
+          <view class="u-mfield-row">
+            <input
+              type="nickname"
+              class="u-mfield-input {{nicknameError ? 'is-error' : ''}}"
+              placeholder="请填写 2–20 个字昵称"
+              maxlength="20"
+              value="{{nickname}}"
+              bindinput="onNicknameInput"
+              data-testid="setup-nickname-input"
+            />
+            <button class="u-link-btn" bindtap="onUseWxNickname">使用微信昵称</button>
+          </view>
+          <view wx:if="{{nicknameError}}" class="u-err-text" style="font-size:11px;color:#c8102e;margin-top:6px" data-testid="setup-nickname-error">{{nicknameError}}</view>
+        </view>
+        <view class="u-mfield">
+          <text class="u-mfield-label">手机号</text>
+          <input class="u-mfield-input num" value="{{phoneMasked}}" disabled data-testid="setup-phone-input" />
+        </view>
+      </view>
+
+      <view class="u-form-note">头像将转存至 OSS，不使用微信临时链接；头像要求 1:1、不超过 2MB、jpg / png / webp。昵称 2–20 字。手机号已脱敏展示，仅用于账号识别。</view>
+
+      <view wx:if="{{avatarError}}" class="u-error-box" data-testid="setup-avatar-error">{{avatarError}}</view>
+      <view wx:if="{{saveError}}" class="u-error-box" data-testid="setup-save-error">{{saveError}}</view>
+
+      <view class="u-actions-stack">
+        <button class="u-btn-wide" bindtap="onSave" disabled="{{saving || uploadingAvatar}}" loading="{{saving}}" data-testid="setup-save-btn">{{saving ? '保存中…' : '保存并进入'}}</button>
+        <button class="u-btn-text" bindtap="onSkip" disabled="{{saving || uploadingAvatar}}" data-testid="setup-skip-btn">稍后再说</button>
+      </view>
+    </view>
+  </scroll-view>
+</view>

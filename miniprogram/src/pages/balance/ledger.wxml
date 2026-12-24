@@ -1,0 +1,66 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <button class="mback" aria-label="返回" bindtap="onBack"><image class="u-back-ico" src="/assets/icons/back.svg" mode="aspectFit" /></button>
+    <text>余额明细</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="page-body" data-state="loading">
+    <view class="skeleton" style="margin:14px;height:118px;border-radius:16px"></view>
+    <view class="skeleton" style="margin:10px 14px;height:180px;border-radius:14px"></view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">余额流水加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions">
+      <button class="btn-pill" bindtap="onRetry" data-testid="balance-ledger-retry-btn">重新加载</button>
+      <button class="btn-text" bindtap="onBack">返回上一页</button>
+    </view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="u-mbody" bindscrolltolower="onLoadMore" data-state="success" data-testid="balance-ledger-body">
+    <view class="ledger u-ledger">
+      <view class="balance-card u-balance-card">
+        <view class="bc-label u-bc-label">当前余额</view>
+        <view class="bc-value u-bc-value"><text data-testid="balance-value">{{balanceYuanText}}</text></view>
+        <view class="bc-sub u-bc-sub">{{balanceCentsText}} · 仅接收 04 佣金入账与回冲扣款</view>
+        <view class="bc-sub u-bc-sub">本期不支持充值、提现与人工调账</view>
+      </view>
+
+      <view wx:if="{{!rows.length}}" class="state-block" data-state="empty" style="min-height:240px" data-testid="balance-ledger-empty">
+        <view class="state-title">暂无流水</view>
+        <view class="state-desc">04 佣金入账或回冲扣款后，明细会展示在这里。</view>
+      </view>
+
+      <block wx:else>
+        <view class="llist u-llist" style="margin-top:14px" data-testid="balance-ledger-list">
+          <view class="lrow u-lrow {{index === rows.length - 1 ? 'u-lrow-last' : ''}}" wx:for="{{rows}}" wx:key="id" data-ledger-id="{{item.id}}">
+            <view class="lico u-lico {{item.isPlus ? '' : 'minus'}}">
+              <image class="u-lico-img" src="{{item.isPlus ? '/assets/icons/plus.svg' : '/assets/icons/minus.svg'}}" mode="aspectFit" />
+            </view>
+            <view class="lmain u-lmain">
+              <view class="ltitle u-ltitle">{{item.title}}</view>
+              <view class="lsub u-lsub num">{{item.subText}}</view>
+            </view>
+            <view class="lamt u-lamt">
+              <view class="v u-lamt-v {{item.isPlus ? 'plus' : 'minus'}}">{{item.changeText}}</view>
+              <view class="b u-lamt-b">{{item.balanceText}}</view>
+            </view>
+          </view>
+        </view>
+
+        <view wx:if="{{loadingMore}}" class="lmore u-lmore">正在加载…</view>
+        <view wx:elif="{{loadMoreError}}" class="u-lmore u-lmore-err" bindtap="onLoadMore" data-testid="balance-ledger-more-error">加载失败，点击重试 · {{loadMoreError}}</view>
+        <view wx:elif="{{hasMore}}" class="lmore u-lmore u-lmore-btn" bindtap="onLoadMore" data-testid="balance-ledger-load-more">加载更多</view>
+        <view wx:else class="lmore u-lmore" data-testid="balance-ledger-no-more">没有更多了</view>
+      </block>
+
+      <view class="lnote u-lnote">
+        <image class="u-lnote-ico" src="/assets/icons/lock.svg" mode="aspectFit" />
+        <view>余额由 04 佣金结算按幂等键入账；重复回调只记一次，余额不会为负。</view>
+      </view>
+    </view>
+  </scroll-view>
+</view>

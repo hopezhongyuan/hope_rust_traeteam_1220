@@ -70,6 +70,7 @@ export function inferRequiredPermission(method: string, path: string): string | 
     if (path.includes('upload') || path.includes('ticket')) return 'asset:upload';
     return 'asset:manage';
   }
+  if (path.startsWith('/admin/users')) return m === 'GET' ? 'user:read' : 'user:write';
   return undefined;
 }
 

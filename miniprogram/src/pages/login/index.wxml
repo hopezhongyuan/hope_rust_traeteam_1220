@@ -1,0 +1,93 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+
+  <view wx:if="{{disabledBlocked}}" class="state-block" data-state="disabled" data-testid="login-disabled-panel">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/lock.svg" mode="aspectFit" /></view>
+    <view class="state-title">账号已被禁用</view>
+    <view class="state-desc">您的账号已被禁用，暂时无法登录。如有疑问请联系客服，处理后可重新尝试登录。</view>
+    <view class="state-actions" style="width:100%">
+      <button open-type="contact" class="u-service-btn" data-testid="login-contact-service">联系客服</button>
+      <button class="btn-text" style="height:38px;color:#0071e3;font-size:13px" bindtap="onDisabledRetry" data-testid="login-disabled-retry">重新尝试登录</button>
+    </view>
+  </view>
+
+  <view wx:else class="u-login" data-state="success">
+    <view class="u-login-glow"></view>
+    <view class="u-login-brand">H</view>
+    <view class="u-login-copy">
+      <view class="u-login-title">欢迎回来</view>
+      <view class="u-login-title">今天也逛点好的</view>
+      <view class="u-login-sub">登录后同步会员等级、积分与余额。一个手机号只对应一个账号，换微信需确认换绑。</view>
+      <view class="u-login-badge">
+        <image class="u-login-badge-ico" src="/assets/icons/lock.svg" mode="aspectFit" />
+        <text>手机号仅用于账号识别</text>
+      </view>
+      <view class="u-login-perks">
+        <view class="u-perk">
+          <view class="u-perk-ico"><image class="u-perk-ico-img" src="/assets/icons/star.svg" mode="aspectFit" /></view>
+          <view><view class="u-perk-t">会员等级</view><view class="u-perk-s">等级与升级规则由 10 营销维护</view></view>
+        </view>
+        <view class="u-perk">
+          <view class="u-perk-ico"><image class="u-perk-ico-img" src="/assets/icons/check.svg" mode="aspectFit" /></view>
+          <view><view class="u-perk-t">积分账户</view><view class="u-perk-s">获得与消耗统一记账，可查流水</view></view>
+        </view>
+        <view class="u-perk u-perk-last">
+          <view class="u-perk-ico"><image class="u-perk-ico-img" src="/assets/icons/wallet.svg" mode="aspectFit" /></view>
+          <view><view class="u-perk-t">佣金余额</view><view class="u-perk-s">仅接收 04 佣金入账，不充值</view></view>
+        </view>
+      </view>
+    </view>
+
+    <view class="u-login-actions">
+      <button
+        class="u-wx-btn"
+        open-type="getPhoneNumber"
+        bindgetphonenumber="onGetPhoneNumber"
+        disabled="{{loading || !bothAgreed}}"
+        loading="{{loading}}"
+        data-testid="login-phone-btn"
+      >
+        <view class="u-wx-ico"><image class="u-wx-ico-img" src="/assets/icons/chat.svg" mode="aspectFit" /></view>
+        <text>{{loading ? '登录中…' : '微信手机号快捷登录'}}</text>
+      </button>
+      <button class="u-direct-btn" bindtap="onDirectLogin" disabled="{{loading || !bothAgreed}}" data-testid="login-direct-btn">已绑定微信一键登录（免手机号授权）</button>
+
+      <view wx:if="{{errorMessage}}" class="u-error-box" data-testid="login-error">{{errorMessage}}</view>
+      <view wx:elif="{{infoMessage}}" class="u-warn-box" data-testid="login-info">{{infoMessage}}</view>
+      <view wx:if="{{!bothAgreed}}" class="u-form-note" data-testid="agreement-hint" style="margin-top:6px">未勾选协议不可登录，请先分别勾选下方两份协议</view>
+
+      <view class="u-agree" bindtap="onToggleTerms" data-testid="agree-terms">
+        <view class="u-checkbox {{agreedTerms ? 'is-on' : ''}}">
+          <image wx:if="{{agreedTerms}}" class="u-checkbox-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
+        </view>
+        <view><text>我已阅读并同意</text><text class="u-agree-link">《用户协议》</text><text>（v3）</text></view>
+      </view>
+      <view class="u-agree" bindtap="onTogglePrivacy" data-testid="agree-privacy">
+        <view class="u-checkbox {{agreedPrivacy ? 'is-on' : ''}}">
+          <image wx:if="{{agreedPrivacy}}" class="u-checkbox-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
+        </view>
+        <view><text>我已阅读并同意</text><text class="u-agree-link">《隐私政策》</text><text>（v2）</text></view>
+      </view>
+      <view class="u-agree-note">两份文档需分别勾选；版本与同意校验以 06 条款模块为准，授权手机号仅用于登录</view>
+      <view class="u-login-foot">微信手机号授权为系统弹层，不读取通讯录 · 登录态 7 天</view>
+    </view>
+  </view>
+
+  <view wx:if="{{rebindVisible}}" class="u-mask" data-testid="rebind-panel">
+    <view class="u-sheet">
+      <view class="u-sheet-title">换绑到当前微信</view>
+      <view class="u-sheet-desc">该手机号<text class="num">（{{rebindPhoneMasked}}）</text>已绑定其他微信。</view>
+      <view class="u-warn-box" style="margin-top:14px">换绑后原微信将无法再直接登录该账号（再次登录需重新绑定手机号）；积分、余额、会员等级与历史记录仍归属同一主账号，不做多账号合并。</view>
+      <view class="u-sheet-actions">
+        <button
+          class="u-wx-btn"
+          open-type="getPhoneNumber"
+          bindgetphonenumber="onConfirmRebind"
+          disabled="{{rebindLoading}}"
+          data-testid="rebind-confirm-btn"
+        >{{rebindLoading ? '换绑处理中…' : '换绑到当前微信'}}</button>
+        <button class="u-btn-text" bindtap="onCancelRebind" disabled="{{rebindLoading}}" data-testid="rebind-cancel-btn">暂不换绑</button>
+      </view>
+    </view>
+  </view>
+</view>

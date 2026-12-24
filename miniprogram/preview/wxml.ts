@@ -79,9 +79,15 @@ function sanitizeHtml(html: string): string {
     .replace(/javascript\s*:/gi, '');
 }
 
+export interface PreviewPlatformHooks {
+  getPhoneAuthResult?: () => { code?: string; errMsg: string };
+  pickAvatar?: (done: (detail: { avatarUrl?: string; errMsg: string; fileName?: string; fileType?: string }) => void) => void;
+}
+
 export interface RenderContext {
   page: Record<string, any>;
   onRerender: () => void;
+  platform?: PreviewPlatformHooks;
 }
 
 function triggerHandler(page: Record<string, any>, handler: string, event: Record<string, unknown>) {
@@ -206,6 +212,10 @@ function renderElementBody(node: WNode, scope: Scope, ctx: RenderContext, pathId
       (el as HTMLButtonElement).disabled = Boolean(val);
       continue;
     }
+    if (rawKey === 'type' && val === 'nickname') {
+      el.setAttribute('type', 'text');
+      continue;
+    }
     if (rawKey === 'value' && el instanceof HTMLInputElement) {
       el.value = val === undefined || val === null ? '' : String(val);
       continue;
@@ -297,6 +307,44 @@ function renderElementBody(node: WNode, scope: Scope, ctx: RenderContext, pathId
           detail: { value: el.value },
         });
       }
+    });
+  }
+  const phoneNumberHandler = bind('bindgetphonenumber');
+  if (phoneNumberHandler) {
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      const phoneRes = ctx.platform?.getPhoneAuthResult
+        ? ctx.platform.getPhoneAuthResult()
+        : { errMsg: 'getPhoneNumber:fail no-mock-configured' };
+      triggerHandler(ctx.page, phoneNumberHandler, {
+        type: 'getphonenumber',
+        detail: phoneRes,
+        currentTarget: { dataset },
+      });
+    });
+  }
+  const chooseAvatarHandler = bind('bindchooseavatar');
+  if (chooseAvatarHandler) {
+    el.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      if (!ctx.platform?.pickAvatar) return;
+      ctx.platform.pickAvatar((detail) => {
+        triggerHandler(ctx.page, chooseAvatarHandler, {
+          type: 'chooseavatar',
+          detail,
+          currentTarget: { dataset },
+        });
+      });
+    });
+  }
+  const blurHandler = bind('bindblur');
+  if (blurHandler && el instanceof HTMLInputElement) {
+    el.addEventListener('blur', () => {
+      triggerHandler(ctx.page, blurHandler, {
+        type: 'blur',
+        currentTarget: { dataset },
+        detail: { value: el.value },
+      });
     });
   }
   const scrollToLower = bind('bindscrolltolower');

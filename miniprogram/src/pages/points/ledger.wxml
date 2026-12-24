@@ -1,0 +1,72 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <button class="mback" aria-label="返回" bindtap="onBack"><image class="u-back-ico" src="/assets/icons/back.svg" mode="aspectFit" /></button>
+    <text>积分明细</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="page-body" data-state="loading">
+    <view class="skeleton" style="margin:14px;height:118px;border-radius:16px"></view>
+    <view class="skeleton" style="margin:10px 14px;height:180px;border-radius:14px"></view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">积分流水加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions">
+      <button class="btn-pill" bindtap="onRetry" data-testid="ledger-retry-btn">重新加载</button>
+      <button class="btn-text" bindtap="onBack">返回上一页</button>
+    </view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="u-mbody" bindscrolltolower="onLoadMore" data-state="success" data-testid="points-ledger-body">
+    <view class="ledger u-ledger">
+      <view class="balance-card u-balance-card">
+        <view class="bc-label u-bc-label">当前积分</view>
+        <view class="bc-value u-bc-value"><text data-testid="points-balance-value">{{balanceText}}</text><text class="u-bc-unit">分</text></view>
+        <view class="bc-sub u-bc-sub">累计获得 {{earnedText}} 分 · 消耗 {{spentText}} 分</view>
+        <view class="bc-sub u-bc-sub">等级与积分规则由 10 营销维护</view>
+      </view>
+
+      <view class="lchips u-lchips">
+        <button class="lchip u-lchip {{filter === 'all' ? 'is-active' : ''}}" data-filter="all" bindtap="onSelectFilter" data-testid="points-chip-all">全部</button>
+        <button class="lchip u-lchip {{filter === 'earn' ? 'is-active' : ''}}" data-filter="earn" bindtap="onSelectFilter" data-testid="points-chip-earn">获得</button>
+        <button class="lchip u-lchip {{filter === 'spend' ? 'is-active' : ''}}" data-filter="spend" bindtap="onSelectFilter" data-testid="points-chip-spend">消耗</button>
+      </view>
+
+      <view wx:if="{{!rows.length}}" class="state-block" data-state="empty" style="min-height:240px" data-testid="ledger-empty">
+        <view class="state-title">暂无流水</view>
+        <view class="state-desc">当前筛选条件下没有积分记录，积分发放与扣减由 10 营销写入。</view>
+      </view>
+
+      <block wx:else>
+        <view class="llist u-llist" data-testid="points-ledger-list">
+          <view class="lrow u-lrow {{index === rows.length - 1 ? 'u-lrow-last' : ''}}" wx:for="{{rows}}" wx:key="id" data-ledger-id="{{item.id}}">
+            <view class="lico u-lico {{item.isPlus ? '' : 'minus'}}">
+              <image class="u-lico-img" src="{{item.isPlus ? '/assets/icons/plus.svg' : '/assets/icons/minus.svg'}}" mode="aspectFit" />
+            </view>
+            <view class="lmain u-lmain">
+              <view class="ltitle u-ltitle">{{item.title}}</view>
+              <view class="lsub u-lsub num">{{item.subText}}</view>
+            </view>
+            <view class="lamt u-lamt">
+              <view class="v u-lamt-v {{item.isPlus ? 'plus' : 'minus'}}">{{item.changeText}}</view>
+              <view class="b u-lamt-b">{{item.balanceText}}</view>
+            </view>
+          </view>
+        </view>
+
+        <view wx:if="{{loadingMore}}" class="lmore u-lmore">正在加载…</view>
+        <view wx:elif="{{loadMoreError}}" class="u-lmore u-lmore-err" bindtap="onLoadMore" data-testid="ledger-load-more-error">加载失败，点击重试 · {{loadMoreError}}</view>
+        <view wx:elif="{{hasMore}}" class="lmore u-lmore u-lmore-btn" bindtap="onLoadMore" data-testid="ledger-load-more-btn">上拉或点击加载更多</view>
+        <view wx:else class="lmore u-lmore" data-testid="ledger-no-more">没有更多了</view>
+      </block>
+
+      <view class="lnote u-lnote">
+        <image class="u-lnote-ico" src="/assets/icons/lock.svg" mode="aspectFit" />
+        <view>流水只读、不可修改；发放与扣减由 10 营销携带幂等键写入。</view>
+      </view>
+    </view>
+  </scroll-view>
+</view>
