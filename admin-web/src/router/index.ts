@@ -7,6 +7,15 @@ const HASH_ALIASES: Record<string, string> = {
   schedule: '/admin/product',
   '403': '/admin/403',
   catmodal: '/admin/category',
+  inv: '/admin/inventory',
+  ledger: '/admin/inventory',
+  in: '/admin/inventory/in',
+  'in-new': '/admin/inventory/in/new',
+  out: '/admin/inventory/out',
+  'out-new': '/admin/inventory/out/new',
+  cnt: '/admin/inventory/stocktake',
+  log: '/admin/inventory/ledger',
+  states: '/admin/inventory/states',
 };
 
 const PATH_TO_SHORT: Record<string, string> = {

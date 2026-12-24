@@ -12,6 +12,21 @@ import type {
   ProductUpdateRequest,
   ScheduleRequest,
   ScheduleState,
+  InventoryBalanceListResponse,
+  InventoryLedgerListResponse,
+  StockInCreateRequest,
+  StockInOrderDetail,
+  StockInOrderListResponse,
+  StockInUpdateRequest,
+  StockOutCreateRequest,
+  StockOutOrderDetail,
+  StockOutOrderListResponse,
+  StockOutUpdateRequest,
+  StocktakeCreateRequest,
+  StocktakeOrderDetail,
+  StocktakeOrderListResponse,
+  StocktakeSubmitRequest,
+  StocktakeUpdateRequest,
 } from './types';
 
 const opts = (method: string, body?: unknown, extra?: Partial<RequestOptions>): RequestOptions => ({
@@ -55,6 +70,113 @@ export const api = {
     apiRequest<ScheduleState>(`/admin/products/${id}/schedule`, opts('POST', body)),
   cancelSchedule: (id: number) =>
     apiRequest<ScheduleState>(`/admin/products/${id}/schedule`, opts('DELETE')),
+
+  // 08 库存后台：读接口 inventory:read，写接口按 in / out / stocktake 区分
+  inventoryBalances: (query: Record<string, string | number | undefined>) =>
+    apiRequest<InventoryBalanceListResponse>('/admin/inventory/balances', {
+      query,
+      requiredPermission: 'inventory:read',
+    }),
+  inventoryLedger: (query: Record<string, string | number | undefined>) =>
+    apiRequest<InventoryLedgerListResponse>('/admin/inventory/ledger', {
+      query,
+      requiredPermission: 'inventory:read',
+    }),
+
+  stockInList: (query: Record<string, string | number | undefined>) =>
+    apiRequest<StockInOrderListResponse>('/admin/inventory/in', {
+      query,
+      requiredPermission: 'inventory:read',
+    }),
+  stockInCreate: (body: StockInCreateRequest) =>
+    apiRequest<StockInOrderDetail>('/admin/inventory/in', {
+      ...opts('POST', body),
+      requiredPermission: 'inventory:in',
+    }),
+  stockInDetail: (id: number) =>
+    apiRequest<StockInOrderDetail>(`/admin/inventory/in/${id}`, {
+      requiredPermission: 'inventory:read',
+    }),
+  stockInUpdate: (id: number, body: StockInUpdateRequest) =>
+    apiRequest<StockInOrderDetail>(`/admin/inventory/in/${id}`, {
+      ...opts('PATCH', body),
+      requiredPermission: 'inventory:in',
+    }),
+  stockInDelete: (id: number) =>
+    apiRequest<{ id: number; deleted: boolean }>(`/admin/inventory/in/${id}`, {
+      ...opts('DELETE'),
+      requiredPermission: 'inventory:in',
+    }),
+  stockInSubmit: (id: number) =>
+    apiRequest<StockInOrderDetail>(`/admin/inventory/in/${id}/submit`, {
+      method: 'POST',
+      requiredPermission: 'inventory:in',
+    }),
+
+  stockOutList: (query: Record<string, string | number | undefined>) =>
+    apiRequest<StockOutOrderListResponse>('/admin/inventory/out', {
+      query,
+      requiredPermission: 'inventory:read',
+    }),
+  stockOutCreate: (body: StockOutCreateRequest) =>
+    apiRequest<StockOutOrderDetail>('/admin/inventory/out', {
+      ...opts('POST', body),
+      requiredPermission: 'inventory:out',
+    }),
+  stockOutDetail: (id: number) =>
+    apiRequest<StockOutOrderDetail>(`/admin/inventory/out/${id}`, {
+      requiredPermission: 'inventory:read',
+    }),
+  stockOutUpdate: (id: number, body: StockOutUpdateRequest) =>
+    apiRequest<StockOutOrderDetail>(`/admin/inventory/out/${id}`, {
+      ...opts('PATCH', body),
+      requiredPermission: 'inventory:out',
+    }),
+  stockOutDelete: (id: number) =>
+    apiRequest<{ id: number; deleted: boolean }>(`/admin/inventory/out/${id}`, {
+      ...opts('DELETE'),
+      requiredPermission: 'inventory:out',
+    }),
+  stockOutSubmit: (id: number) =>
+    apiRequest<StockOutOrderDetail>(`/admin/inventory/out/${id}/submit`, {
+      method: 'POST',
+      requiredPermission: 'inventory:out',
+    }),
+
+  stocktakeList: (query: Record<string, string | number | undefined>) =>
+    apiRequest<StocktakeOrderListResponse>('/admin/inventory/stocktake', {
+      query,
+      requiredPermission: 'inventory:read',
+    }),
+  stocktakeCreate: (body: StocktakeCreateRequest) =>
+    apiRequest<StocktakeOrderDetail>('/admin/inventory/stocktake', {
+      ...opts('POST', body),
+      requiredPermission: 'inventory:stocktake',
+    }),
+  stocktakeDetail: (id: number) =>
+    apiRequest<StocktakeOrderDetail>(`/admin/inventory/stocktake/${id}`, {
+      requiredPermission: 'inventory:read',
+    }),
+  stocktakeUpdate: (id: number, body: StocktakeUpdateRequest) =>
+    apiRequest<StocktakeOrderDetail>(`/admin/inventory/stocktake/${id}`, {
+      ...opts('PATCH', body),
+      requiredPermission: 'inventory:stocktake',
+    }),
+  stocktakeRecalculate: (id: number) =>
+    apiRequest<StocktakeOrderDetail>(`/admin/inventory/stocktake/${id}/recalculate`, {
+      method: 'POST',
+      requiredPermission: 'inventory:stocktake',
+    }),
+  stocktakeSubmit: (id: number, body: StocktakeSubmitRequest = {}) =>
+    apiRequest<StocktakeOrderDetail>(`/admin/inventory/stocktake/${id}/submit`, {
+      ...opts('POST', body),
+      requiredPermission: 'inventory:stocktake',
+    }),
+  stocktakeDelete: (id: number) =>
+    apiRequest<{ id: number; deleted: boolean }>(`/admin/inventory/stocktake/${id}`, {
+      ...opts('DELETE'),
+      requiredPermission: 'inventory:stocktake',
+    }),
 };
 
 export type { ProductAdminListItem };
