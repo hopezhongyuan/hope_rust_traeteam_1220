@@ -317,3 +317,5 @@ F-01 回归测试：
 | D4 盘点非 0 差异未强制确认/备注 | [stocktake.rs](crates/infra/src/inventory/stocktake.rs) `submit_stocktake` | 非 0 差异（实盘 ≠ 当前在库）提交强制 `confirm=true` 与非空备注，缺失返回 400 `STOCKTAKE_CONFIRM_REQUIRED` / `STOCKTAKE_REMARK_REQUIRED`；0 差异保持兼容；更新既有盘盈/盘亏测试传参 | `inv_d4_stocktake_non_zero_diff_requires_confirm_and_remark`（空对象 400、仅 confirm 400、空白备注 400、齐全 200 并落账）；`inv_n_03`、`inv_e_10`、`inv_n_12`、`inv_e_04` 全量回归通过 |
 
 整改后本地自检：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 通过（11 单元 + 126 集成 = 137，0 失败）；定时/迁移无变更。
+
+整改提交：`e95e35b`（`fix(asset,inventory): 修复验收 D1-D4 并发限流、宽高校验、引用补偿与盘点确认`）已推送 `main`；远端 CI [run 51610047650](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51610047650) `success`（Format / Clippy / Migration forward / Test 全绿）。
