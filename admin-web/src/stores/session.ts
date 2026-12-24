@@ -14,15 +14,37 @@ export const ROLE_PRESETS: RolePreset[] = [
     key: 'operator',
     operatorId: 1001,
     name: '林一',
-    roleLabel: '商品运营',
+    roleLabel: '运营 · 商品与素材管理',
     avatar: '林',
-    permissions: ['product:write', 'product:schedule'],
+    permissions: [
+      'product:write',
+      'product:schedule',
+      'asset:read',
+      'asset:upload',
+      'asset:manage',
+    ],
+  },
+  {
+    key: 'asset_readonly',
+    operatorId: 1004,
+    name: '许知',
+    roleLabel: '素材只读 · asset:read',
+    avatar: '许',
+    permissions: ['asset:read'],
+  },
+  {
+    key: 'asset_uploader',
+    operatorId: 1005,
+    name: '陈屿',
+    roleLabel: '素材上传 · read/upload',
+    avatar: '陈',
+    permissions: ['asset:read', 'asset:upload'],
   },
   {
     key: 'viewer',
     operatorId: 1002,
     name: '陈客服',
-    roleLabel: '客服 · 只读',
+    roleLabel: '客服 · 无素材权限',
     avatar: '陈',
     permissions: [],
   },
@@ -56,6 +78,9 @@ const baseState = reactive({
 export const session = Object.assign(baseState, {
   canWrite: computed(() => baseState.role.permissions.includes('product:write')),
   canSchedule: computed(() => baseState.role.permissions.includes('product:schedule')),
+  canAssetRead: computed(() => baseState.role.permissions.includes('asset:read')),
+  canAssetUpload: computed(() => baseState.role.permissions.includes('asset:upload')),
+  canAssetManage: computed(() => baseState.role.permissions.includes('asset:manage')),
   setRole(key: string): void {
     const found = ROLE_PRESETS.find((r) => r.key === key);
     if (!found) return;

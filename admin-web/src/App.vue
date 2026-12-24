@@ -5,6 +5,8 @@ import CategoryView from './views/CategoryView.vue';
 import ProductListView from './views/ProductListView.vue';
 import ProductEditView from './views/ProductEditView.vue';
 import ForbiddenView from './views/ForbiddenView.vue';
+import AssetCenterView from './views/AssetCenterView.vue';
+import AssetUploadView from './views/AssetUploadView.vue';
 import { navigate, route } from './router';
 import { ROLE_PRESETS, session } from './stores/session';
 import { showToast, toastState } from './stores/toast';
@@ -32,6 +34,8 @@ const activeView = computed(() => {
   if (route.path === '/admin/product') return ProductListView;
   if (route.path === '/admin/product/edit') return ProductEditView;
   if (route.path === '/admin/403') return ForbiddenView;
+  if (route.path === '/admin/assets') return AssetCenterView;
+  if (route.path === '/admin/assets/upload') return AssetUploadView;
   return ProductListView;
 });
 
@@ -39,6 +43,8 @@ const crumb = computed(() => {
   if (route.path === '/admin/category') return '分类管理';
   if (route.path === '/admin/product/edit') return '商品编辑';
   if (route.path === '/admin/403') return '无权限';
+  if (route.path === '/admin/assets') return route.query.view === 'list' ? '素材列表' : '素材中心';
+  if (route.path === '/admin/assets/upload') return '上传素材';
   return '商品列表';
 });
 
@@ -63,7 +69,7 @@ function pendingModule(label: string, code: string): void {
         <div class="brand-mark">HP</div>
         <div>
           <div class="brand-name">HOPE 商城</div>
-          <div class="brand-sub">管理后台 · 商品</div>
+          <div class="brand-sub">管理后台</div>
         </div>
       </div>
 
@@ -90,12 +96,29 @@ function pendingModule(label: string, code: string): void {
         <Icon name="lock" :size="15" />无权限页（403）
       </button>
 
+      <div class="nav-label">素材</div>
+      <button
+        class="nav-item"
+        :class="{ 'is-active': route.path === '/admin/assets' || route.path === '/admin/assets/upload' }"
+        data-testid="nav-assets"
+        @click="navigate('/admin/assets')"
+      >
+        <Icon name="img" :size="15" />素材中心
+      </button>
+      <button
+        class="nav-item is-sub"
+        :class="{ 'is-active': route.path === '/admin/assets/upload' }"
+        data-testid="nav-asset-upload"
+        @click="navigate('/admin/assets/upload')"
+      >
+        <Icon name="upload" :size="15" />上传队列
+      </button>
+
       <div class="nav-label">经营</div>
       <button class="nav-item nav-pending" @click="pendingModule('订单', '03')"><Icon name="doc" :size="15" />订单<span class="nav-tail">03</span></button>
       <button class="nav-item nav-pending" @click="pendingModule('售后', '02+')"><Icon name="refresh" :size="15" />售后<span class="nav-tail">02+</span></button>
       <button class="nav-item nav-pending" @click="pendingModule('库存（08 未联通）', '08')"><Icon name="tag" :size="15" />库存<span class="nav-tail">08</span></button>
       <button class="nav-item nav-pending" @click="pendingModule('分销', '04')"><Icon name="user" :size="15" />分销<span class="nav-tail">04</span></button>
-      <button class="nav-item nav-pending" @click="pendingModule('素材（05 未联通）', '05')"><Icon name="img" :size="15" />素材<span class="nav-tail">05</span></button>
 
       <div class="side-foot">
         <div class="side-profile">
@@ -114,9 +137,10 @@ function pendingModule(label: string, code: string): void {
 
     <div class="admin-main">
       <header class="admin-top">
-        <div class="crumb"><span>商品</span><span class="sep">/</span><b>{{ crumb }}</b></div>
+        <div class="crumb"><span>{{ route.path.startsWith('/admin/assets') ? '素材' : '商品' }}</span><span class="sep">/</span><b>{{ crumb }}</b></div>
         <div class="top-right">
-          <span class="chip chip-amber">08 库存未联通 · 05 素材未联通</span>
+          <span v-if="route.path.startsWith('/admin/assets')" class="chip chip-blue">05 素材 · /admin/assets</span>
+          <span v-else class="chip chip-amber">08 库存未联通 · 05 素材已联通</span>
           <a class="top-chip" href="http://localhost:5174/" target="_blank" rel="noopener" title="打开小程序 375 模拟预览">
             <Icon name="shop" :size="12" />小程序预览（5174）
           </a>

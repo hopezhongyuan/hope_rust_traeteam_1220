@@ -7,6 +7,13 @@ const HASH_ALIASES: Record<string, string> = {
   schedule: '/admin/product',
   '403': '/admin/403',
   catmodal: '/admin/category',
+  assets: '/admin/assets',
+  asset: '/admin/assets',
+  'asset-list': '/admin/assets',
+  'asset-upload': '/admin/assets/upload',
+  upload: '/admin/assets/upload',
+  'picker-single': '/admin/assets',
+  'picker-multi': '/admin/assets',
 };
 
 const PATH_TO_SHORT: Record<string, string> = {
@@ -14,6 +21,8 @@ const PATH_TO_SHORT: Record<string, string> = {
   '/admin/product': 'list',
   '/admin/product/edit': 'edit',
   '/admin/403': '403',
+  '/admin/assets': 'assets',
+  '/admin/assets/upload': 'asset-upload',
 };
 
 export interface RouteState {
@@ -33,6 +42,12 @@ function parseLocation(hash: string): { path: string; query: Record<string, stri
   const mapped = cleanHead.startsWith('/admin/') ? cleanHead : HASH_ALIASES[head] || '/admin/product';
   if (head === 'schedule' || cleanHead === '/schedule') query.openSchedule = query.openSchedule || '1';
   if (head === 'catmodal') query.openModal = 'create';
+  if (head === 'asset-list') query.view = query.view || 'list';
+  if (head === 'picker-single') query.picker = query.picker || 'single';
+  if (head === 'picker-multi') {
+    query.picker = query.picker || 'multiple';
+    query.limit = query.limit || '5';
+  }
   return { path: mapped, query, raw };
 }
 
@@ -61,8 +76,14 @@ export function navigate(
     if (v !== undefined && v !== '') params.set(k, String(v));
   }
   if (pathOrShort === 'schedule' && !params.has('openSchedule')) params.set('openSchedule', '1');
+  if (pathOrShort === 'asset-list' && !params.has('view')) params.set('view', 'list');
+  if (pathOrShort === 'picker-single' && !params.has('picker')) params.set('picker', 'single');
+  if (pathOrShort === 'picker-multi' && !params.has('picker')) {
+    params.set('picker', 'multiple');
+    if (!params.has('limit')) params.set('limit', '5');
+  }
   const qs = params.toString();
-  const short = !isShort && PATH_TO_SHORT[path] ? PATH_TO_SHORT[path] : pathOrShort === 'schedule' ? 'schedule' : PATH_TO_SHORT[path] || path;
+  const short = !isShort && PATH_TO_SHORT[path] ? PATH_TO_SHORT[path] : PATH_TO_SHORT[path] || pathOrShort;
   const hash = `#${short}${qs ? `?${qs}` : ''}`;
   if (options.replace) {
     history.replaceState(null, '', `${location.pathname}${location.search}${hash}`);
