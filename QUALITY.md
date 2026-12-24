@@ -788,9 +788,9 @@ F-01 回归测试：
 
 ## 03.0 结论（先写）
 
-- **03 订单模块（后端 + 前端，含售后）独立验收不通过，阻断 1 项高危缺陷 D-03-01**。验收对象 `hope_rust_traeteam_1220` `main = e329fc1`（单据号独立序列修复提交）；按本机独立环境实测（全新库、迁移 up→down→up、种子超管、`WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=http` 指向自写无状态 10 模拟桩、`COMMISSION_ADAPTER=mock`、admin-web 1440 + 小程序 375 预览），不采信开发自测结论；未改产品代码、迁移与冻结文档，仅原位更新本文件。
-- 规格 `docs/product/product-03-requirements.md` v0.4 §8：**正常 18/18 通过；异常 23/23 通过**。但补充必测「支付回调幂等重放」在**已取消订单异常退款路径**失败：同一 `transaction_id` 重复回调 3 次生成 3 条退款单（1 success + 2 pending）与 3 条异常记录，并重复进入退款通道后因 `ck_orders_refunded` 失败遗留 pending 退款（详见 D-03-01）。
-- 独立后端探针 **45 项：44 通过 / 1 失败**（唯一失败为 D-03-01）；独立 UI 探针 **12/12 通过**（后台 1440 与小程序 375，含异常态与权限 403/409）；独立复跑 `npm run test:e2e` **95/95 PASS**（既有 76 项无回退 + 03 新增 19 项，`fontViolations=0`，`consoleErrors=6` 均为刻意触发的 409/403/404 业务响应）；独立复跑 `cargo test --workspace` **287/287 通过**（含 03 `order_tests` 55 项，但现有用例未覆盖已取消订单重复回调场景，故未发现 D-03-01）。
+- **03 订单模块（后端 + 前端，含售后）独立验收通过，无阻断项**。首轮验收对象 `main = e329fc1` 发现高危缺陷 D-03-01；开发于 `main = f052747` 修复后，本轮按原复现路径**只定向复验 D-03-01**（未重跑全量）**5/5 通过**，D-03-01 已关闭（详见 03.7）。验收按本机独立环境实测（全新库、迁移 up→down→up、种子超管、`WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=http` 指向自写无状态 10 模拟桩、`COMMISSION_ADAPTER=mock`、admin-web 1440 + 小程序 375 预览），不采信开发自测结论；未改产品代码、迁移与冻结文档，仅原位更新本文件。
+- 规格 `docs/product/product-03-requirements.md` v0.4 §8：**正常 18/18 通过；异常 23/23 通过**。首轮补充必测「已取消订单支付回调幂等重放」失败（D-03-01：同 `transaction_id` 重复回调 3 次生成 3 条退款单/3 条异常并遗留 pending 退款）；修复后定向复验：同交易号回调 3 次仅 1 条退款/1 条异常且结果幂等，6 并发重放只处理一次，跨单同交易号 409，部分唯一索引与历史数据迁移 up→down→up 实测生效。
+- 首轮独立后端探针 **45 项：44 通过 / 1 失败**（唯一失败为 D-03-01，已修复关闭）；独立 UI 探针 **12/12 通过**（后台 1440 与小程序 375，含异常态与权限 403/409）；独立复跑 `npm run test:e2e` **95/95 PASS**（既有 76 项无回退 + 03 新增 19 项，`fontViolations=0`，`consoleErrors=6` 均为刻意触发的 409/403/404 业务响应）；独立复跑 `cargo test --workspace` **287/287 通过**（首轮基线；D-03-01 定向复验未重跑全量）；D-03-01 定向复验探针 **5/5 通过**（`probe_d0301.mjs`）。
 - 发号回归通过：库存不足/报价非法失败后同 nonce 重试 `order_no` 必不同且 `quote:{order_no}` 不命中旧缓存；并发下单不重号不超卖；HP/AS/RF 独立序列不复用；迁移 `20261225160000` 与 `20261225150000` up→down→up 可逆（主库与临时库均实测）。
 - 权限、脱敏、操作日志、库存 08 台账、超时关单/10 天自动收货/48h 售后提醒、售后 7 天窗口、行分摊与退货退款流程均按规格通过。
 - 已知延后项 02 模块 D-02-01、D-02-02 不纳入本轮范围，不作为 03 阻断。真实微信支付商户、微信开发者工具/真机、真实 10 营销与 04 佣金服务均**未测（未联调）**。
@@ -800,7 +800,7 @@ F-01 回归测试：
 | 项 | 实测 |
 | --- | --- |
 | 数据库 | 全新隔离库 `hope_qa03`（PostgreSQL 17.12，`/home/trae/pg17`，端口 55433）；迁移账号 `qa03_migrator` 与应用账号 `qa03_app` 分离，应用账号对 `operation_log` 回收 UPDATE/DELETE/TRUNCATE；另建 `hope_qa03_migtest` 做迁移回退验证、`hope_qa03_test` 供集成测试 |
-| 迁移 | `./target/debug/migrate` 成功，`_sqlx_migrations` 7 条均 `success=true`（含 `20261225150000 create order module`、`20261225160000 order_doc_no_sequences`），主库 12 张 03 表 + 2 触发器 + 3 序列；`20261225160000` up→down（3 序列删除、`order_doc_seq` 保留）→up（3 序列重建）成功；临时库 `160000 down + 150000 down` 后 03 表/触发器/函数/序列均为 0，再 up 恢复 12 表 + 2 触发器 + 3 序列（[02-migrate-up.txt](/home/trae/qa03-evidence/logs/02-migrate-up.txt)、[03-module-reversible.txt](/home/trae/qa03-evidence/logs/03-module-reversible.txt)） |
+| 迁移 | 首轮 `./target/debug/migrate` 成功，`_sqlx_migrations` 7 条均 `success=true`（含 `20261225150000 create order module`、`20261225160000 order_doc_no_sequences`），主库 12 张 03 表 + 2 触发器 + 3 序列；`20261225160000` up→down（3 序列删除、`order_doc_seq` 保留）→up（3 序列重建）成功；临时库 `160000 down + 150000 down` 后 03 表/触发器/函数/序列均为 0，再 up 恢复 12 表 + 2 触发器 + 3 序列（[02-migrate-up.txt](/home/trae/qa03-evidence/logs/02-migrate-up.txt)、[03-module-reversible.txt](/home/trae/qa03-evidence/logs/03-module-reversible.txt)）。D-03-01 修复新增 `20261225170000_order_anomaly_cancelled_paid_idem`（部分唯一索引 `uk_order_anomaly_cancelled_paid_txn`）：在含历史重复数据的库上实测 up（最早记录保留交易号、重复记录置空且 detail 保留原号、5 条审计不删）→down（索引删除、数据保留）→up（索引重建），另在全新库 `hope_qa03_d0301_fresh` 实测 8 条迁移与索引创建成功（[08-migration-170000.txt](/home/trae/qa03-evidence/logs/08-migration-170000.txt)） |
 | 种子超管 | 按 [e2e/README.md](e2e/README.md) 原脚本 `uv run --with argon2-cffi --with cryptography` 复现 `13800000001/AdminPass1`；`POST /admin/auth/login` 200 返回超管令牌 |
 | 后端 | `cargo build --bin shop-api --bin migrate`（rustc 1.96.0）；`shop-api` 绑定 `127.0.0.1:8080`：`APP_ENV=development`、`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=http` + `MARKETING_API_BASE=http://127.0.0.1:19020`（自写无状态 10 模拟桩：券 `888888` 减 10 元、`777777` 减 20 元、`666666` 模拟会员 9 折 + 券减 10 元、`999999` 返回 409 `COUPON_UNAVAILABLE`、`555555` 返回非法报价；校验 `x-service-token` 并记录调用）、`COMMISSION_ADAPTER=mock`、`SERVICE_API_TOKEN=qa03-service-token`、`OSS_*` 指向本地 OSS 替身（仅 e2e 前置，非生产 OSS） |
 | 前端 | `npm ci`；admin-web Vite `127.0.0.1:5173`、小程序预览 `127.0.0.1:5174`；Chrome headless `/opt/google/chrome/chrome`，后台 1440×960，小程序 `#preview-phone` 375×812（WXML/WXSS 浏览器预览，**非微信开发者工具/真机**） |
@@ -841,7 +841,7 @@ F-01 回归测试：
 | --- | --- | --- |
 | ORD-E-01 | 通过 | C3：同一 `transaction_id` 连续 3 次回调 → 200（首次 `success`，后两次 `idempotent_success`）；支付记录 1 条、`payment_success` 日志 1 条、扣减流水 1 条、库存只扣 1 次、积分不重复 |
 | ORD-E-02 | 通过 | B6：可用 1 买 2 → 409 `INSUFFICIENT_STOCK`（details `available=1,requested=2`），无订单、无锁库流水、库存不变 |
-| ORD-E-03 | 通过 | C8：3 轮用户取消与支付回调并发，仅一方生效且库存一致（paid 无 release / cancelled 无 deduct）；超时取消后回调 200 `anomaly_refund`、不扣减（**注**：重复回调不幂等见 D-03-01） |
+| ORD-E-03 | 通过 | C8：3 轮用户取消与支付回调并发，仅一方生效且库存一致（paid 无 release / cancelled 无 deduct）；超时取消后回调 200 `anomaly_refund`、不扣减；已取消订单重复回调幂等见 03.7 定向复验通过 |
 | ORD-E-04 | 通过 | F2：行实付 9900 申请 10000 → 409 `REFUND_EXCEEDS_PAID`，不创建售后 |
 | ORD-E-05 | 通过 | F6：待处理售后两个并发同意 → 严格 `[200, 409 AFTER_SALE_ALREADY_PROCESSED]`，退款记录仅 1 条、10 refund 仅 1 次 |
 | ORD-E-06 | 通过 | F9：完成时间置为上海时区 8 天前 → `after_sale_eligible=false`，申请 409 `AFTER_SALE_EXPIRED`，不创建售后 |
@@ -868,7 +868,7 @@ F-01 回归测试：
 | 要点 | 结果 | 证据 |
 | --- | --- | --- |
 | C 端下单（地址、金额、运费、优惠） | 通过 | B1/B4/B5/B6/B7/B8：金额整数分勾稽、运费 0、模拟 quote 折扣快照、券不可用 409、库存不足 409、下单幂等 |
-| mock 支付回调（验签、解密、幂等重放） | **失败（部分）** | C3/C4/C5/C6/C8 正常与非法回调、金额校验、未知单 404、重复交易号 409、并发取消/回调互斥通过；**C7 已取消订单重复回调不幂等 → D-03-01 阻断** |
+| mock 支付回调（验签、解密、幂等重放） | 通过（D-03-01 修复后复验） | C3/C4/C5/C6/C8 正常与非法回调、金额校验、未知单 404、重复交易号 409、并发取消/回调互斥通过；首轮 C7 已取消订单重复回调不幂等 → D-03-01，f052747 修复后 03.7 定向复验 5/5 通过（1 退款/1 异常/结果幂等、并发只处理一次、跨单 409、索引与迁移可逆） |
 | 库存 lock/deduct/release 与 08 台账一致 | 通过 | B1/C2/D2/E5/G1：`inventory_ledger` 幂等键与流水逐笔核对；取消/超时 release；已支付取消/退款不 release；E-23 内部契约校验 |
 | 超时关单 | 通过 | G1：31 分钟待支付启动扫描取消并释放、日志 `timeout_cancel`；重复扫描幂等 |
 | 后台列表/筛选/脱敏 | 通过 | E1 / UI-ADMIN-LOGIN-LIST：订单号/手机号/收货人/关键词/状态/上海自然日筛选、分页、空态、失败重试；列表与详情无完整手机号 |
@@ -891,7 +891,7 @@ F-01 回归测试：
 
 | 编号 | 级别 | 是否阻断 | 摘要 |
 | --- | --- | --- | --- |
-| D-03-01 | 高 | **是** | 已取消订单收到重复支付回调（同一 `transaction_id`）未幂等：重复创建退款单/异常记录并重复进入退款通道，后续因 `ck_orders_refunded` 失败遗留 `pending` 退款与 `manual_refund` 异常 |
+| D-03-01 | 高 | 否（已关闭） | 已取消订单收到重复支付回调（同一 `transaction_id`）未幂等：重复创建退款单/异常记录并重复进入退款通道，后续因 `ck_orders_refunded` 失败遗留 `pending` 退款与 `manual_refund` 异常；**f052747 已修复，03.7 定向复验 5/5 通过** |
 | O-03-01 | 观察 | 否 | 内部备注实现为覆盖写 `orders.remark`（历史 before/after 在订单日志与操作日志），需求 ORD-ADM-04 字面为「追加」；TECH §13.5 #16 已声明，建议产品确认口径 |
 | O-03-02 | 观察 | 否 | 后台取消已支付订单终态为 `cancelled`（`close_reason=admin`）而非 `refunded`；ORD-N-17 未约束终态，TECH §13.5 #4 已声明 |
 | O-03-03 | 观察 | 否 | ORD-E-20 单行全退后订单转 `refunded`，再次申请返回 409 `ORDER_NOT_AFTER_SALEABLE`；`REFUND_EXCEEDS_PAID` 仅在多行部分退款场景命中（已用夹具验证），建议需求明确错误码优先级 |
@@ -900,13 +900,15 @@ F-01 回归测试：
 | O-03-06 | 观察 | 否 | 48h 售后提醒告警适配器 `TracingOrderAlertGateway` 仅输出 tracing WARN 日志，未接真实通知通道（TECH 已声明）；本次验证 `reminded_at`/订单日志/状态不变，告警送达未测 |
 | O-03-07 | 观察 | 否 | 小程序确认订单页预估金额不含会员折扣/券抵扣（提交后以服务端快照为准，TECH §13.5 #16 已声明）；与 ORD-BUY-02「金额明细」字面略有差异 |
 | O-03-08 | 观察 | 否 | 已知延后项 02 D-02-01、D-02-02 按任务要求不纳入本轮，不作为 03 阻断 |
+| O-03-09 | 观察 | 否 | 历史库中修复前已产生的重复异常退款单（如 `RF20261225000003/00004` `pending`）按迁移口径仅去重 `order_anomaly` 幂等键、不自动清理退款记录；上线后需按运维/人工对账处理历史 pending 退款 |
 
-**D-03-01（高危，阻断）已取消订单重复支付回调未幂等，重复退款并遗留 pending 退款**
+**D-03-01（高危，已修复关闭）已取消订单重复支付回调未幂等，重复退款并遗留 pending 退款**
 - 位置：[payment.rs](crates/infra/src/order/payment.rs#L210-L243)（幂等判定仅查询 `payment.transaction_id`）与 [payment.rs](crates/infra/src/order/payment.rs#L367-L443)（`ORDER_STATUS_CANCELLED` 分支只创建 `RF` 退款与 `order_anomaly`，不落 `pay:{transaction_id}` 或等价幂等记录）。
 - 复现：创建待支付订单 `HP2026122500000028`（9900）→ 用户取消 → 以同一 `transaction_id` 连续 3 次调用 `POST /mp/payments/wechat/notify`（v3 合法签名/加密、金额一致）。3 次均返回 200 `result=anomaly_refund`；库内产生 3 条 `refund`：`RF20261225000002:9900:success`、`RF20261225000003:9900:pending`、`RF20261225000004:9900:pending`；3 条 `order_anomaly` `cancelled_order_paid`（1 条 `resolved` + 2 条 `manual_refund`）；3 条 `payment_anomaly_refund` 订单日志；`shop-api.log` 出现 2 次 `new row for relation "orders" violates check constraint "ck_orders_refunded"`。
 - 期望：按 ORD-PAY-03 / ORD-BR-PAY-03 / §6.3，同一 `transaction_id` 重放应命中幂等键 `pay:{transaction_id}`（或异常退款独立幂等键），只生成 1 条退款/异常记录、只调用 1 次退款通道，后续重放返回首次结果。
 - 实际：第 2/3 次回调重新进入 `ORDER_STATUS_CANCELLED` 分支 → 新建退款单与异常 → `process_refund` 再次调用支付网关退款（`MockWechatPayGateway::refund`）→ DB 更新 `orders.refunded_amount` 触发 `ck_orders_refunded` 失败回滚 → 退款记录停留 `pending`、异常停留 `manual_refund`（接口仍返回 200，调用方误以为成功）。
 - 影响与建议：微信支付回调在超时/未收到 200 时会重试，真实通道下可能重复发起退款/超额退款并遗留待处理退款与人工异常，属资金安全高风险；建议在 cancelled 分支先落支付/异常幂等记录（或为异常退款按 `transaction_id` 建唯一约束并在重放时直接返回原结果），并补充「已取消订单重复回调」自动化测试。证据：`probe_backend.mjs` C7、`backend_report.json`、`logs/backend_probe.console`、`logs/shop-api.log`、DB 查询（订单 23 退款 3 条/异常 3 条）。
+- 修复与复验（`main = f052747`）：cancelled 分支事务内先写 `cancelled_order_paid` 异常并由 `uk_order_anomaly_cancelled_paid_txn` 部分唯一索引兜底，入口先查该异常幂等记录，同单同交易号同额重放直接返回首次 `anomaly_refund`；跨单或金额不一致 409 `PAYMENT_TRANSACTION_CONFLICT` 并记 `duplicate_txn_conflict`；迁移 `20261225170000` 去重历史重复异常并建索引。独立定向复验 5/5 通过，详见 03.7。
 
 **观察项（不阻断，摘要见上表）**：O-03-01 备注覆盖写口径；O-03-02 已支付取消终态；O-03-03 E-20 错误码优先级；O-03-04 异常退款不调 10/04；O-03-05 退款失败注入不可黑盒测；O-03-06 告警仅日志；O-03-07 确认页预估金额不含优惠；O-03-08 02 已知延后项不纳入。
 
@@ -924,8 +926,21 @@ F-01 回归测试：
 - **按要求未做**：未改产品代码、迁移、`docs/product/` 冻结文档；未触碰 1224 / 1221 仓库；未做发布/部署/压测/真实 OSS/真实微信支付；仅原位更新本文件（新增 03 小节）。
 - **证据目录**：`/home/trae/qa03-evidence/`
   - 环境与复现：`reset_env.sh`、`start_services.sh`、`restart_api.sh`、`seed_admin.py`、`seed_assets03.mjs`、`marketing_stub.mjs`、`notify.mjs`、`oss_stub.mjs`、`logs/00-reset.log`、`00-start.log`、`01-migrate.log`、`02-migrate-up.txt`、`03-module-reversible.txt`、`04-seed-admin.log`、`05-db-schema.txt`、`06-seed-demo.log`、`07-seed-assets.log`/`.json`、`shop-api.log`、`marketing-stub.log`、`oss-stub.log`、`vite-admin.log`、`vite-mp.log`
-  - 后端独立探针：`probe_backend.mjs`、`logs/backend_probe.console`、`logs/backend_probe.stdout`、`backend_report.json`（45 项：44 通过 / 1 失败 D-03-01）
+  - 后端独立探针（首轮）：`probe_backend.mjs`、`logs/backend_probe.console`、`logs/backend_probe.stdout`、`backend_report.json`（45 项：44 通过 / 1 失败 D-03-01）
+  - D-03-01 定向复验（f052747）：`probe_d0301.mjs`、`logs/d0301_probe.console`、`logs/d0301_probe.stdout`、`d0301_report.json`（5/5 通过）、`logs/08-migration-170000.txt`（170000 up/down/up 与全新库迁移）
   - 集成/单元测试独立复跑：`logs/cargo-test.log`（`cargo test --workspace` 287/287 通过，独立库 `hope_qa03_test`）
   - 前端 e2e 复跑：`logs/e2e-verify.log`、`e2e-artifacts/e2e-results.json`、`e2e-artifacts/screenshots/`（45 张，另工作区 `artifacts/`）
   - 独立 UI 探针：`probe_ui.mjs`、`logs/ui_probe.console`、`logs/ui_probe.stdout`、`ui_report.json`（12/12 通过 + 字号/emoji/横向溢出/pageerror 审计）、`screens/`（9 张：后台列表/详情/发货/售后 + 小程序支付结果/订单列表/详情/售后进度/地址簿 375）
-- **阻断项清单**：D-03-01（高危，已取消订单重复支付回调未幂等导致重复退款与 pending 退款）。修复并复测通过前，03 模块不具备发布条件。
+- **阻断项清单**：无。D-03-01（高危）已由 `main = f052747` 修复并经 03.7 定向复验通过关闭；03 模块独立验收结论更新为通过（未测项与边界同 03.6，真实微信支付/开发者工具真机/真实 10 与 04 仍未联调）。
+
+## 03.7 D-03-01 定向复验（2026-12-25，main `f052747`）
+
+- **范围**：仅按首轮 C7 复现路径定向复验 D-03-01，不重跑全量 e2e / UI / 45 项后端探针；首轮结果与证据保留于 03.1–03.6。测试树为 `f052747`（本地合并提交 `0450879`，仅额外保留本文件 03 小节，无产品代码冲突）；重新 `cargo build --bin shop-api --bin migrate`，在含修复前历史重复数据的库上执行 `migrate` 后启动新 `shop-api` 实测。
+- **定向探针：5/5 通过**（`probe_d0301.mjs`、`d0301_report.json`、`logs/d0301_probe.console`）：
+  1. **取消后同交易号回调 3 次**：订单 `HP2026122500000086`（2 件 19800）用户取消后，同 `transaction_id` 连续 3 次回调均返回 200 `result=anomaly_refund`、`anomaly=cancelled_order_paid`，第 2/3 次响应与首次完全一致；库内仅 1 条退款（`RF20261225000011`，19800，`success`，`refund:{refund_no}`）、1 条 `cancelled_order_paid` 异常（`resolved`，交易号保留）、订单日志 `payment_anomaly_refund` 与 `refund_success` 各 1 条；`refund_no_seq` 仅前进 1；库存 on_hand/locked 不变、未调 10 paid/refund；运行日志无 `ck_orders_refunded`/DB 错误。
+  2. **并发重放**：新取消订单同交易号 6 并发回调，全部 200 `anomaly_refund`；1 条退款（success）/1 条异常/日志各 1 条、RF 序列仅 +1、订单 `refunded_amount=pay_amount`、无 DB 错误。
+  3. **跨单同交易号 409**：取消订单 A 首次回调 200 `anomaly_refund` 后，同交易号用于取消订单 B → 409 `PAYMENT_TRANSACTION_CONFLICT`，B 无退款、写 1 条 `duplicate_txn_conflict` 异常且不写 `cancelled_order_paid`；同单同交易号金额不一致 → 409 并记 `duplicate_txn_conflict`，A 退款/异常仍各 1 条，正常重放仍幂等。
+  4. **部分唯一索引与历史数据**：`pg_indexes` 确认 `uk_order_anomaly_cancelled_paid_txn` 为 `UNIQUE (transaction_id) WHERE type='cancelled_order_paid' AND transaction_id IS NOT NULL`；直接 SQL 重复插入同类型同交易号被该索引拒绝；其他 type 同交易号允许、`transaction_id IS NULL` 多条允许。历史订单 `HP2026122500000028` 的 3 条 `cancelled_order_paid` 保留全部 3 条审计记录：最早一条（id 7）保留交易号，其余（id 8/9）`transaction_id` 置空且 `detail.transaction_id` 保留原号；`_sqlx_migrations` 已记录 `20261225170000:true`。
+  5. **回归**：正常已支付订单同交易号 3 次回调仍为首次 `success` + 后两次 `idempotent_success`，支付记录 1、扣减流水 1、10 paid 调用 3 次仅首次生效；已支付后后台取消订单重放同交易号 2 次均 `idempotent_success`，退款仍 1 条、无新增异常/副作用、10 refund 仅取消时 1 次。
+- **迁移可逆**（`logs/08-migration-170000.txt`）：含历史重复异常的库上 `migrate` 应用 `20261225170000` → 最早记录留号、其余置空、detail 保留原号、5 条审计记录不删、索引创建；down → 索引删除、数据保留；up → 索引重建且无重复可更新；全新库 `hope_qa03_d0301_fresh` 迁移 8 条成功并创建索引。
+- **备注**：历史库中修复前已产生的重复退款单（`RF20261225000003/00004` `pending`）按迁移口径未自动清理（见 O-03-09），不属本次代码修复缺陷，需运维对账处理。**结论：D-03-01 关闭，03 订单模块独立验收通过（无阻断项）。**
