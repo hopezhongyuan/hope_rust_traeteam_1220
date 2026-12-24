@@ -538,11 +538,17 @@ async function handleDeleteError(err: unknown, targets: AssetItem[], fromConfirm
   }
 }
 
-function openPickerDemo(mode: 'single' | 'multiple'): void {
+function openPickerDemo(mode: 'single' | 'multiple', customLimit?: number): void {
   pickerMode.value = mode;
-  pickerLimit.value = mode === 'single' ? 1 : 5;
+  pickerLimit.value = mode === 'single' ? 1 : Math.min(50, Math.max(1, customLimit || 5));
   pickerSelectedIds.value = [];
   pickerOpen.value = true;
+}
+
+function openPickerFromRoute(): void {
+  const mode = route.query.picker === 'single' ? 'single' : 'multiple';
+  const queryLimit = Number.parseInt(route.query.limit || '', 10);
+  openPickerDemo(mode, Number.isFinite(queryLimit) ? queryLimit : 5);
 }
 
 function onPickerConfirm(itemsValue: PickerSelected[]): void {
@@ -610,7 +616,10 @@ watch(
     if (route.path !== '/admin/assets') return;
     const pickerParam = route.query.picker;
     if (pickerParam === 'single' || pickerParam === 'multiple') {
-      if (!pickerOpen.value) openPickerDemo(pickerParam);
+      const nextLimit = pickerParam === 'single' ? 1 : Math.min(50, Math.max(1, Number.parseInt(route.query.limit || '5', 10) || 5));
+      if (!pickerOpen.value || pickerMode.value !== pickerParam || pickerLimit.value !== nextLimit) {
+        openPickerFromRoute();
+      }
       lastAppliedKey = route.fullKey;
       return;
     }
@@ -628,7 +637,7 @@ onMounted(() => {
   void loadGroups();
   void loadList();
   if (route.query.picker === 'single' || route.query.picker === 'multiple') {
-    openPickerDemo(route.query.picker);
+    openPickerFromRoute();
   }
 });
 
