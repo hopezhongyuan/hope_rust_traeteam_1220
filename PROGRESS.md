@@ -36,7 +36,8 @@
 | 选择器（单选/多选、上限、已选顺序、软删 409）与内部引用登记/解除（幂等、原子同步） | 03 Rust 架构与数据库 | 已实现，待独立验收 | [service.rs](crates/infra/src/asset/service.rs)、[internal.rs](crates/api/src/asset/internal.rs) |
 | OSS V1 直传凭据与 HEAD/前缀校验/删除；未配置 503 不伪造成功 | 03 Rust 架构与数据库 | 已实现（真实 OSS Bucket 未联通，测试用 FakeOss），待独立验收 | [oss.rs](crates/infra/src/oss.rs)、[asset.rs](crates/domain/src/asset.rs) |
 | 01 `AssetGateway` 真实实现替换桩（管理后台/分类图/主图/轮播走真实素材表）与引用补偿 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [gateway.rs](crates/infra/src/asset/gateway.rs)、[service.rs（01）](crates/infra/src/product/service.rs)、[catalog.rs](crates/infra/src/product/catalog.rs) |
-| 05 §8 断言（正常 12 / 异常 19）与 01 联调测试 | 03 Rust 架构与数据库 | 已实现（05 新增 40 项集成 + 5 项单元；全量 133 项通过），待独立验收 | [asset_tests.rs](crates/api/tests/asset_tests.rs)、[asset_gateway_tests.rs](crates/api/tests/asset_gateway_tests.rs)、[QUALITY.md](QUALITY.md) §8 |
+| 05 §8 断言（正常 12 / 异常 19）与 01 联调测试 | 03 Rust 架构与数据库 | 已实现（05 新增 42 项集成 + 5 项单元；全量 137 项通过），待独立验收 | [asset_tests.rs](crates/api/tests/asset_tests.rs)、[asset_gateway_tests.rs](crates/api/tests/asset_gateway_tests.rs)、[QUALITY.md](QUALITY.md) §8 |
+| 独立验收整改 D1–D4（上传并发原子限流/批量配额、服务端解码真实宽高、01 分类引用提交失败补偿、08 盘点非 0 差异强制确认与备注） | 03 Rust 架构与数据库 | 已修复并本地全量自检通过（137 项），待独立验收 | [service.rs](crates/infra/src/asset/service.rs)、[asset.rs](crates/domain/src/asset.rs)、[category.rs](crates/infra/src/product/category.rs)、[stocktake.rs](crates/infra/src/inventory/stocktake.rs)、[QUALITY.md](QUALITY.md) §9 |
 | 05 提交推送与远端 CI | 03 Rust 架构与数据库 | 实现提交 `d87d066` 已推送 `main`；CI [run 51603046384](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51603046384) `success`（Format / Clippy / Migration / Test 全绿） | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[QUALITY.md](QUALITY.md) §8 |
 
 ## 2. 业务模块状态

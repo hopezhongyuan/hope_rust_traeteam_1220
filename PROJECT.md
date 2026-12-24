@@ -44,7 +44,7 @@
 - 数据库：`migrations/20261224093000_create_product_module.{up,down}.sql`（01，6 张表）、`migrations/20261224120000_create_inventory_module.{up,down}.sql`（08，10 张表含实现辅助表 `inventory_doc_seq`）与 `migrations/20261224150000_create_asset_module.{up,down}.sql`（05，4 张表）；迁移正向与回退已验证（up → down → up）。
 - 外部依赖：08 库存与 05 素材已接真实实现，01 `InventoryGateway` 默认走 `SqlInventoryGateway`、`AssetGateway` 默认走 `SqlAssetGateway`（同库进程内）；05 默认 `RealOssGateway`（未配置时上传返回 503 `OSS_NOT_CONFIGURED`）；站内消息、09 操作日志仍为 trait 隔离的未联通桩/适配层。
 - 鉴权：09 未实现，暂用 `x-operator-id` / `x-permissions` 请求头适配（含 `inventory:*`、`asset:read/upload/manage/internal` 与 `super_admin`），生产须替换。
-- 测试：11 单元 + 122 PostgreSQL 集成测试通过（本地自检，含 05 的 40 项集成 + 5 项单元与 08 的 33 项）；05 实现提交 `d87d066` 远端 CI [run 51603046384](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51603046384) 全绿；断言覆盖与未覆盖项见 [QUALITY.md](QUALITY.md)。
+- 测试：11 单元 + 126 PostgreSQL 集成测试通过（本地自检，含 05 的 42 项集成 + 5 项单元、08 的 34 项与 D1–D4 整改）；05 实现提交 `d87d066` 远端 CI [run 51603046384](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51603046384) 全绿；D1–D4 整改提交与 CI 见 [QUALITY.md](QUALITY.md) §9；断言覆盖与未覆盖项见 [QUALITY.md](QUALITY.md)。
 - CI：[.github/workflows/ci.yml](.github/workflows/ci.yml) 使用 PostgreSQL 17 service 执行 fmt、clippy、migrate、test。
 - 冻结文档：`docs/product/` 23 份未修改；未触碰 1224 / 1221。
 
@@ -63,6 +63,7 @@
 | D-009 | 2026-12-24 | 按 08 需求 v0.4 实现库存后端：10 张表（含辅助计数器 `inventory_doc_seq`）、台账/入库/出库/盘点/流水、内部 lock/deduct/release/initial-stock 契约、权限 `inventory:*` 与 `inventory:internal` | 负责人明确授权 08 后端实现与 01 真实库存联调；其余模块与 05 素材不动 |
 | D-010 | 2026-12-24 | 01 `InventoryGateway` 默认替换为 `SqlInventoryGateway`（同库进程内真实实现），`UnconnectedInventoryGateway` 仅保留为显式测试替身；01 初始入库调用移到素材引用同步后、提交前；08 内流水幂等键按 SKU 派生（请求级 `initial:{product_id}` 不变） | 满足“桩不得残留为默认路径”与多 SKU 流水唯一键约束，避免 01 未提交事务可见性与行锁死锁；口径记录于 [TECH.md](TECH.md) §9.4 |
 | D-011 | 2026-12-24 | 按 05 需求 v0.3 实现素材后端：4 张表（`asset_group/asset/asset_reference/upload_task`）、OSS V1 直传/校验/清理适配、后台与选择器/内部引用接口、权限 `asset:*` 与 `super_admin`；01 `AssetGateway` 默认替换为 `SqlAssetGateway`（引用原子同步 + 主事务失败补偿） | 负责人明确授权 05 后端与 01 真实素材联调；实现口径（`upload_task.created_by/file_name`、批量凭据接口、软删详情可追溯、分组外键 SET NULL、上传并发以 DB 任务判定）记录于 [TECH.md](TECH.md) §10.4 |
+| D-012 | 2026-12-24 | 独立验收整改 D1–D4：上传凭据单账号并发改用事务咨询锁原子限额（单张/批量统一，批量超剩余额度整批 429）；完成回调解析 JPEG/PNG/WebP 真实宽高并拒绝伪造；01 分类新建/更新/删除补齐引用失败补偿；08 盘点非 0 差异强制 `confirm=true` 与非空备注 | 独立验收判 05 不通过并提出 D1–D4；口径与取舍记录于 [TECH.md](TECH.md) §10.4 与 §9.4，验证见 [QUALITY.md](QUALITY.md) §9 |
 
 ## 6. 边界与待定
 

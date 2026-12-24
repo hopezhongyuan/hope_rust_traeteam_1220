@@ -63,6 +63,9 @@ impl AssetService {
         if text.contains("uk_asset_key") {
             return AppError::conflict("OBJECT_KEY_DUPLICATE", "对象 key 已存在");
         }
+        if text.contains("uk_task_idem") {
+            return AppError::conflict("IDEMPOTENCY_CONFLICT", "幂等键已被占用");
+        }
         tracing::error!(error = %err, "asset database error");
         AppError::internal("数据库操作失败")
     }
@@ -523,111 +526,163 @@ impl AssetService {
         )
     }
 
-    async fn issue_ticket(
+    async fn lock_upload_account(
+        conn: &mut PgConnection,
+        operator_id: i64,
+    ) -> Result<(), AppError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+            .bind(format!("asset:upload:{operator_id}"))
+            .execute(&mut *conn)
+            .await
+            .map_err(Self::db_error)?;
+        Ok(())
+    }
+
+    async fn issue_tickets(
         &self,
         operator_id: i64,
-        meta: PreparedUpload,
-        idempotency_key: Option<String>,
-        enforce_concurrency: bool,
-    ) -> Result<UploadTicket, AppError> {
+        items: Vec<(PreparedUpload, Option<String>)>,
+    ) -> Result<Vec<UploadTicket>, AppError> {
         self.ensure_oss_configured()?;
         let now = self.now();
         let expires_at = now + Duration::seconds(TICKET_TTL_SECS);
         let active_since = now - Duration::seconds(TICKET_TTL_SECS);
-        let key = match idempotency_key {
-            Some(raw) => Self::validate_idempotency_key(&raw)?,
-            None => Self::generate_idempotency_key(now, operator_id),
-        };
+        let mut prepared = Vec::with_capacity(items.len());
+        let mut keys = Vec::with_capacity(items.len());
+        let mut seen_keys = HashSet::new();
+        for (meta, idempotency_key) in items {
+            let key = match idempotency_key {
+                Some(raw) => Self::validate_idempotency_key(&raw)?,
+                None => Self::generate_idempotency_key(now, operator_id),
+            };
+            if !seen_keys.insert(key.clone()) {
+                return Err(AppError::validation(
+                    "idempotency_key",
+                    "同一批上传内幂等键不能重复",
+                ));
+            }
+            keys.push(key.clone());
+            prepared.push((meta, key));
+        }
+
         let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
-        let sql =
-            format!("SELECT {TASK_COLUMNS} FROM upload_task WHERE idempotency_key = $1 FOR UPDATE");
-        let existing = sqlx::query_as::<_, UploadTaskRow>(&sql)
-            .bind(&key)
-            .fetch_optional(&mut *tx)
+        // 同账号凭据签发串行化，避免先查后插的并发绕过（D1）。
+        Self::lock_upload_account(&mut tx, operator_id).await?;
+        let pending: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM upload_task \
+             WHERE created_by = $1 AND status = 'pending' AND updated_at > $2",
+        )
+        .bind(operator_id)
+        .bind(active_since)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        let sql = format!(
+            "SELECT {TASK_COLUMNS} FROM upload_task \
+             WHERE idempotency_key = ANY($1) ORDER BY id FOR UPDATE"
+        );
+        let existing_rows = sqlx::query_as::<_, UploadTaskRow>(&sql)
+            .bind(&keys)
+            .fetch_all(&mut *tx)
             .await
             .map_err(Self::db_error)?;
-        let object_key = if let Some(task) = existing {
-            if task.created_by != operator_id {
-                return Err(AppError::conflict(
-                    "IDEMPOTENCY_CONFLICT",
-                    "幂等键已被其他账号占用",
-                ));
+        let existing_map: HashMap<String, UploadTaskRow> = existing_rows
+            .into_iter()
+            .map(|task| (task.idempotency_key.clone(), task))
+            .collect();
+
+        let mut required_new: i64 = 0;
+        for (meta, key) in &prepared {
+            if let Some(task) = existing_map.get(key) {
+                if task.created_by != operator_id {
+                    return Err(AppError::conflict(
+                        "IDEMPOTENCY_CONFLICT",
+                        "幂等键已被其他账号占用",
+                    ));
+                }
+                let task_kind = kind_from_object_key(&task.object_key).ok_or_else(|| {
+                    AppError::conflict("IDEMPOTENCY_CONFLICT", "幂等键对应的对象格式不一致")
+                })?;
+                if task_kind.ext != meta.ext {
+                    return Err(AppError::conflict(
+                        "IDEMPOTENCY_CONFLICT",
+                        "幂等键对应的文件格式不一致",
+                    ));
+                }
+                let active_pending = task.status == "pending" && task.updated_at > active_since;
+                if task.status != "success" && !active_pending {
+                    required_new += 1;
+                }
+            } else {
+                required_new += 1;
             }
-            let task_kind = kind_from_object_key(&task.object_key).ok_or_else(|| {
-                AppError::conflict("IDEMPOTENCY_CONFLICT", "幂等键对应的对象格式不一致")
-            })?;
-            if task_kind.ext != meta.ext {
-                return Err(AppError::conflict(
-                    "IDEMPOTENCY_CONFLICT",
-                    "幂等键对应的文件格式不一致",
-                ));
-            }
-            if task.status != "success" {
+        }
+        let remaining = (MAX_CONCURRENT_UPLOADS as i64 - pending).max(0);
+        if required_new > remaining {
+            return Err(AppError::too_many_requests(
+                "UPLOAD_CONCURRENCY_LIMIT",
+                format!(
+                    "单账号最多同时进行 {MAX_CONCURRENT_UPLOADS} 个上传，当前剩余额度 {remaining}"
+                ),
+            )
+            .with_details(json!({
+                "limit": MAX_CONCURRENT_UPLOADS,
+                "pending": pending,
+                "remaining": remaining,
+                "requested": required_new
+            })));
+        }
+
+        let mut tickets = Vec::with_capacity(prepared.len());
+        for (meta, key) in prepared {
+            let object_key = if let Some(task) = existing_map.get(&key) {
+                if task.status != "success" {
+                    sqlx::query(
+                        "UPDATE upload_task SET status = 'pending', error_code = NULL, \
+                         file_name = $2, updated_at = $3 WHERE id = $1",
+                    )
+                    .bind(task.id)
+                    .bind(&meta.filename)
+                    .bind(now)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(Self::db_error)?;
+                }
+                task.object_key.clone()
+            } else {
+                let object_key = Self::generate_object_key(now, meta.ext);
                 sqlx::query(
-                    "UPDATE upload_task SET status = 'pending', error_code = NULL, \
-                     file_name = $2, updated_at = $3 WHERE id = $1",
+                    "INSERT INTO upload_task (idempotency_key, object_key, file_name, status, \
+                     error_code, asset_id, created_by, created_at, updated_at) \
+                     VALUES ($1, $2, $3, 'pending', NULL, NULL, $4, $5, $5)",
                 )
-                .bind(task.id)
+                .bind(&key)
+                .bind(&object_key)
                 .bind(&meta.filename)
+                .bind(operator_id)
                 .bind(now)
                 .execute(&mut *tx)
                 .await
                 .map_err(Self::db_error)?;
-            }
-            task.object_key
-        } else {
-            if enforce_concurrency {
-                let pending: i64 = sqlx::query_scalar(
-                    "SELECT COUNT(*) FROM upload_task \
-                     WHERE created_by = $1 AND status = 'pending' AND updated_at > $2",
-                )
-                .bind(operator_id)
-                .bind(active_since)
-                .fetch_one(&mut *tx)
+                object_key
+            };
+            let signed = self
+                .oss
+                .presign_post(&object_key, meta.mime, expires_at)
                 .await
-                .map_err(Self::db_error)?;
-                if pending >= MAX_CONCURRENT_UPLOADS as i64 {
-                    return Err(AppError::too_many_requests(
-                        "UPLOAD_CONCURRENCY_LIMIT",
-                        format!("单账号最多同时进行 {MAX_CONCURRENT_UPLOADS} 个上传"),
-                    )
-                    .with_details(json!({
-                        "limit": MAX_CONCURRENT_UPLOADS,
-                        "pending": pending
-                    })));
-                }
-            }
-            let object_key = Self::generate_object_key(now, meta.ext);
-            sqlx::query(
-                "INSERT INTO upload_task (idempotency_key, object_key, file_name, status, \
-                 error_code, asset_id, created_by, created_at, updated_at) \
-                 VALUES ($1, $2, $3, 'pending', NULL, NULL, $4, $5, $5)",
-            )
-            .bind(&key)
-            .bind(&object_key)
-            .bind(&meta.filename)
-            .bind(operator_id)
-            .bind(now)
-            .execute(&mut *tx)
-            .await
-            .map_err(Self::db_error)?;
-            object_key
-        };
-        let signed = self
-            .oss
-            .presign_post(&object_key, meta.mime, expires_at)
-            .await
-            .map_err(|err| Self::oss_error(err, "生成上传凭据"))?;
+                .map_err(|err| Self::oss_error(err, "生成上传凭据"))?;
+            tickets.push(UploadTicket {
+                idempotency_key: key,
+                object_key,
+                method: "POST".to_string(),
+                upload_url: signed.upload_url,
+                headers: signed.headers,
+                expires_at: signed.expires_at,
+                max_bytes: MAX_UPLOAD_BYTES,
+            });
+        }
         tx.commit().await.map_err(Self::db_error)?;
-        Ok(UploadTicket {
-            idempotency_key: key,
-            object_key,
-            method: "POST".to_string(),
-            upload_url: signed.upload_url,
-            headers: signed.headers,
-            expires_at: signed.expires_at,
-            max_bytes: MAX_UPLOAD_BYTES,
-        })
+        Ok(tickets)
     }
 
     pub async fn upload_ticket(
@@ -636,8 +691,10 @@ impl AssetService {
         req: UploadTicketRequest,
     ) -> Result<UploadTicket, AppError> {
         let meta = validate_upload_meta(&req.filename, req.size_bytes, req.mime.as_deref())?;
-        self.issue_ticket(operator_id, meta, req.idempotency_key, true)
-            .await
+        let mut tickets = self
+            .issue_tickets(operator_id, vec![(meta, req.idempotency_key)])
+            .await?;
+        Ok(tickets.remove(0))
     }
 
     pub async fn upload_tickets(
@@ -656,19 +713,12 @@ impl AssetService {
             .with_field("files")
             .with_details(json!({ "limit": MAX_BATCH_UPLOAD, "count": req.files.len() })));
         }
-        self.ensure_oss_configured()?;
         let mut metas = Vec::with_capacity(req.files.len());
         for file in req.files {
             let meta = validate_upload_meta(&file.filename, file.size_bytes, file.mime.as_deref())?;
             metas.push((meta, file.idempotency_key));
         }
-        let mut tickets = Vec::with_capacity(metas.len());
-        for (meta, idempotency_key) in metas {
-            let ticket = self
-                .issue_ticket(operator_id, meta, idempotency_key, false)
-                .await?;
-            tickets.push(ticket);
-        }
+        let tickets = self.issue_tickets(operator_id, metas).await?;
         Ok(BatchUploadTicketResponse { tickets })
     }
 
@@ -766,7 +816,7 @@ impl AssetService {
                 "单张图片不能超过 5MB",
             ));
         }
-        let prefix = match self.oss.read_prefix(&object_key, 32).await {
+        let prefix = match self.oss.read_prefix(&object_key, DECODE_PREFIX_BYTES).await {
             Ok(Some(prefix)) => prefix,
             Ok(None) => {
                 self.mark_task_failed(&idempotency_key, "ASSET_OBJECT_MISSING")
@@ -778,7 +828,7 @@ impl AssetService {
             }
             Err(err) => return Err(Self::oss_error(err, "读取上传对象")),
         };
-        let (kind, mime) = match validate_completed_object(
+        let (kind, mime, (actual_width, actual_height)) = match validate_completed_object(
             &object_key,
             head.content_length,
             head.content_type.as_deref(),
@@ -790,6 +840,19 @@ impl AssetService {
                 return Err(err);
             }
         };
+        if actual_width != width || actual_height != height {
+            self.mark_task_failed(&idempotency_key, "ASSET_DIMENSION_MISMATCH")
+                .await;
+            return Err(AppError::bad_request(
+                "ASSET_DIMENSION_MISMATCH",
+                "上报宽高与图片实际宽高不一致",
+            )
+            .with_field("width")
+            .with_details(json!({
+                "reported": { "width": width, "height": height },
+                "actual": { "width": actual_width, "height": actual_height }
+            })));
+        }
         let name = match &req.name {
             Some(raw) => validate_asset_name(raw)?,
             None => Self::default_asset_name(&task.file_name, &object_key),
@@ -833,8 +896,8 @@ impl AssetService {
         .bind(&mime)
         .bind(kind.ext)
         .bind(head.content_length as i32)
-        .bind(width as i32)
-        .bind(height as i32)
+        .bind(actual_width as i32)
+        .bind(actual_height as i32)
         .bind(operator_id)
         .bind(now)
         .fetch_one(&mut *tx)
@@ -871,10 +934,10 @@ impl AssetService {
                 "mime": mime,
                 "ext": kind.ext,
                 "bytes": head.content_length,
-                "width": width,
-                "height": height,
+                "width": actual_width,
+                "height": actual_height,
                 "group_id": req.group_id,
-                "size_warning": size_warning(width as i32, height as i32),
+                "size_warning": size_warning(actual_width as i32, actual_height as i32),
             })),
         )
         .await;

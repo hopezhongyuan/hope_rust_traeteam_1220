@@ -40,7 +40,7 @@ async fn asset_n_01_upload_into_group_and_list_fields() {
     let asset_id = upload_asset_ok(
         &env,
         "主图.jpg",
-        jpeg_bytes(size),
+        jpeg_image(size, 1240, 1240),
         "image/jpeg",
         1240,
         1240,
@@ -89,7 +89,7 @@ async fn asset_n_04_rename_asset_and_audit_log() {
     let asset_id = upload_asset_ok(
         &env,
         "IMG_2041.jpg",
-        jpeg_bytes(1200),
+        jpeg_image(1200, 1200, 1200),
         "image/jpeg",
         1200,
         1200,
@@ -140,7 +140,7 @@ async fn asset_n_05_batch_move_group_keeps_references() {
             upload_asset_ok(
                 &env,
                 &format!("move-{index}.jpg"),
-                jpeg_bytes(1000 + index),
+                jpeg_image(1000 + index, 1000, 1000),
                 "image/jpeg",
                 1000,
                 1000,
@@ -242,7 +242,7 @@ async fn asset_n_07_soft_delete_hidden_by_default_visible_in_deleted_filter() {
     let asset_id = upload_asset_ok(
         &env,
         "to-delete.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -303,7 +303,7 @@ async fn asset_n_08_preview_shows_ref_count_and_sources() {
     let asset_id = upload_asset_ok(
         &env,
         "shared.jpg",
-        jpeg_bytes(2048),
+        jpeg_image(2048, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -357,7 +357,7 @@ async fn asset_n_09_search_and_combined_filters() {
     let a = upload_asset_ok(
         &env,
         "Home-Banner-01.jpg",
-        jpeg_bytes(1500),
+        jpeg_image(1500, 1200, 600),
         "image/jpeg",
         1200,
         600,
@@ -367,7 +367,7 @@ async fn asset_n_09_search_and_combined_filters() {
     let b = upload_asset_ok(
         &env,
         "Home-Banner-02.jpg",
-        jpeg_bytes(1500),
+        jpeg_image(1500, 1200, 600),
         "image/jpeg",
         1200,
         600,
@@ -377,7 +377,7 @@ async fn asset_n_09_search_and_combined_filters() {
     upload_asset_ok(
         &env,
         "Home-Banner-03.png",
-        png_bytes(1500),
+        png_image(1500, 1200, 600),
         "image/png",
         1200,
         600,
@@ -387,7 +387,7 @@ async fn asset_n_09_search_and_combined_filters() {
     upload_asset_ok(
         &env,
         "other.jpg",
-        jpeg_bytes(1500),
+        jpeg_image(1500, 800, 800),
         "image/jpeg",
         800,
         800,
@@ -489,7 +489,7 @@ async fn asset_n_10_retry_reuses_idempotency_key_and_single_record() {
     assert_eq!(status, StatusCode::OK, "{retry_ticket}");
     assert_eq!(retry_ticket["object_key"], object_key);
     env.oss
-        .put_object(&object_key, "image/jpeg", jpeg_bytes(1024));
+        .put_object(&object_key, "image/jpeg", jpeg_image(1024, 1000, 1000));
     let complete_body = json!({
         "object_key": object_key,
         "name": "retry.jpg",
@@ -533,7 +533,7 @@ async fn asset_n_11_duplicate_names_allowed_with_independent_refs() {
         ASSET_OPERATOR,
         ASSET_ALL,
         "banner.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -548,7 +548,7 @@ async fn asset_n_11_duplicate_names_allowed_with_independent_refs() {
         ASSET_OPERATOR,
         ASSET_ALL,
         "banner.jpg",
-        jpeg_bytes(2048),
+        jpeg_image(2048, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -583,7 +583,7 @@ async fn asset_n_12_superadmin_can_query_soft_deleted_20_days() {
     let asset_id = upload_asset_ok(
         &env,
         "old.jpg",
-        jpeg_bytes(1000),
+        jpeg_image(1000, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -727,7 +727,7 @@ async fn asset_e_04_referenced_asset_cannot_be_deleted() {
     let asset_id = upload_asset_ok(
         &env,
         "in-use.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -821,7 +821,7 @@ async fn asset_e_06_soft_deleted_asset_hidden_in_picker_and_direct_select_409() 
     let asset_id = upload_asset_ok(
         &env,
         "deleted-banner.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -862,7 +862,7 @@ async fn asset_e_07_missing_manage_permission_403_and_failed_log() {
     let asset_id = upload_asset_ok(
         &env,
         "keep.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -999,6 +999,7 @@ async fn asset_e_12_batch_over_20_rejected_whole_batch() {
     assert_eq!(body["code"], "BATCH_LIMIT");
     assert_eq!(count_rows(&env, "upload_task").await, 0);
 
+    // 批量同样受单账号 pending 上限 3 约束：一次 20 张按剩余额度拒绝并给出明确错误码。
     let files_20: Vec<Value> = (0..20)
         .map(|index| {
             json!({
@@ -1008,7 +1009,7 @@ async fn asset_e_12_batch_over_20_rejected_whole_batch() {
             })
         })
         .collect();
-    let (status, ok) = asset_request(
+    let (status, limited) = asset_request(
         &env,
         Method::POST,
         "/admin/assets/upload-tickets",
@@ -1016,8 +1017,212 @@ async fn asset_e_12_batch_over_20_rejected_whole_batch() {
         Some(json!({ "files": files_20 })),
     )
     .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{limited}");
+    assert_eq!(limited["code"], "UPLOAD_CONCURRENCY_LIMIT");
+    assert_eq!(limited["details"]["limit"], 3);
+    assert_eq!(limited["details"]["remaining"], 3);
+    assert_eq!(limited["details"]["requested"], 20);
+    assert_eq!(count_rows(&env, "upload_task").await, 0);
+
+    // 剩余额度内批量成功；额度用尽后再批量被拒。
+    let files_3: Vec<Value> = (0..3)
+        .map(|index| {
+            json!({
+                "filename": format!("batch-ok-{index}.jpg"),
+                "size_bytes": 1024,
+                "mime": "image/jpeg"
+            })
+        })
+        .collect();
+    let (status, ok) = asset_request(
+        &env,
+        Method::POST,
+        "/admin/assets/upload-tickets",
+        ASSET_UPLOAD,
+        Some(json!({ "files": files_3 })),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{ok}");
-    assert_eq!(ok["tickets"].as_array().unwrap().len(), 20);
+    assert_eq!(ok["tickets"].as_array().unwrap().len(), 3);
+    let (status, limited) = asset_request(
+        &env,
+        Method::POST,
+        "/admin/assets/upload-tickets",
+        ASSET_UPLOAD,
+        Some(json!({ "files": [{ "filename": "batch-more.jpg", "size_bytes": 1024, "mime": "image/jpeg" }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{limited}");
+    assert_eq!(limited["code"], "UPLOAD_CONCURRENCY_LIMIT");
+    assert_eq!(limited["details"]["remaining"], 0);
+    env.cleanup().await;
+}
+
+async fn ticket_once(env: &TestEnv, index: usize) -> (StatusCode, Value) {
+    asset_request(
+        env,
+        Method::POST,
+        "/admin/assets/upload-ticket",
+        ASSET_UPLOAD,
+        Some(json!({
+            "filename": format!("race-{index}.jpg"),
+            "size_bytes": 1024,
+            "mime": "image/jpeg"
+        })),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn asset_d1_ten_concurrent_tickets_allow_at_most_three() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let results = tokio::join!(
+        ticket_once(&env, 0),
+        ticket_once(&env, 1),
+        ticket_once(&env, 2),
+        ticket_once(&env, 3),
+        ticket_once(&env, 4),
+        ticket_once(&env, 5),
+        ticket_once(&env, 6),
+        ticket_once(&env, 7),
+        ticket_once(&env, 8),
+        ticket_once(&env, 9),
+    );
+    let results = vec![
+        results.0, results.1, results.2, results.3, results.4, results.5, results.6, results.7,
+        results.8, results.9,
+    ];
+    let success = results
+        .iter()
+        .filter(|(status, _)| *status == StatusCode::OK)
+        .count();
+    let limited = results
+        .iter()
+        .filter(|(status, _)| *status == StatusCode::TOO_MANY_REQUESTS)
+        .count();
+    assert_eq!(success, 3, "{results:?}");
+    assert_eq!(limited, 7, "{results:?}");
+    for (status, body) in &results {
+        if *status == StatusCode::TOO_MANY_REQUESTS {
+            assert_eq!(body["code"], "UPLOAD_CONCURRENCY_LIMIT", "{body}");
+        } else {
+            assert_eq!(*status, StatusCode::OK, "{body}");
+            assert!(body["object_key"].as_str().is_some());
+            assert!(body["upload_url"].as_str().is_some());
+        }
+    }
+    let pending: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM upload_task WHERE created_by = $1 AND status = 'pending'",
+    )
+    .bind(ASSET_OPERATOR)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(pending, 3);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn asset_d2_forged_dimensions_rejected_and_webp_decoded() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+
+    // 实际 100×100 的 JPEG 伪报 1200×1200 → 拒绝且不生成素材记录。
+    let (status, forged) = upload_asset_with_operator(
+        &env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        "forged.jpg",
+        jpeg_image(2048, 100, 100),
+        "image/jpeg",
+        1200,
+        1200,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{forged}");
+    assert_eq!(forged["code"], "ASSET_DIMENSION_MISMATCH");
+    assert_eq!(forged["details"]["reported"]["width"], 1200);
+    assert_eq!(forged["details"]["reported"]["height"], 1200);
+    assert_eq!(forged["details"]["actual"]["width"], 100);
+    assert_eq!(forged["details"]["actual"]["height"], 100);
+    assert_eq!(count_rows(&env, "asset").await, 0);
+    let failed_code: Option<String> = sqlx::query_scalar(
+        "SELECT error_code FROM upload_task WHERE status = 'failed' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_optional(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(failed_code.as_deref(), Some("ASSET_DIMENSION_MISMATCH"));
+
+    // PNG 同样校验真实宽高。
+    let (status, forged_png) = upload_asset_with_operator(
+        &env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        "forged.png",
+        png_image(2048, 300, 200),
+        "image/png",
+        1200,
+        800,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{forged_png}");
+    assert_eq!(forged_png["code"], "ASSET_DIMENSION_MISMATCH");
+    assert_eq!(forged_png["details"]["actual"]["width"], 300);
+    assert_eq!(forged_png["details"]["actual"]["height"], 200);
+    assert_eq!(count_rows(&env, "asset").await, 0);
+
+    // WebP 真实宽高一致时通过并可被解码。
+    let (status, webp) = upload_asset_with_operator(
+        &env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        "valid.webp",
+        webp_image(2048, 640, 480),
+        "image/webp",
+        640,
+        480,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{webp}");
+    assert_eq!(webp["width"], 640);
+    assert_eq!(webp["height"], 480);
+    assert_eq!(webp["ext"], "webp");
+    assert_eq!(count_rows(&env, "asset").await, 1);
+
+    // 真实 100×100 上传（如实上报）可入库，但 01 商品图规则会因 <800 拒绝。
+    let (status, honest) = upload_asset_with_operator(
+        &env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        "honest-100.jpg",
+        jpeg_image(2048, 100, 100),
+        "image/jpeg",
+        100,
+        100,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{honest}");
+    assert_eq!(honest["width"], 100);
+    assert_eq!(honest["height"], 100);
+    assert_eq!(count_rows(&env, "asset").await, 2);
     env.cleanup().await;
 }
 
@@ -1032,7 +1237,7 @@ async fn asset_e_13_small_image_allowed_with_size_hint() {
         ASSET_OPERATOR,
         ASSET_ALL,
         "small.png",
-        png_bytes(1024),
+        png_image(1024, 400, 400),
         "image/png",
         400,
         400,
@@ -1060,7 +1265,7 @@ async fn asset_e_14_picker_limit_marks_remaining_unselectable() {
     let first = upload_asset_ok(
         &env,
         "pick-1.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -1070,7 +1275,7 @@ async fn asset_e_14_picker_limit_marks_remaining_unselectable() {
     let second = upload_asset_ok(
         &env,
         "pick-2.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -1117,7 +1322,7 @@ async fn asset_e_15_unregister_refs_decrement_then_asset_deletable() {
     let asset_id = upload_asset_ok(
         &env,
         "two-refs.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -1216,7 +1421,7 @@ async fn asset_e_16_replace_url_unsupported_and_original_unchanged() {
     let asset_id = upload_asset_ok(
         &env,
         "origin.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -1337,7 +1542,7 @@ async fn asset_e_18_restore_endpoint_disabled_404() {
     let asset_id = upload_asset_ok(
         &env,
         "restore.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -1383,7 +1588,7 @@ async fn asset_e_19_purge_requires_super_admin_and_retains_record() {
     let asset_id = upload_asset_ok(
         &env,
         "purge.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -1453,7 +1658,7 @@ async fn asset_group_rename_keeps_assets_and_validates_sort() {
     let asset_id = upload_asset_ok(
         &env,
         "a.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -1541,7 +1746,7 @@ async fn asset_picker_single_mode_and_selection_order() {
             ASSET_OPERATOR,
             ASSET_ALL,
             &format!("pick-{index}.jpg"),
-            jpeg_bytes(1024),
+            jpeg_image(1024, 1000, 1000),
             "image/jpeg",
             1000,
             1000,
@@ -1593,7 +1798,7 @@ async fn asset_reference_idempotent_and_validation() {
     let asset_id = upload_asset_ok(
         &env,
         "ref.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -1708,7 +1913,7 @@ async fn asset_permissions_read_required_and_soft_delete_group_behavior() {
     let asset_id = upload_asset_ok(
         &env,
         "a.jpg",
-        jpeg_bytes(1024),
+        jpeg_image(1024, 1000, 1000),
         "image/jpeg",
         1000,
         1000,

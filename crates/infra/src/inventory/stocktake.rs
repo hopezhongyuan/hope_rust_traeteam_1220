@@ -579,6 +579,30 @@ impl InventoryService {
             )
             .with_details(json!({ "items": stale })));
         }
+        let has_non_zero_diff = locked
+            .iter()
+            .any(|(item, on_hand, _)| item.actual_qty.unwrap_or(0) != *on_hand);
+        if has_non_zero_diff {
+            if !req.confirm {
+                return Err(AppError::bad_request(
+                    "STOCKTAKE_CONFIRM_REQUIRED",
+                    "盘点存在非 0 差异，提交必须二次确认（confirm=true）",
+                )
+                .with_field("confirm"));
+            }
+            let remark_empty = remark
+                .as_deref()
+                .map(str::trim)
+                .map(str::is_empty)
+                .unwrap_or(true);
+            if remark_empty {
+                return Err(AppError::bad_request(
+                    "STOCKTAKE_REMARK_REQUIRED",
+                    "盘点存在非 0 差异，提交必须填写备注说明",
+                )
+                .with_field("remark"));
+            }
+        }
 
         let (operator_id_db, operator_name) = Self::system_operator(Some(operator_id));
         for (item, on_hand_before, locked_qty) in &locked {

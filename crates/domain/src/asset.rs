@@ -9,6 +9,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use crate::product::AppError;
 
 pub const MAX_UPLOAD_BYTES: u64 = 5 * 1024 * 1024;
+pub const DECODE_PREFIX_BYTES: usize = 512 * 1024;
 pub const MAX_BATCH_UPLOAD: usize = 20;
 pub const MAX_CONCURRENT_UPLOADS: usize = 3;
 pub const MIN_RECOMMENDED_SIDE: u32 = 600;
@@ -185,13 +186,145 @@ pub fn detect_image_mime(prefix: &[u8]) -> ImageSniff {
     ImageSniff::Unknown
 }
 
-/// 完成回调时按真实内容、扩展名与 HEAD Content-Type 交叉校验。
+/// 从图片文件头解码真实宽高（支持 JPEG / PNG / WebP），无法解析返回 None。
+pub fn decode_image_dimensions(kind: ImageKind, bytes: &[u8]) -> Option<(u32, u32)> {
+    match kind.ext {
+        "png" => decode_png_dimensions(bytes),
+        "jpg" => decode_jpeg_dimensions(bytes),
+        "webp" => decode_webp_dimensions(bytes),
+        _ => None,
+    }
+}
+
+fn decode_png_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 24 {
+        return None;
+    }
+    if bytes[..8] != [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A] {
+        return None;
+    }
+    if &bytes[12..16] != b"IHDR" {
+        return None;
+    }
+    let width = u32::from_be_bytes(bytes[16..20].try_into().ok()?);
+    let height = u32::from_be_bytes(bytes[20..24].try_into().ok()?);
+    (width > 0 && height > 0).then_some((width, height))
+}
+
+fn decode_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 {
+        return None;
+    }
+    let mut pos = 2usize;
+    while pos < bytes.len() {
+        if bytes[pos] != 0xFF {
+            return None;
+        }
+        while pos < bytes.len() && bytes[pos] == 0xFF {
+            pos += 1;
+        }
+        if pos >= bytes.len() {
+            return None;
+        }
+        let marker = bytes[pos];
+        pos += 1;
+        if marker == 0xD8 || marker == 0x01 || (0xD0..=0xD7).contains(&marker) {
+            continue;
+        }
+        if marker == 0xD9 || marker == 0xDA {
+            return None;
+        }
+        if pos + 2 > bytes.len() {
+            return None;
+        }
+        let seg_len = u16::from_be_bytes([bytes[pos], bytes[pos + 1]]) as usize;
+        if seg_len < 2 || pos + seg_len > bytes.len() {
+            return None;
+        }
+        if matches!(
+            marker,
+            0xC0 | 0xC1
+                | 0xC2
+                | 0xC3
+                | 0xC5
+                | 0xC6
+                | 0xC7
+                | 0xC9
+                | 0xCA
+                | 0xCB
+                | 0xCD
+                | 0xCE
+                | 0xCF
+        ) {
+            if seg_len < 7 {
+                return None;
+            }
+            let height = u16::from_be_bytes([bytes[pos + 3], bytes[pos + 4]]) as u32;
+            let width = u16::from_be_bytes([bytes[pos + 5], bytes[pos + 6]]) as u32;
+            return (width > 0 && height > 0).then_some((width, height));
+        }
+        pos += seg_len;
+    }
+    None
+}
+
+fn decode_webp_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if bytes.len() < 16 || &bytes[..4] != b"RIFF" || &bytes[8..12] != b"WEBP" {
+        return None;
+    }
+    let mut pos = 12usize;
+    while pos + 8 <= bytes.len() {
+        let fourcc = &bytes[pos..pos + 4];
+        let chunk_size = u32::from_le_bytes(bytes[pos + 4..pos + 8].try_into().ok()?) as usize;
+        let payload = pos + 8;
+        if fourcc == b"VP8X" {
+            if payload + 10 > bytes.len() {
+                return None;
+            }
+            let width = 1
+                + (u32::from(bytes[payload + 4])
+                    | (u32::from(bytes[payload + 5]) << 8)
+                    | (u32::from(bytes[payload + 6]) << 16));
+            let height = 1
+                + (u32::from(bytes[payload + 7])
+                    | (u32::from(bytes[payload + 8]) << 8)
+                    | (u32::from(bytes[payload + 9]) << 16));
+            return (width > 0 && height > 0).then_some((width, height));
+        }
+        if fourcc == b"VP8 " {
+            if payload + 10 > bytes.len() || bytes[payload + 3..payload + 6] != [0x9D, 0x01, 0x2A] {
+                return None;
+            }
+            let width =
+                (u16::from_le_bytes([bytes[payload + 6], bytes[payload + 7]]) & 0x3FFF) as u32;
+            let height =
+                (u16::from_le_bytes([bytes[payload + 8], bytes[payload + 9]]) & 0x3FFF) as u32;
+            return (width > 0 && height > 0).then_some((width, height));
+        }
+        if fourcc == b"VP8L" {
+            if payload + 5 > bytes.len() || bytes[payload] != 0x2F {
+                return None;
+            }
+            let bits = u32::from_le_bytes(bytes[payload + 1..payload + 5].try_into().ok()?);
+            let width = (bits & 0x3FFF) + 1;
+            let height = ((bits >> 14) & 0x3FFF) + 1;
+            return Some((width, height));
+        }
+        let advance = 8usize
+            .checked_add(chunk_size)?
+            .checked_add(chunk_size & 1)?;
+        pos = pos.checked_add(advance)?;
+    }
+    None
+}
+
+/// 完成回调时按真实内容、扩展名、HEAD Content-Type 与真实宽高交叉校验。
 pub fn validate_completed_object(
     object_key: &str,
     content_length: u64,
     content_type: Option<&str>,
     prefix: &[u8],
-) -> Result<(ImageKind, String), AppError> {
+) -> Result<(ImageKind, String, (u32, u32)), AppError> {
     if content_length == 0 {
         return Err(AppError::validation("object_key", "上传对象为空"));
     }
@@ -215,13 +348,14 @@ pub fn validate_completed_object(
             return Err(mime_mismatch());
         }
     }
-    Ok((
-        ImageKind {
-            ext: real_ext,
-            mime: real_mime,
-        },
-        real_mime.to_string(),
-    ))
+    let kind = ImageKind {
+        ext: real_ext,
+        mime: real_mime,
+    };
+    let dimensions = decode_image_dimensions(kind, prefix).ok_or_else(|| {
+        AppError::bad_request("ASSET_INVALID_IMAGE", "无法解析图片真实宽高，文件可能损坏")
+    })?;
+    Ok((kind, real_mime.to_string(), dimensions))
 }
 
 pub fn validate_group_name(raw: &str) -> Result<String, AppError> {
@@ -681,33 +815,84 @@ mod tests {
         assert_eq!(err.code, "ASSET_MIME_MISMATCH");
     }
 
+    fn sample_jpeg(width: u16, height: u16) -> Vec<u8> {
+        let mut header = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+        header.extend_from_slice(b"JFIF\0");
+        header.extend_from_slice(&[0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
+        header.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08]);
+        header.extend_from_slice(&height.to_be_bytes());
+        header.extend_from_slice(&width.to_be_bytes());
+        header.extend_from_slice(&[0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]);
+        header.resize(header.len() + 16, 0x11);
+        header
+    }
+
+    fn sample_png(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = vec![0x22u8; 33];
+        bytes[..8].copy_from_slice(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]);
+        bytes[8..12].copy_from_slice(&13u32.to_be_bytes());
+        bytes[12..16].copy_from_slice(b"IHDR");
+        bytes[16..20].copy_from_slice(&width.to_be_bytes());
+        bytes[20..24].copy_from_slice(&height.to_be_bytes());
+        bytes[24] = 8;
+        bytes[25] = 2;
+        bytes
+    }
+
+    fn sample_webp(width: u32, height: u32) -> Vec<u8> {
+        let mut bytes = vec![0x33u8; 30];
+        bytes[..4].copy_from_slice(b"RIFF");
+        bytes[4..8].copy_from_slice(&22u32.to_le_bytes());
+        bytes[8..12].copy_from_slice(b"WEBP");
+        bytes[12..16].copy_from_slice(b"VP8X");
+        bytes[16..20].copy_from_slice(&10u32.to_le_bytes());
+        let width = width - 1;
+        let height = height - 1;
+        bytes[24..27].copy_from_slice(&[width as u8, (width >> 8) as u8, (width >> 16) as u8]);
+        bytes[27..30].copy_from_slice(&[height as u8, (height >> 8) as u8, (height >> 16) as u8]);
+        bytes
+    }
+
     #[test]
-    fn detect_real_mime_and_mismatch() {
-        assert_eq!(
-            detect_image_mime(&[0xFF, 0xD8, 0xFF, 0xE0]),
-            ImageSniff::Jpeg
-        );
-        assert_eq!(
-            detect_image_mime(&[0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]),
-            ImageSniff::Png
-        );
-        let mut webp = b"RIFF".to_vec();
-        webp.extend_from_slice(&[0, 0, 0, 0]);
-        webp.extend_from_slice(b"WEBP");
+    fn detect_real_mime_and_dimensions() {
+        let jpeg = sample_jpeg(100, 80);
+        assert_eq!(detect_image_mime(&jpeg), ImageSniff::Jpeg);
+        let png = sample_png(1200, 600);
+        assert_eq!(detect_image_mime(&png), ImageSniff::Png);
+        let webp = sample_webp(640, 480);
         assert_eq!(detect_image_mime(&webp), ImageSniff::Webp);
         assert_eq!(detect_image_mime(b"GIF89a"), ImageSniff::Gif);
+
+        assert_eq!(
+            decode_image_dimensions(kind_from_ext("jpg").unwrap(), &jpeg),
+            Some((100, 80))
+        );
+        assert_eq!(
+            decode_image_dimensions(kind_from_ext("png").unwrap(), &png),
+            Some((1200, 600))
+        );
+        assert_eq!(
+            decode_image_dimensions(kind_from_ext("webp").unwrap(), &webp),
+            Some((640, 480))
+        );
+        assert_eq!(
+            decode_image_dimensions(kind_from_ext("jpg").unwrap(), &[0xFF, 0xD8, 0xFF]),
+            None
+        );
 
         let err =
             validate_completed_object("a.jpg", 10, Some("image/jpeg"), b"GIF89a").unwrap_err();
         assert_eq!(err.code, "ASSET_MIME_MISMATCH");
-        let err = validate_completed_object("a.jpg", 10, Some("image/png"), &[0xFF, 0xD8, 0xFF])
-            .unwrap_err();
+        let err = validate_completed_object("a.jpg", 10, Some("image/png"), &jpeg).unwrap_err();
         assert_eq!(err.code, "ASSET_MIME_MISMATCH");
-        let (kind, mime) =
-            validate_completed_object("a.jpg", 10, Some("image/jpeg"), &[0xFF, 0xD8, 0xFF])
-                .unwrap();
+        let err = validate_completed_object("a.jpg", 10, Some("image/jpeg"), &[0xFF, 0xD8, 0xFF])
+            .unwrap_err();
+        assert_eq!(err.code, "ASSET_INVALID_IMAGE");
+        let (kind, mime, dims) =
+            validate_completed_object("a.jpg", 10, Some("image/jpeg"), &jpeg).unwrap();
         assert_eq!(kind.ext, "jpg");
         assert_eq!(mime, "image/jpeg");
+        assert_eq!(dims, (100, 80));
     }
 
     #[test]

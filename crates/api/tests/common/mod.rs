@@ -857,26 +857,44 @@ pub async fn asset_read(env: &TestEnv, uri: &str) -> (StatusCode, Value) {
     asset_request(env, Method::GET, uri, ASSET_READ, None).await
 }
 
-pub fn jpeg_bytes(size: usize) -> Vec<u8> {
-    let mut bytes = vec![0x11u8; size.max(4)];
-    bytes[0] = 0xFF;
-    bytes[1] = 0xD8;
-    bytes[2] = 0xFF;
-    bytes[3] = 0xE0;
+pub fn jpeg_image(size: usize, width: u32, height: u32) -> Vec<u8> {
+    let mut header = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+    header.extend_from_slice(b"JFIF\0");
+    header.extend_from_slice(&[0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
+    header.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08]);
+    header.extend_from_slice(&(height as u16).to_be_bytes());
+    header.extend_from_slice(&(width as u16).to_be_bytes());
+    header.extend_from_slice(&[0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]);
+    let mut bytes = vec![0x11u8; size.max(header.len())];
+    bytes[..header.len()].copy_from_slice(&header);
     bytes
 }
 
-pub fn png_bytes(size: usize) -> Vec<u8> {
+pub fn png_image(size: usize, width: u32, height: u32) -> Vec<u8> {
     let magic = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
-    let mut bytes = vec![0x22u8; size.max(8)];
+    let mut bytes = vec![0x22u8; size.max(33)];
     bytes[..8].copy_from_slice(&magic);
+    bytes[8..12].copy_from_slice(&13u32.to_be_bytes());
+    bytes[12..16].copy_from_slice(b"IHDR");
+    bytes[16..20].copy_from_slice(&width.to_be_bytes());
+    bytes[20..24].copy_from_slice(&height.to_be_bytes());
+    bytes[24] = 8;
+    bytes[25] = 2;
     bytes
 }
 
-pub fn webp_bytes(size: usize) -> Vec<u8> {
-    let mut bytes = vec![0x33u8; size.max(12)];
+pub fn webp_image(size: usize, width: u32, height: u32) -> Vec<u8> {
+    let mut bytes = vec![0x33u8; size.max(30)];
+    let riff_size = (bytes.len() - 8) as u32;
     bytes[..4].copy_from_slice(b"RIFF");
+    bytes[4..8].copy_from_slice(&riff_size.to_le_bytes());
     bytes[8..12].copy_from_slice(b"WEBP");
+    bytes[12..16].copy_from_slice(b"VP8X");
+    bytes[16..20].copy_from_slice(&10u32.to_le_bytes());
+    let width = width - 1;
+    let height = height - 1;
+    bytes[24..27].copy_from_slice(&[width as u8, (width >> 8) as u8, (width >> 16) as u8]);
+    bytes[27..30].copy_from_slice(&[height as u8, (height >> 8) as u8, (height >> 16) as u8]);
     bytes
 }
 

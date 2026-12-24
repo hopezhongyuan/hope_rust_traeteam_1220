@@ -9,7 +9,7 @@
 - 外部依赖：08 库存与 05 素材已接真实实现（01 `InventoryGateway` / `AssetGateway` 默认走同库真实实现）；05 默认 `RealOssGateway`（未配置时上传返回 503 `OSS_NOT_CONFIGURED`）；站内消息、09 操作日志仍为 trait 隔离的未联通桩/适配层。
 - 鉴权：09 未实现，暂以 `x-operator-id` / `x-permissions` 请求头适配（含 `inventory:*`、`asset:*`、`super_admin`），生产需替换。
 - 文档：10 份需求文档、12 份设计稿、1 份设计总览原样入库至 [docs/product/](docs/product/)，未修改。
-- 测试：11 个单元测试 + 122 个 PostgreSQL 集成测试（覆盖 01/05/08 §8 断言与联调，详见 [QUALITY.md](QUALITY.md)）；未覆盖项已列明。
+- 测试：11 个单元测试 + 126 个 PostgreSQL 集成测试（覆盖 01/05/08 §8 断言、联调与 D1–D4 整改，详见 [QUALITY.md](QUALITY.md)）；未覆盖项已列明。
 - 前端（自检通过，待独立验收）：`admin-web/`（Vue 3 + TS，固定 1440 管理后台）与 `miniprogram/`（WXML/WXSS/TS 原生小程序，源码在 `src/`、构建产物在 `dist/`）。运行方式见 [TECH.md](TECH.md) §8。
 
 ## 目录结构

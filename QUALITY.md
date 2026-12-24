@@ -229,11 +229,11 @@ F-01 回归测试：
 | 格式 | `cargo fmt --all -- --check` | 通过 |
 | 静态检查 | `cargo clippy --workspace --all-targets -- -D warnings` | 通过 |
 | 迁移 | `MIGRATION_DATABASE_URL=... cargo run --bin migrate` | 通过；4 张素材表落库，down → up 由 `asset_migration_down_then_up_reversible` 覆盖 |
-| 测试 | `cargo test --workspace` | 133 项通过（11 单元 + 122 集成），0 失败 |
+| 测试 | `cargo test --workspace` | 137 项通过（11 单元 + 126 集成），0 失败 |
 
-05 新增测试：`crates/api/tests/asset_tests.rs` 34 项、`crates/api/tests/asset_gateway_tests.rs` 6 项、domain 单元 3 项、infra OSS 单元 2 项。
+05 新增测试：`crates/api/tests/asset_tests.rs` 36 项、`crates/api/tests/asset_gateway_tests.rs` 7 项、domain 单元 3 项、infra OSS 单元 2 项；另 08 盘点 D4 新增 1 项集成测试。
 
-远端 CI：实现提交 `d87d066` 已推送 `main`，[run 51603046384](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51603046384) `success`（Format / Clippy / Migration forward / Test 全绿；PostgreSQL 17 service）。
+远端 CI：初始实现提交 `d87d066` 已推送 `main`，[run 51603046384](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51603046384) `success`（Format / Clippy / Migration forward / Test 全绿；PostgreSQL 17 service）。独立验收整改 D1–D4 的提交与 CI 见 §9。
 
 ## 8.1 正常路径（12 条）
 
@@ -267,7 +267,7 @@ F-01 回归测试：
 | ASSET-E-09 | 覆盖（01 真实联调 + 原子同步） | `asset_e_09_product_save_with_deleted_asset_409_no_dangling_reference`：商品保存引用已软删素材 → 409 `ASSET_DELETED`，商品未落库、无悬空引用；内部登记 409；`sync_references` 含失效素材时整体回滚，已有引用不变 |
 | ASSET-E-10 | 覆盖 | `asset_e_10_duplicate_group_name_conflict`：已存在「装修」再建 → 409 `GROUP_NAME_DUPLICATE` |
 | ASSET-E-11 | 覆盖 | `asset_e_11_invalid_group_name_400`：空名与 21 字 → 400 `GROUP_NAME_INVALID`（新建与重命名） |
-| ASSET-E-12 | 覆盖 | `asset_e_12_batch_over_20_rejected_whole_batch`：21 张 → 400 `BATCH_LIMIT`，整批不建任务；20 张边界成功返回 20 张凭据 |
+| ASSET-E-12 | 覆盖（含 D1 配额） | `asset_e_12_batch_over_20_rejected_whole_batch`：21 张 → 400 `BATCH_LIMIT`，整批不建任务；20 张按单账号剩余额度拒绝 429 `UPLOAD_CONCURRENCY_LIMIT`；额度内 3 张批量成功，用尽后再批量 429 remaining=0 |
 | ASSET-E-13 | 覆盖 | `asset_e_13_small_image_allowed_with_size_hint`：400×400 允许入库，返回并持久 `size_warning` 含 ≥600px |
 | ASSET-E-14 | 覆盖（后端可选项语义） | `asset_e_14_picker_limit_marks_remaining_unselectable`：多选上限 1 且已选 1 → `limit_reached=true`，其余素材 `selectable=false`、`unselectable_reason="已达上限"`；超上限 `selected_ids` 400 `SELECTION_LIMIT`。**前端置灰/提示交互未验证** |
 | ASSET-E-15 | 覆盖 | `asset_e_15_unregister_refs_decrement_then_asset_deletable`：2 处引用先后解除 2→1→0，减至 0 后才可删除；商品/分类/轮播删除在 gateway 测试覆盖 |
@@ -289,6 +289,10 @@ F-01 回归测试：
 | `asset_category_image_uses_real_asset_table_and_refs` | 01 分类图走真实素材表、更换/删除分类解除引用、软删素材保存分类图 409 |
 | `asset_migration_down_then_up_reversible` | 05 迁移 down → up 可逆与 4 张表校验 |
 | `oss::tests::*` | 真实 OSS 适配未配置状态与 V1 PostObject 字段/签名生成单测 |
+| `asset_d1_ten_concurrent_tickets_allow_at_most_three` | D1：同账号并发 10 个单张凭据 → 恰好 3 成功、7 个 429 `UPLOAD_CONCURRENCY_LIMIT`，pending=3 |
+| `asset_d2_forged_dimensions_rejected_and_webp_decoded` | D2：100×100 JPEG 伪报 1200×1200 → 400 `ASSET_DIMENSION_MISMATCH` 不落素材、任务 failed；PNG 同样拒绝；WebP 真实宽高通过；如实 100×100 可入库 |
+| `asset_d3_category_commit_failure_rolls_back_references` | D3：延迟约束触发器强制分类更新/软删提交失败 → 补偿恢复原素材引用，无悬空引用、分类状态不变 |
+| `asset_gateway_resolve_uses_real_asset_metadata`（扩充） | D2 联调：100×100 伪报 1200×1200 上传被拒，01 无素材可引用；真实 400×400 被 01 商品图规则拒绝、800×800 通过 |
 
 ## 8.4 未覆盖项汇总与原因（05）
 
@@ -297,6 +301,19 @@ F-01 回归测试：
 3. **真实 OSS Bucket 联通**：`RealOssGateway` 实现 V1 签名与 HEAD/GET Range/DELETE，但本地无真实 OSS 凭证；全部断言通过显式 `FakeOss` 测试替身验证，真实 Bucket 直传、对象读取与清理未实测。
 4. **09 鉴权与操作日志持久化**：权限点、超管与内部接口凭证仍通过 `x-operator-id`/`x-permissions` 请求头适配；操作日志仍为 `TracingOperationLogGateway`/测试 `FakeOperationLog`，未落 09 持久化表；失败操作日志为 `OperationLogGateway` 条目 + `tracing::warn!`。
 5. **Redis 缓存/限流**：上传并发上限使用 PostgreSQL `upload_task` pending 记录（15 分钟凭据有效期）判定，未接入 Redis；多实例部署下依赖数据库行一致性，足够防超限但非 Redis 计数。
-6. **01 引用与主事务跨连接**：01 与 05 同库但 `AssetGateway` 为独立事务；引用同步本身原子，01 主事务提交/初始入库失败时通过反向 `sync_references` 补偿回滚；极端进程崩溃窗口未做异步对账（无 09 日志/对账任务）。
+6. **01 引用与主事务跨连接**：01 与 05 同库但 `AssetGateway` 为独立事务；引用同步本身原子，01 主事务提交/初始入库/分类提交失败时通过反向 `sync_references` 补偿回滚（D3 已补齐分类新建/更新/删除并测提交失败补偿）；极端进程崩溃窗口未做异步对账（无 09 日志/对账任务）。
 7. **清理入口与恢复**：恢复接口固定 404 `ASSET_RESTORE_DISABLED`；清理仅提供超管后端接口（无前端入口），未验证 30 天定时任务（本期不提供定时清理）。
-8. **边界**：1224 / 1221 仓库未触碰；冻结文档 `docs/product/` 未修改；`admin-web/` 未修改；08 已有库存实现未改动（除共享 `ErrorKind` 新增 413/415/429 映射与 01 引用同步补偿外）。
+8. **边界**：1224 / 1221 仓库未触碰；冻结文档 `docs/product/` 未修改；`admin-web/` 未修改；08 已有库存实现仅按 D4 整改增加非 0 差异提交的 confirm/备注强制校验并更新相关测试。
+
+---
+
+# 独立验收整改（D1–D4，2026-12-24）
+
+| 编号 | 修改位置 | 修复内容 | 验证 |
+| --- | --- | --- | --- |
+| D1 限流与批量绕过 | [service.rs](crates/infra/src/asset/service.rs) `lock_upload_account` / `issue_tickets` / `upload_ticket` / `upload_tickets`、`db_error` | 单张与批量统一走 `issue_tickets`：事务开始取 `pg_advisory_xact_lock(hashtext('asset:upload:{operator_id}')::bigint)`，锁内统计有效 pending 与剩余额度（含批量内重试/失败任务占用计算），按剩余额度插入或整批 429 `UPLOAD_CONCURRENCY_LIMIT`（details `limit/pending/remaining/requested`），批量不再有 `enforce_concurrency=false` 绕过；`uk_task_idem` 冲突映射 409 | `asset_d1_ten_concurrent_tickets_allow_at_most_three`（10 并发 → 3 成功 7 个 429，pending=3）；`asset_e_12_batch_over_20_rejected_whole_batch`（21 批 400；20 批按剩余额度 429；3 批成功、满额再批 429）；`asset_e_17_fourth_concurrent_upload_rejected_429` |
+| D2 宽高校验缺失 | [asset.rs](crates/domain/src/asset.rs) `decode_image_dimensions` / `validate_completed_object`、[service.rs](crates/infra/src/asset/service.rs) `complete_upload` | 读取 OSS 对象前 512KB 解析 JPEG SOF / PNG IHDR / WebP VP8X/VP8/VP8L 真实宽高，与客户端上报宽高比对；不一致 400 `ASSET_DIMENSION_MISMATCH`（附 reported/actual）且任务 failed、不入库；无法解码 400 `ASSET_INVALID_IMAGE`；入库与日志使用真实宽高 | `asset_d2_forged_dimensions_rejected_and_webp_decoded`（100×100 伪报 1200×1200 拒绝、PNG 拒绝、WebP 通过、如实 100×100 可入库）；`asset_gateway_resolve_uses_real_asset_metadata`（01 无法引用伪造素材）；domain 单元 `detect_real_mime_and_dimensions`；测试图片夹具改为带真实头部的 JPEG/PNG |
+| D3 分类引用无补偿 | [category.rs](crates/infra/src/product/category.rs) `create_category` / `update_category` / `delete_category` | 分类新建、换图、软删在同步 05 引用后，若主事务 SQL 或提交失败调用 `rollback_asset_references` 反向回滚引用；TECH.md §10.4 记录独立事务 + 补偿取舍与极端崩溃窗口 | `asset_d3_category_commit_failure_rolls_back_references`（延迟约束触发器强制 UPDATE 提交失败：分类换图失败保留原图引用、撤销新引用；分类软删失败恢复引用、分类未删） |
+| D4 盘点非 0 差异未强制确认/备注 | [stocktake.rs](crates/infra/src/inventory/stocktake.rs) `submit_stocktake` | 非 0 差异（实盘 ≠ 当前在库）提交强制 `confirm=true` 与非空备注，缺失返回 400 `STOCKTAKE_CONFIRM_REQUIRED` / `STOCKTAKE_REMARK_REQUIRED`；0 差异保持兼容；更新既有盘盈/盘亏测试传参 | `inv_d4_stocktake_non_zero_diff_requires_confirm_and_remark`（空对象 400、仅 confirm 400、空白备注 400、齐全 200 并落账）；`inv_n_03`、`inv_e_10`、`inv_n_12`、`inv_e_04` 全量回归通过 |
+
+整改后本地自检：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 通过（11 单元 + 126 集成 = 137，0 失败）；定时/迁移无变更。

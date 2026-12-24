@@ -202,7 +202,7 @@ async fn inv_n_03_stocktake_loss_updates_balance_and_submitted_doc_is_readonly()
     let (status, updated) = update_stocktake(&env, order_id, sku_id, 65).await;
     assert_eq!(status, StatusCode::OK, "{updated}");
     assert_eq!(updated["items"][0]["diff_qty"], -5);
-    let (status, submitted) = submit_stocktake(&env, order_id, json!({})).await;
+    let (status, submitted) = submit_stocktake(&env, order_id, json!({ "confirm": true })).await;
     assert_eq!(status, StatusCode::OK, "{submitted}");
     assert_eq!(submitted["status"], "submitted");
     assert_eq!(balance_row(&env, sku_id).await, Some((65, 0)));
@@ -1153,8 +1153,12 @@ async fn inv_e_10_stocktake_gain_updates_balance_and_ledger() {
     let (status, updated) = update_stocktake(&env, order_id, sku_id, 20).await;
     assert_eq!(status, StatusCode::OK, "{updated}");
     assert_eq!(updated["items"][0]["diff_qty"], 10);
-    let (status, submitted) =
-        submit_stocktake(&env, order_id, json!({ "remark": "盘盈说明" })).await;
+    let (status, submitted) = submit_stocktake(
+        &env,
+        order_id,
+        json!({ "confirm": true, "remark": "盘盈说明" }),
+    )
+    .await;
     assert_eq!(status, StatusCode::OK, "{submitted}");
     assert_eq!(submitted["remark"], "盘盈说明");
     assert_eq!(balance_row(&env, sku_id).await, Some((20, 0)));
@@ -1167,6 +1171,60 @@ async fn inv_e_10_stocktake_gain_updates_balance_and_ledger() {
     assert_eq!(gain[0].change_qty, 10);
     assert_eq!(gain[0].on_hand_before, 10);
     assert_eq!(gain[0].on_hand_after, 20);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn inv_d4_stocktake_non_zero_diff_requires_confirm_and_remark() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_, skus) = create_inventory_product(&env, "D4 商品", None, &["INV-D4"]).await;
+    let sku_id = skus[0];
+    seed_inventory(&env, sku_id, 10).await;
+    let (status, draft) = create_stocktake(&env, json!({ "scope": "sku", "sku_id": sku_id })).await;
+    assert_eq!(status, StatusCode::OK, "{draft}");
+    let order_id = draft["id"].as_i64().unwrap();
+    let (status, updated) = update_stocktake(&env, order_id, sku_id, 5).await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["items"][0]["diff_qty"], -5);
+
+    // 空对象提交：缺少 confirm → 400，不落库存/流水，单据保持草稿。
+    let (status, body) = submit_stocktake(&env, order_id, json!({})).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "STOCKTAKE_CONFIRM_REQUIRED");
+    assert_eq!(body["field"], "confirm");
+    assert_eq!(balance_row(&env, sku_id).await, Some((10, 0)));
+    assert_eq!(ledger_count(&env, sku_id, "loss").await, 0);
+    let (_, still_draft) = inv_read(&env, &format!("/admin/inventory/stocktake/{order_id}")).await;
+    assert_eq!(still_draft["status"], "draft");
+
+    // 仅 confirm 无备注 → 400。
+    let (status, body) = submit_stocktake(&env, order_id, json!({ "confirm": true })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "STOCKTAKE_REMARK_REQUIRED");
+    assert_eq!(body["field"], "remark");
+    assert_eq!(balance_row(&env, sku_id).await, Some((10, 0)));
+
+    // 空白备注同样拒绝。
+    let (status, body) =
+        submit_stocktake(&env, order_id, json!({ "confirm": true, "remark": "   " })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "STOCKTAKE_REMARK_REQUIRED");
+
+    // confirm + 备注齐全后提交成功。
+    let (status, submitted) = submit_stocktake(
+        &env,
+        order_id,
+        json!({ "confirm": true, "remark": "盘亏确认" }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{submitted}");
+    assert_eq!(submitted["status"], "submitted");
+    assert_eq!(submitted["remark"], "盘亏确认");
+    assert_eq!(balance_row(&env, sku_id).await, Some((5, 0)));
+    assert_eq!(ledger_count(&env, sku_id, "loss").await, 1);
     env.cleanup().await;
 }
 

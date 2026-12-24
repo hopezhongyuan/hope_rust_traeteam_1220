@@ -42,7 +42,7 @@ async fn asset_n_02_product_main_image_creates_real_reference() {
     let asset_id = upload_asset_ok(
         &env,
         "main.jpg",
-        jpeg_bytes(200 * 1024),
+        jpeg_image(200 * 1024, 1240, 1240),
         "image/jpeg",
         1240,
         1240,
@@ -82,7 +82,7 @@ async fn asset_n_03_product_carousel_refs_sync_on_update_and_delete() {
             upload_asset_ok(
                 &env,
                 &format!("carousel-{index}.jpg"),
-                jpeg_bytes(1500 + index),
+                jpeg_image(1500 + index, 1200, 1200),
                 "image/jpeg",
                 1200,
                 1200,
@@ -169,7 +169,7 @@ async fn asset_category_image_uses_real_asset_table_and_refs() {
     let first = upload_asset_ok(
         &env,
         "cat-1.png",
-        png_bytes(2048),
+        png_image(2048, 600, 600),
         "image/png",
         600,
         600,
@@ -179,7 +179,7 @@ async fn asset_category_image_uses_real_asset_table_and_refs() {
     let second = upload_asset_ok(
         &env,
         "cat-2.png",
-        png_bytes(2048),
+        png_image(2048, 600, 600),
         "image/png",
         600,
         600,
@@ -250,7 +250,7 @@ async fn asset_category_image_uses_real_asset_table_and_refs() {
     let deleted_asset = upload_asset_ok(
         &env,
         "cat-deleted.png",
-        png_bytes(2048),
+        png_image(2048, 600, 600),
         "image/png",
         600,
         600,
@@ -290,7 +290,7 @@ async fn asset_e_04_product_main_image_reference_blocks_delete_and_releases() {
     let asset_id = upload_asset_ok(
         &env,
         "in-use-main.jpg",
-        jpeg_bytes(2048),
+        jpeg_image(2048, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -349,7 +349,7 @@ async fn asset_e_09_product_save_with_deleted_asset_409_no_dangling_reference() 
     let deleted_asset = upload_asset_ok(
         &env,
         "deleted-main.jpg",
-        jpeg_bytes(2048),
+        jpeg_image(2048, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -415,7 +415,7 @@ async fn asset_e_09_product_save_with_deleted_asset_409_no_dangling_reference() 
     let active_asset = upload_asset_ok(
         &env,
         "active-main.jpg",
-        jpeg_bytes(2048),
+        jpeg_image(2048, 1000, 1000),
         "image/jpeg",
         1000,
         1000,
@@ -454,15 +454,146 @@ async fn asset_e_09_product_save_with_deleted_asset_409_no_dangling_reference() 
 }
 
 #[tokio::test]
+async fn asset_d3_category_commit_failure_rolls_back_references() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new_with_real_assets().await.unwrap();
+    let first = upload_asset_ok(
+        &env,
+        "cat-rollback-1.png",
+        png_image(2048, 600, 600),
+        "image/png",
+        600,
+        600,
+        None,
+    )
+    .await;
+    let second = upload_asset_ok(
+        &env,
+        "cat-rollback-2.png",
+        png_image(2048, 600, 600),
+        "image/png",
+        600,
+        600,
+        None,
+    )
+    .await;
+    let (status, created) = admin_write(
+        &env,
+        Method::POST,
+        "/admin/categories",
+        Some(json!({
+            "name": "补偿测试分类",
+            "image": { "asset_id": first }
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let category_id = created["id"].as_i64().unwrap();
+    assert_eq!(asset_detail(&env, first).await["ref_count"], 1);
+
+    sqlx::query(
+        "CREATE OR REPLACE FUNCTION fail_category_commit() RETURNS trigger AS $$ \
+         BEGIN RAISE EXCEPTION 'forced category commit failure'; END; $$ LANGUAGE plpgsql",
+    )
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE CONSTRAINT TRIGGER trg_fail_category_commit \
+         AFTER UPDATE ON category DEFERRABLE INITIALLY DEFERRED \
+         FOR EACH ROW EXECUTE FUNCTION fail_category_commit()",
+    )
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    // 分类图从 first 改为 second：主事务提交失败，补偿应撤销 second 引用并保留 first 引用。
+    let (status, body) = admin_write(
+        &env,
+        Method::PATCH,
+        &format!("/admin/categories/{category_id}"),
+        Some(json!({ "image": { "asset_id": second } })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(asset_detail(&env, first).await["ref_count"], 1);
+    assert_eq!(asset_detail(&env, second).await["ref_count"], 0);
+    assert!(asset_detail(&env, second).await["references"]
+        .as_array()
+        .unwrap()
+        .is_empty());
+    let image_asset_id: Option<i64> =
+        sqlx::query_scalar("SELECT image_asset_id FROM category WHERE id = $1")
+            .bind(category_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(image_asset_id, Some(first));
+    let category_deleted: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT deleted_at FROM category WHERE id = $1")
+            .bind(category_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert!(category_deleted.is_none());
+
+    // 分类软删：UPDATE 触发提交失败，补偿应恢复 first 引用（无悬空引用）。
+    let (status, body) = admin_write(
+        &env,
+        Method::DELETE,
+        &format!("/admin/categories/{category_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+    assert_eq!(asset_detail(&env, first).await["ref_count"], 1);
+    let detail = asset_detail(&env, first).await;
+    assert_eq!(detail["references"][0]["module"], "category");
+    let deleted_at: Option<chrono::DateTime<chrono::Utc>> =
+        sqlx::query_scalar("SELECT deleted_at FROM category WHERE id = $1")
+            .bind(category_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert!(deleted_at.is_none());
+    env.cleanup().await;
+}
+
+#[tokio::test]
 async fn asset_gateway_resolve_uses_real_asset_metadata() {
     if !require_env() {
         return;
     }
     let env = TestEnv::new_with_real_assets().await.unwrap();
+    // 100×100 图片伪报 1200×1200：服务端解码真实宽高后拒绝入库，01 无法引用。
+    let (status, forged) = upload_asset_with_operator(
+        &env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        "forged-main.jpg",
+        jpeg_image(2048, 100, 100),
+        "image/jpeg",
+        1200,
+        1200,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{forged}");
+    assert_eq!(forged["code"], "ASSET_DIMENSION_MISMATCH");
+    let assets: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM asset")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(assets, 0);
+
     let small = upload_asset_ok(
         &env,
         "small-product.png",
-        png_bytes(2048),
+        png_image(2048, 400, 400),
         "image/png",
         400,
         400,
@@ -489,7 +620,7 @@ async fn asset_gateway_resolve_uses_real_asset_metadata() {
     let valid = upload_asset_ok(
         &env,
         "valid-product.png",
-        png_bytes(2048),
+        png_image(2048, 800, 800),
         "image/png",
         800,
         800,

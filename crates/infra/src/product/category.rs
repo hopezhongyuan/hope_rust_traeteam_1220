@@ -204,8 +204,18 @@ impl ProductService {
             &new_refs,
         )
         .await?;
-
-        tx.commit().await.map_err(Self::db_error)?;
+        if let Err(err) = tx.commit().await.map_err(Self::db_error) {
+            self.rollback_asset_references(
+                "category",
+                "category",
+                created.id,
+                Some(created.name.clone()),
+                &[],
+                &new_refs,
+            )
+            .await;
+            return Err(err);
+        }
 
         self.record_operation_log(OperationLogEntry {
             operator_id,
@@ -290,7 +300,18 @@ impl ProductService {
             &new_refs,
         )
         .await?;
-        tx.commit().await.map_err(Self::db_error)?;
+        if let Err(err) = tx.commit().await.map_err(Self::db_error) {
+            self.rollback_asset_references(
+                "category",
+                "category",
+                category_id,
+                Some(updated.name.clone()),
+                &old_refs,
+                &new_refs,
+            )
+            .await;
+            return Err(err);
+        }
 
         self.record_operation_log(OperationLogEntry {
             operator_id,
@@ -431,7 +452,7 @@ impl ProductService {
         )
         .await?;
 
-        sqlx::query(
+        let update_result = sqlx::query(
             "UPDATE category SET deleted_at = now(), deleted_by = $2, updated_at = now(), \
              updated_by = $2 WHERE id = $1",
         )
@@ -439,8 +460,35 @@ impl ProductService {
         .bind(operator_id)
         .execute(&mut *tx)
         .await
-        .map_err(Self::db_error)?;
-        tx.commit().await.map_err(Self::db_error)?;
+        .map_err(Self::db_error);
+        match update_result {
+            Ok(_) => {
+                if let Err(err) = tx.commit().await.map_err(Self::db_error) {
+                    self.rollback_asset_references(
+                        "category",
+                        "category",
+                        category_id,
+                        Some(before.name.clone()),
+                        &old_refs,
+                        &[],
+                    )
+                    .await;
+                    return Err(err);
+                }
+            }
+            Err(err) => {
+                self.rollback_asset_references(
+                    "category",
+                    "category",
+                    category_id,
+                    Some(before.name.clone()),
+                    &old_refs,
+                    &[],
+                )
+                .await;
+                return Err(err);
+            }
+        }
 
         self.record_operation_log(OperationLogEntry {
             operator_id,
