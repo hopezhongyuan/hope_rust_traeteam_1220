@@ -17,7 +17,7 @@ export class ApiClientError extends Error {
   }
 }
 
-type ForbiddenHandler = (err: ApiClientError, path: string) => void;
+type ForbiddenHandler = (err: ApiClientError, path: string, requiredPermission?: string) => void;
 let forbiddenHandler: ForbiddenHandler | null = null;
 
 export function onForbidden(handler: ForbiddenHandler | null): void {
@@ -29,6 +29,7 @@ export interface RequestOptions {
   body?: unknown;
   query?: Record<string, string | number | boolean | null | undefined>;
   skipForbiddenRedirect?: boolean;
+  requiredPermission?: string;
 }
 
 export async function apiRequest<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -65,7 +66,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
     const payload = (data || {}) as ApiErrorPayload;
     const err = new ApiClientError(res.status, payload, `请求失败（HTTP ${res.status}）`);
     if (res.status === 403 && !options.skipForbiddenRedirect && forbiddenHandler) {
-      forbiddenHandler(err, path);
+      forbiddenHandler(err, path, options.requiredPermission);
     }
     throw err;
   }

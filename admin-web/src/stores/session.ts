@@ -16,7 +16,14 @@ export const ROLE_PRESETS: RolePreset[] = [
     name: '林一',
     roleLabel: '商品运营',
     avatar: '林',
-    permissions: ['product:write', 'product:schedule'],
+    permissions: [
+      'product:write',
+      'product:schedule',
+      'inventory:read',
+      'inventory:in',
+      'inventory:out',
+      'inventory:stocktake',
+    ],
   },
   {
     key: 'viewer',
@@ -33,6 +40,30 @@ export const ROLE_PRESETS: RolePreset[] = [
     roleLabel: '排期专员',
     avatar: '周',
     permissions: ['product:schedule'],
+  },
+  {
+    key: 'inventory_admin',
+    operatorId: 1011,
+    name: '赵库管',
+    roleLabel: '库存管理员',
+    avatar: '赵',
+    permissions: ['inventory:read', 'inventory:in', 'inventory:out', 'inventory:stocktake'],
+  },
+  {
+    key: 'inventory_readonly',
+    operatorId: 1012,
+    name: '钱审计',
+    roleLabel: '库存只读',
+    avatar: '钱',
+    permissions: ['inventory:read'],
+  },
+  {
+    key: 'inventory_out_only',
+    operatorId: 1013,
+    name: '孙出库',
+    roleLabel: '出库专员',
+    avatar: '孙',
+    permissions: ['inventory:read', 'inventory:out'],
   },
 ];
 
@@ -56,6 +87,13 @@ const baseState = reactive({
 export const session = Object.assign(baseState, {
   canWrite: computed(() => baseState.role.permissions.includes('product:write')),
   canSchedule: computed(() => baseState.role.permissions.includes('product:schedule')),
+  canInventoryRead: computed(() => baseState.role.permissions.includes('inventory:read')),
+  canInventoryIn: computed(() => baseState.role.permissions.includes('inventory:in')),
+  canInventoryOut: computed(() => baseState.role.permissions.includes('inventory:out')),
+  canInventoryStocktake: computed(() => baseState.role.permissions.includes('inventory:stocktake')),
+  hasPermission(permission: string): boolean {
+    return baseState.role.permissions.includes(permission);
+  },
   setRole(key: string): void {
     const found = ROLE_PRESETS.find((r) => r.key === key);
     if (!found) return;
