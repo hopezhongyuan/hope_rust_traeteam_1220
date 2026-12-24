@@ -1227,6 +1227,120 @@ async fn asset_d2_forged_dimensions_rejected_and_webp_decoded() {
 }
 
 #[tokio::test]
+async fn asset_d05_exif_orientation_matches_browser_display_dimensions() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+
+    // Orientation=6：SOF 原始 1240×800，浏览器显示 800×1240，按显示尺寸上报应通过并入库交换后的宽高。
+    let (status, rotated) = upload_asset_with_operator(
+        &env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        "exif-o6.jpg",
+        jpeg_image_with_exif(2048, 1240, 800, 6),
+        "image/jpeg",
+        800,
+        1240,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rotated}");
+    assert_eq!(rotated["width"], 800);
+    assert_eq!(rotated["height"], 1240);
+    let stored: (i32, i32) = sqlx::query_as("SELECT width, height FROM asset WHERE id = $1")
+        .bind(rotated["id"].as_i64().unwrap())
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, (800, 1240));
+
+    // 同一张图仍按 SOF 原始尺寸 1240×800 上报必须拒绝，D2 宽高校验未被削弱。
+    let (status, wrong) = upload_asset_with_operator(
+        &env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        "exif-o6-wrong.jpg",
+        jpeg_image_with_exif(2048, 1240, 800, 6),
+        "image/jpeg",
+        1240,
+        800,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{wrong}");
+    assert_eq!(wrong["code"], "ASSET_DIMENSION_MISMATCH");
+    assert_eq!(wrong["details"]["actual"]["width"], 800);
+    assert_eq!(wrong["details"]["actual"]["height"], 1240);
+
+    // Orientation=1（含无 EXIF 的普通 JPEG）保持原始宽高。
+    let (status, normal) = upload_asset_with_operator(
+        &env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        "exif-o1.jpg",
+        jpeg_image_with_exif(2048, 1240, 800, 1),
+        "image/jpeg",
+        1240,
+        800,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{normal}");
+    assert_eq!(normal["width"], 1240);
+    assert_eq!(normal["height"], 800);
+
+    let (status, swapped_o1) = upload_asset_with_operator(
+        &env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        "exif-o1-wrong.jpg",
+        jpeg_image_with_exif(2048, 1240, 800, 1),
+        "image/jpeg",
+        800,
+        1240,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{swapped_o1}");
+    assert_eq!(swapped_o1["code"], "ASSET_DIMENSION_MISMATCH");
+    assert_eq!(swapped_o1["details"]["actual"]["width"], 1240);
+    assert_eq!(swapped_o1["details"]["actual"]["height"], 800);
+
+    // 带 EXIF 的伪造宽高（实际 100×100 伪报 1200×1200）仍拒绝且不落库。
+    let (status, forged) = upload_asset_with_operator(
+        &env,
+        ASSET_OPERATOR,
+        ASSET_ALL,
+        "exif-forged.jpg",
+        jpeg_image_with_exif(2048, 100, 100, 6),
+        "image/jpeg",
+        1200,
+        1200,
+        None,
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{forged}");
+    assert_eq!(forged["code"], "ASSET_DIMENSION_MISMATCH");
+    assert_eq!(forged["details"]["actual"]["width"], 100);
+    assert_eq!(forged["details"]["actual"]["height"], 100);
+
+    assert_eq!(count_rows(&env, "asset").await, 2);
+    env.cleanup().await;
+}
+
+#[tokio::test]
 async fn asset_e_13_small_image_allowed_with_size_hint() {
     if !require_env() {
         return;

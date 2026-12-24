@@ -216,6 +216,7 @@ fn decode_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
         return None;
     }
     let mut pos = 2usize;
+    let mut orientation: Option<u8> = None;
     while pos < bytes.len() {
         if bytes[pos] != 0xFF {
             return None;
@@ -241,6 +242,11 @@ fn decode_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
         if seg_len < 2 || pos + seg_len > bytes.len() {
             return None;
         }
+        if marker == 0xE1 && orientation.is_none() {
+            if let Some(tiff) = bytes[pos + 2..pos + seg_len].strip_prefix(b"Exif\0\0") {
+                orientation = parse_exif_orientation(tiff);
+            }
+        }
         if matches!(
             marker,
             0xC0 | 0xC1
@@ -259,11 +265,66 @@ fn decode_jpeg_dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
             if seg_len < 7 {
                 return None;
             }
-            let height = u16::from_be_bytes([bytes[pos + 3], bytes[pos + 4]]) as u32;
-            let width = u16::from_be_bytes([bytes[pos + 5], bytes[pos + 6]]) as u32;
-            return (width > 0 && height > 0).then_some((width, height));
+            let mut height = u16::from_be_bytes([bytes[pos + 3], bytes[pos + 4]]) as u32;
+            let mut width = u16::from_be_bytes([bytes[pos + 5], bytes[pos + 6]]) as u32;
+            if width == 0 || height == 0 {
+                return None;
+            }
+            // 浏览器 createImageBitmap 按 EXIF 方向显示；5–8 表示存在 90° 旋转，宽高互换以与显示方向一致。
+            if matches!(orientation, Some(5..=8)) {
+                std::mem::swap(&mut width, &mut height);
+            }
+            return Some((width, height));
         }
         pos += seg_len;
+    }
+    None
+}
+
+/// 解析 EXIF APP1 载荷（去掉 `Exif\0\0` 后）的 TIFF 结构，读取 IFD0 的 Orientation（0x0112）。
+/// 结构不合法或标签缺失时返回 None（按默认方向 1 处理，不影响图片其余校验）。
+fn parse_exif_orientation(tiff: &[u8]) -> Option<u8> {
+    if tiff.len() < 8 {
+        return None;
+    }
+    let big_endian = match &tiff[..2] {
+        b"II" => false,
+        b"MM" => true,
+        _ => return None,
+    };
+    let read_u16 = |offset: usize| -> Option<u16> {
+        let raw: [u8; 2] = tiff.get(offset..offset.checked_add(2)?)?.try_into().ok()?;
+        Some(if big_endian {
+            u16::from_be_bytes(raw)
+        } else {
+            u16::from_le_bytes(raw)
+        })
+    };
+    let read_u32 = |offset: usize| -> Option<u32> {
+        let raw: [u8; 4] = tiff.get(offset..offset.checked_add(4)?)?.try_into().ok()?;
+        Some(if big_endian {
+            u32::from_be_bytes(raw)
+        } else {
+            u32::from_le_bytes(raw)
+        })
+    };
+    if read_u16(2)? != 42 {
+        return None;
+    }
+    let ifd_offset = read_u32(4)? as usize;
+    let count = read_u16(ifd_offset)? as usize;
+    for index in 0..count {
+        let entry = ifd_offset
+            .checked_add(2)?
+            .checked_add(index.checked_mul(12)?)?;
+        if read_u16(entry)? != 0x0112 {
+            continue;
+        }
+        if read_u16(entry + 2)? != 3 || read_u32(entry + 4)? != 1 {
+            return None;
+        }
+        let orientation = read_u16(entry + 8)?;
+        return (1..=8).contains(&orientation).then_some(orientation as u8);
     }
     None
 }
@@ -816,14 +877,60 @@ mod tests {
     }
 
     fn sample_jpeg(width: u16, height: u16) -> Vec<u8> {
-        let mut header = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
-        header.extend_from_slice(b"JFIF\0");
-        header.extend_from_slice(&[0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
-        header.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08]);
-        header.extend_from_slice(&height.to_be_bytes());
-        header.extend_from_slice(&width.to_be_bytes());
-        header.extend_from_slice(&[0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]);
-        header.resize(header.len() + 16, 0x11);
+        let mut header = vec![0xFF, 0xD8];
+        header.extend_from_slice(&jpeg_body(width, height));
+        header
+    }
+
+    fn jpeg_body(width: u16, height: u16) -> Vec<u8> {
+        let mut body = vec![0xFF, 0xE0, 0x00, 0x10];
+        body.extend_from_slice(b"JFIF\0");
+        body.extend_from_slice(&[0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
+        body.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08]);
+        body.extend_from_slice(&height.to_be_bytes());
+        body.extend_from_slice(&width.to_be_bytes());
+        body.extend_from_slice(&[0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01]);
+        body.resize(body.len() + 16, 0x11);
+        body
+    }
+
+    fn exif_app1(orientation: u16, little_endian: bool) -> Vec<u8> {
+        let mut tiff = Vec::new();
+        tiff.extend_from_slice(if little_endian { b"II" } else { b"MM" });
+        let u16_bytes = |value: u16| {
+            if little_endian {
+                value.to_le_bytes()
+            } else {
+                value.to_be_bytes()
+            }
+        };
+        let u32_bytes = |value: u32| {
+            if little_endian {
+                value.to_le_bytes()
+            } else {
+                value.to_be_bytes()
+            }
+        };
+        tiff.extend_from_slice(&u16_bytes(42));
+        tiff.extend_from_slice(&u32_bytes(8));
+        tiff.extend_from_slice(&u16_bytes(1));
+        tiff.extend_from_slice(&u16_bytes(0x0112));
+        tiff.extend_from_slice(&u16_bytes(3));
+        tiff.extend_from_slice(&u32_bytes(1));
+        tiff.extend_from_slice(&u16_bytes(orientation));
+        tiff.extend_from_slice(&[0, 0]);
+        tiff.extend_from_slice(&u32_bytes(0));
+        let mut app1 = vec![0xFF, 0xE1];
+        app1.extend_from_slice(&((tiff.len() + 2 + 6) as u16).to_be_bytes());
+        app1.extend_from_slice(b"Exif\0\0");
+        app1.extend_from_slice(&tiff);
+        app1
+    }
+
+    fn sample_jpeg_with_exif(width: u16, height: u16, orientation: u16) -> Vec<u8> {
+        let mut header = vec![0xFF, 0xD8];
+        header.extend_from_slice(&exif_app1(orientation, false));
+        header.extend_from_slice(&jpeg_body(width, height));
         header
     }
 
@@ -893,6 +1000,54 @@ mod tests {
         assert_eq!(kind.ext, "jpg");
         assert_eq!(mime, "image/jpeg");
         assert_eq!(dims, (100, 80));
+    }
+
+    #[test]
+    fn jpeg_exif_orientation_swaps_dimensions() {
+        let jpg = kind_from_ext("jpg").unwrap();
+
+        // Orientation=6：原始 SOF 1240×800，显示方向 800×1240。
+        let rotated = sample_jpeg_with_exif(1240, 800, 6);
+        assert_eq!(decode_image_dimensions(jpg, &rotated), Some((800, 1240)));
+
+        for orientation in 5..=8 {
+            let bytes = sample_jpeg_with_exif(1240, 800, orientation);
+            assert_eq!(
+                decode_image_dimensions(jpg, &bytes),
+                Some((800, 1240)),
+                "orientation {orientation}"
+            );
+        }
+        for orientation in 1..=4 {
+            let bytes = sample_jpeg_with_exif(1240, 800, orientation);
+            assert_eq!(
+                decode_image_dimensions(jpg, &bytes),
+                Some((1240, 800)),
+                "orientation {orientation}"
+            );
+        }
+
+        // 小端 TIFF（II）同样解析。
+        let mut little = vec![0xFF, 0xD8];
+        little.extend_from_slice(&exif_app1(6, true));
+        little.extend_from_slice(&jpeg_body(1240, 800));
+        assert_eq!(decode_image_dimensions(jpg, &little), Some((800, 1240)));
+
+        // 非 EXIF 的 APP1（XMP）与畸形 EXIF 不影响原宽高解析。
+        let mut xmp = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x0B];
+        xmp.extend_from_slice(b"http://ns");
+        xmp.extend_from_slice(&jpeg_body(1240, 800));
+        assert_eq!(decode_image_dimensions(jpg, &xmp), Some((1240, 800)));
+
+        let mut malformed = vec![0xFF, 0xD8, 0xFF, 0xE1, 0x00, 0x10];
+        malformed.extend_from_slice(b"Exif\0\0MM\0\x2a\0\0\0\x08");
+        malformed.extend_from_slice(&jpeg_body(1240, 800));
+        assert_eq!(decode_image_dimensions(jpg, &malformed), Some((1240, 800)));
+
+        // 伪造宽高仍按交换后的真实宽高校验。
+        let (_, _, dims) =
+            validate_completed_object("a.jpg", 10, Some("image/jpeg"), &rotated).unwrap();
+        assert_eq!(dims, (800, 1240));
     }
 
     #[test]

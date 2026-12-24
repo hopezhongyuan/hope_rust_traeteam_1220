@@ -1046,7 +1046,34 @@ pub async fn asset_read(env: &TestEnv, uri: &str) -> (StatusCode, Value) {
 }
 
 pub fn jpeg_image(size: usize, width: u32, height: u32) -> Vec<u8> {
-    let mut header = vec![0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10];
+    jpeg_image_bytes(size, width, height, None)
+}
+
+/// 带 EXIF Orientation 的 JPEG：原始 SOF 宽高为 width×height，浏览器按 orientation 旋转显示。
+pub fn jpeg_image_with_exif(size: usize, width: u32, height: u32, orientation: u16) -> Vec<u8> {
+    jpeg_image_bytes(size, width, height, Some(orientation))
+}
+
+fn jpeg_image_bytes(size: usize, width: u32, height: u32, orientation: Option<u16>) -> Vec<u8> {
+    let mut header = vec![0xFF, 0xD8];
+    if let Some(orientation) = orientation {
+        let mut tiff = Vec::new();
+        tiff.extend_from_slice(b"MM");
+        tiff.extend_from_slice(&42u16.to_be_bytes());
+        tiff.extend_from_slice(&8u32.to_be_bytes());
+        tiff.extend_from_slice(&1u16.to_be_bytes());
+        tiff.extend_from_slice(&0x0112u16.to_be_bytes());
+        tiff.extend_from_slice(&3u16.to_be_bytes());
+        tiff.extend_from_slice(&1u32.to_be_bytes());
+        tiff.extend_from_slice(&orientation.to_be_bytes());
+        tiff.extend_from_slice(&[0, 0]);
+        tiff.extend_from_slice(&0u32.to_be_bytes());
+        header.extend_from_slice(&[0xFF, 0xE1]);
+        header.extend_from_slice(&((tiff.len() + 2 + 6) as u16).to_be_bytes());
+        header.extend_from_slice(b"Exif\0\0");
+        header.extend_from_slice(&tiff);
+    }
+    header.extend_from_slice(&[0xFF, 0xE0, 0x00, 0x10]);
     header.extend_from_slice(b"JFIF\0");
     header.extend_from_slice(&[0x01, 0x01, 0x00, 0x00, 0x01, 0x00, 0x01, 0x00, 0x00]);
     header.extend_from_slice(&[0xFF, 0xC0, 0x00, 0x11, 0x08]);
