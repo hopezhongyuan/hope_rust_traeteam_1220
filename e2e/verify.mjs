@@ -1,6 +1,6 @@
 /**
  * 01 商品模块前端端到端自检（真实后端 8080 + PostgreSQL 17）。
- * - PC 后台：1440×960 Chrome 实渲染，真实 /admin/* 读写、403、契约桩未联通验证与截图
+ * - PC 后台：1440×960 Chrome 实渲染，真实 /admin/* 读写、05 真实素材选择器回填与引用同步、403 与截图
  * - 小程序：375×812 手机画布内加载真实 WXML/WXSS/TS 页面模块与真实 /mp/* 接口
  *   （注：Linux 无微信开发者工具 IDE，小程序截图属于 WXML/WXSS 浏览器模拟预览，非真机）
  */
@@ -34,12 +34,54 @@ function beijingLocalInputAfterMinutes(min) {
   return new Date(Date.now() + 8 * 3600_000 + min * 60_000).toISOString().slice(0, 16);
 }
 
-async function apiJson(pathname, method = 'GET') {
+async function apiJson(pathname, method = 'GET', body = undefined) {
   const res = await fetch(`${API}${pathname}`, {
     method,
-    headers: { 'x-operator-id': '1001', 'x-permissions': 'product:write,product:schedule', 'content-type': 'application/json' },
+    headers: {
+      'x-operator-id': '1001',
+      'x-permissions': 'product:write,product:schedule,asset:read,asset:upload,asset:manage',
+      'content-type': 'application/json',
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
   });
   return res.json();
+}
+
+async function assetRefCount(id) {
+  const detail = await apiJson(`/admin/assets/${id}`);
+  assert(typeof detail.ref_count === 'number', `读取素材 ${id} 引用数失败：${JSON.stringify(detail)}`);
+  return detail.ref_count;
+}
+
+async function findCompliantAssetGroup({ count, minSide, maxBytes }) {
+  const groups = (await apiJson('/admin/assets/groups')).items;
+  for (const group of groups) {
+    const list = await apiJson(`/admin/assets?group_id=${group.id}&status=active&page=1&size=10`);
+    const compliant = (list.items || []).filter(
+      (a) => a.width === a.height && a.width >= minSide && a.bytes <= maxBytes && ['jpg', 'png', 'webp'].includes(a.ext),
+    );
+    if (compliant.length >= count) return { group, compliant };
+  }
+  throw new Error(`分组列表中找不到足够合规素材（需 ${count} 张，最短边 ≥${minSide}）`);
+}
+
+async function pickAssetsInOpenPicker(page, group, orderedItems, screenshotName = '') {
+  await page.waitForSelector('[data-testid="asset-picker-modal"]');
+  await page.locator('.as-picker-rail .as-group-item', { hasText: group.name }).first().click();
+  await page.waitForTimeout(500);
+  for (const asset of orderedItems) {
+    const card = page.locator(`[data-testid="picker-item-${asset.id}"]`);
+    await card.waitFor({ timeout: 10000 });
+    await card.click();
+    await page.waitForTimeout(120);
+  }
+  for (let i = 0; i < orderedItems.length; i++) {
+    const badge = await page.locator(`[data-testid="picker-item-${orderedItems[i].id}"] .as-order-badge`).textContent();
+    assert(badge.trim() === String(i + 1), `选择器顺序角标第 ${i + 1} 位异常：${badge}`);
+  }
+  if (screenshotName) await shootAdmin(page, screenshotName);
+  await page.click('[data-testid="picker-confirm-btn"]');
+  await page.waitForSelector('[data-testid="asset-picker-modal"]', { state: 'detached', timeout: 15000 });
 }
 
 async function auditVisual(page, label, rootSelector = 'body') {
@@ -99,7 +141,7 @@ async function waitAdminTable(page) {
 }
 
 async function main() {
-  const browser = await chromium.launch({ executablePath: CHROME_BIN, headless: true, args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath: CHROME_BIN, headless: true, args: ['--no-sandbox', '--no-proxy-server'] });
   const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 960 } });
   const page = await adminCtx.newPage();
   page.on('pageerror', (e) => consoleErrors.push(`admin pageerror: ${e}`));
@@ -122,25 +164,27 @@ async function main() {
   pass('PC #cat 单表一二级展示', `一级 ${catCounts.l1} 行、二级 ${catCounts.l2} 行`);
   await shootAdmin(page, '01-admin-cat.png');
 
-  // 分类弹层 + 05 素材桩显式提示
+  // 分类弹层 + 05 真实素材选择器（回填 asset_id 与原图 URL，保存后建立引用）
+  const catCandidate = (await findCompliantAssetGroup({ count: 1, minSide: 600, maxBytes: 2 * 1024 * 1024 })).compliant[0];
+  const catRefBefore = await assetRefCount(catCandidate.id);
   await page.click('[data-testid="create-cat-btn"]');
   await page.click('[data-testid="cat-pick-image"]');
-  await page.waitForSelector('[data-testid="asset-dialog"]');
-  await page.click('[data-testid="open-05-selector"]');
-  await page.waitForSelector('[data-testid="stub-05-result"]');
-  const stubText = await page.textContent('[data-testid="stub-05-result"]');
-  assert(stubText.includes('未联通'), '05 素材桩未显示未联通提示');
-  pass('05 素材选择器入口显式标注未联通且不伪造 asset_id');
-  await page.screenshot({ path: path.join(SHOTS, '02-admin-asset-05-stub.png') });
-  await page.fill('[data-testid="asset-url-input"]', '/seed/cat-knit.png');
-  await page.click('[data-testid="asset-confirm"]');
+  await page.waitForSelector('[data-testid="asset-picker-modal"]');
+  const catGroup = (await apiJson('/admin/assets/groups')).items.find((g) => g.id === catCandidate.group_id);
+  await pickAssetsInOpenPicker(page, catGroup || { name: '全部素材' }, [catCandidate], '02-admin-asset-category-picker.png');
+  await auditVisual(page, 'admin-category-real-asset-picker');
+  const catSlot = page.locator('[data-testid="cat-image-slot"]');
+  assert((await catSlot.getAttribute('data-asset-id')) === String(catCandidate.id), '分类图未回填 asset_id');
+  const catImgSrc = await catSlot.locator('img').getAttribute('src');
+  assert(catImgSrc === catCandidate.url, `分类图未回填原图 URL：${catImgSrc} vs ${catCandidate.url}`);
   const tempCatName = `测试临时${Date.now().toString().slice(-5)}`;
   await page.fill('[data-testid="cat-name-input"]', tempCatName);
   await page.screenshot({ path: path.join(SHOTS, '03-admin-cat-modal.png') });
   await page.click('[data-testid="cat-save-btn"]');
   await page.waitForSelector('[data-testid="cat-modal"]', { state: 'detached' });
   await page.waitForFunction((n) => document.body.innerText.includes(n), tempCatName);
-  pass('PC 新建一级分类（URL 契约分类图）经真实接口落库', tempCatName);
+  assert((await assetRefCount(catCandidate.id)) === catRefBefore + 1, '分类保存后所选素材引用数未 +1');
+  pass('分类图走真实选择器回填 asset_id/URL，新建分类保存后引用数 +1', `asset_id=${catCandidate.id}`);
 
   // 删除新建分类成功
   const tempRow = page.locator('tr', { hasText: tempCatName }).first();
@@ -267,10 +311,28 @@ async function main() {
   for (let i = 0; i < 12; i++) {
     await page.fill(`[data-sku-price-index="${i}"]`, i % 3 === 0 ? '89.00' : '99.00');
   }
-  // 选主图（URL 契约）
+  // 选主图与轮播图：全部走 05 真实 AssetPickerDialog，验证顺序与 asset_id 回填
+  const prodGroupInfo = await findCompliantAssetGroup({ count: 4, minSide: 800, maxBytes: 5 * 1024 * 1024 });
+  const [mainAsset] = prodGroupInfo.compliant;
+  const carouselOrder = [prodGroupInfo.compliant[3], prodGroupInfo.compliant[1], prodGroupInfo.compliant[2]];
+  const watchedAssets = [mainAsset, ...carouselOrder];
+  const refBeforeMap = new Map();
+  for (const asset of watchedAssets) refBeforeMap.set(asset.id, await assetRefCount(asset.id));
+
   await page.click('[data-testid="main-image-btn"]');
-  await page.fill('[data-testid="asset-url-input"]', '/seed/knit-2.png');
-  await page.click('[data-testid="asset-confirm"]');
+  await page.waitForSelector('[data-testid="asset-picker-modal"]');
+  await pickAssetsInOpenPicker(page, prodGroupInfo.group, [mainAsset]);
+  assert((await page.locator('[data-testid="main-image-slot"]').getAttribute('data-asset-id')) === String(mainAsset.id), '商品主图未回填 asset_id');
+  assert((await page.locator('[data-testid="main-image-slot"] img').getAttribute('src')) === mainAsset.url, '商品主图未回填原图 URL');
+
+  await page.click('[data-testid="carousel-add-btn"]');
+  await page.waitForSelector('[data-testid="asset-picker-modal"]');
+  await pickAssetsInOpenPicker(page, prodGroupInfo.group, carouselOrder, '07c2-admin-product-carousel-picker.png');
+  const carouselSlotIds = await page.locator('[data-testid="carousel-slot"]').evaluateAll((els) => els.map((el) => Number(el.getAttribute('data-asset-id'))));
+  const carouselSlotUrls = await page.locator('[data-testid="carousel-slot"] img').evaluateAll((els) => els.map((el) => el.getAttribute('src')));
+  assert(JSON.stringify(carouselSlotIds) === JSON.stringify(carouselOrder.map((a) => a.id)), `轮播 asset_id 顺序不符：${carouselSlotIds} vs ${carouselOrder.map((a) => a.id)}`);
+  assert(JSON.stringify(carouselSlotUrls) === JSON.stringify(carouselOrder.map((a) => a.url)), '轮播原图 URL 顺序不符');
+  pass('商品主图与轮播通过真实选择器回填 asset_id 与原图 URL，多选顺序正确');
   // 选二级分类与富文本（生成编码时已自动首次保存草稿，获得商品 ID）
   const level1Sel = page.locator('select[aria-label="一级分类"]');
   await level1Sel.selectOption({ index: 1 });
@@ -281,6 +343,20 @@ async function main() {
   await page.fill('[data-testid="rich-source"]', '<p>前端联调详情：柔软羊毛混纺。</p>');
   await page.click('[data-testid="toggle-html-source"]');
   await page.waitForTimeout(200);
+  await page.click('[data-testid="bottom-save-draft"]');
+  await page.waitForTimeout(1200);
+  const savedForImagesId = Number(page.url().match(/[?&]id=(\d+)/)?.[1]);
+  assert(savedForImagesId > 0, '保存后未获取商品 ID');
+  const savedImageDetail = await apiJson(`/admin/products/${savedForImagesId}`);
+  assert(savedImageDetail.main_image_asset_id === mainAsset.id && savedImageDetail.main_image_url === mainAsset.url, `服务端主图 asset_id/url 未落库：${savedImageDetail.main_image_asset_id}`);
+  assert(JSON.stringify(savedImageDetail.image_asset_ids) === JSON.stringify(carouselOrder.map((a) => a.id)), `服务端轮播 asset_id 顺序未落库：${JSON.stringify(savedImageDetail.image_asset_ids)}`);
+  assert(JSON.stringify(savedImageDetail.image_urls) === JSON.stringify(carouselOrder.map((a) => a.url)), '服务端轮播 URL 顺序未落库');
+  for (const asset of watchedAssets) {
+    const after = await assetRefCount(asset.id);
+    assert(after === refBeforeMap.get(asset.id) + 1, `素材 ${asset.id} 引用数应由 ${refBeforeMap.get(asset.id)} 增至 +1，实测 ${after}`);
+  }
+  pass('保存商品后主图/轮播 asset_id 落库、引用同步路径生效，各素材引用数 +1');
+  await shootAdmin(page, '07d-admin-edit-real-asset-selected.png');
 
   // 08 初始库存未联通桩：填 5 件保存 -> 503 回滚提示，不伪造成功
   await page.fill('[aria-label="初始库存"]', '5');

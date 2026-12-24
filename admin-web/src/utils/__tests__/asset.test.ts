@@ -9,6 +9,7 @@ import {
   formatDimension,
   MAX_ASSET_BYTES,
   normalizeImageExt,
+  normalizeInitialSelectedIds,
   referencePresentation,
   sizeAdvice,
   toggleOrderedSelection,
@@ -124,5 +125,10 @@ describe('选择器按选择顺序与上限置灰（BR-PCK-01..05）', () => {
     expect(r3.next.map((x) => x.asset_id)).toEqual([2, 1]);
     const r4 = toggleOrderedSelection(r2.next, b, 2);
     expect(r4.next.map((x) => x.asset_id)).toEqual([1]);
+  });
+
+  it('初始已选 ID 去重并按上限截断，供编辑页回显已选 asset_id', () => {
+    expect(normalizeInitialSelectedIds([3, 1, 3, 2, -1], 3)).toEqual({ ids: [3, 1, 2], truncated: false });
+    expect(normalizeInitialSelectedIds([5, 6, 7], 2)).toEqual({ ids: [5, 6], truncated: true });
   });
 });

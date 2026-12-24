@@ -13,6 +13,7 @@ import {
   formatDimension,
   MAX_ASSET_BYTES,
   normalizeImageExt,
+  normalizeInitialSelectedIds,
   toggleOrderedSelection,
 } from '../../utils/asset';
 
@@ -56,6 +57,7 @@ const pageSize = 10;
 const groups = ref<AssetGroupItem[]>([]);
 const items = ref<PickerItem[]>([]);
 const selected = ref<PickerSelected[]>([]);
+const pendingInitialIds = ref<number[]>([]);
 const total = ref(0);
 const loading = ref(false);
 const refreshing = ref(false);
@@ -94,7 +96,7 @@ async function loadPicker(showSkeleton = true): Promise<void> {
   loadError.value = '';
   forbidden.value = false;
   try {
-    let workingIds = [...currentSelectedIds.value];
+    let workingIds = pendingInitialIds.value.length ? [...pendingInitialIds.value] : [...currentSelectedIds.value];
     let removedDeleted = 0;
     for (let attempt = 0; attempt <= 20; attempt++) {
       try {
@@ -113,6 +115,7 @@ async function loadPicker(showSkeleton = true): Promise<void> {
         total.value = res.total;
         page.value = res.page;
         selected.value = res.selected;
+        pendingInitialIds.value = [];
         if (removedDeleted > 0) {
           notice.value = `有 ${removedDeleted} 个已选素材已软删（409 ASSET_DELETED），已自动取消选中且不可再选`;
         }
@@ -162,13 +165,14 @@ function applyOpenState(): void {
   uploadGroupId.value = groupFilter.value && !['all', 'ungrouped'].includes(groupFilter.value)
     ? Number(groupFilter.value)
     : null;
-  const initial = [...new Set(props.selectedIds || [])];
+  const initial = normalizeInitialSelectedIds(props.selectedIds || [], effectiveLimit.value);
+  pendingInitialIds.value = initial.ids;
   selected.value = [];
   items.value = [];
   total.value = 0;
   loading.value = true;
-  if (initial.length > effectiveLimit.value) {
-    notice.value = `初始已选 ${initial.length} 个素材，超过上限 ${effectiveLimit.value} 张，请减少后再确认`;
+  if (initial.truncated) {
+    notice.value = `初始已选素材超过上限 ${effectiveLimit.value} 张，已回显前 ${effectiveLimit.value} 个；可清空后重新选择`;
   }
   void loadPicker(true);
   void loadGroups();

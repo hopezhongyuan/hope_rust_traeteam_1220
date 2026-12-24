@@ -371,6 +371,12 @@ export class AssetUploadManager {
       this.activeIds.add(next.id);
       void this.runTask(next);
     }
+    const waitingAt = this.items
+      .filter((item) => item.status === 'queued' && item.nextRetryAt > Date.now())
+      .map((item) => item.nextRetryAt);
+    if (waitingAt.length > 0 && this.retryTimers.size === 0) {
+      this.schedulePump(Math.max(20, Math.min(...waitingAt) - Date.now()));
+    }
   }
 
   private async runTask(task: UploadTask): Promise<void> {
