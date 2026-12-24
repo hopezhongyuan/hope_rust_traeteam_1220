@@ -7,6 +7,7 @@ use shop_domain::product::{Clock, InventoryGateway, OperationLogGateway};
 use shop_infra::asset::{AssetService, SqlAssetGateway};
 use shop_infra::db::{create_pool, DbConfig};
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
+use shop_infra::order::order_service_from_env;
 use shop_infra::oss::RealOssGateway;
 use shop_infra::product::{ProductService, SystemClock, UnconnectedNotificationGateway};
 use shop_infra::settings::SqlOperationLogGateway;
@@ -52,14 +53,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         inventory_gateway,
         asset_gateway,
         Arc::new(UnconnectedNotificationGateway),
+        operation_log.clone(),
+        clock.clone(),
+    ));
+    let order_service = Arc::new(order_service_from_env(
+        service.pool(),
         operation_log,
         clock,
+        inventory_service.clone(),
     ));
     let state = AppState::new_with_services(
         service.clone(),
         inventory_service.clone(),
         asset_service.clone(),
-    );
+    )
+    .with_order_service(order_service.clone());
 
     let scheduler_service = service.clone();
     tokio::spawn(async move {
@@ -98,6 +106,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .await
             {
                 tracing::error!(error = %err, "user ledger archive failed");
+            }
+        }
+    });
+
+    // 03 订单定时任务：每 5 分钟扫描待支付超时取消、发货后 10 天自动确认收货、售后 48 小时提醒。
+    let order_scheduler = order_service.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(300));
+        loop {
+            interval.tick().await;
+            if let Err(err) = order_scheduler
+                .run_scheduled_tasks(chrono::Utc::now())
+                .await
+            {
+                tracing::error!(error = %err, "order scheduler tick failed");
             }
         }
     });

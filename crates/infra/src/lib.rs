@@ -4,6 +4,7 @@ pub mod asset;
 pub mod cache;
 pub mod db;
 pub mod inventory;
+pub mod order;
 pub mod oss;
 pub mod product;
 pub mod settings;

@@ -24,6 +24,7 @@
 | 20261224150000 | `20261224150000_create_asset_module.{up,down}.sql` | 05 素材模块：`asset_group`、`asset`、`asset_reference`、`upload_task` |
 | 20261224180000 | `20261224180000_create_settings_module.{up,down}.sql` | 09 设置模块：`role`、`permission`、`role_permission`、`admin_user`、`admin_session`、`operation_log` + 预置角色/权限种子 + 日志只追加触发器 |
 | 20261225120000 | `20261225120000_create_user_module.{up,down}.sql` | 02 用户模块：`user`（"user"）、`user_identity`、`user_level`（预置 4 级）、`point_account/point_ledger`、`balance_account/balance_ledger`、`user_status_log`、`user_session`、`wechat_code_usage`、`point_ledger_archive/balance_ledger_archive` + 流水只追加触发器 |
+| 20261225150000 | `20261225150000_create_order_module.{up,down}.sql` | 03 订单模块：`order_doc_seq`、`user_address`、`orders`、`order_item`、`order_address`、`payment`、`after_sale`、`after_sale_item`、`refund`、`shipment`、`order_log`、`order_anomaly` + 订单日志只追加触发器 |
 
-- 正向与回退已在本地 PostgreSQL 17.12 验证（up → down → up）；集成测试 `inventory_migration_down_then_up_reversible`、`asset_migration_down_then_up_reversible`、`settings_migration_down_then_up_reversible` 与 `user_migration_down_then_up_reversible` 分别覆盖 08 / 05 / 09 / 02 迁移 down → up。
+- 正向与回退已在本地 PostgreSQL 17.12 验证（up → down → up）；集成测试 `inventory_migration_down_then_up_reversible`、`asset_migration_down_then_up_reversible`、`settings_migration_down_then_up_reversible`、`user_migration_down_then_up_reversible` 与 `order_migration_down_then_up_reversible` 分别覆盖 08 / 05 / 09 / 02 / 03 迁移 down → up。
 - 回退脚本按外键/依赖逆序删除对应表；生产回退前须确认数据备份与单独审批。

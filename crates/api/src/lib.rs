@@ -4,6 +4,7 @@ pub mod asset;
 pub mod auth;
 pub mod error;
 pub mod inventory;
+pub mod order;
 pub mod product;
 pub mod routes;
 pub mod settings;

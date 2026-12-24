@@ -1,0 +1,171 @@
+use axum::extract::{Path, Query, State};
+use axum::Json;
+use serde_json::{json, Value};
+use shop_domain::order::*;
+
+use crate::auth::MpUser;
+use crate::error::ApiError;
+use crate::state::AppState;
+
+// ---------------- 地址簿 ----------------
+
+pub async fn list_addresses(
+    State(state): State<AppState>,
+    user: MpUser,
+) -> Result<Json<AddressListResponse>, ApiError> {
+    Ok(Json(state.order.mp_list_addresses(user.user_id).await?))
+}
+
+pub async fn create_address(
+    State(state): State<AppState>,
+    user: MpUser,
+    Json(req): Json<AddressCreateRequest>,
+) -> Result<Json<AddressView>, ApiError> {
+    Ok(Json(
+        state.order.mp_create_address(user.user_id, req).await?,
+    ))
+}
+
+pub async fn update_address(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(id): Path<i64>,
+    Json(req): Json<AddressUpdateRequest>,
+) -> Result<Json<AddressView>, ApiError> {
+    Ok(Json(
+        state.order.mp_update_address(user.user_id, id, req).await?,
+    ))
+}
+
+pub async fn delete_address(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    state.order.mp_delete_address(user.user_id, id).await?;
+    Ok(Json(json!({ "deleted": true, "id": id })))
+}
+
+pub async fn set_default_address(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(id): Path<i64>,
+) -> Result<Json<AddressView>, ApiError> {
+    Ok(Json(
+        state.order.mp_set_default_address(user.user_id, id).await?,
+    ))
+}
+
+// ---------------- 下单与订单 ----------------
+
+pub async fn create_order(
+    State(state): State<AppState>,
+    user: MpUser,
+    Json(req): Json<OrderCreateRequest>,
+) -> Result<Json<OrderDetail>, ApiError> {
+    Ok(Json(state.order.mp_create_order(user.user_id, req).await?))
+}
+
+pub async fn list_orders(
+    State(state): State<AppState>,
+    user: MpUser,
+    Query(query): Query<OrderQuery>,
+) -> Result<Json<OrderListResponse>, ApiError> {
+    Ok(Json(state.order.mp_list_orders(user.user_id, query).await?))
+}
+
+pub async fn get_order(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(reference): Path<String>,
+) -> Result<Json<OrderDetail>, ApiError> {
+    Ok(Json(
+        state.order.mp_get_order(user.user_id, &reference).await?,
+    ))
+}
+
+pub async fn cancel_order(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(reference): Path<String>,
+) -> Result<Json<OrderDetail>, ApiError> {
+    Ok(Json(
+        state
+            .order
+            .mp_cancel_order(user.user_id, &reference)
+            .await?,
+    ))
+}
+
+pub async fn confirm_receipt(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(reference): Path<String>,
+) -> Result<Json<OrderDetail>, ApiError> {
+    Ok(Json(
+        state
+            .order
+            .mp_confirm_receipt(user.user_id, &reference)
+            .await?,
+    ))
+}
+
+pub async fn pay_order(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(reference): Path<String>,
+) -> Result<Json<PrepayResponse>, ApiError> {
+    Ok(Json(state.order.mp_prepay(user.user_id, &reference).await?))
+}
+
+// ---------------- 售后 ----------------
+
+pub async fn create_after_sale(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(reference): Path<String>,
+    Json(req): Json<AfterSaleCreateRequest>,
+) -> Result<Json<AfterSaleDetail>, ApiError> {
+    Ok(Json(
+        state
+            .order
+            .mp_apply_after_sale(user.user_id, &reference, req)
+            .await?,
+    ))
+}
+
+pub async fn list_after_sales(
+    State(state): State<AppState>,
+    user: MpUser,
+    Query(query): Query<AfterSaleQuery>,
+) -> Result<Json<AfterSaleListResponse>, ApiError> {
+    Ok(Json(
+        state.order.mp_list_after_sales(user.user_id, query).await?,
+    ))
+}
+
+pub async fn get_after_sale(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(reference): Path<String>,
+) -> Result<Json<AfterSaleDetail>, ApiError> {
+    Ok(Json(
+        state
+            .order
+            .mp_get_after_sale(user.user_id, &reference)
+            .await?,
+    ))
+}
+
+pub async fn cancel_after_sale(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(reference): Path<String>,
+) -> Result<Json<AfterSaleDetail>, ApiError> {
+    Ok(Json(
+        state
+            .order
+            .mp_cancel_after_sale(user.user_id, &reference)
+            .await?,
+    ))
+}

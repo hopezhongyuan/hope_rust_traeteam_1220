@@ -14,11 +14,15 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use shop_api::{build_router, AppState};
 use shop_domain::asset::{OssError, OssGateway, OssObjectHead, OssUploadTicket};
+use shop_domain::order::*;
 use shop_domain::product::*;
 use shop_infra::asset::{AssetService, SqlAssetGateway};
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
+use shop_infra::order::{
+    inventory_contract_gateway, MockWechatPayGateway, OrderService, OrderServiceDeps,
+};
 use shop_infra::product::ProductService;
-use shop_infra::settings::{hash_token, sha256_hex};
+use shop_infra::settings::{hash_phone, hash_token, sha256_hex, SqlOperationLogGateway};
 use shop_infra::user::{MockWechatGateway, UserService};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
@@ -46,6 +50,7 @@ pub const ASSET_ALL: &str = "asset:read,asset:upload,asset:manage";
 pub const ASSET_OPERATOR: i64 = 300;
 
 static SCHEMA_SEQ: AtomicU64 = AtomicU64::new(0);
+static TEST_NONCE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 pub fn fixed_now() -> DateTime<Utc> {
     Utc.with_ymd_and_hms(2026, 12, 19, 2, 0, 0).unwrap()
@@ -412,6 +417,274 @@ impl OperationLogGateway for FakeOperationLog {
     }
 }
 
+#[derive(Default)]
+pub struct FakeMarketing {
+    pub inner: Mutex<FakeMarketingState>,
+}
+
+#[derive(Default)]
+pub struct FakeMarketingState {
+    pub quote_override: Option<MarketingQuoteResult>,
+    pub coupon_unavailable: bool,
+    pub points_override: Option<i32>,
+    pub quote_calls: Vec<MarketingQuoteRequest>,
+    pub paid_calls: Vec<MarketingPaidRequest>,
+    pub paid_effective: HashMap<String, MarketingPaidResult>,
+    pub refund_calls: Vec<MarketingRefundRequest>,
+    pub refund_effective: HashMap<String, MarketingRefundRequest>,
+}
+
+impl FakeMarketing {
+    pub fn set_quote_override(&self, value: MarketingQuoteResult) {
+        self.inner.lock().unwrap().quote_override = Some(value);
+    }
+
+    pub fn set_coupon_unavailable(&self) {
+        self.inner.lock().unwrap().coupon_unavailable = true;
+    }
+
+    pub fn set_points_awarded(&self, points: i32) {
+        self.inner.lock().unwrap().points_override = Some(points);
+    }
+
+    pub fn quote_call_count(&self) -> usize {
+        self.inner.lock().unwrap().quote_calls.len()
+    }
+
+    pub fn paid_call_count(&self) -> usize {
+        self.inner.lock().unwrap().paid_calls.len()
+    }
+
+    pub fn paid_effective_count(&self) -> usize {
+        self.inner.lock().unwrap().paid_effective.len()
+    }
+
+    pub fn refund_call_count(&self) -> usize {
+        self.inner.lock().unwrap().refund_calls.len()
+    }
+
+    pub fn refund_effective_count(&self) -> usize {
+        self.inner.lock().unwrap().refund_effective.len()
+    }
+
+    pub fn quote_calls(&self) -> Vec<MarketingQuoteRequest> {
+        self.inner.lock().unwrap().quote_calls.clone()
+    }
+}
+
+#[async_trait]
+impl MarketingGateway for FakeMarketing {
+    async fn quote(
+        &self,
+        request: MarketingQuoteRequest,
+    ) -> Result<MarketingQuoteResult, AppError> {
+        let mut state = self.inner.lock().unwrap();
+        state.quote_calls.push(request.clone());
+        if state.coupon_unavailable {
+            return Err(AppError::conflict(
+                "COUPON_UNAVAILABLE",
+                "优惠券已使用或不可用",
+            ));
+        }
+        if let Some(result) = state.quote_override.clone() {
+            return Ok(result);
+        }
+        let item_amount: i32 = request
+            .items
+            .iter()
+            .map(|item| item.item_amount_cents)
+            .sum();
+        Ok(MarketingQuoteResult {
+            item_amount,
+            member_discount_amount: 0,
+            coupon_discount_amount: 0,
+            pay_amount: item_amount,
+            coupon_instance_id: request.coupon_instance_id,
+        })
+    }
+
+    async fn paid(&self, request: MarketingPaidRequest) -> Result<MarketingPaidResult, AppError> {
+        let mut state = self.inner.lock().unwrap();
+        state.paid_calls.push(request.clone());
+        if let Some(existing) = state.paid_effective.get(&request.idempotency_key) {
+            let mut cloned = existing.clone();
+            cloned.idempotent = Some(true);
+            return Ok(cloned);
+        }
+        let points = state
+            .points_override
+            .unwrap_or((request.pay_amount / 100).max(0));
+        let result = MarketingPaidResult {
+            points_awarded: points,
+            idempotent: Some(false),
+        };
+        state
+            .paid_effective
+            .insert(request.idempotency_key.clone(), result.clone());
+        Ok(result)
+    }
+
+    async fn refund(&self, request: MarketingRefundRequest) -> Result<(), AppError> {
+        let mut state = self.inner.lock().unwrap();
+        state.refund_calls.push(request.clone());
+        state
+            .refund_effective
+            .entry(request.idempotency_key.clone())
+            .or_insert(request);
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeCommission {
+    pub inner: Mutex<FakeCommissionState>,
+}
+
+#[derive(Default)]
+pub struct FakeCommissionState {
+    pub snapshot_override: Option<CommissionSnapshot>,
+    pub snapshot_calls: Vec<CommissionSnapshotRequest>,
+    pub snapshot_effective: HashMap<String, CommissionSnapshot>,
+    pub reversal_calls: Vec<CommissionReversalRequest>,
+    pub reversal_effective: HashMap<String, CommissionReversalRequest>,
+}
+
+impl FakeCommission {
+    pub fn set_snapshot(&self, snapshot: CommissionSnapshot) {
+        self.inner.lock().unwrap().snapshot_override = Some(snapshot);
+    }
+
+    pub fn snapshot_call_count(&self) -> usize {
+        self.inner.lock().unwrap().snapshot_calls.len()
+    }
+
+    pub fn snapshot_effective_count(&self) -> usize {
+        self.inner.lock().unwrap().snapshot_effective.len()
+    }
+
+    pub fn reversal_call_count(&self) -> usize {
+        self.inner.lock().unwrap().reversal_calls.len()
+    }
+
+    pub fn reversal_effective_count(&self) -> usize {
+        self.inner.lock().unwrap().reversal_effective.len()
+    }
+
+    pub fn reversal_calls(&self) -> Vec<CommissionReversalRequest> {
+        self.inner.lock().unwrap().reversal_calls.clone()
+    }
+
+    pub fn snapshot_calls(&self) -> Vec<CommissionSnapshotRequest> {
+        self.inner.lock().unwrap().snapshot_calls.clone()
+    }
+}
+
+#[async_trait]
+impl CommissionGateway for FakeCommission {
+    async fn snapshot(
+        &self,
+        request: CommissionSnapshotRequest,
+    ) -> Result<CommissionSnapshot, AppError> {
+        let mut state = self.inner.lock().unwrap();
+        state.snapshot_calls.push(request.clone());
+        if let Some(existing) = state.snapshot_effective.get(&request.idempotency_key) {
+            return Ok(existing.clone());
+        }
+        let snapshot = match state.snapshot_override.clone() {
+            Some(value) => value,
+            None if request.distributor_id.is_some() => CommissionSnapshot {
+                l1_bps: 1000,
+                l1_amount: ((request.pay_amount as i64 * 1000) / 10_000) as i32,
+                l2_bps: 500,
+                l2_amount: ((request.pay_amount as i64 * 500) / 10_000) as i32,
+            },
+            None => CommissionSnapshot::default(),
+        };
+        state
+            .snapshot_effective
+            .insert(request.idempotency_key.clone(), snapshot.clone());
+        Ok(snapshot)
+    }
+
+    async fn reversal(&self, request: CommissionReversalRequest) -> Result<(), AppError> {
+        let mut state = self.inner.lock().unwrap();
+        state.reversal_calls.push(request.clone());
+        state
+            .reversal_effective
+            .entry(request.idempotency_key.clone())
+            .or_insert(request);
+        Ok(())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeDistributor {
+    pub distributor_id: Mutex<Option<i64>>,
+}
+
+impl FakeDistributor {
+    pub fn set(&self, value: Option<i64>) {
+        *self.distributor_id.lock().unwrap() = value;
+    }
+}
+
+#[async_trait]
+impl DistributorResolver for FakeDistributor {
+    async fn resolve_distributor(&self, _user_id: i64) -> Result<Option<i64>, AppError> {
+        Ok(*self.distributor_id.lock().unwrap())
+    }
+}
+
+#[derive(Default)]
+pub struct FakeOrderAlert {
+    pub after_sale_timeouts: Mutex<Vec<(String, String)>>,
+    pub anomalies: Mutex<Vec<(String, Option<String>)>>,
+}
+
+impl FakeOrderAlert {
+    pub fn after_sale_timeout_count(&self) -> usize {
+        self.after_sale_timeouts.lock().unwrap().len()
+    }
+
+    pub fn anomaly_kinds(&self) -> Vec<String> {
+        self.anomalies
+            .lock()
+            .unwrap()
+            .iter()
+            .map(|(kind, _)| kind.clone())
+            .collect()
+    }
+}
+
+#[async_trait]
+impl OrderAlertGateway for FakeOrderAlert {
+    async fn after_sale_timeout(
+        &self,
+        after_sale_no: &str,
+        order_no: &str,
+        _created_at: chrono::DateTime<chrono::Utc>,
+    ) -> Result<(), AppError> {
+        self.after_sale_timeouts
+            .lock()
+            .unwrap()
+            .push((after_sale_no.to_string(), order_no.to_string()));
+        Ok(())
+    }
+
+    async fn operation_anomaly(
+        &self,
+        kind: &str,
+        order_no: Option<&str>,
+        _detail: &serde_json::Value,
+    ) -> Result<(), AppError> {
+        self.anomalies
+            .lock()
+            .unwrap()
+            .push((kind.to_string(), order_no.map(str::to_string)));
+        Ok(())
+    }
+}
+
 pub struct TestEnv {
     pub router: Router,
     pub service: Arc<ProductService>,
@@ -423,6 +696,12 @@ pub struct TestEnv {
     pub notifications: Arc<FakeNotifications>,
     pub operation_log: Arc<FakeOperationLog>,
     pub users: Arc<UserService>,
+    pub order: Arc<OrderService>,
+    pub payment_gateway: Arc<MockWechatPayGateway>,
+    pub marketing: Arc<FakeMarketing>,
+    pub commission: Arc<FakeCommission>,
+    pub distributor: Arc<FakeDistributor>,
+    pub order_alert: Arc<FakeOrderAlert>,
     pub pool: PgPool,
     base_pool: PgPool,
     pub schema: String,
@@ -545,13 +824,31 @@ impl TestEnv {
             asset_gateway,
             notifications.clone(),
             operation_log.clone(),
-            clock,
+            clock.clone(),
         ));
         let users = Arc::new(UserService::new(
             pool.clone(),
             oss.clone(),
             Arc::new(MockWechatGateway::new()),
         ));
+        let payment_gateway = Arc::new(MockWechatPayGateway::new());
+        let marketing = Arc::new(FakeMarketing::default());
+        let commission = Arc::new(FakeCommission::default());
+        let distributor = Arc::new(FakeDistributor::default());
+        let order_alert = Arc::new(FakeOrderAlert::default());
+        let order_operation_log: Arc<dyn OperationLogGateway> =
+            Arc::new(SqlOperationLogGateway::new(pool.clone()));
+        let order = Arc::new(OrderService::new(OrderServiceDeps {
+            pool: pool.clone(),
+            operation_log: order_operation_log,
+            clock: clock.clone(),
+            inventory: inventory_contract_gateway(inventory_service.clone()),
+            payment: payment_gateway.clone(),
+            marketing: marketing.clone(),
+            commission: commission.clone(),
+            distributor: distributor.clone(),
+            alert: order_alert.clone(),
+        }));
         let router = build_router(
             AppState::new_with_services(
                 service.clone(),
@@ -559,7 +856,8 @@ impl TestEnv {
                 asset_service.clone(),
             )
             .with_service_token(Some(SERVICE_TOKEN.to_string()))
-            .with_user_service(users.clone()),
+            .with_user_service(users.clone())
+            .with_order_service(order.clone()),
         );
         Some(Self {
             router,
@@ -572,6 +870,12 @@ impl TestEnv {
             notifications,
             operation_log,
             users,
+            order,
+            payment_gateway,
+            marketing,
+            commission,
+            distributor,
+            order_alert,
             pool,
             base_pool,
             schema,
@@ -1238,6 +1542,60 @@ pub async fn register_asset_reference(
         })),
     )
     .await
+}
+
+pub fn unique_nonce() -> String {
+    let nanos = chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0);
+    format!(
+        "n{}{}",
+        nanos,
+        TEST_NONCE_SEQ.fetch_add(1, Ordering::SeqCst)
+    )
+}
+
+/// 通过 02 真实 C 端登录接口创建/登录小程序用户，返回 (token, user_id)。
+pub async fn mp_login_user(env: &TestEnv, openid: &str, phone: &str) -> (String, i64) {
+    let nonce = unique_nonce();
+    let code = format!(
+        "mock-login:{}:{}:{}",
+        chrono::Utc::now().timestamp(),
+        openid,
+        nonce
+    );
+    let phone_code = format!(
+        "mock-phone:{}:{}:{}",
+        chrono::Utc::now().timestamp(),
+        phone,
+        nonce
+    );
+    let body = json!({
+        "code": code,
+        "phone_code": phone_code,
+        "agreed_terms": true,
+        "agreed_privacy": true,
+        "agreement_version": "v1"
+    });
+    let (status, response) = request(env, Method::POST, "/mp/auth/login", None, Some(body)).await;
+    assert_eq!(status, StatusCode::OK, "mp login failed: {response}");
+    assert_eq!(response["status"], "authenticated", "{response}");
+    let token = response["token"].as_str().expect("token").to_string();
+    let user_id: i64 = sqlx::query_scalar("SELECT id FROM \"user\" WHERE phone_hash = $1")
+        .bind(hash_phone(phone))
+        .fetch_one(&env.pool)
+        .await
+        .expect("find mp user by phone hash");
+    (token, user_id)
+}
+
+pub async fn mp_authed(
+    env: &TestEnv,
+    method: Method,
+    uri: &str,
+    token: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let headers = [("authorization", format!("Bearer {token}"))];
+    request_with_headers(env, method, uri, &headers, body).await
 }
 
 pub fn require_env() -> bool {

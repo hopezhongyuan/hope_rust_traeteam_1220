@@ -3,6 +3,7 @@ use axum::{Json, Router};
 
 use crate::asset::{admin as asset_admin, internal as asset_internal};
 use crate::inventory::{admin as inventory_admin, internal as inventory_internal};
+use crate::order::{admin as order_admin, mp as order_mp, notify as order_notify};
 use crate::product::{admin, mp};
 use crate::settings;
 use crate::state::AppState;
@@ -254,6 +255,70 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/internal/users/{user_id}/balance/reversal",
             post(user_internal::balance_reversal),
+        )
+        // 03 订单：小程序地址簿、下单、订单、支付与售后
+        .route(
+            "/mp/addresses",
+            get(order_mp::list_addresses).post(order_mp::create_address),
+        )
+        .route(
+            "/mp/addresses/{id}",
+            patch(order_mp::update_address)
+                .put(order_mp::update_address)
+                .delete(order_mp::delete_address),
+        )
+        .route(
+            "/mp/addresses/{id}/default",
+            post(order_mp::set_default_address),
+        )
+        .route(
+            "/mp/orders",
+            get(order_mp::list_orders).post(order_mp::create_order),
+        )
+        .route("/mp/orders/{id}", get(order_mp::get_order))
+        .route("/mp/orders/{id}/cancel", post(order_mp::cancel_order))
+        .route(
+            "/mp/orders/{id}/confirm-receipt",
+            post(order_mp::confirm_receipt),
+        )
+        .route("/mp/orders/{id}/pay", post(order_mp::pay_order))
+        .route(
+            "/mp/orders/{id}/after-sales",
+            post(order_mp::create_after_sale),
+        )
+        .route("/mp/after-sales", get(order_mp::list_after_sales))
+        .route("/mp/after-sales/{id}", get(order_mp::get_after_sale))
+        .route(
+            "/mp/after-sales/{id}/cancel",
+            post(order_mp::cancel_after_sale),
+        )
+        .route(
+            "/mp/payments/wechat/notify",
+            post(order_notify::wechat_notify),
+        )
+        // 03 订单：后台订单与售后
+        .route("/admin/orders", get(order_admin::list_orders))
+        .route("/admin/orders/{id}", get(order_admin::get_order))
+        .route("/admin/orders/{id}/ship", post(order_admin::ship_order))
+        .route(
+            "/admin/orders/{id}/shipment",
+            patch(order_admin::update_shipment),
+        )
+        .route("/admin/orders/{id}/remark", post(order_admin::remark_order))
+        .route("/admin/orders/{id}/cancel", post(order_admin::cancel_order))
+        .route("/admin/after-sales", get(order_admin::list_after_sales))
+        .route("/admin/after-sales/{id}", get(order_admin::get_after_sale))
+        .route(
+            "/admin/after-sales/{id}/approve",
+            post(order_admin::approve_after_sale),
+        )
+        .route(
+            "/admin/after-sales/{id}/reject",
+            post(order_admin::reject_after_sale),
+        )
+        .route(
+            "/admin/after-sales/{id}/confirm-return",
+            post(order_admin::confirm_return),
         )
         .with_state(state)
 }

@@ -1,0 +1,1317 @@
+//! 03 订单模块核心服务：地址簿、下单（10 quote → 08 锁库 → 落单）、订单查询/取消/确认收货与公共辅助。
+
+use std::sync::Arc;
+
+use chrono::{DateTime, Utc};
+use serde_json::{json, Value};
+use sqlx::{PgConnection, PgPool};
+
+use shop_domain::order::*;
+use shop_domain::product::{
+    shanghai_date, AppError, Clock, OperationLogEntry, OperationLogGateway,
+};
+use shop_domain::settings::{sanitize_log_value, RequestMeta};
+
+use super::model::*;
+
+pub struct OrderServiceDeps {
+    pub pool: PgPool,
+    pub operation_log: Arc<dyn OperationLogGateway>,
+    pub clock: Arc<dyn Clock>,
+    pub inventory: Arc<dyn OrderInventoryGateway>,
+    pub payment: Arc<dyn PaymentGateway>,
+    pub marketing: Arc<dyn MarketingGateway>,
+    pub commission: Arc<dyn CommissionGateway>,
+    pub distributor: Arc<dyn DistributorResolver>,
+    pub alert: Arc<dyn OrderAlertGateway>,
+}
+
+pub struct OrderService {
+    pub(crate) pool: PgPool,
+    pub(crate) operation_log: Arc<dyn OperationLogGateway>,
+    pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) inventory: Arc<dyn OrderInventoryGateway>,
+    pub(crate) payment: Arc<dyn PaymentGateway>,
+    pub(crate) marketing: Arc<dyn MarketingGateway>,
+    pub(crate) commission: Arc<dyn CommissionGateway>,
+    pub(crate) distributor: Arc<dyn DistributorResolver>,
+    pub(crate) alert: Arc<dyn OrderAlertGateway>,
+}
+
+impl OrderService {
+    pub fn new(deps: OrderServiceDeps) -> Self {
+        Self {
+            pool: deps.pool,
+            operation_log: deps.operation_log,
+            clock: deps.clock,
+            inventory: deps.inventory,
+            payment: deps.payment,
+            marketing: deps.marketing,
+            commission: deps.commission,
+            distributor: deps.distributor,
+            alert: deps.alert,
+        }
+    }
+
+    pub(crate) fn now(&self) -> DateTime<Utc> {
+        self.clock.now()
+    }
+
+    pub(crate) fn db_error(err: sqlx::Error) -> AppError {
+        tracing::error!(error = %err, "order database error");
+        AppError::internal("数据库操作失败")
+    }
+
+    pub(crate) fn is_unique_violation(err: &sqlx::Error, constraint: &str) -> bool {
+        let sqlx::Error::Database(db) = err else {
+            return false;
+        };
+        db.code().as_deref() == Some("23505") && db.constraint() == Some(constraint)
+    }
+
+    pub(crate) async fn next_doc_no(
+        conn: &mut PgConnection,
+        prefix: &str,
+        width: usize,
+        now: DateTime<Utc>,
+    ) -> Result<String, AppError> {
+        let date = shanghai_date(now);
+        let seq: i32 = sqlx::query_scalar(
+            "INSERT INTO order_doc_seq (prefix, seq_date, last_seq) VALUES ($1, $2, 1) \
+             ON CONFLICT (prefix, seq_date) DO UPDATE \
+             SET last_seq = order_doc_seq.last_seq + 1 \
+             RETURNING last_seq",
+        )
+        .bind(prefix)
+        .bind(date)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(Self::db_error)?;
+        Ok(format!(
+            "{prefix}{}{seq:0width$}",
+            date.format("%Y%m%d"),
+            width = width
+        ))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn insert_order_log(
+        conn: &mut PgConnection,
+        order_id: i64,
+        action: &str,
+        from_status: Option<&str>,
+        to_status: Option<&str>,
+        operator_type: &str,
+        operator_id: Option<i64>,
+        operator_name: &str,
+        detail: Option<Value>,
+        now: DateTime<Utc>,
+    ) -> Result<(), AppError> {
+        let detail_text = detail.map(|value| value.to_string());
+        sqlx::query(
+            "INSERT INTO order_log \
+             (order_id, action, from_status, to_status, operator_type, operator_id, operator_name, detail, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
+        )
+        .bind(order_id)
+        .bind(action)
+        .bind(from_status)
+        .bind(to_status)
+        .bind(operator_type)
+        .bind(operator_id)
+        .bind(operator_name.chars().take(32).collect::<String>())
+        .bind(detail_text)
+        .bind(now)
+        .execute(conn)
+        .await
+        .map_err(Self::db_error)?;
+        Ok(())
+    }
+
+    pub(crate) async fn insert_anomaly(
+        conn: &mut PgConnection,
+        kind: &str,
+        order_no: Option<&str>,
+        transaction_id: Option<&str>,
+        refund_no: Option<&str>,
+        detail: Value,
+        status: &str,
+    ) -> Result<i64, AppError> {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO order_anomaly \
+             (type, order_no, transaction_id, refund_no, detail, status, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, now()) RETURNING id",
+        )
+        .bind(kind)
+        .bind(order_no)
+        .bind(transaction_id)
+        .bind(refund_no)
+        .bind(sanitize_log_value(&detail))
+        .bind(status)
+        .fetch_one(conn)
+        .await
+        .map_err(Self::db_error)?;
+        Ok(id)
+    }
+
+    pub(crate) async fn record_anomaly_on_pool(
+        &self,
+        kind: &str,
+        order_no: Option<&str>,
+        transaction_id: Option<&str>,
+        refund_no: Option<&str>,
+        detail: Value,
+        status: &str,
+    ) {
+        if let Ok(mut conn) = self.pool.acquire().await {
+            if let Err(err) = Self::insert_anomaly(
+                &mut conn,
+                kind,
+                order_no,
+                transaction_id,
+                refund_no,
+                detail.clone(),
+                status,
+            )
+            .await
+            {
+                tracing::error!(error = %err, kind, "insert order anomaly failed");
+            }
+        }
+        if let Err(err) = self.alert.operation_anomaly(kind, order_no, &detail).await {
+            tracing::warn!(error = %err, kind, "order anomaly alert failed");
+        }
+    }
+
+    pub(crate) async fn record_operation_log(&self, entry: OperationLogEntry) {
+        if let Err(err) = self.operation_log.record(entry).await {
+            tracing::warn!(error = %err, "order operation log gateway failed");
+        }
+    }
+
+    pub(crate) async fn write_denied_log(
+        &self,
+        actor: &AdminOrderActor,
+        action: &str,
+        object_type: &str,
+        object_id: Option<String>,
+        object_label: Option<String>,
+        meta: &RequestMeta,
+    ) {
+        let ip = meta
+            .ip
+            .clone()
+            .filter(|value| value.parse::<std::net::IpAddr>().is_ok());
+        let result = sqlx::query(
+            "INSERT INTO operation_log \
+             (actor_id, actor_name, actor_role, module, action, object_type, object_id, object_label, \
+              before_json, after_json, result, error_code, request_id, ip, user_agent, created_at) \
+             VALUES ($1, $2, $3, 'order', $4, $5, $6, $7, NULL, NULL, 0, 'FORBIDDEN', $8, $9::inet, $10, $11)",
+        )
+        .bind(actor.operator_id)
+        .bind(actor.operator_name.chars().take(32).collect::<String>())
+        .bind(actor.role_name.chars().take(20).collect::<String>())
+        .bind(action.chars().take(40).collect::<String>())
+        .bind(object_type)
+        .bind(object_id.map(|value| value.chars().take(64).collect::<String>()))
+        .bind(object_label.map(|value| value.chars().take(80).collect::<String>()))
+        .bind(meta.request_id.chars().take(40).collect::<String>())
+        .bind(ip)
+        .bind(
+            meta.user_agent
+                .as_ref()
+                .map(|value| value.chars().take(255).collect::<String>()),
+        )
+        .bind(self.now())
+        .execute(&self.pool)
+        .await;
+        if let Err(err) = result {
+            tracing::error!(error = %err, "write order denied operation log failed");
+        }
+    }
+
+    // ---------------- 行读取 ----------------
+
+    pub(crate) async fn fetch_order_by_id(
+        conn: &mut PgConnection,
+        id: i64,
+    ) -> Result<Option<OrderRow>, AppError> {
+        let sql = format!("SELECT {ORDER_COLUMNS} FROM orders WHERE id = $1");
+        sqlx::query_as::<_, OrderRow>(&sql)
+            .bind(id)
+            .fetch_optional(conn)
+            .await
+            .map_err(Self::db_error)
+    }
+
+    pub(crate) async fn fetch_order_by_id_for_update(
+        conn: &mut PgConnection,
+        id: i64,
+    ) -> Result<Option<OrderRow>, AppError> {
+        let sql = format!("SELECT {ORDER_COLUMNS} FROM orders WHERE id = $1 FOR UPDATE");
+        sqlx::query_as::<_, OrderRow>(&sql)
+            .bind(id)
+            .fetch_optional(conn)
+            .await
+            .map_err(Self::db_error)
+    }
+
+    pub(crate) async fn fetch_order_by_no(
+        conn: &mut PgConnection,
+        order_no: &str,
+    ) -> Result<Option<OrderRow>, AppError> {
+        let sql = format!("SELECT {ORDER_COLUMNS} FROM orders WHERE order_no = $1");
+        sqlx::query_as::<_, OrderRow>(&sql)
+            .bind(order_no)
+            .fetch_optional(conn)
+            .await
+            .map_err(Self::db_error)
+    }
+
+    pub(crate) async fn fetch_order_by_no_for_update(
+        conn: &mut PgConnection,
+        order_no: &str,
+    ) -> Result<Option<OrderRow>, AppError> {
+        let sql = format!("SELECT {ORDER_COLUMNS} FROM orders WHERE order_no = $1 FOR UPDATE");
+        sqlx::query_as::<_, OrderRow>(&sql)
+            .bind(order_no)
+            .fetch_optional(conn)
+            .await
+            .map_err(Self::db_error)
+    }
+
+    pub(crate) async fn fetch_order_by_create_key(
+        conn: &mut PgConnection,
+        key: &str,
+    ) -> Result<Option<OrderRow>, AppError> {
+        let sql = format!("SELECT {ORDER_COLUMNS} FROM orders WHERE create_idempotency_key = $1");
+        sqlx::query_as::<_, OrderRow>(&sql)
+            .bind(key)
+            .fetch_optional(conn)
+            .await
+            .map_err(Self::db_error)
+    }
+
+    pub(crate) async fn resolve_order_ref(&self, reference: &str) -> Result<OrderRow, AppError> {
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        let found = if let Ok(id) = reference.parse::<i64>() {
+            Self::fetch_order_by_id(&mut conn, id).await?
+        } else {
+            Self::fetch_order_by_no(&mut conn, reference).await?
+        };
+        found.ok_or_else(|| AppError::not_found("ORDER_NOT_FOUND", "订单不存在"))
+    }
+
+    pub(crate) async fn load_order_items(
+        conn: &mut PgConnection,
+        order_id: i64,
+    ) -> Result<Vec<OrderItemRow>, AppError> {
+        sqlx::query_as::<_, OrderItemRow>(
+            "SELECT id, order_id, spu_id, sku_id, product_name, sku_code, sku_spec, image_url, \
+                    unit_price, qty, item_amount, paid_amount, refunded_qty, refunded_amount, created_at \
+             FROM order_item WHERE order_id = $1 ORDER BY id ASC",
+        )
+        .bind(order_id)
+        .fetch_all(conn)
+        .await
+        .map_err(Self::db_error)
+    }
+
+    pub(crate) async fn load_user_brief(
+        conn: &mut PgConnection,
+        user_id: i64,
+    ) -> Result<Option<UserBriefRow>, AppError> {
+        sqlx::query_as::<_, UserBriefRow>(
+            "SELECT id, user_no, nickname, phone_masked FROM \"user\" WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(conn)
+        .await
+        .map_err(Self::db_error)
+    }
+
+    // ---------------- 地址簿 ----------------
+
+    async fn lock_address_book(conn: &mut PgConnection, user_id: i64) -> Result<(), AppError> {
+        let key = format!("order:address:{user_id}");
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+            .bind(key)
+            .execute(conn)
+            .await
+            .map_err(Self::db_error)?;
+        Ok(())
+    }
+
+    pub async fn mp_list_addresses(&self, user_id: i64) -> Result<AddressListResponse, AppError> {
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        let rows = sqlx::query_as::<_, AddressRow>(
+            "SELECT id, user_id, receiver, phone, province, city, district, detail, is_default, \
+                    created_at, updated_at \
+             FROM user_address WHERE user_id = $1 ORDER BY is_default DESC, id DESC",
+        )
+        .bind(user_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(Self::db_error)?;
+        let total = rows.len() as i64;
+        let items = rows.into_iter().map(AddressRow::into_view).collect();
+        Ok(AddressListResponse {
+            items,
+            total,
+            limit: MAX_ADDRESS_COUNT,
+        })
+    }
+
+    pub async fn mp_create_address(
+        &self,
+        user_id: i64,
+        req: AddressCreateRequest,
+    ) -> Result<AddressView, AppError> {
+        let receiver = validate_receiver(&req.receiver)?;
+        let phone = normalize_phone_field(&req.phone, "phone")?;
+        let province = validate_region_field(&req.province, "province")?;
+        let city = validate_region_field(&req.city, "city")?;
+        let district = validate_region_field(&req.district, "district")?;
+        let detail = validate_address_detail(&req.detail)?;
+        let is_default = req.is_default.unwrap_or(false);
+        let now = self.now();
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        Self::lock_address_book(&mut tx, user_id).await?;
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM user_address WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(Self::db_error)?;
+        if count >= MAX_ADDRESS_COUNT {
+            return Err(AppError::bad_request(
+                "ADDRESS_LIMIT",
+                format!("地址簿最多保存 {MAX_ADDRESS_COUNT} 条，请删除后再新增"),
+            ));
+        }
+        if is_default {
+            sqlx::query("UPDATE user_address SET is_default = false, updated_at = $2 WHERE user_id = $1 AND is_default = true")
+                .bind(user_id)
+                .bind(now)
+                .execute(&mut *tx)
+                .await
+                .map_err(Self::db_error)?;
+        }
+        let row = sqlx::query_as::<_, AddressRow>(
+            "INSERT INTO user_address \
+             (user_id, receiver, phone, province, city, district, detail, is_default, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $9) \
+             RETURNING id, user_id, receiver, phone, province, city, district, detail, is_default, created_at, updated_at",
+        )
+        .bind(user_id)
+        .bind(&receiver)
+        .bind(&phone)
+        .bind(&province)
+        .bind(&city)
+        .bind(&district)
+        .bind(&detail)
+        .bind(is_default)
+        .bind(now)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        tx.commit().await.map_err(Self::db_error)?;
+        Ok(row.into_view())
+    }
+
+    pub async fn mp_update_address(
+        &self,
+        user_id: i64,
+        address_id: i64,
+        req: AddressUpdateRequest,
+    ) -> Result<AddressView, AppError> {
+        let now = self.now();
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        Self::lock_address_book(&mut tx, user_id).await?;
+        let existing = sqlx::query_as::<_, AddressRow>(
+            "SELECT id, user_id, receiver, phone, province, city, district, detail, is_default, \
+                    created_at, updated_at \
+             FROM user_address WHERE id = $1 AND user_id = $2 FOR UPDATE",
+        )
+        .bind(address_id)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::db_error)?
+        .ok_or_else(|| AppError::not_found("ADDRESS_NOT_FOUND", "收货地址不存在"))?;
+        let receiver = match req.receiver.as_deref() {
+            Some(value) => validate_receiver(value)?,
+            None => existing.receiver.clone(),
+        };
+        let phone = match req.phone.as_deref() {
+            Some(value) => normalize_phone_field(value, "phone")?,
+            None => existing.phone.clone(),
+        };
+        let province = match req.province.as_deref() {
+            Some(value) => validate_region_field(value, "province")?,
+            None => existing.province.clone(),
+        };
+        let city = match req.city.as_deref() {
+            Some(value) => validate_region_field(value, "city")?,
+            None => existing.city.clone(),
+        };
+        let district = match req.district.as_deref() {
+            Some(value) => validate_region_field(value, "district")?,
+            None => existing.district.clone(),
+        };
+        let detail = match req.detail.as_deref() {
+            Some(value) => validate_address_detail(value)?,
+            None => existing.detail.clone(),
+        };
+        let is_default = req.is_default.unwrap_or(existing.is_default);
+        if is_default && !existing.is_default {
+            sqlx::query("UPDATE user_address SET is_default = false, updated_at = $2 WHERE user_id = $1 AND is_default = true")
+                .bind(user_id)
+                .bind(now)
+                .execute(&mut *tx)
+                .await
+                .map_err(Self::db_error)?;
+        }
+        let row = sqlx::query_as::<_, AddressRow>(
+            "UPDATE user_address SET receiver = $3, phone = $4, province = $5, city = $6, \
+                    district = $7, detail = $8, is_default = $9, updated_at = $10 \
+             WHERE id = $1 AND user_id = $2 \
+             RETURNING id, user_id, receiver, phone, province, city, district, detail, is_default, created_at, updated_at",
+        )
+        .bind(address_id)
+        .bind(user_id)
+        .bind(&receiver)
+        .bind(&phone)
+        .bind(&province)
+        .bind(&city)
+        .bind(&district)
+        .bind(&detail)
+        .bind(is_default)
+        .bind(now)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        tx.commit().await.map_err(Self::db_error)?;
+        Ok(row.into_view())
+    }
+
+    pub async fn mp_delete_address(&self, user_id: i64, address_id: i64) -> Result<(), AppError> {
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        Self::lock_address_book(&mut tx, user_id).await?;
+        let affected = sqlx::query("DELETE FROM user_address WHERE id = $1 AND user_id = $2")
+            .bind(address_id)
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(Self::db_error)?
+            .rows_affected();
+        if affected == 0 {
+            return Err(AppError::not_found("ADDRESS_NOT_FOUND", "收货地址不存在"));
+        }
+        tx.commit().await.map_err(Self::db_error)?;
+        Ok(())
+    }
+
+    pub async fn mp_set_default_address(
+        &self,
+        user_id: i64,
+        address_id: i64,
+    ) -> Result<AddressView, AppError> {
+        let now = self.now();
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        Self::lock_address_book(&mut tx, user_id).await?;
+        let exists: Option<i64> = sqlx::query_scalar(
+            "SELECT id FROM user_address WHERE id = $1 AND user_id = $2 FOR UPDATE",
+        )
+        .bind(address_id)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        if exists.is_none() {
+            return Err(AppError::not_found("ADDRESS_NOT_FOUND", "收货地址不存在"));
+        }
+        sqlx::query(
+            "UPDATE user_address SET is_default = false, updated_at = $2 \
+             WHERE user_id = $1 AND is_default = true",
+        )
+        .bind(user_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        sqlx::query(
+            "UPDATE user_address SET is_default = true, updated_at = $3 \
+             WHERE id = $2 AND user_id = $1",
+        )
+        .bind(user_id)
+        .bind(address_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        let row = sqlx::query_as::<_, AddressRow>(
+            "SELECT id, user_id, receiver, phone, province, city, district, detail, is_default, \
+                    created_at, updated_at \
+             FROM user_address WHERE id = $1 AND user_id = $2",
+        )
+        .bind(address_id)
+        .bind(user_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        tx.commit().await.map_err(Self::db_error)?;
+        Ok(row.into_view())
+    }
+
+    // ---------------- 下单 ----------------
+
+    pub async fn mp_create_order(
+        &self,
+        user_id: i64,
+        req: OrderCreateRequest,
+    ) -> Result<OrderDetail, AppError> {
+        let qty = validate_order_qty(req.qty)?;
+        let nonce = validate_nonce(req.nonce.as_deref())?;
+        let buyer_note = validate_buyer_note(req.buyer_note.as_deref())?;
+        let create_key = create_idempotency_key(user_id, req.sku_id, &nonce);
+        let now = self.now();
+
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        let advisory_key = format!("order:create:{create_key}");
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+            .bind(&advisory_key)
+            .execute(&mut *tx)
+            .await
+            .map_err(Self::db_error)?;
+        if let Some(existing) = Self::fetch_order_by_create_key(&mut tx, &create_key).await? {
+            tx.commit().await.map_err(Self::db_error)?;
+            return self.build_order_detail(existing.id, false).await;
+        }
+
+        let sku = sqlx::query_as::<_, SkuSnapshotRow>(
+            "SELECT s.id AS sku_id, p.id AS product_id, p.name AS product_name, s.code AS sku_code, \
+                    s.spec_text AS sku_spec, COALESCE(p.main_image_url, '') AS image_url, \
+                    COALESCE(s.price_cents, 0) AS unit_price, p.status AS product_status, \
+                    p.deleted_at AS product_deleted_at, s.deleted_at AS sku_deleted_at, \
+                    p.exclude_member_discount \
+             FROM sku s JOIN product p ON p.id = s.product_id WHERE s.id = $1",
+        )
+        .bind(req.sku_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        let Some(sku) = sku else {
+            return Err(AppError::not_found(
+                "SKU_NOT_FOUND",
+                format!("SKU {} 不存在", req.sku_id),
+            ));
+        };
+        if sku.sku_deleted_at.is_some() || sku.product_deleted_at.is_some() {
+            return Err(AppError::not_found("SKU_NOT_FOUND", "商品或 SKU 已删除"));
+        }
+        if sku.product_status != "on_sale" {
+            return Err(AppError::conflict("PRODUCT_OFF_SALE", "商品已下架"));
+        }
+        if sku.unit_price < 1 {
+            return Err(AppError::conflict("PRODUCT_OFF_SALE", "商品价格未设置"));
+        }
+        let item_amount = sku
+            .unit_price
+            .checked_mul(qty)
+            .ok_or_else(|| AppError::validation("qty", "商品金额超出范围"))?;
+
+        let address = sqlx::query_as::<_, AddressRow>(
+            "SELECT id, user_id, receiver, phone, province, city, district, detail, is_default, \
+                    created_at, updated_at \
+             FROM user_address WHERE id = $1 AND user_id = $2",
+        )
+        .bind(req.address_id)
+        .bind(user_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::db_error)?
+        .ok_or_else(|| AppError::not_found("ADDRESS_NOT_FOUND", "收货地址不存在"))?;
+
+        let nickname: String = sqlx::query_scalar("SELECT nickname FROM \"user\" WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(Self::db_error)?
+            .unwrap_or_else(|| "用户".to_string());
+
+        let distributor_id = match self.distributor.resolve_distributor(user_id).await {
+            Ok(value) => value,
+            Err(err) => {
+                tx.rollback().await.ok();
+                return Err(err);
+            }
+        };
+
+        let order_no = match Self::next_doc_no(&mut tx, "HP", 8, now).await {
+            Ok(value) => value,
+            Err(err) => {
+                tx.rollback().await.ok();
+                return Err(err);
+            }
+        };
+
+        let quote_request = MarketingQuoteRequest {
+            idempotency_key: format!("quote:{order_no}"),
+            order_no: order_no.clone(),
+            user_id,
+            items: vec![QuoteItemInput {
+                sku_id: sku.sku_id,
+                product_id: sku.product_id,
+                product_name: sku.product_name.clone(),
+                qty,
+                unit_price_cents: sku.unit_price,
+                item_amount_cents: item_amount,
+                exclude_member_discount: sku.exclude_member_discount,
+            }],
+            coupon_instance_id: req.coupon_instance_id,
+            address: QuoteAddressInput {
+                receiver: address.receiver.clone(),
+                phone: address.phone.clone(),
+                province: address.province.clone(),
+                city: address.city.clone(),
+                district: address.district.clone(),
+                detail: address.detail.clone(),
+            },
+        };
+        let quote = match self.marketing.quote(quote_request).await {
+            Ok(value) => value,
+            Err(err) => {
+                tx.rollback().await.ok();
+                return Err(err);
+            }
+        };
+        if let Err(err) = validate_quote_result(item_amount, &quote) {
+            tx.rollback().await.ok();
+            return Err(err);
+        }
+        let coupon_instance_id = quote.coupon_instance_id.or(req.coupon_instance_id);
+
+        if let Err(err) = self.inventory.lock(&order_no, sku.sku_id, qty).await {
+            tx.rollback().await.ok();
+            return Err(err);
+        }
+
+        let inserted = sqlx::query_as::<_, OrderRow>(&format!(
+            "INSERT INTO orders \
+             (order_no, user_id, status, item_amount, member_discount_amount, coupon_discount_amount, \
+              coupon_instance_id, discount_amount, shipping_fee, pay_amount, distributor_id, \
+              buyer_note, create_idempotency_key, created_at, updated_at) \
+             VALUES ($1, $2, 'pending_pay', $3, $4, $5, $6, $7, 0, $8, $9, $10, $11, $12, $12) \
+             RETURNING {ORDER_COLUMNS}"
+        ))
+        .bind(&order_no)
+        .bind(user_id)
+        .bind(item_amount)
+        .bind(quote.member_discount_amount)
+        .bind(quote.coupon_discount_amount)
+        .bind(coupon_instance_id)
+        .bind(quote.member_discount_amount + quote.coupon_discount_amount)
+        .bind(quote.pay_amount)
+        .bind(distributor_id)
+        .bind(&buyer_note)
+        .bind(&create_key)
+        .bind(now)
+        .fetch_one(&mut *tx)
+        .await;
+
+        let order = match inserted {
+            Ok(order) => order,
+            Err(err) => {
+                tx.rollback().await.ok();
+                let _ = self.inventory.release(&order_no, sku.sku_id, qty).await;
+                if Self::is_unique_violation(&err, "uk_orders_create_idem") {
+                    return Err(AppError::conflict("IDEMPOTENCY_CONFLICT", "重复提交订单"));
+                }
+                return Err(Self::db_error(err));
+            }
+        };
+
+        let item_insert = sqlx::query(
+            "INSERT INTO order_item \
+             (order_id, spu_id, sku_id, product_name, sku_code, sku_spec, image_url, unit_price, qty, \
+              item_amount, paid_amount, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+        )
+        .bind(order.id)
+        .bind(sku.product_id)
+        .bind(sku.sku_id)
+        .bind(&sku.product_name)
+        .bind(&sku.sku_code)
+        .bind(&sku.sku_spec)
+        .bind(&sku.image_url)
+        .bind(sku.unit_price)
+        .bind(qty)
+        .bind(item_amount)
+        .bind(quote.pay_amount)
+        .bind(now)
+        .execute(&mut *tx)
+        .await;
+        if let Err(err) = item_insert {
+            tx.rollback().await.ok();
+            let _ = self.inventory.release(&order_no, sku.sku_id, qty).await;
+            return Err(Self::db_error(err));
+        }
+
+        let address_insert = sqlx::query(
+            "INSERT INTO order_address \
+             (order_id, receiver, phone, province, city, district, detail, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+        )
+        .bind(order.id)
+        .bind(&address.receiver)
+        .bind(&address.phone)
+        .bind(&address.province)
+        .bind(&address.city)
+        .bind(&address.district)
+        .bind(&address.detail)
+        .bind(now)
+        .execute(&mut *tx)
+        .await;
+        if let Err(err) = address_insert {
+            tx.rollback().await.ok();
+            let _ = self.inventory.release(&order_no, sku.sku_id, qty).await;
+            return Err(Self::db_error(err));
+        }
+
+        if let Err(err) = Self::insert_order_log(
+            &mut tx,
+            order.id,
+            "create",
+            None,
+            Some(ORDER_STATUS_PENDING_PAY),
+            "user",
+            Some(user_id),
+            &nickname,
+            Some(json!({
+                "order_no": order.order_no,
+                "pay_amount": order.pay_amount,
+                "item_amount": order.item_amount,
+                "qty": qty,
+                "locked_qty": qty,
+            })),
+            now,
+        )
+        .await
+        {
+            tx.rollback().await.ok();
+            let _ = self.inventory.release(&order_no, sku.sku_id, qty).await;
+            return Err(err);
+        }
+
+        tx.commit().await.map_err(Self::db_error)?;
+        self.build_order_detail(order.id, false).await
+    }
+
+    // ---------------- 查询与详情 ----------------
+
+    pub async fn mp_list_orders(
+        &self,
+        user_id: i64,
+        query: OrderQuery,
+    ) -> Result<OrderListResponse, AppError> {
+        let (page, page_size) = normalize_page(query.page, query.page_size, 20);
+        let status = normalize_order_status_filter(query.status.as_deref());
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        let total: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM orders WHERE user_id = $1 AND ($2::text IS NULL OR status = $2)",
+        )
+        .bind(user_id)
+        .bind(&status)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(Self::db_error)?;
+        let rows = sqlx::query_as::<_, OrderRow>(&format!(
+            "SELECT {ORDER_COLUMNS} FROM orders \
+             WHERE user_id = $1 AND ($2::text IS NULL OR status = $2) \
+             ORDER BY id DESC LIMIT $3 OFFSET $4"
+        ))
+        .bind(user_id)
+        .bind(&status)
+        .bind(page_size as i64)
+        .bind(((page - 1) * page_size) as i64)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(Self::db_error)?;
+        let mut items = Vec::with_capacity(rows.len());
+        for row in &rows {
+            items.push(Self::build_order_list_item(&mut conn, row, false).await?);
+        }
+        let has_more = (page as i64 * page_size as i64) < total;
+        Ok(OrderListResponse {
+            items,
+            total,
+            page,
+            page_size,
+            has_more,
+        })
+    }
+
+    pub async fn mp_get_order(
+        &self,
+        user_id: i64,
+        reference: &str,
+    ) -> Result<OrderDetail, AppError> {
+        let order = self.resolve_order_ref(reference).await?;
+        if order.user_id != user_id {
+            return Err(AppError::forbidden());
+        }
+        self.build_order_detail(order.id, false).await
+    }
+
+    pub(crate) async fn build_order_list_item(
+        conn: &mut PgConnection,
+        order: &OrderRow,
+        admin: bool,
+    ) -> Result<OrderListItem, AppError> {
+        let item_rows = Self::load_order_items(conn, order.id).await?;
+        let items: Vec<OrderItemBrief> = item_rows.iter().map(OrderItemRow::into_brief).collect();
+        let total_qty: i32 = item_rows.iter().map(|item| item.qty).sum();
+        let address = sqlx::query_as::<_, OrderAddressRow>(
+            "SELECT order_id, receiver, phone, province, city, district, detail, created_at \
+             FROM order_address WHERE order_id = $1",
+        )
+        .bind(order.id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(OrderService::db_error)?
+        .map(|row| row.into_view(admin));
+        let shipment = sqlx::query_as::<_, ShipmentRow>(
+            "SELECT id, order_id, company, tracking_no, original_tracking_no, tracking_change_count, \
+                    shipped_by, shipped_at, updated_at \
+             FROM shipment WHERE order_id = $1",
+        )
+        .bind(order.id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(OrderService::db_error)?
+        .map(ShipmentRow::into_view);
+        let has_after_sale: bool =
+            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM after_sale WHERE order_id = $1)")
+                .bind(order.id)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(OrderService::db_error)?;
+        let user = if admin {
+            Self::load_user_brief(conn, order.user_id)
+                .await?
+                .map(UserBriefRow::into_view)
+        } else {
+            None
+        };
+        Ok(OrderListItem {
+            id: order.id,
+            order_no: order.order_no.clone(),
+            user_id: order.user_id,
+            user,
+            status: order.status.clone(),
+            item_amount: order.item_amount,
+            member_discount_amount: order.member_discount_amount,
+            coupon_discount_amount: order.coupon_discount_amount,
+            discount_amount: order.discount_amount,
+            shipping_fee: order.shipping_fee,
+            pay_amount: order.pay_amount,
+            refunded_amount: order.refunded_amount,
+            item_count: items.len() as i32,
+            total_qty,
+            items,
+            address,
+            has_after_sale,
+            created_at: order.created_at,
+            paid_at: order.paid_at,
+            shipped_at: order.shipped_at,
+            completed_at: order.completed_at,
+            cancelled_at: order.cancelled_at,
+            close_reason: order.close_reason.clone(),
+            expires_at: (order.status == ORDER_STATUS_PENDING_PAY)
+                .then(|| pay_expires_at(order.created_at)),
+            after_sale_deadline: matches!(
+                order.status.as_str(),
+                ORDER_STATUS_COMPLETED | ORDER_STATUS_REFUNDED
+            )
+            .then(|| order.completed_at.map(after_sale_deadline))
+            .flatten(),
+            shipment,
+        })
+    }
+
+    pub(crate) async fn build_order_detail(
+        &self,
+        order_id: i64,
+        admin: bool,
+    ) -> Result<OrderDetail, AppError> {
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        let order = Self::fetch_order_by_id(&mut conn, order_id)
+            .await?
+            .ok_or_else(|| AppError::not_found("ORDER_NOT_FOUND", "订单不存在"))?;
+        let item_rows = Self::load_order_items(&mut conn, order.id).await?;
+        let items: Vec<OrderItemView> = item_rows
+            .iter()
+            .cloned()
+            .map(|row| row.into_view())
+            .collect();
+        let address = sqlx::query_as::<_, OrderAddressRow>(
+            "SELECT order_id, receiver, phone, province, city, district, detail, created_at \
+             FROM order_address WHERE order_id = $1",
+        )
+        .bind(order.id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(Self::db_error)?
+        .map(|row| row.into_view(admin));
+        let payment = sqlx::query_as::<_, PaymentRow>(
+            "SELECT id, order_id, transaction_id, pay_amount, status, idempotency_key, paid_at, created_at \
+             FROM payment WHERE order_id = $1 ORDER BY id DESC LIMIT 1",
+        )
+        .bind(order.id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(Self::db_error)?
+        .map(PaymentRow::into_view);
+        let refunds = sqlx::query_as::<_, RefundRow>(
+            "SELECT id, refund_no, order_id, after_sale_id, amount, status, idempotency_key, \
+                    refunded_at, fail_reason, created_at \
+             FROM refund WHERE order_id = $1 ORDER BY id DESC",
+        )
+        .bind(order.id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(Self::db_error)?
+        .into_iter()
+        .map(RefundRow::into_view)
+        .collect();
+        let shipment = sqlx::query_as::<_, ShipmentRow>(
+            "SELECT id, order_id, company, tracking_no, original_tracking_no, tracking_change_count, \
+                    shipped_by, shipped_at, updated_at \
+             FROM shipment WHERE order_id = $1",
+        )
+        .bind(order.id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(Self::db_error)?
+        .map(ShipmentRow::into_view);
+        let logs = sqlx::query_as::<_, OrderLogRow>(
+            "SELECT id, order_id, action, from_status, to_status, operator_type, operator_id, \
+                    operator_name, detail, created_at \
+             FROM order_log WHERE order_id = $1 ORDER BY id DESC",
+        )
+        .bind(order.id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(Self::db_error)?
+        .into_iter()
+        .map(OrderLogRow::into_view)
+        .collect();
+        let after_sales = sqlx::query_as::<_, AfterSaleSummaryRow>(
+            "SELECT id, after_sale_no, type, amount, status, reject_reason, created_at, completed_at \
+             FROM after_sale WHERE order_id = $1 ORDER BY id DESC",
+        )
+        .bind(order.id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(Self::db_error)?
+        .into_iter()
+        .map(AfterSaleSummaryRow::into_view)
+        .collect::<Vec<_>>();
+        let active_after_sale = after_sales.iter().any(|item| {
+            matches!(
+                item.status.as_str(),
+                AFTER_SALE_STATUS_PENDING
+                    | AFTER_SALE_STATUS_APPROVED
+                    | AFTER_SALE_STATUS_RETURNING
+            )
+        });
+        let user = if admin {
+            Self::load_user_brief(&mut conn, order.user_id)
+                .await?
+                .map(UserBriefRow::into_view)
+        } else {
+            None
+        };
+        let now = self.now();
+        let within_window = order
+            .completed_at
+            .map(|completed_at| is_within_after_sale_window(completed_at, now))
+            .unwrap_or(false);
+        let after_sale_eligible = order.status == ORDER_STATUS_COMPLETED
+            && within_window
+            && order.refunded_amount < order.pay_amount
+            && !active_after_sale;
+        let expires_at =
+            (order.status == ORDER_STATUS_PENDING_PAY).then(|| pay_expires_at(order.created_at));
+        let deadline = order
+            .completed_at
+            .filter(|_| {
+                matches!(
+                    order.status.as_str(),
+                    ORDER_STATUS_COMPLETED | ORDER_STATUS_REFUNDED
+                )
+            })
+            .map(after_sale_deadline);
+        Ok(OrderDetail {
+            id: order.id,
+            order_no: order.order_no,
+            user_id: order.user_id,
+            user,
+            status: order.status,
+            item_amount: order.item_amount,
+            member_discount_amount: order.member_discount_amount,
+            coupon_discount_amount: order.coupon_discount_amount,
+            coupon_instance_id: order.coupon_instance_id,
+            discount_amount: order.discount_amount,
+            shipping_fee: order.shipping_fee,
+            pay_amount: order.pay_amount,
+            refunded_amount: order.refunded_amount,
+            distributor_id: order.distributor_id,
+            l1_bps: order.l1_bps,
+            l1_amount: order.l1_amount,
+            l2_bps: order.l2_bps,
+            l2_amount: order.l2_amount,
+            point_awarded: order.point_awarded,
+            remark: if admin { order.remark.clone() } else { None },
+            buyer_note: order.buyer_note.clone(),
+            items,
+            address,
+            payment,
+            refunds,
+            shipment,
+            logs,
+            after_sales,
+            created_at: order.created_at,
+            paid_at: order.paid_at,
+            shipped_at: order.shipped_at,
+            completed_at: order.completed_at,
+            cancelled_at: order.cancelled_at,
+            close_reason: order.close_reason,
+            expires_at,
+            after_sale_deadline: deadline,
+            after_sale_eligible,
+        })
+    }
+
+    // ---------------- 取消 / 确认收货 ----------------
+
+    pub async fn mp_cancel_order(
+        &self,
+        user_id: i64,
+        reference: &str,
+    ) -> Result<OrderDetail, AppError> {
+        let now = self.now();
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        let mut order = if let Ok(id) = reference.parse::<i64>() {
+            Self::fetch_order_by_id_for_update(&mut tx, id).await?
+        } else {
+            Self::fetch_order_by_no_for_update(&mut tx, reference).await?
+        }
+        .ok_or_else(|| AppError::not_found("ORDER_NOT_FOUND", "订单不存在"))?;
+        if order.user_id != user_id {
+            return Err(AppError::forbidden());
+        }
+        if order.status == ORDER_STATUS_CANCELLED
+            && order.close_reason.as_deref() == Some(CLOSE_REASON_USER)
+        {
+            tx.commit().await.map_err(Self::db_error)?;
+            return self.build_order_detail(order.id, false).await;
+        }
+        if order.status != ORDER_STATUS_PENDING_PAY {
+            return Err(AppError::conflict(
+                "ORDER_NOT_CANCELABLE",
+                "仅待支付订单可由用户取消",
+            ));
+        }
+        let updated: Option<OrderRow> = sqlx::query_as::<_, OrderRow>(&format!(
+            "UPDATE orders SET status = 'cancelled', close_reason = 'user', cancelled_at = $2, updated_at = $2 \
+             WHERE id = $1 AND status = 'pending_pay' RETURNING {ORDER_COLUMNS}"
+        ))
+        .bind(order.id)
+        .bind(now)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        let Some(updated) = updated else {
+            return Err(AppError::conflict(
+                "ORDER_NOT_CANCELABLE",
+                "订单状态已变化，无法取消",
+            ));
+        };
+        Self::insert_order_log(
+            &mut tx,
+            order.id,
+            "cancel",
+            Some(ORDER_STATUS_PENDING_PAY),
+            Some(ORDER_STATUS_CANCELLED),
+            "user",
+            Some(user_id),
+            "用户",
+            Some(json!({ "reason": "用户取消", "release_required": true })),
+            now,
+        )
+        .await?;
+        tx.commit().await.map_err(Self::db_error)?;
+        order = updated;
+        self.release_order_stock_with_retry(&order).await;
+        self.build_order_detail(order.id, false).await
+    }
+
+    pub async fn mp_confirm_receipt(
+        &self,
+        user_id: i64,
+        reference: &str,
+    ) -> Result<OrderDetail, AppError> {
+        let now = self.now();
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        let order = if let Ok(id) = reference.parse::<i64>() {
+            Self::fetch_order_by_id_for_update(&mut tx, id).await?
+        } else {
+            Self::fetch_order_by_no_for_update(&mut tx, reference).await?
+        }
+        .ok_or_else(|| AppError::not_found("ORDER_NOT_FOUND", "订单不存在"))?;
+        if order.user_id != user_id {
+            return Err(AppError::forbidden());
+        }
+        if order.status == ORDER_STATUS_COMPLETED {
+            tx.commit().await.map_err(Self::db_error)?;
+            return self.build_order_detail(order.id, false).await;
+        }
+        if order.status != ORDER_STATUS_SHIPPED {
+            return Err(AppError::conflict(
+                "ORDER_NOT_CONFIRMABLE",
+                "仅待收货订单可确认收货",
+            ));
+        }
+        let updated: Option<OrderRow> = sqlx::query_as::<_, OrderRow>(&format!(
+            "UPDATE orders SET status = 'completed', completed_at = $2, updated_at = $2 \
+             WHERE id = $1 AND status = 'shipped' RETURNING {ORDER_COLUMNS}"
+        ))
+        .bind(order.id)
+        .bind(now)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        let Some(updated) = updated else {
+            return Err(AppError::conflict(
+                "ORDER_NOT_CONFIRMABLE",
+                "订单状态已变化，无法确认收货",
+            ));
+        };
+        let nickname: String = sqlx::query_scalar("SELECT nickname FROM \"user\" WHERE id = $1")
+            .bind(user_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(Self::db_error)?
+            .unwrap_or_else(|| "用户".to_string());
+        Self::insert_order_log(
+            &mut tx,
+            order.id,
+            "confirm_receipt",
+            Some(ORDER_STATUS_SHIPPED),
+            Some(ORDER_STATUS_COMPLETED),
+            "user",
+            Some(user_id),
+            &nickname,
+            Some(json!({ "source": "user" })),
+            now,
+        )
+        .await?;
+        tx.commit().await.map_err(Self::db_error)?;
+        self.build_order_detail(updated.id, false).await
+    }
+
+    /// 调用 08 release（幂等键 `release:{order_no}:{sku_id}`），失败重试 3 次并告警。
+    /// 返回是否所有明细行均释放成功。
+    pub(crate) async fn release_order_stock_with_retry(&self, order: &OrderRow) -> bool {
+        let mut conn = match self.pool.acquire().await {
+            Ok(conn) => conn,
+            Err(err) => {
+                tracing::error!(error = %err, "acquire conn for release failed");
+                return false;
+            }
+        };
+        let items = match Self::load_order_items(&mut conn, order.id).await {
+            Ok(items) => items,
+            Err(err) => {
+                tracing::error!(error = %err, "load items for release failed");
+                return false;
+            }
+        };
+        drop(conn);
+        let mut all_ok = true;
+        for item in items {
+            let mut last_error: Option<AppError> = None;
+            let mut released = false;
+            for _ in 0..RETRY_ATTEMPTS {
+                match self
+                    .inventory
+                    .release(&order.order_no, item.sku_id, item.qty)
+                    .await
+                {
+                    Ok(()) => {
+                        released = true;
+                        break;
+                    }
+                    Err(err) => last_error = Some(err),
+                }
+            }
+            if !released {
+                all_ok = false;
+                let detail = json!({
+                    "order_no": order.order_no,
+                    "sku_id": item.sku_id,
+                    "qty": item.qty,
+                    "error": last_error.as_ref().map(|err| err.message.clone()),
+                });
+                self.record_anomaly_on_pool(
+                    "inventory_release_failed",
+                    Some(&order.order_no),
+                    None,
+                    None,
+                    detail,
+                    "open",
+                )
+                .await;
+            }
+        }
+        all_ok
+    }
+}
+
+pub(crate) fn normalize_page(
+    page: Option<u32>,
+    page_size: Option<u32>,
+    default_size: u32,
+) -> (u32, u32) {
+    let page = page.unwrap_or(1).max(1);
+    let size = page_size.unwrap_or(default_size).clamp(1, 100);
+    (page, size)
+}
+
+pub(crate) fn validate_quote_result(
+    expected_item_amount: i32,
+    quote: &MarketingQuoteResult,
+) -> Result<(), AppError> {
+    let member = quote.member_discount_amount;
+    let coupon = quote.coupon_discount_amount;
+    if quote.item_amount != expected_item_amount
+        || member < 0
+        || coupon < 0
+        || member.checked_add(coupon).is_none()
+    {
+        return Err(AppError::service_unavailable(
+            "QUOTE_AMOUNT_INVALID",
+            "10 quote 返回金额与商品金额不一致",
+        ));
+    }
+    let discount = member + coupon;
+    let expected_pay = expected_item_amount - discount;
+    if quote.pay_amount != expected_pay || quote.pay_amount < 1 {
+        return Err(AppError::service_unavailable(
+            "QUOTE_AMOUNT_INVALID",
+            "10 quote 返回实付金额不合法（券后实付最低 1 分）",
+        ));
+    }
+    Ok(())
+}

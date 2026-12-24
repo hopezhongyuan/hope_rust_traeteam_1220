@@ -4,7 +4,7 @@
 
 ## 1. 当前结论
 
-- 仓库状态：已完成 01 商品模块后端主链路（分类 / 商品 / 规格 SKU / 小程序查询 / 定时上下架）、08 库存模块后端（台账 / 入库 / 出库 / 盘点 / 流水 / 内部契约 / 01 真实网关联调）与 05 素材模块后端（分组 / 上传校验 / 列表筛选 / 编辑删除 / 引用 / 选择器 / OSS 适配 / 01 真实网关联调）及 PostgreSQL 迁移；**待独立验收**。02–04、06、07、09、10 模块仍为占位，未开发。
+- 仓库状态：已完成 01 商品、05 素材、08 库存、09 设置、02 用户与 03 订单（含售后）后端及 PostgreSQL 迁移；**待独立验收**。04、06、07、10 模块仍为占位，未开发。
 - 业务范围：高并发 B2C 微信分销商城。管理端为 PC Web（固定 1440，不做响应式），消费端为微信小程序（375）；原生 iOS / Android 未立项。
 - 技术基线：唯一业务后端 Rust（Cargo workspace：api / domain / infra；Tokio + Axum + SQLx）；唯一关系库 PostgreSQL；Redis 用于缓存与限流（01 / 05 未接入缓存）；素材存 OSS（05 已实现 V1 签名直传/对象校验适配，未配置返回 503；01 通过 `AssetGateway` 走真实 05 实现）。
 - 冻结文档：来自共享目录 `review-20261219/` 的 23 份文件（10 份需求、12 份设计稿、1 份设计总览），入库时保持原样，未修改内容。
@@ -40,11 +40,11 @@
 
 ## 4. 当前仓库事实
 
-- 代码：`shop-domain` / `shop-infra` / `shop-api` 实现 01 商品模块、05 素材模块与 08 库存模块；`shop-api` 与 `migrate` 两个二进制。
-- 数据库：`migrations/20261224093000_create_product_module.{up,down}.sql`（01，6 张表）、`migrations/20261224120000_create_inventory_module.{up,down}.sql`（08，10 张表含实现辅助表 `inventory_doc_seq`）与 `migrations/20261224150000_create_asset_module.{up,down}.sql`（05，4 张表）；迁移正向与回退已验证（up → down → up）。
-- 外部依赖：08 库存与 05 素材已接真实实现，01 `InventoryGateway` 默认走 `SqlInventoryGateway`、`AssetGateway` 默认走 `SqlAssetGateway`（同库进程内）；05 默认 `RealOssGateway`（未配置时上传返回 503 `OSS_NOT_CONFIGURED`）；站内消息、09 操作日志仍为 trait 隔离的未联通桩/适配层。
-- 鉴权：09 未实现，暂用 `x-operator-id` / `x-permissions` 请求头适配（含 `inventory:*`、`asset:read/upload/manage/internal` 与 `super_admin`），生产须替换。
-- 测试：11 单元 + 126 PostgreSQL 集成测试通过（本地自检，含 05 的 42 项集成 + 5 项单元、08 的 34 项与 D1–D4 整改）；05 实现提交 `d87d066` 远端 CI [run 51603046384](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51603046384) 全绿；D1–D4 整改提交 `e95e35b` 远端 CI [run 51610047650](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51610047650) 全绿；断言覆盖与未覆盖项见 [QUALITY.md](QUALITY.md)。
+- 代码：`shop-domain` / `shop-infra` / `shop-api` 实现 01 商品、05 素材、08 库存、09 设置、02 用户与 03 订单模块；`shop-api` 与 `migrate` 两个二进制。
+- 数据库：01（6 表）、08（10 表含辅助表）、05（4 表）、09（6 表+种子）、02（12 表/辅助表）与 03（12 表，含 `order_doc_seq`/`order_anomaly` 等实现辅助表）；迁移正向与回退已验证（up → down → up）。
+- 外部依赖：08 库存与 05 素材已接真实实现，01/03 库存默认走同库进程内真实实现；05 默认 `RealOssGateway`（未配置时上传返回 503）；03 微信支付按官方 API v3 协议实现可配置适配层与模拟实现（真实商户未联调），10 营销/04 佣金为 HTTP/模拟适配层（04/10 模块未实现，真实未联调）；操作日志生产走 09 `SqlOperationLogGateway`。
+- 鉴权：后台统一使用 09 真实会话 `Authorization: Bearer` + `role_permission` 权限码（含 03 `order:read/ship/refund/aftersale`）；C 端使用 02 用户令牌；内部接口使用 `x-service-token` 服务凭证。
+- 测试：全量 284 项通过（单元 27 + PostgreSQL 集成 257，其中 03 订单 52 项集成 + 7 项单元），本地 fmt / clippy / migrate / test 与 `npm run test:e2e`（52 项）全绿；断言覆盖与未覆盖项见 [QUALITY.md](QUALITY.md) 与 [TECH.md](TECH.md) §13.6。
 - CI：[.github/workflows/ci.yml](.github/workflows/ci.yml) 使用 PostgreSQL 17 service 执行 fmt、clippy、migrate、test。
 - 冻结文档：`docs/product/` 23 份未修改；未触碰 1224 / 1221。
 
@@ -64,11 +64,12 @@
 | D-010 | 2026-12-24 | 01 `InventoryGateway` 默认替换为 `SqlInventoryGateway`（同库进程内真实实现），`UnconnectedInventoryGateway` 仅保留为显式测试替身；01 初始入库调用移到素材引用同步后、提交前；08 内流水幂等键按 SKU 派生（请求级 `initial:{product_id}` 不变） | 满足“桩不得残留为默认路径”与多 SKU 流水唯一键约束，避免 01 未提交事务可见性与行锁死锁；口径记录于 [TECH.md](TECH.md) §9.4 |
 | D-011 | 2026-12-24 | 按 05 需求 v0.3 实现素材后端：4 张表（`asset_group/asset/asset_reference/upload_task`）、OSS V1 直传/校验/清理适配、后台与选择器/内部引用接口、权限 `asset:*` 与 `super_admin`；01 `AssetGateway` 默认替换为 `SqlAssetGateway`（引用原子同步 + 主事务失败补偿） | 负责人明确授权 05 后端与 01 真实素材联调；实现口径（`upload_task.created_by/file_name`、批量凭据接口、软删详情可追溯、分组外键 SET NULL、上传并发以 DB 任务判定）记录于 [TECH.md](TECH.md) §10.4 |
 | D-012 | 2026-12-24 | 独立验收整改 D1–D4：上传凭据单账号并发改用事务咨询锁原子限额（单张/批量统一，批量超剩余额度整批 429）；完成回调解析 JPEG/PNG/WebP 真实宽高并拒绝伪造；01 分类新建/更新/删除补齐引用失败补偿；08 盘点非 0 差异强制 `confirm=true` 与非空备注 | 独立验收判 05 不通过并提出 D1–D4；口径与取舍记录于 [TECH.md](TECH.md) §10.4 与 §9.4，验证见 [QUALITY.md](QUALITY.md) §9 |
+| D-013 | 2026-12-25 | 按 03 需求 v0.4 实现订单模块（含售后）：12 张表（独立时间戳 `20261225150000`、up → down → up）、08 真实内部契约（lock/deduct/release, biz_no=order_no）、支付官方 v3 签名/验签/AES-GCM 回调与可配置模拟适配、10/04 HTTP/模拟适配、C 端 02 令牌/后台 09 权限码逐对象鉴权、操作日志落库；口径与歧义按 [TECH.md](TECH.md) §13.5 记录 | 负责人明确授权 03 后端实现与售后；不改冻结文档、不碰 1224/1221、不做发布；微信支付与 04/10 真实联调边界已在 TECH.md 标明 |
 
 ## 6. 边界与待定
 
-- 待定：独立质量验收；05 前端页面、06/10 对 05 引用接口的实际联调、真实 OSS Bucket 联通验证；09 鉴权/操作日志持久化、02/03/10 真实联调；03 订单与 08 内部接口实际联调；08 前端页面。
-- 已确认：[TECH.md](TECH.md) §3.4 的 13 项实现口径与偏差（2026-12-24）、§9.4 的 08 实现口径与文档冲突处理（2026-12-24）、§10.4 的 05 实现口径（2026-12-24）；F-01 已修复并补回归测试；05/08 后端自检通过 133 项测试（待独立验收）。
+- 待定：独立质量验收；05 前端页面、06/10 对 05 引用接口的实际联调、真实 OSS Bucket 联通验证；真实微信平台与微信支付商户联调（02/03）、04/10 真实业务联调、03 前端页面与发布；08 前端页面。
+- 已确认：[TECH.md](TECH.md) §3.4 的 13 项实现口径与偏差（2026-12-24）、§9.4 的 08 实现口径与文档冲突处理（2026-12-24）、§10.4 的 05 实现口径（2026-12-24）；03 订单实现口径与歧义处理记录于 [TECH.md](TECH.md) §13.5（待负责人确认）；F-01 已修复并补回归测试；全量 284 项测试与 e2e 52 项自检通过（待独立验收）。
 - 冻结文档原文中“等待批准 / 未开发”等状态描述保持原样；当前实际状态以本页与 [PROGRESS.md](PROGRESS.md) 为准。
 
 ## 7. 待决策

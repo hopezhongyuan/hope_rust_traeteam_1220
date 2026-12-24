@@ -24,10 +24,10 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 ### 2.1 分层与依赖方向
 
-- `shop-domain`：01 商品、05 素材、08 库存、09 设置与 02 用户模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `WechatGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
-- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问；`user` 模块实现 02 登录/换绑/资料/流水/后台/内部记账/归档与微信适配层。
+- `shop-domain`：01 商品、05 素材、08 库存、09 设置、02 用户与 03 订单模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `WechatGateway` / `OrderInventoryGateway` / `PaymentGateway` / `MarketingGateway` / `CommissionGateway` / `DistributorResolver` / `OrderAlertGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
+- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问；`user` 模块实现 02 登录/换绑/资料/流水/后台/内部记账/归档与微信适配层；`order` 模块实现 03 地址簿、下单/支付/退款/售后/发货/取消、定时任务与支付/10/04 适配层。
 - `shop-api`：依赖 `shop-domain` 与 `shop-infra`；提供 HTTP 路由、后台 `Principal` 与 C 端 `MpUser` / 服务凭证鉴权适配、错误映射与二进制入口。
-- 03–04、06、07、10 模块仍为占位文件，未实现；05 素材、08 库存、09 设置与 02 用户模块已实现（见 §10、§9、§11、§12）。
+- 04、06、07、10 模块仍为占位文件，未实现；05 素材、08 库存、09 设置、02 用户与 03 订单模块已实现（见 §10、§9、§11、§12、§13）。
 
 ## 3. 01 商品模块实现
 
@@ -142,6 +142,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 - 新增可选连接池参数：`DATABASE_MAX_CONNECTIONS`（默认 10）、`DATABASE_ACQUIRE_TIMEOUT_SECS`（默认 5）、`DATABASE_CONNECT_TIMEOUT_SECS`（默认 5）。
 - 09 设置配置：`PHONE_ENCRYPTION_KEY`（手机号密文 AES-256-GCM 密钥，生产必配）、`SERVICE_API_TOKEN`（内部接口静态服务凭证，未配置时内部接口 503）、可选 Argon2id 参数 `PASSWORD_HASH_MEMORY_KIB`（默认 19456）、`PASSWORD_HASH_ITERATIONS`（默认 2）、`PASSWORD_HASH_PARALLELISM`（默认 1）。
 - 05 OSS 配置：`OSS_ENDPOINT`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 必填（缺一即视为未配置，上传接口返回 503 `OSS_NOT_CONFIGURED`）；可选 `OSS_PUBLIC_BASE_URL`（原图公开访问基地址，默认由 bucket + endpoint 构造）、`OSS_REQUEST_TIMEOUT_SECS`（默认 10）。
+- 03 订单配置：`WECHAT_PAY_ADAPTER`（`real` 默认 / `mock` 仅非生产生效）、`WECHAT_PAY_MCH_ID`、`WECHAT_PAY_APP_ID`（缺省回退 `WECHAT_APP_ID`）、`WECHAT_PAY_MCH_SERIAL_NO`、`WECHAT_PAY_PRIVATE_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_API_V3_KEY`（32 字节）、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_NOTIFY_URL`、`WECHAT_PAY_API_BASE`（默认 `https://api.mch.weixin.qq.com`）、`WECHAT_PAY_REQUEST_TIMEOUT_SECS`（默认 10）；`MARKETING_ADAPTER` / `MARKETING_API_BASE` / `MARKETING_REQUEST_TIMEOUT_SECS`、`COMMISSION_ADAPTER` / `COMMISSION_API_BASE` / `COMMISSION_REQUEST_TIMEOUT_SECS`（默认 `http`，`mock` 仅非生产生效，HTTP 适配沿用 `SERVICE_API_TOKEN`）。
 - 测试读取 `TEST_DATABASE_URL` 或 `DATABASE_URL`；未设置时集成测试打印跳过提示并返回（CI 已配置 PostgreSQL 服务，不会跳过）。
 
 ## 5. CI 与本地检查
@@ -168,8 +169,9 @@ cargo test --workspace
 ## 7. 当前限制与未覆盖
 
 - 02 用户后端已实现（见 §12）：微信平台接口为可配置适配层与测试替身，未在真实微信环境联调；04 佣金/10 营销积分通过内部契约调用已自检，真实 04/10 业务联调未开始。
-- 03–04、06、07、10 模块未实现；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库；06 装修与 10 营销调用 05 引用接口的实际业务联调未进行。
-- 08 库存后端已实现并与 01 `InventoryGateway` 进程内联调（同一数据库）；03 订单模块未实现，内部锁库/扣减/释放仅按契约提供接口与测试，未与 03 实际联调。
+- 03 订单后端已实现（见 §13）：08 锁库/扣减/释放通过同库真实 `InventoryService` 内部契约进程内联调；微信支付 JSAPI 按官方 API v3 协议实现签名/验签/AES-GCM 解密与可配置适配层，**未与真实微信支付商户联调**；10 营销与 04 佣金通过可配置 HTTP/模拟适配层按契约调用，**04/10 模块尚未实现，真实业务联调未开始**；04 分销关系未实现，`distributor_id` 默认空。
+- 04、06、07、10 模块未实现；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08/03 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库；06 装修与 10 营销调用 05 引用接口的实际业务联调未进行。
+- 08 库存后端已实现并与 01 `InventoryGateway`、03 `OrderInventoryGateway` 进程内联调（同一数据库）；03 内部接口缺少 `sku_id` 现返回 400（含字段级错误），满足 ORD-E-23。
 - 05 素材后端已实现并与 01 `AssetGateway` 进程内联调（同一数据库）；真实 OSS Bucket 未联通验证（测试使用 `FakeOss`，真实适配的 V1 签名仅单测）；Redis 限流未接入（上传并发以 `upload_task` pending 记录 + 15 分钟凭据有效期判定）。
 - 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；05 素材/08 库存前端页面不在本次后端任务范围；微信开发者工具与真机未验证。
 - 本模块自检不等于验收；独立复核与验收由质量负责人完成。
@@ -592,3 +594,108 @@ cargo test --workspace
 - 迁移：本地 PostgreSQL 17.12 新库 `cargo run --bin migrate` 成功记录 5 个迁移；`20261225120000` down → up 成功，表/序列/函数/触发器恢复（测试内同样覆盖）。
 - e2e：在本机 PostgreSQL 17.12 + 种子超管 + 演示数据下启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` 52 项全部通过（前端未改 02 页面；本次仅验证既有前端与 09 鉴权回归不受 02 后端影响）。
 - 未联调边界：真实微信 `jscode2session` / `getuserphonenumber` 与真机小程序未联调；真实 OSS Bucket 头像直传使用 FakeOss 与本地未配置返回 503 路径验证；04/10 实际业务调用内部契约未联调（仅内部契约测试覆盖）。
+
+## 13. 03 订单模块实现（含售后）
+
+### 13.1 数据表与迁移
+
+- 正向：[migrations/20261225150000_create_order_module.up.sql](migrations/20261225150000_create_order_module.up.sql)
+- 回退：[migrations/20261225150000_create_order_module.down.sql](migrations/20261225150000_create_order_module.down.sql)
+- 独立时间戳 `20261225150000`，未修改既有迁移；本地 PostgreSQL 17.12 验证 up → down → up，集成测试 `order_migration_down_then_up_reversible` 覆盖 down → up。
+
+表（12 张）：
+
+| 表 | 说明 |
+| --- | --- |
+| `order_doc_seq` | 辅助计数器（`prefix + seq_date` 主键）：订单号 `HP+YYYYMMDD+8 位`、售后单号 `AS+YYYYMMDD+6 位`、退款单号 `RF+YYYYMMDD+6 位` 按 Asia/Shanghai 日期递增，不复用 |
+| `user_address` | C 端地址簿：收货人 2–20、手机号 11 位、省市区、详细地址 5–120、`is_default`；`uk_user_address_default (user_id) WHERE is_default` 保证唯一默认 |
+| `orders` | 订单主表：`order_no` 唯一、状态机枚举、金额整数分、`discount_amount = 会员折扣 + 券抵扣`、`pay_amount = item_amount - discount_amount + shipping_fee` 且 `>= 1` 分、`shipping_fee = 0`、`refunded_amount <= pay_amount`、两级佣金万分比快照（0–10000）与金额、`point_awarded`、`create_idempotency_key` 唯一、`close_reason`、买家备注与内部备注 |
+| `order_item` | 明细快照：商品/SKU 名称、规格、图片、单价、数量 1–99、`item_amount = unit_price * qty`；实现补充 `paid_amount`（按行分摊实付）、`refunded_qty`、`refunded_amount`，CHECK 保证不超行上限 |
+| `order_address` | 订单地址快照（`order_id` 主键）：收货人、手机号、省市区、详细地址 |
+| `payment` | 支付记录：`uk_payment_txn (transaction_id)`、`uk_payment_idem (idempotency_key = pay:{transaction_id})`、成功支付每单唯一（部分唯一索引）；金额 >= 1 |
+| `after_sale` | 售后单：单号唯一、类型 `refund_only` / `return_refund`、状态枚举、金额 >= 1、凭证 JSONB 数组 ≤3、拒绝时必须有拒绝理由；`uk_after_sale_active (order_id) WHERE status IN ('pending','approved','returning')` 保证同单同时仅一张进行中售后 |
+| `after_sale_item` | 售后明细：`uk_after_sale_item (after_sale_id, order_item_id)`、数量 1–99、金额 >= 1 |
+| `refund` | 退款：`uk_refund_no`、`uk_refund_idem (idempotency_key = refund:{after_sale_no|refund_no})`、每张售后单最多一条退款（部分唯一索引）、金额 >= 1、状态 pending/success/failed |
+| `shipment` | 物流：一单一条（`uk_shipment_order`）、快递公司必填、运单号字母数字 6–32、`original_tracking_no` 与 `tracking_change_count`（0–1，仅可更正一次） |
+| `order_log` | 只追加订单日志：状态变更、动作、操作人类型/ID/姓名、详情；触发器 `trg_order_log_append_only` / `trg_order_log_no_truncate` 在数据库层拒绝 UPDATE/DELETE/TRUNCATE |
+| `order_anomaly` | 异常记录：金额不一致、已取消订单支付、非待支付重复支付、重复交易号冲突、订单不存在、扣减/释放/营销/佣金/退款失败等，状态 `open` / `manual_refund` / `resolved` |
+
+实现补充列（未改冻结文档，记录于此）：`orders.buyer_note`、`orders.create_idempotency_key`、`orders.refunded_amount`、`order_item.paid_amount/refunded_qty/refunded_amount`、`after_sale.approved_at/refund_started_at/completed_at/reminded_at`、`shipment.original_tracking_no/tracking_change_count`、`order_anomaly` 表。为保持 02 迁移 `down` 可逆，`user_address/orders/after_sale.user_id` 为逻辑关联（不建到 `"user"` 的外键，与 01/08 用户引用口径一致）。
+
+### 13.2 接口清单
+
+C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令牌一律 401；逐对象校验订单/地址/售后归属，越权返回 403/404）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET / POST | `/mp/addresses` | 地址簿列表 / 新增（上限 20 条，超出 400 `ADDRESS_LIMIT`） |
+| PATCH / PUT / DELETE | `/mp/addresses/{id}` | 编辑 / 删除（删除默认后不自动指定新默认） |
+| POST | `/mp/addresses/{id}/default` | 设为默认（事务内先清旧默认再置新默认，唯一默认） |
+| GET / POST | `/mp/orders` | 列表（`status`、分页）/ 提交订单（`sku_id`、`qty`、`address_id`、`coupon_instance_id?`、`nonce`、`buyer_note?`）；幂等键 `create:{user_id}:{sku_id}:{nonce}` |
+| GET | `/mp/orders/{id}` | 详情（id 或 order_no；含明细、地址快照、支付、退款、物流、日志、售后、售后窗口与可申请标记） |
+| POST | `/mp/orders/{id}/cancel` | 待支付取消并调用 08 `release`；重复取消幂等；非待支付 409 `ORDER_NOT_CANCELABLE` |
+| POST | `/mp/orders/{id}/confirm-receipt` | 待收货确认收货；重复确认返回原结果且完成时间不变 |
+| POST | `/mp/orders/{id}/pay` | 微信 JSAPI 预支付（待支付可重复发起并复用订单号）；未配置返回 503 `WECHAT_PAY_NOT_CONFIGURED` |
+| POST | `/mp/payments/wechat/notify` | 微信支付结果通知：官方协议验签 + AES-256-GCM 解密 + 金额/状态判定；公开接口 |
+| POST | `/mp/orders/{id}/after-sales` | 申请售后（按明细行与数量、类型、原因、说明、退款金额、凭证 ≤3） |
+| GET | `/mp/after-sales` / `/mp/after-sales/{id}` | 售后列表 / 进度详情（含退款单与拒绝理由） |
+| POST | `/mp/after-sales/{id}/cancel` | 待处理售后撤销（→ `closed`）；已同意/退货中不可撤销 |
+
+后台接口（09 真实会话 + 权限码 `order:read` / `order:ship` / `order:refund` / `order:aftersale`，无权限 403 `FORBIDDEN` 且写接口记失败操作日志；所有写操作成功记 `operation_log`）：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/admin/orders` | `order:read` | 筛选 `order_no`、`phone`、`receiver`、`keyword`、`status`、`from`、`to`（RFC3339 或 YYYY-MM-DD 按 Asia/Shanghai）、分页；地址与用户手机号脱敏 |
+| GET | `/admin/orders/{id}` | `order:read` | 订单详情（含用户、商品、金额、地址、支付、退款、物流、日志、售后；手机号脱敏） |
+| POST | `/admin/orders/{id}/ship` | `order:ship` | 仅待发货可发货；快递公司/运单号必填且校验；物流一单一条；重复发货 409 `ALREADY_SHIPPED` |
+| PATCH | `/admin/orders/{id}/shipment` | `order:ship` | 运单号/快递公司 24 小时内更正一次，超期 409 `TRACKING_CHANGE_EXPIRED`、再次更正 409 `TRACKING_CHANGE_LIMIT`；写日志 |
+| POST | `/admin/orders/{id}/remark` | `order:ship` | 追加内部备注 ≤200 字；不向 C 端返回，写操作日志 |
+| POST | `/admin/orders/{id}/cancel` | `order:refund` | 仅未发货可取消：待支付取消释放库存；已支付取消只原路退款、不调用 08 release、库存不回补 |
+| GET | `/admin/after-sales` / `/admin/after-sales/{id}` | `order:read` | 售后列表（状态/类型/订单号/时间筛选）/ 详情（含用户、明细、退款、处理记录） |
+| POST | `/admin/after-sales/{id}/approve` | `order:refund` | 同意：`refund_only` 直接发起原路退款；`return_refund` 进入 `returning` 等待退货确认 |
+| POST | `/admin/after-sales/{id}/reject` | `order:aftersale` | 拒绝必须填理由；仅待处理/已同意/退货中且未发起退款可拒绝 |
+| POST | `/admin/after-sales/{id}/confirm-return` | `order:refund` | 退货退款确认收货后触发原路退款并完成售后 |
+
+### 13.3 状态机、幂等与并发口径
+
+- **订单状态**：`pending_pay → paid → shipped → completed`；`pending_pay → cancelled`（用户/超时/后台）；`paid → cancelled`（后台取消仅退款）；`completed → refunded`（全部明细退完且累计退款 ≥ 实付）；已完成部分退款保持 `completed` 并记录 `refunded_amount`。所有迁移用行锁 `FOR UPDATE` + 条件更新，重复/并发只有一个成功。
+- **售后状态**：`pending → closed`（用户撤销）；`pending → approved → completed`（仅退款，同意即发起退款，退款成功转完成）；`pending → approved/returning → completed`（退货退款，同意后进入 `returning`，退货确认后发起退款）；`pending/approved/returning → rejected`（拒绝）；`rejected/completed/closed` 只读。`refund_started_at` 作为发起退款的一次性条件，并发审核只有一个进入退款（另一笔 409 `AFTER_SALE_ALREADY_PROCESSED`）。
+- **下单顺序**：校验地址/商品 SKU 上架 → 按 `create:{user_id}:{sku_id}:{nonce}` 事务咨询锁幂等 → 生成 `HP...` 订单号 → 调 10 `quote`（键 `quote:{order_no}`）校验金额勾稽与实付 ≥1 分 → 调 08 `lock`（`biz_no=order_no`，键 `lock:{order_no}:{sku_id}`）→ 落订单/明细/地址快照/日志；quote 失败或锁库不足不创建订单、不写锁库流水；锁库成功后落库失败会回滚并尽力 `release` 补偿。
+- **支付回调（§6.3）**：① 验签/时间戳/解密失败 401 不落库；② 同一 `transaction_id` 幂等返回 200 并按原幂等键重放支付成功副作用（08 deduct / 10 paid / 04 snapshot），不产生二次记账；③ 订单不存在 404 + 异常；④ 金额不一致 400 + 异常 + 告警，订单保持待支付；⑤ 已取消订单 200 记异常并创建/发起异常退款（不扣减、不调用 10 paid/04 snapshot）；⑥ 非待支付 200 忽略并记异常；⑦ 成功：条件更新为 `paid`、写支付记录（`pay:{transaction_id}`）、08 `deduct`、10 `paid`（返回 `points_awarded` 写 `point_awarded`）、04 `snapshot` 回写 `l1_bps/l1_amount/l2_bps/l2_amount`，各副作用失败重试 3 次并记异常/告警。
+- **超时取消 / 自动收货 / 售后提醒**：`shop-api` 启动后每 5 分钟扫描；待支付 `created_at <= now-30min` 条件取消并 08 `release` 重试 3 次；发货后 `shipped_at <= now-10d` 条件完成且幂等；待处理售后 `created_at <= now-48h` 仅写 `reminded_at`、订单日志 `after_sale_reminder` 并调用告警适配层，不自动同意/拒绝。
+- **退款与售后金额**：行实付按订单实付按商品金额占比分摊（向下取整、余数最后一行）；行内按数量平均分摊、除不尽最后一件补差（`unit_allocations`）；同一行累计退款不超过行实付，累计退款不超过订单实付；超过返回 409 `REFUND_EXCEEDS_PAID`，数量超过可退数量返回 400 `QTY_EXCEEDS_REFUNDABLE`，金额 0 返回 400 字段级错误。退款不自动回补库存（ORD-BR-AS-11）。
+- **售后窗口**：完成时间所在 Asia/Shanghai 自然日 + 7 天的 23:59:59.999999999 为截止；第 7 天 23:59 前可提交，第 8 天起 409 `AFTER_SALE_EXPIRED`。
+- **幂等键**：下单 `create:{user_id}:{sku_id}:{nonce}`；支付 `pay:{transaction_id}`；退款 `refund:{after_sale_no}`（售后）或 `refund:{refund_no}`（后台整单取消，`refund_no=RF...`；售后场景 `refund_no=after_sale_no`）；10 营销 `quote:{order_no}` / `paid:{order_no}` / `refund:{refund_no}`；04 佣金快照 `snapshot:{order_no}`、回冲 `refund:{refund_no}`；08 `lock|deduct|release:{order_no}:{sku_id}`（入参 `biz_no=order_no`、`sku_id`、`qty`，03 不直接访问库存表）。
+- **权限与对象鉴权**：C 端接口从 `MpUser` 取用户并校验订单/售后/地址 `user_id` 归属；后台接口按 09 权限码逐接口校验，写接口拒绝时直接写 `operation_log`（result=0, error_code=FORBIDDEN），成功经 `SqlOperationLogGateway` 落库；C 端令牌访问 `/admin/*`、后台令牌访问 `/mp/orders` 均 401。
+
+### 13.4 微信支付、10 营销与 04 佣金适配边界（均未真实联调）
+
+- **微信支付（`WECHAT_PAY_ADAPTER=real`，默认）**：`RealWechatPayGateway` 按微信支付 API v3 官方协议实现：商户私钥 SHA256-RSA 请求签名（`METHOD\nURL\nTIMESTAMP\nNONCE\nBODY\n` 与 `WECHATPAY2-SHA256-RSA2048` Authorization）、JSAPI 预支付 `/v3/pay/transactions/jsapi`、调起参数 `paySign` 签名（`appId\ntimeStamp\nnonceStr\npackage\n`）、回调 `Wechatpay-Timestamp/Nonce/Signature/Serial` 验签（时间戳 5 分钟窗口）与 `AEAD_AES_256_GCM` 解密、退款 `/v3/refund/domestic/refunds`。未配置必需环境变量时 `is_configured=false`，预支付返回 503 `WECHAT_PAY_NOT_CONFIGURED`。**本环境无法访问微信支付商户平台，仅以单元/集成测试验证协议实现，不得视为已与微信支付联调。**
+- **微信支付模拟实现（`WECHAT_PAY_ADAPTER=mock`，仅非 production/prod 生效）**：`MockWechatPayGateway` 内置测试 RSA 密钥对与测试 APIv3 密钥（仅测试/本地模拟，非生产凭据），同样走官方 v3 签名/验签/AES-GCM 协议；提供 `notification_request` 构造签名回调报文供集成测试注入，记录预支付/退款/验签次数并支持模拟退款通道失败（Q-07 转人工）。
+- **10 营销适配**：`HttpMarketingGateway` 调用 `POST {MARKETING_API_BASE}/internal/marketing/{quote,paid,refund}`（`x-service-token`，请求体含上述幂等键与订单/商品/用户/券/地址字段），409 `COUPON_UNAVAILABLE` 直接映射为下单冲突；`MockMarketingGateway` 为非生产模拟实现（quote 无优惠、paid 按实付每 1 元返 1 积分、refund 幂等缓存）。测试通过注入可控替身覆盖 N-15/N-16/E-21/E-22。**10 模块尚未实现，真实 HTTP 契约未联调。**
+- **04 佣金适配**：`HttpCommissionGateway` 调用 `POST {COMMISSION_API_BASE}/internal/commission/snapshot`（传订单号、买家、实付、分销员，返回 `l1_bps/l1_amount/l2_bps/l2_amount` 由 03 落库）与 `/internal/commission/reversal`（退款完成传订单号、退款单号、售后单号、退款金额、实付）。`MockCommissionGateway` 仅在非生产模拟 04 两级 10%/5% 计算；03 自身不计算佣金。`DistributorResolver` 为 04 分销关系预留契约，04 未实现时默认返回 `None`（`distributor_id` 为空，不接受客户端传入）。**真实 04 HTTP 联调未开始。**
+
+### 13.5 实现口径、歧义与取舍
+
+1. **单 SKU 下单与多行售后**：冻结文档 ORD-BR-BUY-01 只允许立即购买单个 SKU；实现下单接口按单 SKU 创建，但订单/明细/售后/退款数据结构与流程支持多明细行（ORD-N-13 两行场景通过测试夹具构造），行实付按商品金额占比分摊并落 `order_item.paid_amount`（文档 §5.3 未列该列）。
+2. **「未发货」售后同意直接退款的歧义（ORD-N-08 / ORD-AS-04）**：冻结文档同时规定仅已完成订单可申请售后、已发货需先退货确认，而 N-08 写「售后待处理，未发货」同意即退款。实现按售后类型区分：`refund_only`（仅退款，对应 N-08）同意后直接原路退款；`return_refund`（退货退款）同意后进入 `returning`，必须 `confirm-return` 后才发起退款。售后类型默认 `refund_only`。
+3. **7 天售后截止时刻**：按 ORD-BR-ORD-04 示例「12-11 完成，12-18 23:59 截止」，截止时间取完成时间在 Asia/Shanghai 的自然日 +7 天的 23:59:59.999999999（到期后 409 `AFTER_SALE_EXPIRED`），覆盖 N-12 第 7 天 23:59 允许与 E-06 第 8 天拒绝。
+4. **后台取消已支付订单的终态**：ORD-N-17 只要求退款且不调用 release、不回补库存；实现将订单置为 `cancelled`（`close_reason=admin`）并记录全额退款成功、`refunded_amount=pay_amount`，不改为 `refunded`（`refunded` 仅用于已完成订单全部售后明细退完，ORD-BR-ADM-06）。
+5. **退款单号与幂等键**：售后场景 `refund_no = after_sale_no`，使 `refund:{after_sale_no}` 与 `refund:{refund_no}` 统一；后台整单取消生成 `RF+YYYYMMDD+6 位` 并以 `refund:{refund_no}` 为键；`uk_refund_after_sale` 保证一张售后单最多一条退款。异常退款（已取消订单收到支付回调）使用 `RF...` 并自动原路退款，成功后将异常状态置 `resolved`，失败保持 `open` 人工处理。
+6. **支付回调重放口径**：同一 `transaction_id` 重复推送视为幂等重放：不新增支付记录，按相同幂等键重新驱动 08 扣减/10 paid/04 快照并返回 200（满足 E-01 只记一次与 E-22 三推副作用各调用 3 次但只生效一次）；`transaction_id` 与其他订单/金额冲突返回 409 并记异常。
+7. **后台权限映射**：严格使用 09 §5.4 四个权限码，不新增权限码：`order:read` 读取订单/售后；`order:ship` 发货、运单更正、内部备注；`order:refund` 退款审核（同意/退货确认）、后台取消、以及需退款动作；`order:aftersale` 拒绝售后。无 `order:refund` 调用审核固定 403 并写失败操作日志（E-14）。后台取消待支付订单同样要求 `order:refund`（本模块统一口径）。
+8. **金额与 0 元订单**：术语表提及「含 0 元订单」，ORD-BR-BUY-07 规定券后实付最低 1 分；实现按 BR-BUY-07 与数据库 CHECK 强制 `pay_amount >= 1`，quote 返回 0 分视为上游金额非法（503 `QUOTE_AMOUNT_INVALID`）。
+9. **手机号展示脱敏**：后台订单列表/详情与售后详情返回脱敏手机号；C 端仅返回本人地址完整手机号与脱敏副本；`user_address` 保存完整手机号用于下单快照（与 02 加密存储口径不同，订单收货手机号需用于发货，已记录取舍）。
+10. **用户外键取舍**：`orders/after_sale/user_address.user_id` 不建到 `"user"` 的外键，避免破坏 02 迁移 down 可逆测试（既存测试在含 03 表的 schema 回退 02）；用户删除不在本期范围，归属校验在服务层强制。
+11. **库存错误映射（ORD-E-23）**：08 内部接口请求体缺字段原由 Axum 返回 422；本次将 lock/deduct/release 的 JSON 拒绝映射为 400 `VALIDATION_ERROR` 并在缺 `sku_id` 时返回字段级错误与「幂等键必须含 sku_id」提示，不改 08 契约本身。
+12. **内部备注不通知用户**：`orders.remark` 仅后台详情/列表写操作返回（C 端详情置空），写入订单日志与 09 操作日志（前后值）。
+13. **定时任务测试性**：`run_timeout_cancel` / `run_auto_confirm` / `run_after_sale_reminders` 接受显式 `now` 供测试注入；生产二进制每 5 分钟以 `Utc::now()` 执行。超时取消/自动收货/售后提醒均幂等可重复执行。
+14. **测试替身与持久化操作日志**：测试订单服务使用真实 `InventoryContractGateway`（08 同库真实余额/流水）与 `SqlOperationLogGateway`（写 09 `operation_log`），仅支付/10/04/分销/告警注入测试替身；`MockWechatPayGateway` 为真实协议实现的模拟适配器。生产二进制默认 `SqlOperationLogGateway`。
+15. **未覆盖/未联调**：真实微信支付商户平台、真实 10 营销与 04 佣金 HTTP、04 分销关系、真实微信小程序前端 03 页面均未联调；物流轨迹、发票、导出、自动退款重试、跨订单合并售后不在本期范围。
+
+### 13.6 测试与自检结果
+
+- 新增集成测试：`crates/api/tests/order_tests.rs` 52 项，逐条覆盖 §8 正常 18 条（ORD-N-01..N-18）与异常 23 条（ORD-E-01..E-23），并补充拒绝/退货退款流程、后台取消待支付、运单更正、内部备注、已取消订单异常退款、预支付重试、后台列表筛选与脱敏、对象/令牌隔离、地址校验、未知订单/非待支付回调、数据库约束与迁移 down→up 等用例。
+- 新增单元测试：domain 5 项（售后截止边界、实付分摊与单位分摊、退款上限/数量/零金额、地址/运单/凭证/幂等键校验、时间边界解析）；infra 2 项（微信支付官方协议签名/验签/篡改拒绝与 AES-GCM 回调解密、模拟预支付/退款与失败注入）。
+- 自检命令：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`MIGRATION_DATABASE_URL=... cargo run --bin migrate`、`cargo test --workspace` 全部通过：全量 284 项（PostgreSQL 集成 257 项含 03 的 52 项；单元测试 27 项：domain 18 + infra 9，其中 03 新增 domain 5 + infra 2）。本地 PostgreSQL 17.12 另验证 `20261225150000` 全量 up → down（12 张表与触发器清零）→ up（12 张表 + 2 触发器恢复）成功。
+- e2e：在本地 PostgreSQL 17.12 + 种子超管 + 演示数据 + 本地 OSS 替身下启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` 52 项全部通过（03 前端页面未在本次后端任务范围；本次验证 01/02/05/08/09 既有前后端回归未被 03 后端影响）。
