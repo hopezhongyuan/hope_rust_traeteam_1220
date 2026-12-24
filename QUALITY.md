@@ -326,11 +326,11 @@ F-01 回归测试：
 
 ## 9.0 结论（先写）
 
-- **09 暂不判通过**：阻断项 1 个——**D-01（中危，P0 / S-ACC-01）**：子账号列表按完整 11 位手机号搜索返回 0 条。前端已用“11 位号码转脱敏号”变通使界面可用，但后端 API 契约未满足 S-ACC-01；修复并补后端回归后可复验通过。
-- 规格 `docs/product/product-09-requirements.md` v0.4 §8：**正常 15/15 通过；异常 25/26 通过，1 项未测（S-E-01，依赖 02 用户详情接口，不得记为通过）**。
-- 前端：`npm run test:e2e` **52/52 通过**（独立复跑）；另跑独立 UI 探针 **8/8 通过**（真实登录全站无 401、401 跳登录保留路由并回跳、403/423 状态、权限码控制菜单与按钮、角色页/日志页/子账号页关键交互）。
-- 低危缺陷/观察项 4 项 + 口径观察 6 项，均不阻断；见 §9.5。
-- 验收对象：`main = 41a8f38`（本地为浅克隆，仅可见 41a8f38；任务所述 eaa0b62 / accc5dd / 1a2c5fc 不在本地历史，按 main 工作树实测）。未修改任何产品代码，仅原位更新本文件。
+- **09 独立验收通过（2026-12-25 定向复验后）**：初验唯一阻断项 **D-01（中危，P0 / S-ACC-01，子账号列表完整 11 位手机号搜索返回 0）** 已在 `ccfe830` 修复；本次仅定向复验该条，9/9 通过（完整 11 位手机号 `total=1` 且命中正确；姓名/脱敏号/部分可见数字模糊命中；脱敏号直接搜索可用；边界/转义/组合筛选正常），新增回归用例 `settings_acc_01_list_accounts_search_full_phone_and_fuzzy_keyword` 真实存在且单独运行通过（1 passed）。**无剩余阻断项。**
+- 规格 `docs/product/product-09-requirements.md` v0.4 §8：**正常 15/15 通过；异常 25/26 通过，1 项未测（S-E-01，依赖 02 用户详情接口，不得记为通过；属已知缺口，待 02 落地后补测）**。
+- 前端（初验实测，D-01 修复未改变前端交互）：`npm run test:e2e` **52/52 通过**；另跑独立 UI 探针 **8/8 通过**（真实登录全站无 401、401 跳登录保留路由并回跳、403/423 状态、权限码控制菜单与按钮、角色页/日志页/子账号页关键交互）。
+- 低危缺陷 3 项（D-02/D-03/D-04）+ 观察项 6 项，均不阻断，见 §9.5。
+- 验收对象：初验 `main = 41a8f38`（本地浅克隆，任务所述 eaa0b62 / accc5dd / 1a2c5fc 不在本地历史，按 main 工作树实测）；D-01 定向复验 `main = ccfe830`（含报告提交 `28ff87d`，仅复验 D-01，未重跑全量）。未修改任何产品代码，仅原位更新本文件。
 
 ## 9.1 独立环境与可复现性
 
@@ -422,7 +422,7 @@ F-01 回归测试：
 
 | 编号 | 级别 | 是否阻断 | 摘要 |
 | --- | --- | --- | --- |
-| D-01 | 中危 | **是** | 子账号列表按完整 11 位手机号搜索返回 0（P0 / S-ACC-01） |
+| D-01 | 中危 | 否（已修复并定向复验通过） | 子账号列表按完整 11 位手机号搜索返回 0（P0 / S-ACC-01）；`ccfe830` 修复，见下方复验记录 |
 | D-02 | 低 | 否 | 密码历史阻止当前及前 3 次（共 4 个），比规格「最近 3 次」严格 1 个 |
 | D-03 | 低 | 否 | 日志脱敏按 key 含 `password` 过度剔除，`must_change_password` 字段丢失，改密日志 before/after 均为 `{}` |
 | D-04 | 低 | 否 | `account.update` 前后值写入全部可编辑字段（含未变更项），未严格「仅记录变更字段」 |
@@ -434,6 +434,17 @@ F-01 回归测试：
 - 实际：`total=0, items=[]`。原因：keyword 为 11 位手机号时 `$1='%13900001111%'` 不匹配姓名/脱敏串 `139****1111`，第一组条件为 false，与 `phone_hash=$2` 以 AND 连接后恒 false。脱敏号搜索 `139****1111` 与姓名搜索正常。
 - 影响：后端 API 与任何直接调用方无法按完整手机号检索；前端 [SettingsAccountView.vue](admin-web/src/views/SettingsAccountView.vue) `loadList` 主动把 11 位号码转成 `139****1111` 才使界面可用（e2e 仅因此通过），属绕过而非修复，契约仍破损。证据：`backend_probe.log` `S-ACC-01-PHONE`、`backend_report.json`。
 - 建议修复：条件改为 `($1 IS NULL OR u.name ILIKE $1 OR u.phone_masked ILIKE $1 OR u.phone_hash = $2)`（`phone_hash` 为空时由 `IS NULL` 兜底），并补一条后端集成断言覆盖完整 11 位手机号检索；前端变通可保留或简化。
+
+**D-01 修复与定向复验（2026-12-25，`main = ccfe830`）**
+- 修复实现：[service.rs](crates/infra/src/settings/service.rs#L889-L934) `list_accounts` 改为：关键词为合法 11 位手机号时仅按 `phone_hash` 精确匹配（`like=None, phone_hash=Some(hash)`）；其余关键词按姓名/脱敏号 `ILIKE` 模糊匹配；查询 SQL 仍为 `($1 IS NULL OR name ILIKE $1 OR phone_masked ILIKE $1) AND ($2 IS NULL OR phone_hash = $2)`，两类关键词互斥后不再恒 false。
+- 回归用例：[settings_tests.rs](crates/api/tests/settings_tests.rs#L209-L253) `settings_acc_01_list_accounts_search_full_phone_and_fuzzy_keyword` 真实存在；本机 `TEST_DATABASE_URL=...hope_qa09_test cargo test --test settings_tests settings_acc_01_list_accounts_search_full_phone_and_fuzzy_keyword` 单独运行结果 `1 passed; 0 failed`（37 filtered out）。
+- 独立探针（真实 HTTP + 全新库 + 超管真实登录，仅定向 D-01）：**9/9 通过**，`/home/trae/qa09-evidence/d01_reverify.log`、`d01_reverify_report.json`：
+  - `D01-FULL-PHONE-ZHOU`：原始复现 `周明 / 13900001111` → `GET /admin/settings/accounts?keyword=13900001111` 返回 `total=1`，命中 `周明 / 139****1111`，响应不含完整手机号；
+  - `D01-FULL-PHONE-OTHERS` / `D01-FULL-PHONE-DISABLED`：`13712345678`→Alice、`13800002222`→Bob 均精确命中；停用账号 `13600003333` 仍可搜到（`status=0`）；
+  - `D01-FUZZY-NAME` / `D01-FUZZY-MASKED` / `D01-FUZZY-PARTIAL`：姓名（`alice` 忽略大小写、`周明`）、脱敏号（`139****1111`、`137****5678`）、部分可见数字（`139`/`1111`/`5678`）均模糊命中；
+  - `D01-BOUNDARY-DIGITS`：10/12 位数字、脱敏串不可见片段（`0000`）、非法号段（`12900001111`）均不误命中（`total=0`）；
+  - `D01-ESCAPE-EMPTY` / `D01-COMBINED-PAGE`：`%`/`_` 转义不返回全量；空关键词返回全部 5 个账号；完整手机号叠加角色/状态筛选与分页总数联动正确。
+- 结论：D-01 关闭；本次未重跑全量（按任务要求），初验其余结论继续有效。
 
 **D-02（低）密码历史多拦 1 个**：连续改密 A→B→C→D 后，尝试 A（当前之前第 3 个）返回 400 `PASSWORD_REUSED`，更早的初始密码才允许（`S-AUTH-05-HISTORY`：`cur/prev/prev2/prev3=400, prev4=200`；`password_history` 保留 3 个哈希 + 当前密码）。规格 S-BR-AUTH-05 为“不得与最近 3 次相同”；TECH §11.4 已声明“严于”。影响：轻微可用性，无安全风险。证据：`backend_probe.log`。
 
@@ -459,4 +470,5 @@ F-01 回归测试：
   - `e2e-verify.log`、`e2e-artifacts/e2e-results.json`、`e2e-artifacts/screenshots/`：52 项 e2e 复跑
   - `frontend_probe.mjs`、`frontend_probe.log`、`frontend_report.json`、`fe09-screens/`：8 项独立 UI 探针与 13 张截图
   - `shop-api.log`、`vite-admin.log`、`vite-mp.log`：运行日志
-- **阻断项清单**：仅 **D-01**（中危，S-ACC-01 完整手机号搜索）；其余低危与观察项不阻断，可在后续迭代处理。
+  - `d01_reverify.mjs`、`d01_reverify.log`、`d01_reverify_report.json`、`d01-regression-test.log`、`shop-api-d01.log`：D-01 定向复验（9/9）与回归用例单独运行记录
+- **阻断项清单**：无（初验 D-01 已修复并定向复验通过）；低危缺陷 D-02/D-03/D-04 与观察项 O-1..O-6 不阻断，可在后续迭代处理；S-E-01 保持未测，待 02 用户详情接口落地后补测。
