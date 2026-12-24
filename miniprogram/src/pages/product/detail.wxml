@@ -82,7 +82,8 @@
         <view class="mbar-ico" data-type="shop" bindtap="onStubService"><image class="mbar-ico-img" src="/assets/icons/shop.svg" mode="aspectFit" /><text>店铺</text></view>
         <view class="mbar-ico" data-type="cs" bindtap="onStubService"><image class="mbar-ico-img" src="/assets/icons/user.svg" mode="aspectFit" /><text>客服</text></view>
       </view>
-      <button class="bar-main {{summary.bottomSoldOut ? 'soldout' : ''}}" disabled="{{summary.bottomSoldOut}}" data-testid="open-sheet-btn" bindtap="onOpenSheet">{{summary.bottomSoldOut ? '已售罄' : '选规格'}}</button>
+      <button class="bar-main {{summary.bottomSoldOut ? 'soldout' : ''}}" disabled="{{summary.bottomSoldOut}}" data-testid="open-sheet-btn" bindtap="onOpenSheet">选规格</button>
+      <button wx:if="{{!summary.bottomSoldOut}}" class="bar-buy" data-testid="buy-now-btn" bindtap="onBuyNow">立即购买</button>
     </view>
 
     <!-- 选规格弹层 M4（售罄态由 sheet 状态驱动） -->

@@ -1,0 +1,118 @@
+<view class="page-root o-root" data-testid="as-progress-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>售后进度</text>
+    <view class="u-nav-right" bindtap="onOpenOrder">关联订单</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="o-body">
+    <view class="o-list-pad">
+      <view class="o-card skeleton" style="height:120px;margin-top:12px"></view>
+      <view class="o-card skeleton" style="height:200px;margin-top:12px"></view>
+    </view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="o-body" data-testid="as-progress-error" data-state="{{errorKind}}">
+    <view class="o-state-card">
+      <view class="o-state-title">{{errorKind === 'not_found' ? '售后单不存在' : '加载失败'}}</view>
+      <view class="o-state-desc">{{loadError}}</view>
+      <view class="o-actions-col">
+        <button wx:if="{{errorKind !== 'not_found' && errorKind !== 'forbidden'}}" class="o-btn-dark" data-testid="as-progress-retry-btn" bindtap="onRetry">点击重试</button>
+        <button class="o-btn-light" bindtap="onBack">返回上一页</button>
+      </view>
+    </view>
+  </view>
+
+  <block wx:else>
+    <scroll-view scroll-y class="o-body">
+      <view class="o-list-pad" style="padding-bottom:24px">
+        <view class="o-dt-hero" data-testid="as-progress-hero">
+          <view class="o-dt-status" data-testid="as-progress-status">{{statusLabel}}</view>
+          <view class="o-dt-sub">{{statusHint}}</view>
+          <view class="o-amount-lg num" style="margin-top:12px">{{amountText}}</view>
+          <view class="o-hint" style="margin-top:4px">{{typeLabel}} · 原路退回微信支付</view>
+        </view>
+
+        <view class="o-card">
+          <view class="o-kv-line"><text class="o-k">售后单号</text><text class="o-v num" style="font-size:11px" data-testid="as-progress-no">{{afterSaleNo}}</text></view>
+          <view class="o-kv-line"><text class="o-k">关联订单</text><text class="o-v num" style="font-size:12px">{{orderNo}}</text></view>
+          <view class="o-kv-line"><text class="o-k">订单状态</text><text class="o-v">{{orderStatusText}}</text></view>
+          <view class="o-kv-line"><text class="o-k">申请原因</text><text class="o-v" data-testid="as-progress-reason">{{reason}}</text></view>
+          <view class="o-kv-line"><text class="o-k">申请时间</text><text class="o-v num">{{createdAtText}}</text></view>
+          <view class="o-info-row" style="border-bottom:none"><text class="o-k">问题说明</text><text class="o-v" style="max-width:230px;white-space:normal;text-align:right">{{description}}</text></view>
+          <view wx:if="{{rejectReason}}" class="o-reject-box" data-testid="as-progress-reject-reason">商家拒绝理由：{{rejectReason}}</view>
+        </view>
+
+        <view class="o-card" data-testid="as-progress-timeline-card">
+          <view class="o-section-title">处理进度</view>
+          <view class="o-tl">
+            <view wx:for="{{steps}}" wx:key="key" class="o-tl-row" data-tl-key="{{item.key}}">
+              <view class="o-tl-dot-col"><view class="o-tl-dot {{item.state}}"></view><view wx:if="{{index < steps.length - 1}}" class="o-tl-line"></view></view>
+              <view style="flex:1;min-width:0;padding-bottom:14px">
+                <view class="o-tl-title-row">
+                  <text class="o-tl-title">{{item.title}}</text>
+                  <text class="o-tl-time num">{{item.time}}</text>
+                </view>
+                <view class="o-muted-line" style="white-space:normal;line-height:1.55;margin-top:4px">{{item.desc}}</view>
+              </view>
+            </view>
+          </view>
+        </view>
+
+        <view class="o-card">
+          <view class="o-section-title">售后商品</view>
+          <view wx:for="{{itemsVm}}" wx:key="id" class="o-goods-row" style="margin-bottom:10px">
+            <image wx:if="{{item.imageUrl}}" class="o-order-img" src="{{item.imageUrl}}" mode="aspectFill" />
+            <view wx:else class="o-order-img o-goods-ph">1:1</view>
+            <view style="flex:1;min-width:0">
+              <view class="o-item-name" style="font-size:13px">{{item.name}}</view>
+              <view class="o-muted-line">{{item.spec}} · 退货 ×{{item.qty}}</view>
+            </view>
+            <text class="o-v num" style="font-size:13px;font-weight:600">{{item.refundAmountText}}</text>
+          </view>
+          <view wx:if="{{evidenceUrls.length}}" class="o-evidence-grid" style="margin-top:10px">
+            <view wx:for="{{evidenceUrls}}" wx:key="*this" class="o-evidence-cell">
+              <image class="o-evidence-img" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="onPreviewEvidence" />
+              <view class="o-evidence-label">凭证 {{index + 1}}</view>
+            </view>
+          </view>
+        </view>
+
+        <view class="o-card" data-testid="as-refund-dest-card">
+          <view class="o-section-title">退款去向与到账时效</view>
+          <view class="o-muted-line" style="line-height:1.65">退款方式：原路退回微信支付 · 预计 1–3 个工作日到账</view>
+          <view class="o-muted-line" style="line-height:1.65">退款成功后不自动回补库存；部分退款完成后订单保持已完成，剩余未退数量可在 7 天内再次申请。</view>
+          <block wx:if="{{refundVm}}">
+            <view class="o-divider" style="margin:10px 0"></view>
+            <view class="o-info-row"><text class="o-k">退款单号</text><text class="o-v num">{{refundVm.refundNo}}</text></view>
+            <view class="o-info-row"><text class="o-k">退款状态</text><text class="o-v" data-testid="as-refund-status">{{refundVm.statusText}}</text></view>
+            <view class="o-info-row"><text class="o-k">退款金额</text><text class="o-v num">{{refundVm.amountText}}</text></view>
+            <view class="o-info-row" style="border-bottom:none"><text class="o-k">发起时间</text><text class="o-v num">{{refundVm.timeText}}</text></view>
+            <view wx:if="{{refundVm.failReason}}" class="o-error-box" style="margin-top:6px">{{refundVm.failReason}}</view>
+          </block>
+        </view>
+
+        <view wx:if="{{canCancel}}" class="o-hint" style="margin:12px 4px 0">撤销后仍可在订单完成 7 天内重新申请，逾期入口关闭。售后单号幂等键 refund:{{afterSaleNo}}。</view>
+        <view wx:if="{{actionError}}" class="o-error-box" data-testid="as-progress-action-error">{{actionError}}</view>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{canCancel || canReapply}}" class="o-bottom-bar o-dt-bar">
+      <button class="o-bar-ghost" data-testid="as-view-order-btn" bindtap="onOpenOrder">查看订单</button>
+      <button wx:if="{{canCancel}}" class="o-bar-ghost danger-outline" style="flex:1" data-testid="as-cancel-entry-btn" bindtap="onAskCancel">撤销申请</button>
+      <button wx:if="{{canReapply}}" class="o-bar-btn" style="flex:1" data-testid="as-reapply-btn" bindtap="onReapply">重新申请售后</button>
+    </view>
+  </block>
+
+  <view wx:if="{{cancelOpen}}" class="o-mask" data-testid="as-cancel-sheet">
+    <view class="o-sheet">
+      <view class="o-sheet-title">撤销售后申请</view>
+      <view class="o-sheet-desc">仅待处理状态可撤销。撤销后售后单转为已关闭，不发起退款；仍可在订单完成 7 天内重新申请。</view>
+      <view class="o-sheet-actions">
+        <button class="o-btn-dark wide" disabled="{{canceling}}" data-testid="as-cancel-confirm-btn" bindtap="onConfirmCancel">{{canceling ? '撤销中…' : '确认撤销申请'}}</button>
+        <button class="o-btn-light wide" bindtap="onCloseCancel">继续等待处理</button>
+      </view>
+    </view>
+  </view>
+</view>

@@ -32,6 +32,12 @@ const HASH_ALIASES: Record<string, string> = {
   'user-list': '/admin/user',
   'user-detail': '/admin/user/detail',
   udetail: '/admin/user/detail',
+  order: '/admin/order',
+  orders: '/admin/order',
+  'order-detail': '/admin/order/detail',
+  aftersale: '/admin/after-sale',
+  'after-sale': '/admin/after-sale',
+  'aftersale-detail': '/admin/after-sale/detail',
 };
 
 const PATH_TO_SHORT: Record<string, string> = {
@@ -52,6 +58,10 @@ const PATH_TO_SHORT: Record<string, string> = {
   '/admin/settings/log': 'settings-log',
   '/admin/user': 'user',
   '/admin/user/detail': 'user-detail',
+  '/admin/order': 'order',
+  '/admin/order/detail': 'order-detail',
+  '/admin/after-sale': 'aftersale',
+  '/admin/after-sale/detail': 'aftersale-detail',
 };
 
 export interface RouteState {

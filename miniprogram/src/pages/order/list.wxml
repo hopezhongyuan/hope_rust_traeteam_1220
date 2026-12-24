@@ -1,0 +1,140 @@
+<view class="page-root o-root" data-testid="order-list-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <text>我的订单</text>
+    <view class="u-nav-right" data-testid="order-list-as-entry" data-key="after_sale" bindtap="onTabTap">售后进度</view>
+  </view>
+
+  <scroll-view scroll-x class="o-tabs-scroll">
+    <view class="o-tabs-row">
+      <button wx:for="{{tabs}}" wx:key="key" class="o-tab-chip {{item.active ? 'is-active' : ''}}" data-key="{{item.key}}" data-testid="order-tab-{{item.key}}" bindtap="onTabTap">{{item.label}}</button>
+    </view>
+  </scroll-view>
+
+  <scroll-view scroll-y class="o-body" bindscrolltolower="onScrollToLower">
+    <!-- 订单列表 -->
+    <block wx:if="{{activeTab !== 'after_sale'}}">
+      <view wx:if="{{loading && !items.length}}" data-testid="order-list-skeleton">
+        <view wx:for="{{[1,2,3]}}" wx:key="*this" class="o-card skeleton" style="height:156px;margin:12px 14px 0"></view>
+      </view>
+
+      <view wx:elif="{{loadError && !items.length}}" class="o-state-card" data-testid="order-list-error" data-state="error">
+        <view class="o-state-icon"><image class="o-state-icon-img" src="/assets/icons/{{needLogin ? 'lock' : 'alert'}}.svg" mode="aspectFit" /></view>
+        <view class="o-state-title">{{needLogin ? '登录后查看订单' : '加载失败'}}</view>
+        <view class="o-state-desc">{{loadError}}</view>
+        <view class="o-actions-col">
+          <button wx:if="{{needLogin}}" class="o-btn-dark" data-testid="order-list-login-btn" bindtap="onGoLogin">去登录</button>
+          <button class="o-btn-light" data-testid="order-list-retry-btn" bindtap="onRetry">点击重试</button>
+        </view>
+      </view>
+
+      <view wx:else class="o-list-pad">
+        <view wx:if="{{refreshError}}" class="o-warn-banner" data-testid="order-list-refresh-error" bindtap="onRetry">{{refreshError}}（点击重试）</view>
+
+        <view wx:if="{{!items.length}}" class="o-state-card" data-testid="order-list-empty" data-state="empty">
+          <view class="o-state-icon"><image class="o-state-icon-img" src="/assets/icons/bag.svg" mode="aspectFit" /></view>
+          <view class="o-state-title">暂无相关订单</view>
+          <view class="o-state-desc">在商品详情选择规格并点击「立即购买」，即可在这里查看订单</view>
+          <button class="o-btn-dark" data-testid="order-go-browse-btn" bindtap="onGoBrowse">去逛逛</button>
+        </view>
+
+        <view wx:for="{{items}}" wx:key="id" class="o-card o-order-card" data-testid="mp-order-card" data-order-id="{{item.id}}">
+          <view class="o-order-top">
+            <text class="o-order-no num" data-id="{{item.id}}" bindtap="onOpenOrder">{{item.orderNo}}</text>
+            <text class="o-status-text {{item.statusClass}}" data-testid="order-card-status">{{item.statusLabel}}<text wx:if="{{item.remainText}}"> · {{item.remainText}}</text></text>
+          </view>
+          <view class="o-order-body" data-id="{{item.id}}" bindtap="onOpenOrder">
+            <image wx:if="{{item.imageUrl}}" class="o-order-img" src="{{item.imageUrl}}" mode="aspectFill" />
+            <view wx:else class="o-order-img o-goods-ph">1:1</view>
+            <view class="o-order-main">
+              <view class="o-item-name">{{item.productName}}</view>
+              <view class="o-muted-line">{{item.specText}}</view>
+              <view wx:if="{{item.shipmentText}}" class="o-muted-line num">物流：{{item.shipmentText}}</view>
+            </view>
+            <view class="o-order-amt">
+              <view class="o-amount-sm num">{{item.payAmountText}}</view>
+              <view class="o-muted-line num">共 {{item.totalQty}} 件</view>
+            </view>
+          </view>
+          <view class="o-order-foot">
+            <text class="o-time-text num">{{item.timeText}}</text>
+            <view class="o-order-acts">
+              <button wx:if="{{item.canCancel}}" class="o-btn-pill-sm" data-testid="order-card-cancel-btn" data-id="{{item.id}}" bindtap="onGoCancel">取消订单</button>
+              <button wx:if="{{item.canPay}}" class="o-btn-pill-sm primary" data-testid="order-card-pay-btn" disabled="{{payingId === item.id}}" data-id="{{item.id}}" bindtap="onPay">{{payingId === item.id ? '支付中…' : '去支付'}}</button>
+              <button wx:if="{{item.canConfirm}}" class="o-btn-pill-sm primary" data-testid="order-card-confirm-btn" data-id="{{item.id}}" data-no="{{item.orderNo}}" bindtap="onAskConfirmReceipt">确认收货</button>
+              <button wx:if="{{item.canAfterSale}}" class="o-btn-pill-sm" data-testid="order-card-apply-as-btn" data-id="{{item.id}}" bindtap="onApplyAfterSale">申请售后</button>
+              <button wx:if="{{item.hasAfterSale}}" class="o-btn-pill-sm" data-testid="order-card-view-as-btn" data-id="{{item.id}}" data-order-no="{{item.orderNo}}" bindtap="onOpenOrderAfterSale">查看售后</button>
+              <button class="o-btn-pill-sm" data-testid="order-card-detail-btn" data-id="{{item.id}}" bindtap="onOpenOrder">详情</button>
+            </view>
+          </view>
+          <view wx:if="{{item.afterSaleClosedHint}}" class="o-hint" style="margin-top:6px;text-align:right">售后申请窗口（完成后 7 天）已结束</view>
+        </view>
+
+        <view wx:if="{{items.length}}" class="o-more-box">
+          <view wx:if="{{loadMoreError}}" class="o-load-more-err" data-testid="order-load-more-error" bindtap="onLoadMore">{{loadMoreError}}（点击重试）</view>
+          <button wx:elif="{{hasMore}}" class="o-more-btn" disabled="{{loadingMore}}" data-testid="order-load-more-btn" bindtap="onLoadMore">{{loadingMore ? '加载中…' : '加载更多'}}</button>
+          <view wx:else class="o-no-more" data-testid="order-list-no-more">没有更多了</view>
+        </view>
+      </view>
+    </block>
+
+    <!-- 售后列表（售后分栏） -->
+    <block wx:else>
+      <view wx:if="{{loading && !asItems.length}}" data-testid="as-list-skeleton">
+        <view wx:for="{{[1,2,3]}}" wx:key="*this" class="o-card skeleton" style="height:120px;margin:12px 14px 0"></view>
+      </view>
+      <view wx:elif="{{loadError && !asItems.length}}" class="o-state-card" data-testid="as-list-error">
+        <view class="o-state-title">售后列表加载失败</view>
+        <view class="o-state-desc">{{loadError}}</view>
+        <button class="o-btn-dark" data-testid="as-list-retry-btn" bindtap="onRetry">点击重试</button>
+      </view>
+      <view wx:else class="o-list-pad">
+        <view wx:if="{{refreshError}}" class="o-warn-banner" data-testid="as-list-refresh-error" bindtap="onRetry">{{refreshError}}（点击重试）</view>
+        <view wx:if="{{!asItems.length}}" class="o-state-card" data-testid="as-list-empty">
+          <view class="o-state-icon"><image class="o-state-icon-img" src="/assets/icons/check.svg" mode="aspectFit" /></view>
+          <view class="o-state-title">暂无售后记录</view>
+          <view class="o-state-desc">已完成订单在完成后 7 天内可申请售后，申请后可在此查看进度</view>
+        </view>
+        <view wx:for="{{asItems}}" wx:key="id" class="o-card o-order-card" data-testid="mp-after-sale-card" data-after-sale-id="{{item.id}}">
+          <view class="o-order-top">
+            <text class="o-order-no num">{{item.afterSaleNo}}</text>
+            <text class="o-status-text {{item.statusClass}}">{{item.statusLabel}}</text>
+          </view>
+          <view class="o-kv-line" style="padding:0 0 4px"><text class="o-k">{{item.typeLabel}} · {{item.itemCount}} 项商品</text><text class="o-v num">{{item.amountText}}</text></view>
+          <view class="o-muted-line">关联订单 {{item.orderNo}} · 申请于 {{item.timeText}}</view>
+          <view wx:if="{{item.rejectReason}}" class="o-hint" style="color:#c8102e;margin-top:6px">拒绝理由：{{item.rejectReason}}</view>
+          <view class="o-order-foot">
+            <text class="o-time-text">原路退回</text>
+            <view class="o-order-acts">
+              <button class="o-btn-pill-sm primary" data-testid="mp-as-progress-btn" data-id="{{item.id}}" bindtap="onGoAsProgress">查看进度</button>
+            </view>
+          </view>
+        </view>
+        <view wx:if="{{asItems.length}}" class="o-more-box">
+          <view wx:if="{{loadMoreError}}" class="o-load-more-err" data-testid="as-load-more-error" bindtap="onLoadMore">{{loadMoreError}}（点击重试）</view>
+          <button wx:elif="{{hasMore}}" class="o-more-btn" disabled="{{loadingMore}}" data-testid="as-load-more-btn" bindtap="onLoadMore">{{loadingMore ? '加载中…' : '加载更多'}}</button>
+          <view wx:else class="o-no-more">没有更多了</view>
+        </view>
+      </view>
+    </block>
+  </scroll-view>
+
+  <view class="mtab">
+    <view class="mtab-item" bindtap="onTabHome"><image class="mtab-icon" src="/assets/icons/home.svg" mode="aspectFit" /><text>首页</text></view>
+    <view class="mtab-item" bindtap="onTabCategory"><image class="mtab-icon" src="/assets/icons/grid.svg" mode="aspectFit" /><text>分类</text></view>
+    <view class="mtab-item is-active" data-testid="order-tabbar-active"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text>订单</text></view>
+    <view class="mtab-item" bindtap="onTabMine"><image class="mtab-icon" src="/assets/icons/user.svg" mode="aspectFit" /><text>我的</text></view>
+  </view>
+
+  <!-- 确认收货二次确认 -->
+  <view wx:if="{{confirmReceiptId}}" class="o-mask" data-testid="confirm-receipt-sheet">
+    <view class="o-sheet">
+      <view class="o-sheet-title">确认已收到商品？</view>
+      <view class="o-sheet-desc">订单 {{confirmReceiptNo}}。确认后订单转为已完成，完成后 7 天内可申请售后；重复确认不会改变完成时间。</view>
+      <view class="o-sheet-actions">
+        <button class="o-btn-dark wide" disabled="{{confirmingReceipt}}" data-testid="confirm-receipt-ok-btn" bindtap="onConfirmReceiptNow">{{confirmingReceipt ? '确认中…' : '确认收货'}}</button>
+        <button class="o-btn-light wide" bindtap="onCancelConfirmReceipt">还没收到</button>
+      </view>
+    </view>
+  </view>
+</view>

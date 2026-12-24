@@ -5,3 +5,6 @@
  */
 export const API_BASE_URL = 'http://127.0.0.1:8080';
 export const REQUEST_TIMEOUT = 10000;
+
+/** 本地 Vite 预览的 mock 支付回调桥（仅 WECHAT_PAY_ADAPTER=mock 时调用；原生开发工具无此服务时自动回退轮询订单终态）。 */
+export const MOCK_NOTIFY_BRIDGE_URL = 'http://127.0.0.1:5174/__local-mock/wechat-notify';

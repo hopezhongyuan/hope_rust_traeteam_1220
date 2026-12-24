@@ -148,3 +148,11 @@ npm run test:e2e
 - 小程序（5174 预览）：协议独立勾选、伪造/重放 code `CODE_INVALID`、手机号授权取消与解密失败不占号、`is_new_user` 进资料页与跳过默认态、已绑 openid 免手机号直登、退出撤销 token、同号换绑 409 确认与旧 openid 重绑、头像 2MB/1:1/昵称 2–20 校验与 OSS 直传、积分 20+5 与获得/消耗筛选、余额幂等与按元展示、首屏/第 2 页流水失败保留重试、手动续期与 401 自动刷新轮换旧 token 失效、禁用独立联系客服页。
 - 模拟与本地环境前提：后端需以 `WECHAT_ADAPTER=mock` 与非生产 `APP_ENV` 启动（微信侧为模拟登录口径，非真实微信联调）；e2e 通过内部契约写入测试流水，请求头 `x-service-token` 取 `E2E_SERVICE_TOKEN`（其次 `SERVICE_API_TOKEN`，本地默认 `local-e2e-service-token-2026`），需与后端 `SERVICE_API_TOKEN` 一致；头像直传使用后端配置的 `OSS_*`，未配置真实云 OSS 时可在本地运行 OSS PostObject 兼容存储服务联调。
 - 375 预览 02 深链：`#u1`（登录）、`#u2`（完善资料）、`#u3`（个人中心）、`#u4`（积分明细）、`#u5`（余额明细），或 `#/pages/login/index` 等完整路径；既有 `#m1–#m4` 仍指向 01 分类/商品页面。预览工具栏提供 mock openid、模拟手机号、授权结果模式及 02 故障注入选项。
+
+## 5. 03 订单前端补充 e2e（含在 `npm run test:e2e` 内）
+
+`e2e/verify.mjs` 在既有 **76 项**通过后继续执行 `e2e/order03-verify.mjs` 的 **19 项** 03 用例（合计 **95 项**）。其中 02 原「地址占位不跳转」断言在 03 地址簿上线后更新为「点击地址入口进入真实地址页并返回个人中心」，02 用例数不变。
+
+- 后端启动需 `WECHAT_ADAPTER=mock` 与 `WECHAT_PAY_ADAPTER=mock`（仅非生产生效）。支付在浏览器中调后端 `/pay` 获取真实 JSAPI 预支付参数并调用 `wx.requestPayment`（预览 `wxShim` 模拟弹窗结果），随后由本地 Vite 预览中间件 `/__local-mock/wechat-notify`（签名与加密实现见 `e2e/mock-wechat-notify.mjs`）构造符合官方 v3 协议的模拟回调，POST 到真实 `/mp/payments/wechat/notify` 验签入账。**这不是真实微信支付，小程序构建产物不包含该桥。**
+- 为覆盖券抵扣快照与 `COUPON_UNAVAILABLE` 409，建议本地将 `MARKETING_ADAPTER=http` 指向无状态 10 模拟 HTTP 服务（或内置 `MARKETING_ADAPTER=mock` 仅跑无券路径；后端内存 MockMarketing 在 `order_no` 回滚复用场景存在旧 quote 缓存碰撞风险，已记录于 TECH §13.5 第 17 条）。04 佣金本地可用 `COMMISSION_ADAPTER=mock`。
+- 375 预览 03 深链：`#o1` 确认订单、`#o2` 支付结果、`#o3` 订单列表、`#o4` 订单详情、`#o5` 取消订单、`#o6` 售后申请、`#o7` 售后进度、`#o8` 地址簿，也可直接用 `#/pages/order/...` 完整路径。工具栏「模拟支付弹窗结果」可选用户确认支付 / 取消支付 / 调起失败；异常注入新增订单列表与订单详情请求失败。

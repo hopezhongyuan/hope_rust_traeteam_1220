@@ -71,6 +71,18 @@ export function inferRequiredPermission(method: string, path: string): string | 
     return 'asset:manage';
   }
   if (path.startsWith('/admin/users')) return m === 'GET' ? 'user:read' : 'user:write';
+  if (path.startsWith('/admin/after-sales/')) {
+    if (m === 'GET') return 'order:read';
+    if (path.endsWith('/reject')) return 'order:aftersale';
+    return 'order:refund';
+  }
+  if (path.startsWith('/admin/after-sales')) return 'order:read';
+  if (path.startsWith('/admin/orders/')) {
+    if (m === 'GET') return 'order:read';
+    if (path.endsWith('/ship') || path.endsWith('/shipment') || path.endsWith('/remark')) return 'order:ship';
+    return 'order:refund';
+  }
+  if (path.startsWith('/admin/orders')) return 'order:read';
   return undefined;
 }
 

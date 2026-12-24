@@ -10,6 +10,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { chromium } from 'playwright-core';
 import { runUser02E2e } from './user02-verify.mjs';
+import { runOrder03E2e } from './order03-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -1078,6 +1079,27 @@ async function main() {
 
   // ================= 02 用户模块补充端到端自检（既有 52 项通过后执行） =================
   await runUser02E2e({
+    browser,
+    API,
+    ADMIN,
+    MP_PREVIEW,
+    pass,
+    assert,
+    apiFetch,
+    apiJson,
+    rawLogin,
+    refreshAdminToken,
+    uiLoginOnCurrentPage,
+    createReadyAccount,
+    uniquePhone,
+    auditVisual,
+    shootAdmin,
+    shootPhone,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
+
+  await runOrder03E2e({
     browser,
     API,
     ADMIN,

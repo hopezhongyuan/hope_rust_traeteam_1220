@@ -101,11 +101,11 @@ Page({
   },
 
   onOrderTap() {
-    wx.showToast({ title: '我的订单属 03 模块，本期未开放', icon: 'none' });
+    wx.navigateTo({ url: '/pages/order/list' });
   },
 
   onAddressTap() {
-    wx.showToast({ title: '收货地址不在 02 范围，本期未开放', icon: 'none' });
+    wx.navigateTo({ url: '/pages/address/list' });
   },
 
   onCouponTap() {

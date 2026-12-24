@@ -1,0 +1,113 @@
+<view class="page-root o-root" data-testid="address-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>{{selectMode ? '选择收货地址' : '收货地址'}}</text>
+    <view wx:if="{{!selectMode && !loading}}" class="u-nav-right" data-testid="address-manage-btn" bindtap="onAdd">新增</view>
+  </view>
+
+  <scroll-view scroll-y class="o-body">
+    <view wx:if="{{loading}}" class="o-list-pad" data-testid="address-loading">
+      <view class="o-card skeleton" style="height:112px;margin-top:14px"></view>
+      <view class="o-card skeleton" style="height:112px;margin-top:12px"></view>
+    </view>
+
+    <view wx:elif="{{loadError}}" class="o-state-card" data-testid="address-error" data-state="network">
+      <view class="o-state-title">加载失败</view>
+      <view class="o-state-desc">{{loadError}}</view>
+      <button class="o-btn-dark" data-testid="address-retry-btn" bindtap="onRetry">点击重试</button>
+    </view>
+
+    <view wx:else class="o-list-pad">
+      <view wx:if="{{selectMode}}" class="o-select-tip">点击「选择此地址」回填确认订单；当前共 {{total}} / {{limit}} 条</view>
+      <view wx:else class="o-select-tip num">共 {{total}} / {{limit}} 条地址 · 最多保存 20 条</view>
+
+      <view wx:if="{{limitTip}}" class="o-warn-banner" data-testid="address-limit-tip">{{limitTip}}</view>
+
+      <view wx:if="{{!items.length}}" class="o-state-card" data-testid="address-empty">
+        <view class="o-state-icon"><image class="o-state-icon-img" src="/assets/icons/doc.svg" mode="aspectFit" /></view>
+        <view class="o-state-title">还没有收货地址</view>
+        <view class="o-state-desc">新增常用收货地址后，下单时将自动选中默认地址</view>
+      </view>
+
+      <view wx:for="{{items}}" wx:key="id" class="o-card o-addr-card" data-testid="address-item">
+        <view class="o-addr-head">
+          <text class="o-addr-name">{{item.receiver}}</text>
+          <text class="o-addr-phone num">{{item.phoneText}}</text>
+          <text wx:if="{{item.isDefault}}" class="o-default-tag">默认</text>
+        </view>
+        <view class="o-addr-detail">{{item.fullText}}</view>
+        <view class="o-addr-actions">
+          <button wx:if="{{selectMode}}" class="o-btn-pill-sm primary" data-testid="address-pick-btn" data-id="{{item.id}}" bindtap="onPickAddress">选择此地址</button>
+          <block wx:else>
+            <button wx:if="{{!item.isDefault}}" class="o-link-btn" data-testid="address-default-btn" data-id="{{item.id}}" disabled="{{actionBusy}}" bindtap="onSetDefault">设为默认</button>
+            <text wx:else class="o-default-label">默认地址</text>
+            <view class="o-addr-actions-right">
+              <button class="o-btn-pill-sm" data-testid="address-edit-btn" data-id="{{item.id}}" bindtap="onEdit">编辑</button>
+              <button class="o-btn-pill-sm danger" data-testid="address-delete-btn" data-id="{{item.id}}" data-name="{{item.receiver}}" bindtap="onAskDelete">删除</button>
+            </view>
+          </block>
+        </view>
+      </view>
+
+      <button class="o-add-addr-btn" data-testid="address-add-btn" bindtap="onAdd">+ 新增收货地址</button>
+      <view class="o-foot-note">删除默认地址后不会自动指定新默认；下单时未设置默认地址需手动选择。</view>
+    </view>
+  </scroll-view>
+
+  <!-- 新增 / 编辑地址表单弹层 -->
+  <view wx:if="{{editorOpen}}" class="o-mask" data-testid="address-editor">
+    <view class="o-sheet">
+      <view class="o-sheet-head">
+        <text class="o-sheet-title">{{editorTitle}}</text>
+        <button class="o-sheet-close" bindtap="onCloseEditor">关闭</button>
+      </view>
+      <view class="o-sheet-scroll">
+        <view class="o-form-field">
+          <text class="o-form-label">收货人（2–20 字）</text>
+          <input class="o-input {{formField === 'receiver' ? 'is-error' : ''}}" value="{{form.receiver}}" data-field="receiver" bindinput="onFieldInput" placeholder="请输入收货人姓名" data-testid="address-field-receiver" />
+        </view>
+        <view class="o-form-field">
+          <text class="o-form-label">手机号（11 位）</text>
+          <input class="o-input {{formField === 'phone' ? 'is-error' : ''}}" type="number" value="{{form.phone}}" data-field="phone" bindinput="onFieldInput" placeholder="请输入 11 位手机号" data-testid="address-field-phone" />
+        </view>
+        <view class="o-form-row">
+          <view class="o-form-field" style="flex:1">
+            <text class="o-form-label">省</text>
+            <input class="o-input {{formField === 'province' ? 'is-error' : ''}}" value="{{form.province}}" data-field="province" bindinput="onFieldInput" placeholder="浙江省" data-testid="address-field-province" />
+          </view>
+          <view class="o-form-field" style="flex:1">
+            <text class="o-form-label">市</text>
+            <input class="o-input {{formField === 'city' ? 'is-error' : ''}}" value="{{form.city}}" data-field="city" bindinput="onFieldInput" placeholder="杭州市" data-testid="address-field-city" />
+          </view>
+          <view class="o-form-field" style="flex:1">
+            <text class="o-form-label">区 / 县</text>
+            <input class="o-input {{formField === 'district' ? 'is-error' : ''}}" value="{{form.district}}" data-field="district" bindinput="onFieldInput" placeholder="西湖区" data-testid="address-field-district" />
+          </view>
+        </view>
+        <view class="o-form-field">
+          <text class="o-form-label">详细地址（5–120 字）</text>
+          <input class="o-input {{formField === 'detail' ? 'is-error' : ''}}" value="{{form.detail}}" data-field="detail" bindinput="onFieldInput" placeholder="街道、门牌号、楼栋与房间号" data-testid="address-field-detail" />
+        </view>
+        <view class="o-form-check" data-testid="address-default-toggle" bindtap="onToggleDefault">
+          <view class="o-check-box {{form.is_default ? 'on' : ''}}"><image wx:if="{{form.is_default}}" class="o-check-img" src="/assets/icons/check-white.svg" mode="aspectFit" /></view>
+          <text>设为默认收货地址</text>
+        </view>
+        <view wx:if="{{formError}}" class="o-error-box" data-testid="address-form-error">{{formError}}</view>
+        <button class="o-btn-dark wide" style="margin-top:16px" disabled="{{saving}}" data-testid="address-save-btn" bindtap="onSaveAddress">{{saving ? '保存中…' : '保存地址'}}</button>
+      </view>
+    </view>
+  </view>
+
+  <!-- 删除确认 -->
+  <view wx:if="{{deleteTargetId}}" class="o-mask" data-testid="address-delete-confirm">
+    <view class="o-sheet">
+      <view class="o-sheet-title">删除收货地址</view>
+      <view class="o-sheet-desc">确定删除「{{deleteTargetName}}」的收货地址吗？删除默认地址后需重新选择默认，不会自动指定。</view>
+      <view class="o-sheet-actions">
+        <button class="o-btn-danger wide" disabled="{{actionBusy}}" data-testid="address-delete-confirm-btn" bindtap="onConfirmDelete">{{actionBusy ? '删除中…' : '确认删除'}}</button>
+        <button class="o-btn-light wide" bindtap="onCancelDelete">暂不删除</button>
+      </view>
+    </view>
+  </view>
+</view>

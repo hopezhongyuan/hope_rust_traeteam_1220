@@ -7,7 +7,15 @@
     "pages/balance/ledger",
     "pages/category/index",
     "pages/product/list",
-    "pages/product/detail"
+    "pages/product/detail",
+    "pages/order/confirm",
+    "pages/order/pay-result",
+    "pages/order/list",
+    "pages/order/detail",
+    "pages/order/cancel",
+    "pages/after-sale/apply",
+    "pages/after-sale/progress",
+    "pages/address/list"
   ],
   "window": {
     "navigationStyle": "custom",

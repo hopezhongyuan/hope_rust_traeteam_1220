@@ -60,7 +60,9 @@ function evalExpr(expr: string, scope: Scope): unknown {
 }
 
 export function evalTemplate(template: string, scope: Scope): unknown {
-  const single = /^\s*\{\{([\s\S]+?)\}\}\s*$/.exec(template);
+  // 仅当整段文本是单个插值时才按单表达式求值；多插值文本（如 "{{a}} · {{b}}"）走全局 replace，
+  // 避免正则在两个插值之间跨段匹配导致 SyntaxError。
+  const single = /^\s*\{\{([^{}]+)\}\}\s*$/.exec(template);
   if (single) return evalExpr(single[1], scope);
   return template.replace(/\{\{([\s\S]+?)\}\}/g, (_all, expr: string) => {
     const v = evalExpr(expr, scope);

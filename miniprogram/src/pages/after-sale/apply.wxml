@@ -1,0 +1,117 @@
+<view class="page-root o-root" data-testid="as-apply-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBackOrder"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>申请售后</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="o-body">
+    <view class="o-list-pad">
+      <view class="o-card skeleton" style="height:170px;margin-top:12px"></view>
+      <view class="o-card skeleton" style="height:120px;margin-top:12px"></view>
+    </view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="o-body" data-testid="as-apply-load-error">
+    <view class="o-state-card">
+      <view class="o-state-title">加载失败</view>
+      <view class="o-state-desc">{{loadError}}</view>
+      <button class="o-btn-dark" bindtap="loadOrder">点击重试</button>
+    </view>
+  </view>
+
+  <block wx:else>
+    <scroll-view scroll-y class="o-body">
+      <view class="o-list-pad" style="padding-bottom:24px">
+        <view wx:if="{{blockedKind}}" class="o-warn-banner" style="font-size:13px;padding:14px" data-testid="as-apply-blocked" data-reason="{{blockedKind}}">
+          <view style="font-weight:600">{{blockedKind === 'expired' ? '已超过售后申请期限' : blockedKind === 'active_exists' ? '已有进行中的售后单' : blockedKind === 'not_completed' ? '订单未完成，暂不可申请' : '无可退商品'}}</view>
+          <view style="margin-top:6px;line-height:1.6">{{blockedText}}</view>
+          <button wx:if="{{blockedKind === 'active_exists'}}" class="o-btn-dark wide" style="margin-top:12px" data-testid="as-view-existing-btn" bindtap="onViewActiveAfterSale">查看进行中的售后进度</button>
+          <button wx:else class="o-btn-light wide" style="margin-top:12px" bindtap="onBackOrder">返回订单详情</button>
+        </view>
+
+        <block wx:if="{{!blockedKind}}">
+          <view class="o-card">
+            <view class="o-card-row-head">
+              <text class="o-section-title" style="margin:0">选择售后商品</text>
+              <text class="o-muted-line num">{{refundableSummaryText}}</text>
+            </view>
+            <view class="o-muted-line" style="margin-top:6px">关联订单 {{orderNo}} · 订单实付 {{orderPayText}}</view>
+
+            <view wx:for="{{lineDrafts}}" wx:key="orderItemId" class="o-as-line-item {{item.disabled ? 'disabled' : ''}}" data-testid="as-line-{{item.orderItemId}}" data-line-index="{{index}}">
+              <view class="o-as-line-top">
+                <view class="o-as-check {{item.qty > 0 ? 'on' : ''}} {{item.disabled ? 'off' : ''}}" data-testid="as-line-toggle-{{index}}" data-id="{{item.orderItemId}}" bindtap="onToggleLine">
+                  <image wx:if="{{item.qty > 0}}" class="o-check-img" src="/assets/icons/check-white.svg" mode="aspectFit" />
+                </view>
+                <image wx:if="{{item.imageUrl}}" class="o-order-img" src="{{item.imageUrl}}" mode="aspectFill" />
+                <view wx:else class="o-order-img o-goods-ph">1:1</view>
+                <view style="flex:1;min-width:0">
+                  <view class="o-item-name">{{item.name}}</view>
+                  <view class="o-muted-line">{{item.spec}} · {{item.skuText}}</view>
+                  <view class="o-muted-line num">行实付 {{item.itemPaidText}} · 可退 {{item.maxQty}} 件</view>
+                </view>
+              </view>
+              <view class="o-as-qty-row">
+                <text class="o-k">退货数量</text>
+                <view class="o-stepper">
+                  <button class="o-step-btn" data-testid="as-line-minus-{{index}}" data-id="{{item.orderItemId}}" bindtap="onLineQtyMinus">−</button>
+                  <text class="o-step-val num" data-testid="as-line-qty-{{index}}">{{item.qty}}</text>
+                  <button class="o-step-btn" data-testid="as-line-plus-{{index}}" data-id="{{item.orderItemId}}" bindtap="onLineQtyPlus">+</button>
+                </view>
+              </view>
+              <view class="o-as-amount-row">
+                <text class="o-k">本行退款（上限 {{item.capAmountText}}）</text>
+                <view class="o-yuan-box">
+                  <text class="o-yuan-symbol">¥</text>
+                  <input class="o-yuan-input num" type="digit" value="{{item.amountYuan}}" data-testid="as-line-amount-{{index}}" data-id="{{item.orderItemId}}" bindinput="onLineAmountInput" />
+                </view>
+              </view>
+              <view wx:if="{{item.amountError}}" class="o-hint" style="color:#c8102e;margin-top:4px" data-testid="as-line-amount-error-{{index}}">{{item.amountError}}</view>
+            </view>
+            <view class="o-hint" style="margin-top:10px">按行实付金额分摊退款；除不尽时最后一件补差。剩余未退数量可在 7 天窗口内再次申请。</view>
+          </view>
+
+          <view class="o-card">
+            <view class="o-kv-line" style="padding-top:2px"><text class="o-k">售后类型</text></view>
+            <view class="o-as-chips">
+              <button wx:for="{{types}}" wx:key="key" class="o-as-chip {{item.active ? 'active' : ''}}" data-key="{{item.key}}" data-testid="as-type-{{item.key}}" bindtap="onSelectType">{{item.label}}</button>
+            </view>
+            <view class="o-kv-line" style="margin-top:8px"><text class="o-k">申请原因 <text style="color:#c8102e">*</text></text></view>
+            <view class="o-as-chips" style="flex-wrap:wrap">
+              <button wx:for="{{reasons}}" wx:key="label" class="o-as-chip small {{item.active ? 'active' : ''}}" data-label="{{item.label}}" bindtap="onSelectReason">{{item.label}}</button>
+            </view>
+            <view class="o-input-line" style="margin-top:10px">
+              <input class="o-line-input" style="text-align:left;width:100%" value="{{reason}}" maxlength="100" data-testid="as-reason-input" bindinput="onReasonInput" placeholder="填写申请原因" />
+            </view>
+          </view>
+
+          <view class="o-card">
+            <view class="o-section-title">问题说明与凭证</view>
+            <input class="o-input" value="{{description}}" maxlength="500" placeholder="补充问题情况（选填，最多 500 字）" data-testid="as-description-input" bindinput="onDescriptionInput" />
+            <view class="o-kv-line" style="margin-top:12px"><text class="o-k">售后凭证（选填，最多 3 张，已加 {{evidenceUrls.length}} 张）</text></view>
+            <view class="o-evidence-input-row">
+              <input class="o-input" style="flex:1" value="{{evidenceInput}}" placeholder="https:// 凭证图片链接（本地不伪造 OSS 上传）" data-testid="as-evidence-input" bindinput="onEvidenceInput" />
+              <button class="o-btn-pill-sm primary" style="height:38px" data-testid="as-evidence-add" bindtap="onAddEvidence">添加</button>
+            </view>
+            <view wx:if="{{evidenceError}}" class="o-hint" style="color:#c8102e;margin-top:6px" data-testid="as-evidence-error">{{evidenceError}}</view>
+            <view wx:if="{{evidenceUrls.length}}" class="o-evidence-grid">
+              <view wx:for="{{evidenceUrls}}" wx:key="*this" class="o-evidence-cell">
+                <image class="o-evidence-img" src="{{item}}" mode="aspectFill" data-url="{{item}}" bindtap="onPreviewEvidence" />
+                <button class="o-evidence-del" data-index="{{index}}" bindtap="onRemoveEvidence">删除</button>
+              </view>
+            </view>
+            <view class="o-hint" style="margin-top:8px">提交后商家将在 48 小时内处理；处理前可撤销申请。退款原路退回微信支付，1–3 个工作日到账。</view>
+          </view>
+
+          <view wx:if="{{submitError}}" class="o-error-box" data-testid="as-submit-error">{{submitError}}</view>
+          <button wx:if="{{hasActiveConflict}}" class="o-btn-dark wide" style="margin-top:8px" data-testid="as-conflict-progress-btn" bindtap="loadOrder">刷新订单售后状态</button>
+        </block>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{!blockedKind}}" class="o-bottom-bar">
+      <view class="o-bar-amt"><text class="o-bar-label">退款 </text><text class="o-bar-money num" data-testid="as-total-amount">{{totalAmountText}}</text></view>
+      <button class="o-bar-btn {{submitting || selectedCount === 0 ? 'disabled' : ''}}" disabled="{{submitting || selectedCount === 0}}" data-testid="as-submit-btn" bindtap="onSubmit">{{submitting ? '提交中…' : '提交申请'}}</button>
+    </view>
+  </block>
+</view>

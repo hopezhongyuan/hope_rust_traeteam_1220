@@ -29,9 +29,11 @@ export interface RequestResult<T> {
 }
 
 /** 供浏览器预览适配层替换底层发送器；原生环境默认使用 wx.request。 */
+export type HttpMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+
 export type RawRequest = <T = unknown>(params: {
   url: string;
-  method: 'GET' | 'POST' | 'PUT';
+  method: HttpMethod;
   data?: Record<string, unknown>;
   header?: Record<string, string>;
   timeout: number;
@@ -41,7 +43,7 @@ const defaultRawRequest: RawRequest = <T>({ url, method, data, header, timeout }
   new Promise<RequestResult<T>>((resolve, reject) => {
     wx.request({
       url,
-      method,
+      method: method as 'GET' | 'POST' | 'PUT' | 'DELETE',
       data,
       timeout,
       header: {
@@ -65,7 +67,7 @@ export function setRawRequest(fn: RawRequest | null): void {
 export async function rawApiRequest<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST' | 'PUT';
+    method?: HttpMethod;
     query?: Record<string, string | number | boolean | undefined>;
     data?: Record<string, unknown>;
     token?: string;

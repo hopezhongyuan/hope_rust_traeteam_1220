@@ -1,0 +1,102 @@
+<view class="page-root o-root" data-testid="confirm-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>确认订单</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="o-body" data-testid="confirm-loading">
+    <view class="o-list-pad">
+      <view class="o-card skeleton" style="height:92px;margin-top:12px"></view>
+      <view class="o-card skeleton" style="height:150px;margin-top:12px"></view>
+      <view class="o-card skeleton" style="height:160px;margin-top:12px"></view>
+    </view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="o-body" data-testid="confirm-error" data-state="{{errorKind}}">
+    <view class="o-state-card">
+      <view class="o-state-title">{{errorKind === 'disabled' ? '账号已被禁用' : errorKind === 'unauthorized' ? '请先登录' : '加载失败'}}</view>
+      <view class="o-state-desc">{{loadError}}</view>
+      <view class="o-actions-col">
+        <button wx:if="{{errorKind === 'unauthorized'}}" class="o-btn-dark" data-testid="confirm-login-btn" bindtap="onGoLogin">去登录</button>
+        <button wx:if="{{errorKind !== 'disabled'}}" class="o-btn-light" data-testid="confirm-retry-btn" bindtap="onRetry">点击重试</button>
+      </view>
+    </view>
+  </view>
+
+  <block wx:else>
+    <scroll-view scroll-y class="o-body">
+      <view class="o-list-pad o-confirm-body">
+        <!-- 地址卡 -->
+        <view wx:if="{{selectedAddress}}" class="o-card o-address-select" data-testid="confirm-selected-address" bindtap="onChooseAddress">
+          <view class="o-pin-wrap"><image class="o-card-ico" src="/assets/icons/doc.svg" mode="aspectFit" /></view>
+          <view style="flex:1;min-width:0">
+            <view class="o-addr-name">{{selectedAddress.receiver}} <text class="o-addr-phone num">{{selectedAddress.phoneText}}</text></view>
+            <view class="o-addr-detail" style="margin-top:5px">{{selectedAddress.fullText}}</view>
+          </view>
+          <image class="o-chev" src="/assets/icons/chev.svg" mode="aspectFit" />
+        </view>
+        <view wx:else class="o-card o-address-empty" data-testid="confirm-no-address">
+          <view style="flex:1;min-width:0">
+            <view class="o-item-name">{{addressesCount ? '请选择本次使用的收货地址' : '请添加收货地址'}}</view>
+            <view class="o-muted-line">{{addressesCount ? '未设置默认地址时需手动选择（删除默认后不自动指定）' : '还没有收货地址，新增后默认地址将自动回填'}}</view>
+          </view>
+          <button class="o-btn-pill-sm primary" data-testid="confirm-choose-address-btn" bindtap="onChooseAddress">{{addressesCount ? '选择地址' : '新增地址'}}</button>
+        </view>
+
+        <!-- 商品与 SKU -->
+        <view class="o-card">
+          <view class="o-goods-row">
+            <image wx:if="{{sku.imageUrl}}" class="o-goods-img" src="{{sku.imageUrl}}" mode="aspectFill" />
+            <view wx:else class="o-goods-img o-goods-ph">1:1</view>
+            <view style="flex:1;min-width:0">
+              <view class="o-item-name">{{productName}}</view>
+              <view class="o-muted-line">规格：{{sku.specText}}</view>
+              <view class="o-muted-line num">SKU {{sku.id}} · {{sku.stockText}}</view>
+              <view class="o-goods-price-row">
+                <text class="o-price num" data-testid="confirm-unit-price">{{sku.unitPriceText}}</text>
+                <view class="o-stepper">
+                  <button class="o-step-btn" data-testid="confirm-qty-minus" bindtap="onMinusQty">−</button>
+                  <text class="o-step-val num" data-testid="confirm-qty">{{qty}}</text>
+                  <button class="o-step-btn" data-testid="confirm-qty-plus" bindtap="onPlusQty">+</button>
+                </view>
+              </view>
+            </view>
+          </view>
+          <view class="o-divider"></view>
+          <view class="o-kv-line"><text class="o-k">配送方式</text><text class="o-v">快递 · 全场包邮</text></view>
+          <view class="o-input-line">
+            <text class="o-k">订单备注</text>
+            <input class="o-line-input" value="{{buyerNote}}" placeholder="选填，200 字以内" maxlength="200" data-testid="confirm-note-input" bindinput="onNoteInput" />
+          </view>
+          <view class="o-input-line" style="border-top:1px solid #f5f5f8">
+            <text class="o-k">优惠券</text>
+            <input class="o-line-input num" type="number" value="{{couponText}}" placeholder="券实例 ID（选填，提交时校验）" data-testid="confirm-coupon-input" bindinput="onCouponInput" />
+          </view>
+        </view>
+
+        <!-- 金额明细 -->
+        <view class="o-card">
+          <view class="o-kv-line"><text class="o-k">商品金额</text><text class="o-v num" data-testid="confirm-item-amount">{{itemAmountText}}</text></view>
+          <view class="o-kv-line"><text class="o-k">会员折扣</text><text class="o-muted-line">提交后由 10 quote 计算</text></view>
+          <view class="o-kv-line"><text class="o-k">优惠券抵扣</text><text class="o-muted-line">{{couponText ? '提交后由 10 quote 抵扣' : '未使用'}}</text></view>
+          <view class="o-kv-line"><text class="o-k">运费</text><text class="o-v num">¥0.00</text></view>
+          <view class="o-kv-line o-kv-total"><text>预估金额</text><text class="o-total-money num" data-testid="confirm-estimated-pay">{{estimatedPayText}}</text></view>
+          <view class="o-hint" style="margin-top:8px">预估金额按商品单价 × 数量计算，不含会员折扣与券抵扣；实际优惠与实付以提交后服务端 quote 快照为准。</view>
+        </view>
+
+        <view class="o-time-tip">提交后 30 分钟内未支付将自动取消并释放库存</view>
+        <view class="o-foot-note" style="margin-top:8px">下单即锁定库存；取消或超时由 08 释放，不影响其他用户购买。重复点击提交按同一幂等键只创建一笔订单。</view>
+
+        <view wx:if="{{submitError}}" class="o-error-box" data-testid="confirm-submit-error">{{submitError}}</view>
+      </view>
+    </scroll-view>
+
+    <view class="o-bottom-bar">
+      <view class="o-bar-amt"><text class="o-bar-label">预估 </text><text class="o-bar-money num" data-testid="confirm-bar-amount">{{estimatedPayText}}</text></view>
+      <button class="o-bar-btn {{submitting || !selectedAddressId ? 'disabled' : ''}}" disabled="{{submitting || !selectedAddressId}}" data-testid="confirm-submit-btn" bindtap="onSubmit">
+        {{submitting ? '提交中…' : '提交订单'}}
+      </button>
+    </view>
+  </block>
+</view>

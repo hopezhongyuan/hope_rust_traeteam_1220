@@ -171,9 +171,30 @@ Page({
       chosenSummary: `${sheet.selectedText} · ${stockNote}`,
     });
     wx.showToast({
-      title: product.inventory_connected ? '规格已选择（下单属后续模块）' : '已选规格；08 库存未联通',
+      title: product.inventory_connected ? '规格已选择，可立即购买' : '已选规格；08 库存未联通',
       icon: 'none',
     });
+  },
+
+  onBuyNow() {
+    const product = this.data.product;
+    const sheet = this.data.sheet;
+    if (!product || this.data.summary?.bottomSoldOut) return;
+    if (!sheet || !sheet.selectedSkuId || sheet.confirmDisabled) {
+      this.setData({ sheetVisible: true });
+      wx.showToast({ title: '请先选择有货规格', icon: 'none' });
+      return;
+    }
+    const sku = product.skus.find((s) => s.id === sheet.selectedSkuId);
+    if (!sku) {
+      wx.showToast({ title: '请选择购买规格', icon: 'none' });
+      return;
+    }
+    if (sku.available_stock !== null && sku.available_stock !== undefined && sku.available_stock <= 0) {
+      this.setData({ sheetVisible: true });
+      return;
+    }
+    wx.navigateTo({ url: `/pages/order/confirm?id=${product.id}&sku_id=${sku.id}&qty=1` });
   },
 
   onShareTap() {

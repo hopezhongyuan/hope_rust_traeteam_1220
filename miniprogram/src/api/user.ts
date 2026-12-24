@@ -39,9 +39,13 @@ export function refreshSessionToken(): Promise<string> {
   return refreshInflight;
 }
 
-async function authApiRequest<T>(
+export async function authApiRequest<T>(
   path: string,
-  options: { method?: 'GET' | 'POST' | 'PUT'; query?: Record<string, string | number | undefined>; data?: Record<string, unknown> } = {},
+  options: {
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+    query?: Record<string, string | number | boolean | undefined>;
+    data?: Record<string, unknown>;
+  } = {},
   canRetry = true,
 ): Promise<T> {
   const token = getAccessToken();

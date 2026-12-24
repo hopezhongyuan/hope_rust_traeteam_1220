@@ -480,9 +480,12 @@ export async function runUser02E2e(ctx) {
     await auditVisual(mp, 'mp-02-mine-default', '#mp-screen');
     await shootPhone(mp, '02-mp-mine-default-m3.png');
 
-    // 非本期入口不跳假页面
+    // 03 地址簿已实现：入口进入真实地址页（空态列表），返回后回到个人中心且不跳不存在页面
     await mp.click('[data-testid="mine-address-entry"]');
-    assert((await mp.url()).includes('pages/mine/index'), '点击收货地址占位不得跳转不存在页面');
+    await mp.waitForSelector('[data-testid="address-page"]', { timeout: 10000 });
+    assert((await mp.url()).includes('pages/address/list'), '03 收货地址入口应跳转真实地址簿页面');
+    await mp.click('[data-testid="address-page"] .mback');
+    await mp.waitForSelector('[data-testid="mine-points-card"]', { timeout: 10000 });
 
     // 退出登录清理本地 token 并使服务端会话撤销
     const tokenBeforeLogout = await mp.evaluate(() => window.localStorage.getItem('hope.mp.token'));

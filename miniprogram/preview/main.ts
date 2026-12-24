@@ -18,6 +18,14 @@ const ROUTES = {
   mine: 'pages/mine/index',
   points: 'pages/points/ledger',
   balance: 'pages/balance/ledger',
+  confirmOrder: 'pages/order/confirm',
+  payResult: 'pages/order/pay-result',
+  orderList: 'pages/order/list',
+  orderDetail: 'pages/order/detail',
+  orderCancel: 'pages/order/cancel',
+  asApply: 'pages/after-sale/apply',
+  asProgress: 'pages/after-sale/progress',
+  addressList: 'pages/address/list',
 } as const;
 
 const rawModules = import.meta.glob('../src/pages/**/*.wxml', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
@@ -39,7 +47,7 @@ let importingRoute = '';
   stack.map((entry) => ({ route: entry.route, options: entry.query, data: entry.instance.data }));
 
 // 预览层故障注入（仅作用于预览 wx.request 适配器，不改产品代码）
-let faultMode: 'none' | 'next_fail' | 'page2_fail' | 'detail_fail' | 'offline' | 'me_fail' | 'ledger_p2_fail' = 'none';
+let faultMode: 'none' | 'next_fail' | 'page2_fail' | 'detail_fail' | 'offline' | 'me_fail' | 'ledger_p2_fail' | 'orders_fail' | 'order_detail_fail' = 'none';
 let fixtureSoldOut = false;
 let lastWrittenHash = '';
 
@@ -199,6 +207,44 @@ const wxShim = {
     const parsed = parsePageUrl(opts.url);
     openRoute(parsed.route, {}, true);
   },
+  requestPayment(options: {
+    timeStamp: string;
+    nonceStr: string;
+    package: string;
+    signType?: string;
+    paySign: string;
+    success?: (res: { errMsg: string }) => void;
+    fail?: (err: { errMsg: string }) => void;
+  }) {
+    (window as any).__lastRequestPaymentParams = {
+      timeStamp: options.timeStamp,
+      nonceStr: options.nonceStr,
+      package: options.package,
+      signType: options.signType || 'RSA',
+      paySign: options.paySign,
+    };
+    const mode = (document.getElementById('mock-pay-mode') as HTMLSelectElement | null)?.value || 'success';
+    setTimeout(() => {
+      if (mode === 'cancel') options.fail?.({ errMsg: 'requestPayment:fail cancel' });
+      else if (mode === 'fail') options.fail?.({ errMsg: 'requestPayment:fail mock payment failed' });
+      else options.success?.({ errMsg: 'requestPayment:ok' });
+    }, 30);
+  },
+  previewImage(options: { current?: string; urls: string[] }) {
+    const host = document.getElementById('preview-phone');
+    if (!host) return;
+    const old = document.getElementById('mp-image-preview');
+    if (old) old.remove();
+    const overlay = document.createElement('div');
+    overlay.id = 'mp-image-preview';
+    overlay.style.cssText = 'position:absolute;inset:0;z-index:120;background:rgba(0,0,0,.86);display:flex;align-items:center;justify-content:center;cursor:pointer;';
+    const img = document.createElement('img');
+    img.src = options.current || options.urls?.[0] || '';
+    img.style.cssText = 'max-width:92%;max-height:80%;border-radius:10px;';
+    overlay.appendChild(img);
+    overlay.addEventListener('click', () => overlay.remove());
+    host.appendChild(overlay);
+  },
   getFileSystemManager() {
     return {
       getFileInfo(opts: { filePath: string; success?: (res: { size: number }) => void; fail?: (err: { errMsg: string }) => void }) {
@@ -272,7 +318,9 @@ const wxShim = {
       (faultMode === 'page2_fail' && (params.get('page') === '2' || finalSearch === '2' || (options.data?.page === 2))) ||
       (faultMode === 'detail_fail' && u.pathname.startsWith('/mp/products/')) ||
       (faultMode === 'me_fail' && u.pathname === '/mp/me') ||
-      (faultMode === 'ledger_p2_fail' && isLedgerPath && (params.get('page') === '2' || finalSearch === '2'));
+      (faultMode === 'ledger_p2_fail' && isLedgerPath && (params.get('page') === '2' || finalSearch === '2')) ||
+      (faultMode === 'orders_fail' && method === 'GET' && u.pathname === '/mp/orders') ||
+      (faultMode === 'order_detail_fail' && method === 'GET' && /^\/mp\/orders\/[^/]+$/.test(u.pathname));
 
     if (shouldFail) {
       setTimeout(() => {
@@ -483,9 +531,36 @@ function updateFaultBadge() {
     offline: '离线模式：所有 /mp 请求失败',
     me_fail: '/mp/me 请求注入失败',
     ledger_p2_fail: '流水第 2 页加载失败',
+    orders_fail: '订单列表 /mp/orders 请求注入失败',
+    order_detail_fail: '订单详情 /mp/orders/{id} 请求注入失败',
   };
   el.textContent = labels[faultMode];
   el.className = faultMode === 'none' ? 'badge ok' : 'badge warn';
+}
+
+async function resolveDefaultSkuPair(): Promise<{ id: string; skuId: string }> {
+  const listRes = await originalFetch('/mp/products?sort=comprehensive&page=1&page_size=50');
+  const listData = await listRes.json().catch(() => ({ items: [] }));
+  const candidates = (listData.items || []).filter((p: any) => p.inventory_connected && (p.stock_total ?? 0) > 0);
+  for (const item of candidates.slice(0, 12)) {
+    const res = await originalFetch(`/mp/products/${item.id}`);
+    const data = await res.json().catch(() => ({}));
+    const sku = (data.skus || []).find((s: any) => s.available_stock > 0);
+    if (sku) return { id: String(item.id), skuId: String(sku.id) };
+  }
+  const id = await resolveDefaultProductId();
+  const res = await originalFetch(`/mp/products/${id}`);
+  const data = await res.json();
+  const sku = (data.skus || []).find((s: any) => s.available_stock !== 0) || data.skus?.[0];
+  return { id: String(id), skuId: String(sku?.id || '') };
+}
+
+async function resolveLatestOrderId(): Promise<string> {
+  const token = safeStorageGet('hope.mp.token');
+  if (!token) return '';
+  const res = await originalFetch('/mp/orders?page=1&page_size=1', { headers: { Authorization: `Bearer ${token}` } });
+  const data = await res.json().catch(() => ({}));
+  return String(data.items?.[0]?.id || '');
 }
 
 async function parseInitialDeepLink() {
@@ -518,6 +593,27 @@ async function parseInitialDeepLink() {
     }
     delete query.fixture;
     openRoute(ROUTES.detail, { ...query, id });
+  } else if (['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7', 'o8'].includes(shortKey)) {
+    const oMap: Record<string, string> = {
+      o1: ROUTES.confirmOrder,
+      o2: ROUTES.payResult,
+      o3: ROUTES.orderList,
+      o4: ROUTES.orderDetail,
+      o5: ROUTES.orderCancel,
+      o6: ROUTES.asApply,
+      o7: ROUTES.asProgress,
+      o8: ROUTES.addressList,
+    };
+    const target = oMap[shortKey];
+    if ((target === ROUTES.confirmOrder) && !query.sku_id) {
+      const pair = await resolveDefaultSkuPair();
+      query.id = query.id || pair.id;
+      query.sku_id = pair.skuId;
+    } else if (([ROUTES.payResult, ROUTES.orderDetail, ROUTES.orderCancel, ROUTES.asApply] as string[]).includes(target) && !query.id) {
+      const latest = await resolveLatestOrderId();
+      if (latest) query.id = latest;
+    }
+    openRoute(target, query);
   } else {
     const routePath = head.replace(/^\//, '');
     openRoute(blueprints[routePath] ? routePath : ROUTES.category, query);
@@ -597,16 +693,31 @@ async function bootstrap() {
             <option value="offline">离线（全部请求失败）</option>
             <option value="me_fail">个人中心 /mp/me 请求失败</option>
             <option value="ledger_p2_fail">流水第 2 页加载失败</option>
+            <option value="orders_fail">订单列表 /mp/orders 请求失败</option>
+            <option value="order_detail_fail">订单详情 /mp/orders/{id} 请求失败</option>
           </select>
           <span id="fault-badge" class="badge ok" style="margin-top:0">网络正常（直连真实 /mp/*）</span>
           <span id="backend-badge" class="badge ok" style="margin-top:0">连接后端中…</span>
+        </div>
+        <div class="mp-btn-row">
+          <span style="font-size:12px;font-weight:600;color:#1d1d1f">03 订单（无购物车 · 立即购买 · mock 支付）：</span>
+          <button class="mp-btn" id="nav-o1">O1 确认订单</button>
+          <button class="mp-btn" id="nav-o3">O3 订单列表</button>
+          <button class="mp-btn" id="nav-o8">O8 地址簿</button>
+          <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px">模拟支付弹窗结果
+            <select id="mock-pay-mode" class="mp-select">
+              <option value="success">用户确认支付（触发签名 mock 回调）</option>
+              <option value="cancel">用户取消支付</option>
+              <option value="fail">支付调起失败</option>
+            </select>
+          </label>
         </div>
       </div>
       <div class="preview-phone" id="preview-phone">
         <div id="mp-screen"></div>
         <div id="mp-toast"></div>
       </div>
-      <div class="mp-cap">深链：#m1–#m4（商品） · #u1 登录 · #u2 资料 · #u3 我的 · #u4 积分 · #u5 余额 · #/pages/... 完整路由</div>
+      <div class="mp-cap">深链：#m1–#m4（商品） · #u1–#u5（用户） · #o1–#o8（确认订单/支付结果/订单列表/详情/取消/售后申请/售后进度/地址簿） · #/pages/... 完整路由</div>
     </div>
   `;
 
@@ -637,6 +748,22 @@ async function bootstrap() {
   await import('../src/pages/points/ledger');
   importingRoute = ROUTES.balance;
   await import('../src/pages/balance/ledger');
+  importingRoute = ROUTES.confirmOrder;
+  await import('../src/pages/order/confirm');
+  importingRoute = ROUTES.payResult;
+  await import('../src/pages/order/pay-result');
+  importingRoute = ROUTES.orderList;
+  await import('../src/pages/order/list');
+  importingRoute = ROUTES.orderDetail;
+  await import('../src/pages/order/detail');
+  importingRoute = ROUTES.orderCancel;
+  await import('../src/pages/order/cancel');
+  importingRoute = ROUTES.asApply;
+  await import('../src/pages/after-sale/apply');
+  importingRoute = ROUTES.asProgress;
+  await import('../src/pages/after-sale/progress');
+  importingRoute = ROUTES.addressList;
+  await import('../src/pages/address/list');
 
   document.getElementById('nav-m1')?.addEventListener('click', () => {
     fixtureSoldOut = false;
@@ -670,6 +797,12 @@ async function bootstrap() {
   document.getElementById('nav-u-mine')?.addEventListener('click', () => openRoute(ROUTES.mine, {}));
   document.getElementById('nav-u-points')?.addEventListener('click', () => openRoute(ROUTES.points, {}));
   document.getElementById('nav-u-balance')?.addEventListener('click', () => openRoute(ROUTES.balance, {}));
+  document.getElementById('nav-o1')?.addEventListener('click', async () => {
+    const pair = await resolveDefaultSkuPair();
+    openRoute(ROUTES.confirmOrder, { id: pair.id, sku_id: pair.skuId });
+  });
+  document.getElementById('nav-o3')?.addEventListener('click', () => openRoute(ROUTES.orderList, {}));
+  document.getElementById('nav-o8')?.addEventListener('click', () => openRoute(ROUTES.addressList, {}));
   document.getElementById('clear-mp-session-btn')?.addEventListener('click', () => {
     try {
       window.localStorage.removeItem('hope.mp.token');

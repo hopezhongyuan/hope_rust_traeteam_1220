@@ -1,0 +1,125 @@
+<view class="page-root o-root" data-testid="order-detail-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>订单详情</text>
+    <view class="u-nav-right" data-testid="order-detail-list-link" bindtap="onGoOrders">订单列表</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="o-body">
+    <view class="o-list-pad">
+      <view class="o-card skeleton" style="height:120px;margin-top:12px"></view>
+      <view class="o-card skeleton" style="height:150px;margin-top:12px"></view>
+      <view class="o-card skeleton" style="height:180px;margin-top:12px"></view>
+    </view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="o-body" data-testid="mp-order-detail-error" data-state="{{errorKind}}">
+    <view class="o-state-card">
+      <view class="o-state-title">{{errorKind === 'not_found' ? '订单不存在' : errorKind === 'forbidden' ? '无权查看' : errorKind === 'unauthorized' ? '请先登录' : '加载失败'}}</view>
+      <view class="o-state-desc">{{loadError}}</view>
+      <view class="o-actions-col">
+        <button wx:if="{{errorKind === 'unauthorized'}}" class="o-btn-dark" bindtap="onGoLogin">去登录</button>
+        <button wx:if="{{errorKind !== 'forbidden' && errorKind !== 'not_found'}}" class="o-btn-light" data-testid="mp-order-detail-retry" bindtap="onRetry">点击重试</button>
+        <button class="o-btn-light" bindtap="onGoOrders">返回订单列表</button>
+      </view>
+    </view>
+  </view>
+
+  <block wx:else>
+    <scroll-view scroll-y class="o-body">
+      <view class="o-list-pad" style="padding-bottom:24px">
+        <!-- 状态卡 -->
+        <view class="o-dt-hero">
+          <view class="o-dt-status" data-testid="mp-detail-status">{{statusLabel}}</view>
+          <view class="o-dt-sub">{{statusDesc}}</view>
+          <view wx:if="{{statusLabel !== '已取消' && statusLabel !== '已退款'}}" class="o-dt-steps">
+            <view wx:for="{{stepsVm}}" wx:key="label" class="o-dt-step {{item.on ? 'on' : ''}}">
+              <view class="o-dt-dot"></view>
+              <text class="o-dt-step-label">{{item.label}}</text>
+            </view>
+          </view>
+        </view>
+
+        <!-- 地址快照 -->
+        <view class="o-card o-dt-addr" data-testid="mp-detail-address">
+          <view class="o-addr-name">{{addressReceiver}} <text class="o-addr-phone num">{{addressPhone}}</text></view>
+          <view class="o-addr-detail" style="margin-top:6px">{{addressFull}}</view>
+          <view class="o-hint" style="margin-top:6px">下单时地址快照 · 手机号脱敏展示</view>
+        </view>
+
+        <!-- 商品与金额 -->
+        <view class="o-card">
+          <view wx:for="{{itemsVm}}" wx:key="id" class="o-goods-row" style="margin-bottom:12px">
+            <image wx:if="{{item.imageUrl}}" class="o-goods-img" src="{{item.imageUrl}}" mode="aspectFill" />
+            <view wx:else class="o-goods-img o-goods-ph">1:1</view>
+            <view style="flex:1;min-width:0">
+              <view class="o-item-name">{{item.name}}</view>
+              <view class="o-muted-line">{{item.spec}} · {{item.skuCode}}</view>
+              <view class="o-goods-price-row">
+                <text class="o-price num">{{item.unitPriceText}}</text>
+                <text class="o-muted-line num">× {{item.qty}}</text>
+              </view>
+            </view>
+          </view>
+          <view class="o-divider"></view>
+          <view class="o-kv-line"><text class="o-k">商品金额</text><text class="o-v num">{{moneyVm.item}}</text></view>
+          <view class="o-kv-line"><text class="o-k">会员折扣</text><text class="o-v num">{{moneyVm.memberDiscount}}</text></view>
+          <view class="o-kv-line"><text class="o-k">优惠券抵扣</text><text class="o-v num">{{moneyVm.couponDiscount}}</text></view>
+          <view class="o-kv-line"><text class="o-k">运费</text><text class="o-v num">{{moneyVm.shipping}}</text></view>
+          <view class="o-kv-line o-kv-total"><text>实付</text><text class="o-total-money num" data-testid="mp-detail-pay">{{moneyVm.pay}}</text></view>
+          <view wx:if="{{moneyVm.refunded}}" class="o-kv-line"><text class="o-k">已退款</text><text class="o-v num" style="color:#c8102e">{{moneyVm.refunded}}</text></view>
+        </view>
+
+        <!-- 支付、物流、订单信息 -->
+        <view class="o-card">
+          <view class="o-info-row"><text class="o-k">订单号</text><text class="o-v num" data-testid="mp-detail-order-no">{{infoVm.orderNo}}</text></view>
+          <view class="o-info-row"><text class="o-k">支付方式</text><text class="o-v">{{infoVm.method}}</text></view>
+          <view class="o-info-row"><text class="o-k">微信交易号</text><text class="o-v num" style="font-size:11px">{{infoVm.transactionId}}</text></view>
+          <view class="o-info-row"><text class="o-k">物流</text><text class="o-v num" data-testid="mp-detail-logistics">{{infoVm.logistics}}</text></view>
+          <view class="o-info-row"><text class="o-k">下单时间</text><text class="o-v num">{{infoVm.createdAt}}</text></view>
+          <view class="o-info-row"><text class="o-k">支付时间</text><text class="o-v num">{{infoVm.paidAt}}</text></view>
+          <view class="o-info-row"><text class="o-k">发货时间</text><text class="o-v num">{{infoVm.shippedAt}}</text></view>
+          <view class="o-info-row"><text class="o-k">完成时间</text><text class="o-v num">{{infoVm.completedAt}}</text></view>
+          <view class="o-info-row"><text class="o-k">返还积分</text><text class="o-v num">{{infoVm.pointAwarded}}</text></view>
+          <view class="o-info-row" style="border-bottom:none"><text class="o-k">买家备注</text><text class="o-v">{{infoVm.buyerNote}}</text></view>
+          <view class="o-hint" style="margin-top:8px">发货后 10 天自动确认收货；完成后 7 天内可申请售后。内部备注不会向买家展示。</view>
+        </view>
+
+        <!-- 售后记录 -->
+        <view wx:if="{{afterSalesVm.length}}" class="o-card" data-testid="mp-detail-after-sales">
+          <view class="o-section-title">售后记录</view>
+          <view wx:for="{{afterSalesVm}}" wx:key="id" class="o-as-line">
+            <view style="min-width:0;flex:1">
+              <view class="o-item-name" style="font-size:12px">{{item.no}} · {{item.typeLabel}}</view>
+              <view class="o-muted-line">{{item.statusLabel}} · {{item.amountText}}</view>
+              <view wx:if="{{item.rejectReason}}" class="o-hint" style="color:#c8102e">拒绝理由：{{item.rejectReason}}</view>
+            </view>
+            <button class="o-btn-pill-sm" data-testid="mp-detail-as-progress-btn" data-id="{{item.id}}" bindtap="onOpenAfterSale">进度</button>
+          </view>
+        </view>
+
+        <view wx:if="{{afterSaleClosed}}" class="o-notice-inline" data-testid="mp-after-sale-expired-tip">订单完成已超过 7 天，售后申请入口已关闭（AFTER_SALE_EXPIRED）。</view>
+        <view wx:if="{{actionError}}" class="o-error-box" data-testid="mp-detail-action-error">{{actionError}}</view>
+      </view>
+    </scroll-view>
+
+    <view wx:if="{{canPay || canCancel || canConfirm || canAfterSale}}" class="o-bottom-bar o-dt-bar">
+      <button wx:if="{{canCancel}}" class="o-bar-ghost" data-testid="mp-detail-cancel-btn" bindtap="onGoCancel">取消订单</button>
+      <button wx:if="{{canPay}}" class="o-bar-btn" style="flex:1" disabled="{{paying}}" data-testid="mp-detail-pay-btn" bindtap="onPayNow">{{paying ? '支付中…' : '去支付'}}</button>
+      <button wx:if="{{canConfirm}}" class="o-bar-btn" style="flex:1" data-testid="mp-detail-confirm-btn" bindtap="onAskConfirm">确认收货</button>
+      <button wx:if="{{canAfterSale}}" class="o-bar-ghost {{canConfirm ? '' : 'primary-outline'}}" data-testid="mp-detail-apply-as-btn" bindtap="onApplyAfterSale">申请售后</button>
+    </view>
+  </block>
+
+  <view wx:if="{{confirmOpen}}" class="o-mask" data-testid="mp-confirm-receipt-sheet">
+    <view class="o-sheet">
+      <view class="o-sheet-title">确认收到商品？</view>
+      <view class="o-sheet-desc">确认后订单转为已完成，完成时间固定且不可回退；如需部分退款可在完成后 7 天内申请售后。</view>
+      <view class="o-sheet-actions">
+        <button class="o-btn-dark wide" disabled="{{confirming}}" data-testid="mp-confirm-receipt-ok" bindtap="onConfirmNow">{{confirming ? '确认中…' : '确认收货'}}</button>
+        <button class="o-btn-light wide" bindtap="onCloseConfirm">暂不确认</button>
+      </view>
+    </view>
+  </view>
+</view>

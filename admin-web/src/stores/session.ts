@@ -199,6 +199,10 @@ export const session = Object.assign(baseState, {
   canUserRead: computed<boolean>(() => hasPermissionCode('user:read')),
   canUserWrite: computed<boolean>(() => hasPermissionCode('user:write')),
   canUserPhoneRead: computed<boolean>(() => hasPermissionCode('user:phone:read')),
+  canOrderRead: computed<boolean>(() => hasPermissionCode('order:read')),
+  canOrderShip: computed<boolean>(() => hasPermissionCode('order:ship')),
+  canOrderRefund: computed<boolean>(() => hasPermissionCode('order:refund')),
+  canOrderAfterSale: computed<boolean>(() => hasPermissionCode('order:aftersale')),
   hasPermission(permission: string): boolean {
     return hasPermissionCode(permission);
   },

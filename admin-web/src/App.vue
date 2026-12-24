@@ -22,6 +22,10 @@ import SettingsRoleView from './views/SettingsRoleView.vue';
 import SettingsLogView from './views/SettingsLogView.vue';
 import UserListView from './views/UserListView.vue';
 import UserDetailView from './views/UserDetailView.vue';
+import OrderListView from './views/OrderListView.vue';
+import OrderDetailView from './views/OrderDetailView.vue';
+import AfterSaleListView from './views/AfterSaleListView.vue';
+import AfterSaleDetailView from './views/AfterSaleDetailView.vue';
 import ChangePasswordModal from './components/settings/ChangePasswordModal.vue';
 import { navigate, route } from './router';
 import { clearSessionLocal, openChangePassword, session } from './stores/session';
@@ -80,6 +84,9 @@ const viewKey = computed(() => {
   if (route.path.startsWith('/admin/user')) {
     return `${route.path}|${route.query.id || ''}|${session.roleKey}`;
   }
+  if (route.path.startsWith('/admin/order') || route.path.startsWith('/admin/after-sale')) {
+    return `${route.path}|${route.query.id || ''}|${session.roleKey}`;
+  }
   return `${route.path}|${session.roleKey}`;
 });
 
@@ -88,9 +95,16 @@ function requiredUserPermission(path: string): string | null {
   return null;
 }
 
+function requiredOrderPermission(path: string): string | null {
+  if (path === '/admin/order' || path.startsWith('/admin/order/') || path === '/admin/after-sale' || path.startsWith('/admin/after-sale/')) {
+    return 'order:read';
+  }
+  return null;
+}
+
 const routeDeniedPermission = computed(() => {
   if (!session.isAuthenticated || session.mustChangePassword) return null;
-  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path);
+  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path);
   if (!perm || route.path === '/admin/403') return null;
   return session.hasPermission(perm) ? null : perm;
 });
@@ -104,7 +118,9 @@ watch(
         perm: denied,
         message: route.path.startsWith('/admin/user')
           ? `当前角色缺少 ${denied} 权限，无法访问用户管理页面。`
-          : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
+          : route.path.startsWith('/admin/order') || route.path.startsWith('/admin/after-sale')
+            ? `当前角色缺少 ${denied} 权限，无法访问订单与售后页面。`
+            : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
         from: route.fullKey,
       }, { replace: true });
     }
@@ -133,6 +149,10 @@ const activeView = computed(() => {
   if (route.path === '/admin/settings/log') return SettingsLogView;
   if (route.path === '/admin/user') return UserListView;
   if (route.path === '/admin/user/detail') return UserDetailView;
+  if (route.path === '/admin/order') return OrderListView;
+  if (route.path === '/admin/order/detail') return OrderDetailView;
+  if (route.path === '/admin/after-sale') return AfterSaleListView;
+  if (route.path === '/admin/after-sale/detail') return AfterSaleDetailView;
   return ProductListView;
 });
 
@@ -142,8 +162,14 @@ const inInventory = computed(() =>
 );
 
 const inUser = computed(() => route.path.startsWith('/admin/user'));
+const inOrder = computed(() =>
+  route.path.startsWith('/admin/order') ||
+  route.path.startsWith('/admin/after-sale') ||
+  (route.path === '/admin/403' && (route.query.perm?.startsWith('order:') || route.query.from?.startsWith('/admin/order') || route.query.from?.startsWith('/admin/after-sale'))),
+);
 
 const sectionLabel = computed(() => {
+  if (inOrder.value) return '订单';
   if (inUser.value) return '用户';
   if (inInventory.value) return '库存';
   if (route.path.startsWith('/admin/assets')) return '素材';
@@ -171,6 +197,10 @@ const crumb = computed(() => {
   if (route.path === '/admin/settings/log') return '操作日志';
   if (route.path === '/admin/user') return '用户列表';
   if (route.path === '/admin/user/detail') return '用户详情';
+  if (route.path === '/admin/order') return '订单列表';
+  if (route.path === '/admin/order/detail') return '订单详情';
+  if (route.path === '/admin/after-sale') return '售后列表';
+  if (route.path === '/admin/after-sale/detail') return '售后详情';
   return '商品列表';
 });
 
@@ -301,12 +331,30 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
         <Icon name="list" :size="15" />操作日志
       </button>
 
+      <template v-if="session.canOrderRead">
+        <div class="nav-label">订单（03）</div>
+        <button
+          class="nav-item is-sub"
+          :class="{ 'is-active': route.path === '/admin/order' || route.path === '/admin/order/detail' }"
+          data-testid="nav-orders"
+          @click="navigate('/admin/order')"
+        >
+          <Icon name="doc" :size="15" />订单列表
+        </button>
+        <button
+          class="nav-item is-sub"
+          :class="{ 'is-active': route.path === '/admin/after-sale' || route.path === '/admin/after-sale/detail' }"
+          data-testid="nav-after-sales"
+          @click="navigate('/admin/after-sale')"
+        >
+          <Icon name="refresh" :size="15" />售后管理
+        </button>
+      </template>
+
       <div class="nav-label">经营（其他模块）</div>
       <button class="nav-item nav-pending" @click="pendingModule('工作台', '06')">
         <Icon name="home" :size="15" />工作台<span class="nav-tail">06</span>
       </button>
-      <button class="nav-item nav-pending" @click="pendingModule('订单', '03')"><Icon name="doc" :size="15" />订单<span class="nav-tail">03</span></button>
-      <button class="nav-item nav-pending" @click="pendingModule('售后', '02+')"><Icon name="refresh" :size="15" />售后<span class="nav-tail">02+</span></button>
       <button class="nav-item nav-pending" @click="pendingModule('分销', '04')"><Icon name="user" :size="15" />分销<span class="nav-tail">04</span></button>
 
       <div class="side-foot">
@@ -332,7 +380,8 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
       <header class="admin-top">
         <div class="crumb"><span>{{ sectionLabel }}</span><span class="sep">/</span><b>{{ crumb }}</b></div>
         <div class="top-right">
-          <span v-if="inUser" class="chip chip-blue">手机号默认脱敏</span>
+          <span v-if="inOrder" class="chip chip-blue">03 订单 · 手机号脱敏</span>
+          <span v-else-if="inUser" class="chip chip-blue">手机号默认脱敏</span>
           <span v-else-if="inInventory" class="chip chip-green">单仓 · 默认仓</span>
           <span v-else-if="inSettings" class="chip chip-blue">09 设置 · 真实会话</span>
           <span v-else class="chip chip-blue">09 会话已联通</span>

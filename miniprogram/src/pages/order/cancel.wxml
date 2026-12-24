@@ -1,0 +1,65 @@
+<view class="page-root o-root" data-testid="cancel-order-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>取消订单</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="o-body">
+    <view class="o-list-pad"><view class="o-card skeleton" style="height:160px;margin-top:12px"></view></view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="o-body">
+    <view class="o-state-card">
+      <view class="o-state-title">加载失败</view>
+      <view class="o-state-desc">{{loadError}}</view>
+      <button class="o-btn-dark" bindtap="onRetry">重试</button>
+    </view>
+  </view>
+
+  <block wx:else>
+    <scroll-view scroll-y class="o-body">
+      <view class="o-list-pad">
+        <view class="o-card" style="margin-top:12px;background:{{cancelable ? '#fff5e6' : '#f0f0f3'}};padding:14px 16px">
+          <view style="font-size:13px;line-height:1.6;color:#7a4a00" wx:if="{{cancelable}}">
+            取消后将释放锁定的 {{qty}} 件库存，订单不可恢复。待支付订单不会产生退款。
+          </view>
+          <view style="font-size:13px;line-height:1.6;color:#6e6e73" wx:else>
+            当前订单为「{{statusLabel}}」，仅待支付订单可由用户取消；已发货订单不可取消。
+          </view>
+        </view>
+
+        <view class="o-card">
+          <view class="o-section-title">请选择取消原因</view>
+          <view class="o-cancel-reasons">
+            <button
+              wx:for="{{reasons}}"
+              wx:key="label"
+              class="o-cancel-reason {{item.active ? 'is-active' : ''}}"
+              data-label="{{item.label}}"
+              data-testid="cancel-reason-{{index}}"
+              bindtap="onSelectReason"
+            >{{item.label}}</button>
+          </view>
+          <view class="o-input-line" style="border-top:1px solid #f5f5f8;margin-top:6px">
+            <input class="o-line-input" style="text-align:left;width:100%" value="{{note}}" placeholder="补充说明（选填，接口不接收原因正文）" bindinput="onNoteInput" />
+          </view>
+        </view>
+
+        <view class="o-card">
+          <view class="o-kv-line"><text class="o-k">订单号</text><text class="o-v num" style="font-size:12px">{{orderNo}}</text></view>
+          <view class="o-kv-line"><text class="o-k">待付金额</text><text class="o-v num">{{payAmountText}}</text></view>
+          <view class="o-kv-line"><text class="o-k">锁定库存</text><text class="o-v">{{productName}} ×{{qty}}</text></view>
+          <view class="o-kv-line" style="border-bottom:none"><text class="o-k">当前状态</text><text class="o-v" data-testid="cancel-current-status">{{statusLabel}}</text></view>
+        </view>
+
+        <view wx:if="{{errorMessage}}" class="o-error-box" data-testid="cancel-error-message">{{errorMessage}}</view>
+      </view>
+    </scroll-view>
+
+    <view class="o-cancel-foot">
+      <button class="o-btn-danger wide" disabled="{{submitting || !cancelable}}" data-testid="cancel-confirm-btn" bindtap="onConfirmCancel">{{submitting ? '取消中…' : '确认取消订单'}}</button>
+      <button class="o-btn-text" data-testid="cancel-keep-btn" bindtap="onBack">暂不取消</button>
+    </view>
+  </block>
+</view>

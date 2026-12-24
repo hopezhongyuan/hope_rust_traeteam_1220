@@ -1,0 +1,55 @@
+<view class="page-root o-pay-root" data-testid="pay-result-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>支付结果</text>
+  </view>
+
+  <scroll-view scroll-y class="o-body-white">
+    <view wx:if="{{loading}}" class="o-pay-center" data-testid="pay-result-loading">
+      <view class="skeleton" style="width:64px;height:64px;border-radius:50%"></view>
+      <view class="skeleton" style="width:140px;height:26px;margin-top:20px"></view>
+      <view class="skeleton" style="width:200px;height:20px;margin-top:12px"></view>
+    </view>
+
+    <view wx:elif="{{loadError}}" class="o-state-card" style="margin:24px 18px" data-testid="pay-result-error">
+      <view class="o-state-title">查询失败</view>
+      <view class="o-state-desc">{{loadError}}</view>
+      <button class="o-btn-dark" data-testid="pay-result-retry-btn" bindtap="onRetryLoad">重新查询</button>
+    </view>
+
+    <block wx:else>
+      <view class="o-pay-center" data-testid="pay-result-content" data-result="{{viewKind}}">
+        <view class="o-pay-icon {{viewKind === 'success' ? 'ok' : viewKind === 'pending' ? 'pending' : 'fail'}}">
+          <image wx:if="{{viewKind !== 'pending'}}" class="o-pay-icon-img" src="/assets/icons/{{viewKind === 'success' ? 'check' : 'alert'}}.svg" mode="aspectFit" />
+          <image wx:else class="o-pay-icon-img" src="/assets/icons/wallet.svg" mode="aspectFit" />
+        </view>
+        <view class="o-pay-title" data-testid="pay-result-title">{{title}}</view>
+        <view wx:if="{{amountText}}" class="o-pay-amount num" data-testid="pay-result-amount">{{amountText}}</view>
+        <view class="o-pay-sub">{{subtitle}}</view>
+        <view wx:if="{{isMock}}" class="o-mock-tag">本地模拟支付适配层（WECHAT_PAY_ADAPTER=mock），非真实微信支付</view>
+      </view>
+
+      <view wx:if="{{orderNo}}" class="o-card" style="margin:20px 14px 0">
+        <view class="o-kv-line"><text class="o-k">订单号</text><text class="o-v num" style="font-size:11px" data-testid="pay-result-order-no">{{orderNo}}</text></view>
+        <view class="o-kv-line"><text class="o-k">商品</text><text class="o-v" style="max-width:200px">{{itemSummary}}</text></view>
+        <view class="o-kv-line"><text class="o-k">收货人</text><text class="o-v num">{{receiverLine}}</text></view>
+        <view class="o-kv-line"><text class="o-k">状态</text><text class="o-v o-status-text-{{viewKind}}" data-testid="pay-result-order-status">{{statusText}}</text></view>
+      </view>
+
+      <view wx:if="{{viewKind !== 'success'}}" class="o-notice-inline" style="margin:12px 14px 0">
+        {{viewKind === 'pending' ? '若已完成扣款但状态未更新，请点击刷新结果或重新发起查询；已取消订单收到支付将自动走异常原路退款。' : '订单保留 30 分钟内可再次发起支付；取消待支付订单将释放锁定库存，不会产生退款。'}}
+      </view>
+
+      <view class="o-pay-actions">
+        <button wx:if="{{canPay}}" class="o-btn-dark wide" disabled="{{paying}}" data-testid="pay-result-pay-again" bindtap="onPayAgain">{{paying ? '支付处理中…' : '重新支付'}}</button>
+        <button wx:if="{{viewKind === 'pending'}}" class="o-btn-light wide" data-testid="pay-result-refresh-btn" bindtap="onRefreshStatus">刷新支付结果</button>
+        <button class="o-btn-dark wide" wx:if="{{viewKind === 'success'}}" data-testid="pay-result-view-order" bindtap="onViewOrder">查看订单</button>
+        <button wx:if="{{viewKind !== 'success'}}" class="o-btn-light wide" data-testid="pay-result-view-order" bindtap="onViewOrder">查看订单详情</button>
+        <button wx:if="{{canCancel}}" class="o-btn-text-danger" data-testid="pay-result-cancel-btn" bindtap="onGoCancel">取消订单并释放库存</button>
+        <button class="o-btn-light wide" data-testid="pay-result-home-btn" bindtap="onGoHome">返回商城首页</button>
+      </view>
+      <view class="o-foot-note" style="text-align:center;padding-bottom:24px">支付结果以微信回调为准；重复支付与重复回调均按幂等键只记账一次。</view>
+    </block>
+  </scroll-view>
+</view>

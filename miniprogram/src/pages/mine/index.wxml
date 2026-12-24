@@ -71,7 +71,7 @@
         </view>
 
         <view class="pmenu u-pmenu">
-          <view class="pmenu-item u-pmenu-item" bindtap="onOrderTap">
+          <view class="pmenu-item u-pmenu-item" bindtap="onOrderTap" data-testid="mine-order-entry">
             <image class="u-pmenu-ico" src="/assets/icons/bag.svg" mode="aspectFit" /><text>我的订单</text>
             <view class="tail u-pmenu-tail"><text>03</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
           </view>
