@@ -19,6 +19,7 @@ use shop_infra::asset::{AssetService, SqlAssetGateway};
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
 use shop_infra::product::ProductService;
 use shop_infra::settings::{hash_token, sha256_hex};
+use shop_infra::user::{MockWechatGateway, UserService};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
 use tower::ServiceExt;
@@ -421,6 +422,7 @@ pub struct TestEnv {
     pub assets: Arc<FakeAssets>,
     pub notifications: Arc<FakeNotifications>,
     pub operation_log: Arc<FakeOperationLog>,
+    pub users: Arc<UserService>,
     pub pool: PgPool,
     base_pool: PgPool,
     pub schema: String,
@@ -545,13 +547,19 @@ impl TestEnv {
             operation_log.clone(),
             clock,
         ));
+        let users = Arc::new(UserService::new(
+            pool.clone(),
+            oss.clone(),
+            Arc::new(MockWechatGateway::new()),
+        ));
         let router = build_router(
             AppState::new_with_services(
                 service.clone(),
                 inventory_service.clone(),
                 asset_service.clone(),
             )
-            .with_service_token(Some(SERVICE_TOKEN.to_string())),
+            .with_service_token(Some(SERVICE_TOKEN.to_string()))
+            .with_user_service(users.clone()),
         );
         Some(Self {
             router,
@@ -563,6 +571,7 @@ impl TestEnv {
             assets,
             notifications,
             operation_log,
+            users,
             pool,
             base_pool,
             schema,

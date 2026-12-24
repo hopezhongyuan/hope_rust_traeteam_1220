@@ -77,6 +77,37 @@ impl FromRequestParts<AppState> for Principal {
     }
 }
 
+/// 小程序 C 端用户会话（独立于后台 admin_session；后台令牌无法访问，C 端令牌亦无法访问后台）。
+#[derive(Debug, Clone)]
+pub struct MpUser {
+    pub user_id: i64,
+    pub user_no: String,
+    pub session_id: i64,
+}
+
+impl FromRequestParts<AppState> for MpUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let token = bearer_token(&parts.headers).ok_or_else(|| {
+            ApiError(AppError::new(
+                ErrorKind::Unauthorized,
+                "UNAUTHORIZED",
+                "未登录或缺少会话令牌",
+            ))
+        })?;
+        let user = state.users.authenticate_session(&token).await?;
+        Ok(Self {
+            user_id: user.user_id,
+            user_no: user.user_no,
+            session_id: user.session_id,
+        })
+    }
+}
+
 /// 服务间内部接口凭证：请求头 `x-service-token` 必须匹配环境变量 `SERVICE_API_TOKEN`。
 #[derive(Debug, Clone, Copy)]
 pub struct ServiceAuth;
@@ -112,7 +143,7 @@ impl FromRequestParts<AppState> for ServiceAuth {
     }
 }
 
-fn bearer_token(headers: &HeaderMap) -> Option<String> {
+pub(crate) fn bearer_token(headers: &HeaderMap) -> Option<String> {
     let raw = headers.get("authorization")?.to_str().ok()?.trim();
     let (scheme, token) = raw.split_once(' ')?;
     if !scheme.eq_ignore_ascii_case("bearer") {

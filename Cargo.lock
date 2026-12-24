@@ -1699,6 +1699,7 @@ dependencies = [
  "shop-domain",
  "sqlx",
  "thiserror",
+ "tokio",
  "tracing",
 ]
 

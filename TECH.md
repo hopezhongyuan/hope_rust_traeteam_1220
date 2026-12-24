@@ -24,10 +24,10 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 ### 2.1 分层与依赖方向
 
-- `shop-domain`：01 商品、05 素材与 08 库存模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
-- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问。
-- `shop-api`：依赖 `shop-domain` 与 `shop-infra`；提供 HTTP 路由、`Principal` 鉴权适配、错误映射与二进制入口。
-- 02–04、06、07、10 模块仍为占位文件，未实现；05 素材、08 库存与 09 设置模块已实现（见 §10、§9、§11）。
+- `shop-domain`：01 商品、05 素材、08 库存、09 设置与 02 用户模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `WechatGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
+- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问；`user` 模块实现 02 登录/换绑/资料/流水/后台/内部记账/归档与微信适配层。
+- `shop-api`：依赖 `shop-domain` 与 `shop-infra`；提供 HTTP 路由、后台 `Principal` 与 C 端 `MpUser` / 服务凭证鉴权适配、错误映射与二进制入口。
+- 03–04、06、07、10 模块仍为占位文件，未实现；05 素材、08 库存、09 设置与 02 用户模块已实现（见 §10、§9、§11、§12）。
 
 ## 3. 01 商品模块实现
 
@@ -167,7 +167,8 @@ cargo test --workspace
 
 ## 7. 当前限制与未覆盖
 
-- 02–04、06、07、10 模块未实现；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库；06 装修与 10 营销调用 05 引用接口的实际业务联调未进行。
+- 02 用户后端已实现（见 §12）：微信平台接口为可配置适配层与测试替身，未在真实微信环境联调；04 佣金/10 营销积分通过内部契约调用已自检，真实 04/10 业务联调未开始。
+- 03–04、06、07、10 模块未实现；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库；06 装修与 10 营销调用 05 引用接口的实际业务联调未进行。
 - 08 库存后端已实现并与 01 `InventoryGateway` 进程内联调（同一数据库）；03 订单模块未实现，内部锁库/扣减/释放仅按契约提供接口与测试，未与 03 实际联调。
 - 05 素材后端已实现并与 01 `AssetGateway` 进程内联调（同一数据库）；真实 OSS Bucket 未联通验证（测试使用 `FakeOss`，真实适配的 V1 签名仅单测）；Redis 限流未接入（上传并发以 `upload_task` pending 记录 + 15 分钟凭据有效期判定）。
 - 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；05 素材/08 库存前端页面不在本次后端任务范围；微信开发者工具与真机未验证。
@@ -465,7 +466,7 @@ cargo test --workspace
 
 ### 11.4 口径、冲突与未覆盖
 
-- **S-E-01 未覆盖**：02 用户详情接口尚未实现，无法执行“商品运营无 `user:phone:read` 调用用户详情”; 权限机制本身由 `S-E-17` 与 01/05/08 的 403 测试覆盖，待 02 实现后补测。其余 §8 正常 15 条 / 异常 25 条均已转为 `settings_tests.rs` 断言（`S-E-01` 除外）。
+- **S-E-01 已由 02 覆盖（2026-12-25）**：02 用户详情接口已实现。按 02 文档口径：普通详情对具备 `user:read` 的商品运营返回 200 且手机号脱敏；申请完整手机号（`?include_phone=true`）但无 `user:phone:read` 返回 403 `FORBIDDEN`、不返回手机号并写 `user.phone_view` 失败审计；用户列表始终脱敏。对应测试 `user_tests.rs::user_s_e_01_product_ops_detail_phone_denied_and_list_masked`。其余 §8 正常 15 条 / 异常 25 条均已转为 `settings_tests.rs` 断言。
 - **换角色后会话口径冲突**：S-BR-AUTH-06 写“换角色后旧会话立即失效”，S-BR-ACC-06 / S-N-07 / S-N-14 写“变更角色后下一次请求按新权限判定”。实现选择保留会话、每次请求实时读取角色权限（下一次请求即按新权限放行/拒绝），未在换角色时撤销会话；已记录待负责人确认。
 - **预置角色删除冲突**：S-E-03 要求被引用财务角色删除返回 `ROLE_IN_USE`，S-E-22 要求未引用预置角色删除返回 `SYSTEM_ROLE_PROTECTED`。实现顺序：系统超管角色固定 `SYSTEM_ROLE_PROTECTED`；其余预置角色先统计成员，有引用返回 `ROLE_IN_USE`，无引用返回 `SYSTEM_ROLE_PROTECTED`。
 - **09 写权限码**：§5.4 仅列 `role:write`、`shop:manage` 等设置类写权限且要求“不再新增未列出的业务码”。实现不新增码，09 全部写操作统一校验 `role:write`，读操作登录即用；`shop:manage` 已入权限树供 06 使用。
@@ -485,3 +486,109 @@ cargo test --workspace
 - 全量测试 178 项通过：01 商品 `category_tests` 11 + `product_admin_tests` 26 + `schedule_tests` 4 + `product_mp_tests` 8；05 素材 `asset_tests` 36 + `asset_gateway_tests` 7；08 库存 `inventory_tests` 32 + `inventory_gateway_tests` 2；09 设置 `settings_tests` 38；单元测试 domain 9 + infra 5（含 09 crypto 3 项）。
 - 实现提交 `eaa0b62` 已推送 `main`；CI [run 51616751909](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51616751909) `success`（Format / Clippy / Migration / Test 全绿）。
 - D-01 修复后本地复验：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（178 项）与 `npm run test:e2e`（52 项）全部通过；回归用例 `settings_acc_01_list_accounts_search_full_phone_and_fuzzy_keyword` 覆盖完整手机号 `phone_hash` 检索与非 11 位姓名/脱敏号模糊检索。
+
+## 12. 02 用户模块实现
+
+### 12.1 数据表与迁移
+
+- 正向：[migrations/20261225120000_create_user_module.up.sql](migrations/20261225120000_create_user_module.up.sql)
+- 回退：[migrations/20261225120000_create_user_module.down.sql](migrations/20261225120000_create_user_module.down.sql)
+- 独立时间戳 `20261225120000`，未修改既有迁移。本地 PostgreSQL 17.12 在全新库验证：`cargo run --bin migrate` 记录 `20261225120000 create user module` 成功；执行 down → up 成功，表/序列/函数/触发器均可逆；集成测试 `user_migration_down_then_up_reversible` 覆盖 down → up 与约束/种子检查。
+
+表：
+
+| 表 | 说明 |
+| --- | --- |
+| `"user"`（文档名 `user`，PostgreSQL 保留字需双引号） | 用户主档：`user_no`（`U` + 6 位，序列 `user_no_seq` 从 100001 起）、昵称、头像 URL、手机号密文/哈希/脱敏、等级值与等级名快照、状态（1 正常 / 0 禁用）、注册/最近登录、禁用审计、`version` 乐观锁；`uk_user_phone_hash (phone_hash)`、`uk_user_no (user_no)`、`idx_user_status_registered (status, registered_at DESC, id DESC)`、`idx_user_registered`、`idx_user_level`；`CHECK` 状态/编号格式/昵称 2–20 字 |
+| `user_identity` | 第三方绑定：`user_id`、`provider='wechat'`、`openid`（`uk_identity_openid` 唯一）、`unionid`（可空，`idx_identity_unionid`）、`bound_at`、`unbound_at`（换绑后旧记录保留并写解绑时间） |
+| `user_level` | 等级值只读表：预置 1 普通会员 / 2 银卡会员 / 3 金卡会员 / 4 钻石会员；02 不提供修改接口 |
+| `point_account` | 积分账户：`balance/total_earned/total_spent`（`CHECK >= 0`）、`version` |
+| `point_ledger` | 积分流水：带符号 `change_amount`（`CHECK <> 0`）、`balance_after`（`CHECK >= 0`）、`biz_type/biz_id/idempotency_key`（`uk_point_idem` 唯一）、`remark`、`created_at`；`idx_point_ledger_user (user_id, id DESC)` |
+| `balance_account` | 余额账户（分）：`balance_cents`（`ck_balance_non_negative CHECK >= 0`）、`version` |
+| `balance_ledger` | 余额流水（分）：`change_cents`、`balance_after_cents`、`biz_type IN ('commission','commission_reversal')`、`biz_id`、`idempotency_key`（`uk_balance_idem` 唯一）、`remark`；`idx_balance_ledger_user (user_id, id DESC)` |
+| `user_status_log` | 状态/绑定/资料审计：`action IN ('disable','enable','rebind','login','profile_update')`、`reason`、`operator_id/operator_name`（管理员或 `system`）、`before_status/after_status`、`created_at` |
+| `user_session`（实现补充） | C 端登录态：`token_hash` 唯一（不存明文）、`issued_at/expires_at/last_seen_at/revoked_at`、`ip/user_agent`；7 天绝对到期 |
+| `wechat_code_usage`（实现补充） | 微信登录/手机号 code 单次使用记录：`code_hash` 主键、`purpose IN ('login','phone')`、`used_at/expires_at`（5 分钟），防重放 |
+| `point_ledger_archive` / `balance_ledger_archive`（实现补充） | 超 2 年流水归档表（原字段 + `archived_at`），供归档清理后追溯；不提供导出接口 |
+
+流水只追加：触发器 `trg_*_ledger_append_only` 拒绝 UPDATE/DELETE（DELETE 仅在事务内 `SET LOCAL app.ledger_archive = 'on'` 时放行，供归档任务使用），`trg_*_ledger_no_truncate` 拒绝 TRUNCATE。
+
+### 12.2 接口清单
+
+全局沿用既有约定：响应为 JSON；错误 `{code,message,field?,details?}`；`ErrorKind` 映射 400/401/403/404/409/413/415/503。小程序登录/刷新不在后台会话表，后台令牌与 C 端令牌互不识别。
+
+小程序（`/mp/auth/*` 公开或自带 C 端令牌；`/mp/me*` 需 `Authorization: Bearer <C 端会话令牌>`）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/mp/auth/login` | 请求 `{code, phone_code?, confirm_rebind?, agreed_terms, agreed_privacy, agreement_version?}`；两个协议必须同时为 true（否则 400 `AGREEMENT_REQUIRED`），版本号仅上报/记入登录审计，版本策略归 06。code 换 openid/unionid；openid 已绑定直接签发登录态（`status=authenticated`）；未绑定且无 `phone_code` 返回 `status=phone_required`（不建号、不签发）；手机号绑定其他账号且未 `confirm_rebind` 返回 409 `PHONE_BOUND_OTHER`（`details.phone_masked/rebind_required`，不建号不合并）；`confirm_rebind=true` 执行换绑（解绑旧 openid、撤销旧会话、写 `rebind` 审计、资产/等级保留）后登录。code 过期/伪造/重放 401 `CODE_INVALID`；禁用 403 `ACCOUNT_DISABLED`；手机号授权拒绝/解密失败 400 `PHONE_AUTH_FAILED` 且不落库 |
+| POST | `/mp/auth/refresh` | 以当前 Bearer 刷新：签发新令牌并撤销旧会话（旧 token 立即失效），7 天到期；禁用用户 403 `ACCOUNT_DISABLED` 不签发；后台令牌/失效会话 401 |
+| POST | `/mp/auth/logout` | 撤销当前 C 端会话 |
+| GET | `/mp/me` | 个人中心：`user_no/nickname/avatar_url/avatar_is_default/phone_masked/level_value/level_name/status/points{balance,total_earned,total_spent}/balance{balance_cents,balance_yuan}/profile_completed/need_profile/registered_at/last_login_at`；永不返回全量手机号、密文或哈希 |
+| PATCH / PUT | `/mp/me/profile` | 请求 `{nickname?, avatar_object_key?, avatar_url?, version?}`；昵称 trim 后 2–20 字（否则 400 `VALIDATION_ERROR` field `nickname`）；头像仅接受自己 `user-avatar/{user_id}/` 前缀的 OSS 对象 key（先凭据直传），服务端 HEAD + 前缀解码校验 ≤2MB、真实 jpg/png/webp、1:1，失败保留原头像；直接传 `avatar_url`（如微信临时链接）400 `AVATAR_URL_NOT_ALLOWED`；`version` 不匹配且内容不同 409 `VERSION_CONFLICT`，同内容重复提交幂等返回当前资料 |
+| POST | `/mp/me/avatar-ticket` | 请求 `{filename, size_bytes, mime?}`；校验 jpg/jpeg/png/webp、≤2MB（3MB 413 `AVATAR_TOO_LARGE`）、MIME 一致；返回 OSS 直传凭据 `{object_key,upload_url,headers,expires_at}`；OSS 未配置 503 `OSS_NOT_CONFIGURED` |
+| GET | `/mp/me/points/ledger?page=&page_size=&biz_type=` | 积分流水分页：每页最多 20，按 `id DESC`，返回 `items/total/page/page_size/has_more/account` |
+| GET | `/mp/me/balance/ledger?page=&page_size=&biz_type=` | 余额流水分页：同上，金额整数分并附 `balance_yuan` |
+
+后台用户（需后台会话；权限码仅使用 09 §5.4 清单 `user:read` / `user:write` / `user:phone:read`，超管旁路）：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/admin/users` | `user:read` | 筛选：`keyword`（用户 ID 精确、昵称模糊、手机号前缀 ≥3 位）、`level_value`、`status`、`page`、`page_size`（默认 20，最大 100）；默认 `registered_at DESC`；列表手机号始终脱敏，不返回密文/全量号 |
+| GET | `/admin/users/{id}` | `user:read` | 详情：`AdminUserItem` 全字段 + 绑定列表（openid/unionid 脱敏）+ 积分/余额账户 + 最近 20 条状态审计 + 禁用操作人姓名；`phone_full` 默认仅在有 `user:phone:read` 时返回全量并写 `user.phone_view` 成功审计；无权限时返回脱敏；显式 `?include_phone=true`（别名 `full_phone`）但无 `user:phone:read` 返回 403 `FORBIDDEN`、不返回手机号并写失败审计 |
+| GET | `/admin/users/{id}/points/ledger` | `user:read` | 后台积分流水分页（口径同小程序） |
+| GET | `/admin/users/{id}/balance/ledger` | `user:read` | 后台余额流水分页（口径同小程序） |
+| POST | `/admin/users/{id}/disable` | `user:write` | 请求 `{reason, note?}`；原因限 `违规 / 异常交易 / 账号安全 / 其他`（兼容英文别名），可补充说明；重复禁用 409 `USER_ALREADY_DISABLED`（消息「已是禁用状态」，不重复写审计）；成功改状态、写 `disable` 审计（操作人/前后状态/原因）、撤销全部 C 端会话、写 `operation_log`（`user.disable`，摘要含脱敏手机号）；无权限 403 且写失败审计 |
+| POST | `/admin/users/{id}/enable` | `user:write` | 恢复状态、清空禁用字段、写 `enable` 审计与 `operation_log`（`user.enable`）；已正常 409 `USER_ALREADY_ENABLED`；历史流水与资产不变，旧会话不复活 |
+
+内部契约（`x-service-token` 服务凭证，`ServiceAuth`；后台/C 端令牌一律 401）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/internal/users/{user_id}/points/change` | 10 营销记账：`{change_amount(带符号非 0), biz_type, biz_id, idempotency_key, remark?}`；幂等键必填（缺失/空白 400 `IDEMPOTENCY_KEY_REQUIRED`）；重复键同负载返回原流水（`idempotent=true`），不同负载 409 `IDEMPOTENCY_CONFLICT`；扣减后 <0 返回 409 `INSUFFICIENT_POINTS`，不写负向流水；账户与流水同事务，更新 `total_earned/total_spent` |
+| POST | `/internal/users/{user_id}/balance/credit` | 04 佣金入账：`{amount_cents(>0), biz_id, idempotency_key, remark?}`；`biz_type=commission`；幂等键必填；账户与流水同事务；重复回调返回原流水与当前余额（`idempotent=true`） |
+| POST | `/internal/users/{user_id}/balance/reversal` | 04 退款回冲扣款：`{amount_cents(>0), biz_id, idempotency_key, remark?}`；`biz_type=commission_reversal`，流水 `change_cents=-amount_cents`；条件更新 `WHERE balance_cents >= $amount` 不足 409 `INSUFFICIENT_BALANCE` 不写负余额、不写流水；幂等口径同上 |
+
+### 12.3 鉴权与登录态口径
+
+- **C 端会话独立**：`user_session` 与 09 `admin_session` 分离；C 端令牌调 `/admin/*` 或内部接口 401，后台令牌调 `/mp/me`、`/mp/auth/refresh` 等 401（覆盖 09 S-E-16）。
+- **有效期与续期**：签发后 7 天绝对到期；`POST /mp/auth/refresh` 轮换令牌（旧会话立即撤销）；每次有效请求刷新 `last_seen_at`。
+- **请求级状态校验**：`MpUser` 提取器每次请求联查用户状态；禁用后下一次请求立即 403 `ACCOUNT_DISABLED`（不返回任何业务数据），刷新同样 403；禁用时同时撤销全部 C 端会话，启用后旧令牌不复活。
+- **换绑**：`user_identity` 以 openid 唯一；换绑将旧 active 记录写 `unbound_at`（保留历史），新 openid 绑定同一 `user_id`，撤销该用户全部会话（旧 token 立即 401），写 `rebind` 审计（openid 脱敏）。
+- **权限**：后台写/读/看全量手机号分别使用 09 §5.4 既有 `user:write` / `user:read` / `user:phone:read`，未新增权限码；权限拒绝写 `operation_log` 失败记录（手机号仅脱敏）。
+
+### 12.4 微信平台适配边界（未真实联调）
+
+- 契约：`shop_domain::user::WechatGateway`（`exchange_login_code` 与 `resolve_phone`），测试与运行可通过 `AppState::with_user_service` / 环境变量装配。
+- `RealWechatGateway`（`WECHAT_ADAPTER=real`，默认）：按微信官方协议调用 `GET /sns/jscode2session` 与 `POST /wxa/business/getuserphonenumber`（access_token 由 `GET /cgi-bin/token` 获取并按 `expires_in-120s` 缓存）；配置项 `WECHAT_APP_ID`、`WECHAT_APP_SECRET`、`WECHAT_API_BASE`（默认 `https://api.weixin.qq.com`）、`WECHAT_REQUEST_TIMEOUT_SECS`（默认 10）；未配置时返回 503 `WECHAT_NOT_CONFIGURED`。**本环境无法访问微信平台，Real 适配仅编译与单测「未配置返回 NotConfigured」，未与真实微信接口/真机小程序联调，不得视为已联调。**
+- `MockWechatGateway`（测试替身）：集成测试直接注入；`WECHAT_ADAPTER=mock` 仅在 `APP_ENV` 非 production/prod 时生效，用于本地/隔离环境手工验证。约定格式：
+  - 登录 code：`mock-login:<unix_secs>:<openid>:<nonce>[:<unionid>]`（5 分钟窗口，nonce 保证同秒多请求 code 不同）；
+  - 手机号 code：`mock-phone:<unix_secs>:<11 位手机号>:<nonce>`；`mock-phone-denied` → 授权拒绝；`mock-phone-decrypt-fail` → 解密失败。
+- **不落微信临时链接**：头像走「`POST /mp/me/avatar-ticket` → 客户端直传 OSS → `PATCH /mp/me/profile` 提交 `avatar_object_key`」，服务端按 OSS HEAD 长度、文件头真实类型与真实宽高校验；默认头像为占位路径 `/assets/default-avatar.png`（前端按 `avatar_is_default` 渲染默认态）。
+- 手机号沿用 09 方案：`PHONE_ENCRYPTION_KEY` 下 AES-256-GCM（`v1:<nonce>:<cipher>`）+ 09 `hash_phone` SHA-256 检索 + `phone_masked`；日志与 `operation_log` 仅写脱敏值（沿用 `sanitize_log_value`）。
+
+### 12.5 实现口径与取舍
+
+1. **表名 `"user"`**：需求文档表名为 `user`，PostgreSQL 中为保留字，迁移与查询统一使用双引号 `"user"`，不改业务表名。
+2. **手机号哈希**：按任务要求沿用 09 现有方案（`hash_phone` 为统一 SHA-256、非逐用户加盐），与 09 `admin_user` 一致，便于后续检索口径统一；未新造加密格式。
+3. **登录两步与 code 消耗**：openid 未绑定且未带 `phone_code` 返回 200 `status=phone_required`（不建号、不签发 token）；本次登录 code 已记入 `wechat_code_usage`，客户端需重新 `wx.login`。此路径用于「openid 未绑定：进入手机号绑定」。
+4. **协议校验范围**：按 Q/06 归属仅校验 `agreed_terms && agreed_privacy` 且必填；`agreement_version` 可选，上报后写入登录审计 reason（如「微信登录（协议版本 v1）」），不解析条款版本；06 条款模块上线后接管版本与同意校验。
+5. **openid 唯一与旧 openid**：`uk_identity_openid` 全表唯一，换绑保留旧记录（`unbound_at`）；旧微信换绑后再次登录视为未绑定（需重新走手机号绑定，U-E-15），若再次用原手机号登录并显式确认换绑则更新同一 openid 行重新绑定。`§6.2`「openid 未绑定 + 手机号已绑同一用户」在用户无其他 active openid 时直接绑定并登录。
+6. **手机号前缀检索（U-BR-ADM-01）**：后台列表关键字为纯数字且 ≥3 位时按解密后手机号前缀匹配（11 位等价精确）；昵称走大小写不敏感子串、用户 ID 精确。当前实现先在 SQL 按状态/等级过滤，再在服务内存中解密手机号做前缀匹配与分页，使 1,286 用户测试场景准确且不落明文索引；用户量大时后续可增加前缀索引表（已记录取舍）。列表手机号永远脱敏。
+7. **S-E-01 与手机号权限口径**：普通详情（`user:read`）返回 200 且仅脱敏；显式申请完整手机号（`?include_phone=true` / `full_phone=true`）且无 `user:phone:read` 返回 403 `FORBIDDEN` 并写失败审计，有权限则返回 `phone_full` 并写成功审计（审计只存脱敏号）。默认详情在有 `user:phone:read` 时返回全量并写审计，UI 可按需传 `include_phone=false` 强制脱敏。该口径同时满足 02 U-E-16 与 09 S-E-01。
+8. **资料版本幂等**：`version` 为可选乐观锁；同版本同内容重复提交返回 200 当前资料（不递增版本、不重复写审计），不同内容返回 409 `VERSION_CONFLICT`；不传版本按无条件更新处理并递增版本。资料是否完善按「头像非默认且昵称非默认」推导（未加额外列），`need_profile` 为 `!profile_completed`。
+9. **头像校验与默认头像**：上传凭据先校验扩展名/大小（≤2MB）/MIME；完成时以 OSS 实际对象长度、文件头真实类型、真实宽高与 1:1 校验（不信任客户端上报尺寸）；非 1:1 400 `AVATAR_NOT_SQUARE`、超大 413 `AVATAR_TOO_LARGE`、非图片/类型不符 415；失败不改 `avatar_url`。`avatar_url` 字段直传一律拒绝。
+10. **流水保留与归档（U-E-17）**：Q-03 写「导出与归档不在本期」，但 U-E-17 在异常断言清单中；实现为最小归档机制：超 730 天流水由 `UserService::archive_expired_ledgers(now)` 在单事务内移入 `*_ledger_archive`（不修改余额与累计值），`shop-api` 启动后及每 6 小时执行；不提供导出/查询归档 API（仅数据库可追溯）。流水触发器仅在该归档事务的 `app.ledger_archive='on'` 下允许 DELETE，其它 UPDATE/DELETE/TRUNCATE 均被数据库拒绝。
+11. **积分类型与错误码**：10 营销未定 biz_type 清单，02 不做白名单，仅存调用方传入值；测试验证 10 定义类型可入流水且不包含「抵现」「签到」；积分不足用 409 `INSUFFICIENT_POINTS`，余额不足用 409 `INSUFFICIENT_BALANCE`。幂等键仅校验必填与长度（积分 64 / 余额 80），不强制前缀，推荐格式 `commission:{biz_id}` / `commission_reversal:{biz_id}`；并发以账户行 `FOR UPDATE` + 条件更新 + 唯一约束兜底，冲突回滚后重查原流水返回。
+12. **审计归属**：`user_status_log` 记录 `disable/enable/rebind/login/profile_update`（需求列出的 3 类 + 登录/资料修改审计需求）；后台禁用/启用/手机号查看另写 09 `operation_log`（module=`user`，含操作人/角色快照、脱敏手机号、请求 IP/UA/request_id）。未登录 C 端用户审计 `operator_id=NULL`、`operator_name='system'`。
+13. **后台列表分页行为**：默认 20、最大 100；与 02 文档一致的 `registered_at DESC` 排序；`page` 越界返回空数组且 total 仍为筛选后总数，不报错。
+14. **默认等级与用户编号**：`user_no` 由 `user_no_seq` 生成 `U` + 6 位（`U100001` 起），全局唯一且无修改接口；新用户默认等级取 `user_level` 中 1 的启用记录（普通会员），快照 `level_name`。`10` 更新等级时直接更新 `"user".level_value/level_name`，02 只读展示。
+
+### 12.6 测试与自检结果
+
+- `crates/api/tests/user_tests.rs`：40 项集成测试（逐条映射 U-N-01..U-N-14、U-E-01..U-E-20，另含 09 `S-E-01`、迁移 down→up、C 端/后台/内部令牌隔离、协议校验与资料版本幂等、刷新/退出审计、数据库约束与流水只追加）。并发防超卖（U-E-06）用 `tokio::join!` 两笔并发扣减验证仅一笔成功、余额 50；幂等（U-E-05/U-E-20）3 次回调仅一笔流水；手机号前缀/等级/状态检索用 1,286 用户夹具验证分页总数联动。
+- 新增单元测试：domain 3 项（用户校验/头像元数据/幂等键）+ infra 2 项（Mock 微信 code 校验、Real 微信未配置），单元测试合计 domain 12 + infra 7。
+- `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 全量 223 项通过（集成 204 + 单元 19：01 商品 49、05 素材 43、08 库存 34、09 设置 38、02 用户 40；单元 domain 12、infra 7）。
+- 迁移：本地 PostgreSQL 17.12 新库 `cargo run --bin migrate` 成功记录 5 个迁移；`20261225120000` down → up 成功，表/序列/函数/触发器恢复（测试内同样覆盖）。
+- e2e：在本机 PostgreSQL 17.12 + 种子超管 + 演示数据下启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` 52 项全部通过（前端未改 02 页面；本次仅验证既有前端与 09 鉴权回归不受 02 后端影响）。
+- 未联调边界：真实微信 `jscode2session` / `getuserphonenumber` 与真机小程序未联调；真实 OSS Bucket 头像直传使用 FakeOss 与本地未配置返回 503 路径验证；04/10 实际业务调用内部契约未联调（仅内部契约测试覆盖）。

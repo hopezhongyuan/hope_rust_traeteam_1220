@@ -87,6 +87,21 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    // 02 用户流水在线保留 2 年：启动后及每 6 小时归档超期积分/余额流水（不改账户余额与累计值）。
+    let archive_users = state.users.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(6 * 3600));
+        loop {
+            interval.tick().await;
+            if let Err(err) = archive_users
+                .archive_expired_ledgers(chrono::Utc::now())
+                .await
+            {
+                tracing::error!(error = %err, "user ledger archive failed");
+            }
+        }
+    });
+
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!(%bind_addr, "shop-api listening");
     axum::serve(listener, build_router(state))

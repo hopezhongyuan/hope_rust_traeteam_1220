@@ -8,6 +8,7 @@ pub mod product;
 pub mod routes;
 pub mod settings;
 pub mod state;
+pub mod user;
 
 pub use routes::build_router;
 pub use state::AppState;

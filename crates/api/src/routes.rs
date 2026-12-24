@@ -6,6 +6,7 @@ use crate::inventory::{admin as inventory_admin, internal as inventory_internal}
 use crate::product::{admin, mp};
 use crate::settings;
 use crate::state::AppState;
+use crate::user::{admin as user_admin, internal as user_internal, mp as user_mp};
 
 async fn healthz() -> Json<serde_json::Value> {
     Json(serde_json::json!({ "status": "ok" }))
@@ -107,6 +108,31 @@ pub fn build_router(state: AppState) -> Router {
         .route("/mp/categories", get(mp::list_categories))
         .route("/mp/products", get(mp::list_products))
         .route("/mp/products/{id}", get(mp::get_product))
+        // 02 用户：小程序登录、个人中心、资料与流水
+        .route("/mp/auth/login", post(user_mp::login))
+        .route("/mp/auth/refresh", post(user_mp::refresh))
+        .route("/mp/auth/logout", post(user_mp::logout))
+        .route("/mp/me", get(user_mp::me))
+        .route(
+            "/mp/me/profile",
+            patch(user_mp::update_profile).put(user_mp::update_profile),
+        )
+        .route("/mp/me/avatar-ticket", post(user_mp::avatar_ticket))
+        .route("/mp/me/points/ledger", get(user_mp::point_ledger))
+        .route("/mp/me/balance/ledger", get(user_mp::balance_ledger))
+        // 02 用户：后台用户管理
+        .route("/admin/users", get(user_admin::list_users))
+        .route("/admin/users/{id}", get(user_admin::get_user))
+        .route(
+            "/admin/users/{id}/points/ledger",
+            get(user_admin::list_user_points),
+        )
+        .route(
+            "/admin/users/{id}/balance/ledger",
+            get(user_admin::list_user_balances),
+        )
+        .route("/admin/users/{id}/disable", post(user_admin::disable_user))
+        .route("/admin/users/{id}/enable", post(user_admin::enable_user))
         // 08 库存后台
         .route(
             "/admin/inventory/balances",
@@ -215,6 +241,19 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/internal/inventory/initial-stock",
             post(inventory_internal::initial_stock),
+        )
+        // 02 内部契约：10 营销积分记账 / 04 佣金入账与回冲
+        .route(
+            "/internal/users/{user_id}/points/change",
+            post(user_internal::point_change),
+        )
+        .route(
+            "/internal/users/{user_id}/balance/credit",
+            post(user_internal::balance_credit),
+        )
+        .route(
+            "/internal/users/{user_id}/balance/reversal",
+            post(user_internal::balance_reversal),
         )
         .with_state(state)
 }
