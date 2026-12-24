@@ -609,13 +609,10 @@ watch(
   () => {
     if (route.path !== '/admin/assets') return;
     const pickerParam = route.query.picker;
-    if ((pickerParam === 'single' || pickerParam === 'multiple') && !pickerOpen.value) {
-      openPickerDemo(pickerParam);
-      const rest = { ...route.query };
-      delete rest.picker;
-      delete rest.limit;
-      navigate('/admin/assets', rest, { replace: true });
+    if (pickerParam === 'single' || pickerParam === 'multiple') {
+      if (!pickerOpen.value) openPickerDemo(pickerParam);
       lastAppliedKey = route.fullKey;
+      return;
     }
     if (route.fullKey !== lastAppliedKey) {
       readRouteToState();
@@ -631,13 +628,7 @@ onMounted(() => {
   void loadGroups();
   void loadList();
   if (route.query.picker === 'single' || route.query.picker === 'multiple') {
-    const mode = route.query.picker;
-    openPickerDemo(mode);
-    const rest = { ...route.query };
-    delete rest.picker;
-    delete rest.limit;
-    navigate('/admin/assets', rest, { replace: true });
-    lastAppliedKey = route.fullKey;
+    openPickerDemo(route.query.picker);
   }
 });
 
