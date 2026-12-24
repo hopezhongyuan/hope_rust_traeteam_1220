@@ -1,0 +1,106 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">我的</view>
+
+  <view wx:if="{{loading}}" class="page-body" data-state="loading">
+    <view style="padding:20px 18px">
+      <view class="skeleton" style="height:78px;border-radius:16px;margin-bottom:14px"></view>
+      <view class="skeleton" style="height:76px;border-radius:14px;margin-bottom:14px"></view>
+      <view class="skeleton" style="height:180px;border-radius:14px"></view>
+    </view>
+  </view>
+
+  <view wx:elif="{{disabledBlocked}}" class="state-block" data-state="disabled" data-testid="mine-disabled-panel">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/lock.svg" mode="aspectFit" /></view>
+    <view class="state-title">账号已被禁用</view>
+    <view class="state-desc">您的账号已被禁用，登录态已失效且无法查看个人数据。如有疑问请联系客服。</view>
+    <view class="state-actions" style="width:100%">
+      <button open-type="contact" class="u-service-btn" data-testid="mine-contact-service">联系客服</button>
+      <button class="btn-text" style="height:38px;font-size:13px" bindtap="onGoLogin" data-testid="mine-disabled-login-btn">返回登录页</button>
+    </view>
+  </view>
+
+  <view wx:elif="{{loadError && !hasProfile}}" class="state-block" data-state="error">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">个人中心加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions">
+      <button class="btn-pill" bindtap="onRetry" data-testid="mine-retry-btn">重新加载</button>
+      <button class="btn-text" bindtap="onGoLogin">返回登录页</button>
+    </view>
+  </view>
+
+  <block wx:else>
+    <view class="page-body" style="overflow-y:auto" data-state="success">
+      <view class="u-profile">
+        <view class="profile-hero u-profile-hero">
+          <view class="profile-top u-profile-top">
+            <view class="u-p-avatar">
+              <image wx:if="{{avatarUrl && !avatarIsDefault}}" src="{{avatarUrl}}" mode="aspectFill" style="width:100%;height:100%" data-testid="mine-avatar-img" />
+              <image wx:else class="u-p-avatar-ico" src="/assets/icons/avatar.svg" mode="aspectFit" />
+            </view>
+            <view style="min-width:0">
+              <view class="p-name u-p-name">
+                <text data-testid="mine-nickname">{{nickname}}</text>
+                <view class="p-level u-p-level" data-testid="mine-level">{{levelName}}</view>
+              </view>
+              <view class="p-phone u-p-phone">
+                <text class="num" data-testid="mine-phone">{{phoneMasked}}</text>
+                <text class="tag u-p-tag">已脱敏</text>
+              </view>
+              <view class="p-id u-p-id num" data-testid="mine-user-no">{{userNo}}</view>
+            </view>
+          </view>
+
+          <view class="profile-stats u-profile-stats">
+            <button class="pstat u-pstat u-pstat-first" bindtap="goPoints" data-testid="mine-points-card">
+              <view class="l u-pstat-l">积分</view>
+              <view class="v u-pstat-v"><text data-testid="mine-points-value">{{pointsText}}</text><text class="u-pstat-unit">分</text></view>
+            </button>
+            <button class="pstat u-pstat" bindtap="goBalance" data-testid="mine-balance-card">
+              <view class="l u-pstat-l">余额</view>
+              <view class="v u-pstat-v"><text data-testid="mine-balance-value">{{balanceText}}</text></view>
+            </button>
+          </view>
+          <view class="bind-line u-bind-line"><view class="bind-dot u-bind-dot"></view><text>微信已绑定 · 登录态 7 天</text></view>
+        </view>
+
+        <view wx:if="{{needProfile}}" class="u-setup-banner" data-testid="mine-profile-banner">
+          <text>资料未完善（默认头像与昵称）</text>
+          <button class="u-link-btn" bindtap="goSetup" data-testid="mine-setup-entry" style="color:#a05a00;font-weight:600">完善资料</button>
+        </view>
+
+        <view class="pmenu u-pmenu">
+          <view class="pmenu-item u-pmenu-item" bindtap="onOrderTap">
+            <image class="u-pmenu-ico" src="/assets/icons/bag.svg" mode="aspectFit" /><text>我的订单</text>
+            <view class="tail u-pmenu-tail"><text>03</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+          </view>
+          <view class="pmenu-item u-pmenu-item" bindtap="onAddressTap" data-testid="mine-address-entry">
+            <image class="u-pmenu-ico" src="/assets/icons/doc.svg" mode="aspectFit" /><text>收货地址</text>
+            <view class="tail u-pmenu-tail"><text>02+</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+          </view>
+          <view class="pmenu-item u-pmenu-item" bindtap="onCouponTap">
+            <image class="u-pmenu-ico" src="/assets/icons/tag.svg" mode="aspectFit" /><text>优惠券</text>
+            <view class="tail u-pmenu-tail"><text>10</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+          </view>
+          <view class="pmenu-item u-pmenu-item u-pmenu-last" bindtap="onToggleSettings" data-testid="mine-settings-entry">
+            <image class="u-pmenu-ico" src="/assets/icons/gear.svg" mode="aspectFit" /><text>设置</text>
+            <view class="tail u-pmenu-tail"><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+          </view>
+          <view wx:if="{{settingsOpen}}" class="u-settings-panel">
+            <button class="u-settings-btn" bindtap="onRefreshToken" disabled="{{refreshingToken}}" data-testid="mine-refresh-token-btn">{{refreshingToken ? '续期中…' : '刷新登录态'}}</button>
+            <button class="u-settings-btn" bindtap="onLogout" disabled="{{loggingOut}}" data-testid="mine-logout-btn">退出登录</button>
+          </view>
+        </view>
+        <view class="profile-note u-profile-note">等级与升级规则由 10 营销维护；积分发放场景与余额入账分别由 10 营销、04 佣金负责，本页只读展示。</view>
+      </view>
+    </view>
+
+    <view class="mtab">
+      <view class="mtab-item" bindtap="onTabHome"><image class="mtab-icon" src="/assets/icons/home.svg" mode="aspectFit" /><text>首页</text></view>
+      <view class="mtab-item" bindtap="onTabCategory"><image class="mtab-icon" src="/assets/icons/grid.svg" mode="aspectFit" /><text>分类</text></view>
+      <view class="mtab-item" bindtap="onTabCart"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text>购物车</text></view>
+      <view class="mtab-item is-active"><image class="mtab-icon" src="/assets/icons/user.svg" mode="aspectFit" /><text>我的</text></view>
+    </view>
+  </block>
+</view>

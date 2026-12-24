@@ -1,0 +1,2 @@
+.u-lchip { background: #fff; }
+.u-lchip.is-active { background: #1d1d1f; color: #fff; }

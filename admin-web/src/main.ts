@@ -5,6 +5,7 @@ import './styles/main.css';
 import './styles/inventory.css';
 import './styles/asset.css';
 import './styles/settings.css';
+import './styles/user.css';
 
 restoreSession().finally(() => {
   createApp(App).mount('#app');

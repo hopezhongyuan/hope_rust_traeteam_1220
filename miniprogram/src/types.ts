@@ -97,3 +97,105 @@ export interface MpProductDetail {
   spec_groups: SpecGroupDto[];
   skus: MpSkuDto[];
 }
+
+// ---------------- 02 用户模块 ----------------
+
+export interface PointAccountView {
+  balance: number;
+  total_earned: number;
+  total_spent: number;
+}
+
+export interface BalanceAccountView {
+  balance_cents: number;
+  balance_yuan: string;
+}
+
+export interface MpUserProfile {
+  user_no: string;
+  nickname: string;
+  avatar_url: string;
+  avatar_is_default: boolean;
+  phone_masked: string;
+  level_value: number;
+  level_name: string;
+  status: number;
+  points: PointAccountView;
+  balance: BalanceAccountView;
+  profile_completed: boolean;
+  need_profile: boolean;
+  registered_at: string;
+  last_login_at: string | null;
+}
+
+export interface MpLoginRequestBody {
+  code: string;
+  phone_code?: string;
+  confirm_rebind?: boolean;
+  agreed_terms: boolean;
+  agreed_privacy: boolean;
+  agreement_version?: string;
+}
+
+export interface MpLoginResponse {
+  status: 'authenticated' | 'phone_required' | string;
+  token?: string;
+  expires_at?: string;
+  is_new_user: boolean;
+  user?: MpUserProfile;
+}
+
+export interface MpRefreshResponse {
+  token: string;
+  expires_at: string;
+  user: MpUserProfile;
+}
+
+export interface AvatarTicketResponse {
+  object_key: string;
+  upload_url: string;
+  headers: Record<string, string>;
+  expires_at: string;
+}
+
+export interface PointLedgerItem {
+  id: number;
+  user_id: number;
+  biz_type: string;
+  change_amount: number;
+  balance_after: number;
+  biz_id: string;
+  idempotency_key: string;
+  remark: string | null;
+  created_at: string;
+}
+
+export interface PointLedgerListResponse {
+  items: PointLedgerItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+  account: PointAccountView;
+}
+
+export interface BalanceLedgerItem {
+  id: number;
+  user_id: number;
+  biz_type: string;
+  change_cents: number;
+  balance_after_cents: number;
+  biz_id: string;
+  idempotency_key: string;
+  remark: string | null;
+  created_at: string;
+}
+
+export interface BalanceLedgerListResponse {
+  items: BalanceLedgerItem[];
+  total: number;
+  page: number;
+  page_size: number;
+  has_more: boolean;
+  account: BalanceAccountView;
+}

@@ -1,0 +1,3 @@
+.mtab-item image { display: block; }
+.u-pstat { background: #fff; }
+.u-pstat::after { border: none; }

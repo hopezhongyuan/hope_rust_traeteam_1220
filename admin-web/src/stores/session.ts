@@ -196,6 +196,9 @@ export const session = Object.assign(baseState, {
   canAssetRead: computed<boolean>(() => hasPermissionCode('asset:read')),
   canAssetUpload: computed<boolean>(() => hasPermissionCode('asset:upload')),
   canAssetManage: computed<boolean>(() => hasPermissionCode('asset:manage')),
+  canUserRead: computed<boolean>(() => hasPermissionCode('user:read')),
+  canUserWrite: computed<boolean>(() => hasPermissionCode('user:write')),
+  canUserPhoneRead: computed<boolean>(() => hasPermissionCode('user:phone:read')),
   hasPermission(permission: string): boolean {
     return hasPermissionCode(permission);
   },

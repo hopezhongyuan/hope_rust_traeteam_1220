@@ -2,12 +2,22 @@ import appWxss from '../src/app.wxss?raw';
 import catWxss from '../src/pages/category/index.wxss?raw';
 import listWxss from '../src/pages/product/list.wxss?raw';
 import detailWxss from '../src/pages/product/detail.wxss?raw';
+import loginWxss from '../src/pages/login/index.wxss?raw';
+import setupWxss from '../src/pages/profile/setup.wxss?raw';
+import mineWxss from '../src/pages/mine/index.wxss?raw';
+import pointsLedgerWxss from '../src/pages/points/ledger.wxss?raw';
+import balanceLedgerWxss from '../src/pages/balance/ledger.wxss?raw';
 import { parseWxml, renderWxmlToFragment, type WNode } from './wxml';
 
 const ROUTES = {
   category: 'pages/category/index',
   list: 'pages/product/list',
   detail: 'pages/product/detail',
+  login: 'pages/login/index',
+  setup: 'pages/profile/setup',
+  mine: 'pages/mine/index',
+  points: 'pages/points/ledger',
+  balance: 'pages/balance/ledger',
 } as const;
 
 const rawModules = import.meta.glob('../src/pages/**/*.wxml', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
@@ -29,7 +39,7 @@ let importingRoute = '';
   stack.map((entry) => ({ route: entry.route, options: entry.query, data: entry.instance.data }));
 
 // 预览层故障注入（仅作用于预览 wx.request 适配器，不改产品代码）
-let faultMode: 'none' | 'next_fail' | 'page2_fail' | 'detail_fail' | 'offline' = 'none';
+let faultMode: 'none' | 'next_fail' | 'page2_fail' | 'detail_fail' | 'offline' | 'me_fail' | 'ledger_p2_fail' = 'none';
 let fixtureSoldOut = false;
 let lastWrittenHash = '';
 
@@ -42,6 +52,75 @@ async function resolveDefaultProductId(): Promise<string> {
   const fallback = await originalFetch('/mp/products?sort=comprehensive&page=1&page_size=1');
   const fb = await fallback.json();
   return String(fb.items?.[0]?.id || '');
+}
+
+const previewFiles = new Map<string, File>();
+let mockNonceCounter = 0;
+
+function nextNonce(): string {
+  mockNonceCounter += 1;
+  return `${Date.now().toString(36)}${mockNonceCounter}${Math.floor(Math.random() * 1e4)}`;
+}
+
+function currentMockOpenid(): string {
+  const raw = (document.getElementById('mock-openid') as HTMLInputElement | null)?.value?.trim() || 'preview_openid_default';
+  return raw.replace(/[:\s]/g, '_');
+}
+
+function getPhoneAuthResultForPreview(): { code?: string; errMsg: string } {
+  const mode = (document.getElementById('mock-phone-mode') as HTMLSelectElement | null)?.value || 'ok';
+  if (mode === 'cancel') return { errMsg: 'getPhoneNumber:fail user deny' };
+  if (mode === 'deny_code') return { code: 'mock-phone-denied', errMsg: 'getPhoneNumber:ok' };
+  if (mode === 'decrypt_fail') return { code: 'mock-phone-decrypt-fail', errMsg: 'getPhoneNumber:ok' };
+  const phone = (document.getElementById('mock-phone') as HTMLInputElement | null)?.value?.trim() || '';
+  if (!phone) return { errMsg: 'getPhoneNumber:fail empty mock phone' };
+  return { code: `mock-phone:${Math.floor(Date.now() / 1000)}:${phone}:${nextNonce()}`, errMsg: 'getPhoneNumber:ok' };
+}
+
+function updateTokenBadge() {
+  const el = document.getElementById('mp-token-badge');
+  if (!el) return;
+  const token = safeStorageGet('hope.mp.token');
+  el.textContent = token ? `C 端已登录（token ${token.slice(0, 8)}…）` : 'C 端未登录';
+  el.className = token ? 'badge ok' : 'badge warn';
+  el.style.marginTop = '0';
+}
+
+function safeStorageGet(key: string): string {
+  try { return window.localStorage.getItem(key) || ''; } catch { return ''; }
+}
+function safeStorageSet(key: string, value: string): void {
+  try { window.localStorage.setItem(key, String(value)); } catch { /* ignore */ }
+  if (key === 'hope.mp.token') updateTokenBadge();
+}
+function safeStorageRemove(key: string): void {
+  try { window.localStorage.removeItem(key); } catch { /* ignore */ }
+  if (key === 'hope.mp.token') updateTokenBadge();
+}
+
+function pickAvatarForPreview(done: (detail: { avatarUrl?: string; errMsg: string; fileName?: string; fileType?: string }) => void): void {
+  const autoFile = (window as any).__mpAutoAvatarFile as File | undefined;
+  if (autoFile) {
+    const url = URL.createObjectURL(autoFile);
+    previewFiles.set(url, autoFile);
+    done({ avatarUrl: url, errMsg: 'chooseAvatar:ok', fileName: autoFile.name, fileType: autoFile.type });
+    return;
+  }
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = 'image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp';
+  input.style.display = 'none';
+  document.body.appendChild(input);
+  input.addEventListener('change', () => {
+    const file = input.files?.[0];
+    if (file) {
+      const url = URL.createObjectURL(file);
+      previewFiles.set(url, file);
+      done({ avatarUrl: url, errMsg: 'chooseAvatar:ok', fileName: file.name, fileType: file.type });
+    }
+    setTimeout(() => input.remove(), 1000);
+  });
+  input.click();
 }
 
 const wxShim = {
@@ -87,25 +166,113 @@ const wxShim = {
       if (typeof top.onShow === 'function') top.onShow();
     }
   },
+  getStorageSync(key: string) {
+    return safeStorageGet(key);
+  },
+  setStorageSync(key: string, value: unknown) {
+    safeStorageSet(key, typeof value === 'string' ? value : JSON.stringify(value));
+  },
+  removeStorageSync(key: string) {
+    safeStorageRemove(key);
+  },
+  clearStorageSync() {
+    try { window.localStorage.clear(); } catch { /* ignore */ }
+    updateTokenBadge();
+  },
+  login(options: { success?: (res: { code: string; errMsg: string }) => void; fail?: (err: { errMsg: string }) => void }) {
+    const override = (window as any).__mpMockLoginCodeOverride as string | undefined;
+    if (override) {
+      (window as any).__mpMockLoginCodeOverride = undefined;
+      setTimeout(() => options.success?.({ code: override, errMsg: 'login:ok' }), 5);
+      return;
+    }
+    const openid = currentMockOpenid();
+    const code = `mock-login:${Math.floor(Date.now() / 1000)}:${openid}:${nextNonce()}`;
+    setTimeout(() => options.success?.({ code, errMsg: 'login:ok' }), 5);
+  },
+  reLaunch(opts: { url: string; success?: () => void }) {
+    const parsed = parsePageUrl(opts.url);
+    openRoute(parsed.route, parsed.query, true);
+    opts.success?.();
+  },
+  switchTab(opts: { url: string }) {
+    const parsed = parsePageUrl(opts.url);
+    openRoute(parsed.route, {}, true);
+  },
+  getFileSystemManager() {
+    return {
+      getFileInfo(opts: { filePath: string; success?: (res: { size: number }) => void; fail?: (err: { errMsg: string }) => void }) {
+        const found = previewFiles.get(opts.filePath);
+        if (found) {
+          setTimeout(() => opts.success?.({ size: found.size }), 5);
+          return;
+        }
+        originalFetch(opts.filePath)
+          .then((r) => r.blob())
+          .then((b) => opts.success?.({ size: b.size }))
+          .catch(() => opts.fail?.({ errMsg: 'getFileInfo:fail' }));
+      },
+    };
+  },
+  uploadFile(options: {
+    url: string;
+    filePath: string;
+    name: string;
+    formData?: Record<string, string>;
+    success?: (res: { statusCode: number; data: string }) => void;
+    fail?: (err: { errMsg: string }) => void;
+  }) {
+    const send = (blob: Blob, filename: string) => {
+      const form = new FormData();
+      for (const [k, v] of Object.entries(options.formData || {})) form.append(k, String(v));
+      form.append(options.name || 'file', blob, filename);
+      originalFetch(options.url, { method: 'POST', body: form })
+        .then(async (res) => {
+          options.success?.({ statusCode: res.status, data: await res.text() });
+        })
+        .catch((err) => options.fail?.({ errMsg: String(err) }));
+    };
+    const found = previewFiles.get(options.filePath);
+    if (found) {
+      send(found, found.name || 'avatar.png');
+      return;
+    }
+    originalFetch(options.filePath)
+      .then(async (r) => {
+        const blob = await r.blob();
+        const key = String(options.formData?.key || 'avatar.png');
+        send(blob, key.split('/').pop() || 'avatar.png');
+      })
+      .catch((err) => options.fail?.({ errMsg: String(err) }));
+  },
   request(options: {
     url: string;
     method?: string;
-    data?: Record<string, string | number | undefined>;
+    data?: Record<string, unknown>;
+    header?: Record<string, string>;
     success?: (res: { statusCode: number; data: unknown }) => void;
     fail?: (err: { errMsg: string }) => void;
   }) {
     const u = new URL(options.url);
+    const method = (options.method || 'GET').toUpperCase();
     const params = new URLSearchParams(u.search);
-    for (const [k, v] of Object.entries(options.data || {})) {
-      if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+    if (method === 'GET') {
+      for (const [k, v] of Object.entries(options.data || {})) {
+        if (v !== undefined && v !== null && v !== '') params.set(k, String(v));
+      }
     }
-    const target = `${u.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+    const qs = params.toString();
+    const target = `${u.pathname}${qs ? `?${qs}` : ''}`;
+    const finalSearch = params.get('page') || (options.data?.page !== undefined ? String(options.data.page) : '');
 
+    const isLedgerPath = u.pathname.startsWith('/mp/me/points/ledger') || u.pathname.startsWith('/mp/me/balance/ledger');
     const shouldFail =
       faultMode === 'offline' ||
       (faultMode === 'next_fail' && (faultMode = 'none', true)) ||
-      (faultMode === 'page2_fail' && params.get('page') === '2') ||
-      (faultMode === 'detail_fail' && u.pathname.startsWith('/mp/products/'));
+      (faultMode === 'page2_fail' && (params.get('page') === '2' || finalSearch === '2' || (options.data?.page === 2))) ||
+      (faultMode === 'detail_fail' && u.pathname.startsWith('/mp/products/')) ||
+      (faultMode === 'me_fail' && u.pathname === '/mp/me') ||
+      (faultMode === 'ledger_p2_fail' && isLedgerPath && (params.get('page') === '2' || finalSearch === '2'));
 
     if (shouldFail) {
       setTimeout(() => {
@@ -115,9 +282,19 @@ const wxShim = {
       return;
     }
 
-    originalFetch(target)
+    const headers: Record<string, string> = { ...(options.header || {}) };
+    const hasBody = method !== 'GET' && options.data !== undefined;
+    const fetchInit: RequestInit = { method, headers };
+    if (hasBody) {
+      if (!Object.keys(headers).some((h) => h.toLowerCase() === 'content-type')) headers['Content-Type'] = 'application/json';
+      fetchInit.body = JSON.stringify(options.data);
+    }
+
+    originalFetch(target, fetchInit)
       .then(async (res) => {
-        const data = await res.json();
+        const text = await res.text();
+        let data: any = {};
+        try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
         if (fixtureSoldOut && res.ok && /^\/mp\/products\/\d+$/.test(u.pathname)) {
           applySoldOutFixture(data);
         }
@@ -250,7 +427,11 @@ function renderCurrent() {
   }
 
   container.innerHTML = '';
-  const frag = renderWxmlToFragment(getAst(top.route), top.instance.data, { page: top.instance, onRerender: renderCurrent }, 'root');
+  const frag = renderWxmlToFragment(getAst(top.route), top.instance.data, {
+    page: top.instance,
+    onRerender: renderCurrent,
+    platform: { getPhoneAuthResult: getPhoneAuthResultForPreview, pickAvatar: pickAvatarForPreview },
+  }, 'root');
   container.appendChild(frag);
 
   if (focusKey) {
@@ -279,6 +460,16 @@ function updateActiveNavButton() {
     const key = (btn as HTMLElement).dataset.previewNav;
     btn.classList.toggle('active', Boolean(top && key && top.route.includes(key)));
   });
+  const userRouteToBtn: Record<string, string> = {
+    'pages/login/index': 'nav-u-login',
+    'pages/profile/setup': 'nav-u-setup',
+    'pages/mine/index': 'nav-u-mine',
+    'pages/points/ledger': 'nav-u-points',
+    'pages/balance/ledger': 'nav-u-balance',
+  };
+  for (const [routeKey, btnId] of Object.entries(userRouteToBtn)) {
+    document.getElementById(btnId)?.classList.toggle('active', top?.route === routeKey);
+  }
 }
 
 function updateFaultBadge() {
@@ -290,6 +481,8 @@ function updateFaultBadge() {
     page2_fail: '第 2 页分页请求注入失败',
     detail_fail: '商品详情请求注入失败',
     offline: '离线模式：所有 /mp 请求失败',
+    me_fail: '/mp/me 请求注入失败',
+    ledger_p2_fail: '流水第 2 页加载失败',
   };
   el.textContent = labels[faultMode];
   el.className = faultMode === 'none' ? 'badge ok' : 'badge warn';
@@ -306,7 +499,11 @@ async function parseInitialDeepLink() {
   new URLSearchParams(qs).forEach((v, k) => {
     query[k] = v;
   });
-  if (head === 'm1' || head === '/m1') {
+  const uRoutes: Record<string, string> = { u1: ROUTES.login, u2: ROUTES.setup, u3: ROUTES.mine, u4: ROUTES.points, u5: ROUTES.balance };
+  const shortKey = head.replace(/^\//, '').toLowerCase();
+  if (uRoutes[shortKey]) {
+    openRoute(uRoutes[shortKey], query);
+  } else if (head === 'm1' || head === '/m1') {
     openRoute(ROUTES.category, query);
   } else if (head === 'm2' || head === '/m2') {
     openRoute(ROUTES.list, query);
@@ -353,7 +550,7 @@ body { margin:0; background:#ececef; color:#1d1d1f; font-family:-apple-system,Bl
 
 async function bootstrap() {
   const style = document.createElement('style');
-  style.textContent = `${appWxss}\n${catWxss}\n${listWxss}\n${detailWxss}\n${HOST_CSS}`;
+  style.textContent = `${appWxss}\n${catWxss}\n${listWxss}\n${detailWxss}\n${loginWxss}\n${setupWxss}\n${mineWxss}\n${pointsLedgerWxss}\n${balanceLedgerWxss}\n${HOST_CSS}`;
   document.head.appendChild(style);
 
   document.getElementById('app')!.innerHTML = `
@@ -370,6 +567,27 @@ async function bootstrap() {
           <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px"><input type="checkbox" id="fixture-soldout" /> 演示售罄夹具（仅预览层注入 08 库存数值）</label>
         </div>
         <div class="mp-btn-row">
+          <span style="font-size:12px;font-weight:600;color:#1d1d1f">02 用户模块：</span>
+          <button class="mp-btn" id="nav-u-login">U1 登录</button>
+          <button class="mp-btn" id="nav-u-setup">U2 完善资料</button>
+          <button class="mp-btn" id="nav-u-mine">U3 个人中心</button>
+          <button class="mp-btn" id="nav-u-points">U4 积分明细</button>
+          <button class="mp-btn" id="nav-u-balance">U5 余额明细</button>
+          <button class="mp-btn" id="clear-mp-session-btn" style="color:#c8102e">清除 C 端登录态</button>
+          <span id="mp-token-badge" class="badge warn" style="margin-top:0">C 端未登录</span>
+        </div>
+        <div class="mp-btn-row">
+          <span style="font-size:12px;color:#6e6e73">模拟微信参数（WECHAT_ADAPTER=mock）：</span>
+          <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px">openid <input id="mock-openid" class="mp-select" style="width:150px" value="preview_openid_default" /></label>
+          <label style="font-size:12px;display:inline-flex;align-items:center;gap:4px">手机号 <input id="mock-phone" class="mp-select" style="width:125px" value="13800006621" /></label>
+          <select id="mock-phone-mode" class="mp-select">
+            <option value="ok">手机号授权正常返回 code</option>
+            <option value="cancel">用户取消/拒绝手机号弹窗</option>
+            <option value="deny_code">手机号 code 被拒（PHONE_AUTH_FAILED）</option>
+            <option value="decrypt_fail">手机号解密失败（PHONE_AUTH_FAILED）</option>
+          </select>
+        </div>
+        <div class="mp-btn-row">
           <span style="font-size:12px;color:#6e6e73">异常注入（测四态/重试）：</span>
           <select id="fault-select" class="mp-select">
             <option value="none">无（正常请求真实接口）</option>
@@ -377,6 +595,8 @@ async function bootstrap() {
             <option value="page2_fail">第 2 页分页失败</option>
             <option value="detail_fail">详情请求失败</option>
             <option value="offline">离线（全部请求失败）</option>
+            <option value="me_fail">个人中心 /mp/me 请求失败</option>
+            <option value="ledger_p2_fail">流水第 2 页加载失败</option>
           </select>
           <span id="fault-badge" class="badge ok" style="margin-top:0">网络正常（直连真实 /mp/*）</span>
           <span id="backend-badge" class="badge ok" style="margin-top:0">连接后端中…</span>
@@ -386,7 +606,7 @@ async function bootstrap() {
         <div id="mp-screen"></div>
         <div id="mp-toast"></div>
       </div>
-      <div class="mp-cap">深链：#m1 · #m2 · #m3 · #m4 · #/pages/product/detail?id=1&amp;sheet=1</div>
+      <div class="mp-cap">深链：#m1–#m4（商品） · #u1 登录 · #u2 资料 · #u3 我的 · #u4 积分 · #u5 余额 · #/pages/... 完整路由</div>
     </div>
   `;
 
@@ -407,6 +627,16 @@ async function bootstrap() {
   await import('../src/pages/product/list');
   importingRoute = ROUTES.detail;
   await import('../src/pages/product/detail');
+  importingRoute = ROUTES.login;
+  await import('../src/pages/login/index');
+  importingRoute = ROUTES.mine;
+  await import('../src/pages/mine/index');
+  importingRoute = ROUTES.setup;
+  await import('../src/pages/profile/setup');
+  importingRoute = ROUTES.points;
+  await import('../src/pages/points/ledger');
+  importingRoute = ROUTES.balance;
+  await import('../src/pages/balance/ledger');
 
   document.getElementById('nav-m1')?.addEventListener('click', () => {
     fixtureSoldOut = false;
@@ -435,6 +665,21 @@ async function bootstrap() {
       openRoute(top.route, { id: top.query.id || id });
     }
   });
+  document.getElementById('nav-u-login')?.addEventListener('click', () => openRoute(ROUTES.login, {}));
+  document.getElementById('nav-u-setup')?.addEventListener('click', () => openRoute(ROUTES.setup, {}));
+  document.getElementById('nav-u-mine')?.addEventListener('click', () => openRoute(ROUTES.mine, {}));
+  document.getElementById('nav-u-points')?.addEventListener('click', () => openRoute(ROUTES.points, {}));
+  document.getElementById('nav-u-balance')?.addEventListener('click', () => openRoute(ROUTES.balance, {}));
+  document.getElementById('clear-mp-session-btn')?.addEventListener('click', () => {
+    try {
+      window.localStorage.removeItem('hope.mp.token');
+      window.localStorage.removeItem('hope.mp.expires_at');
+      window.localStorage.removeItem('hope.mp.user');
+    } catch { /* ignore */ }
+    updateTokenBadge();
+  });
+  updateTokenBadge();
+
   document.getElementById('fault-select')?.addEventListener('change', (e) => {
     faultMode = (e.target as HTMLSelectElement).value as typeof faultMode;
     updateFaultBadge();
