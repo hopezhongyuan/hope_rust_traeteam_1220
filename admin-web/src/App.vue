@@ -39,7 +39,13 @@ onForbidden((err: ApiClientError, apiPath: string, requiredPermission?: string) 
   }, { replace: true });
 });
 
-const viewKey = computed(() => `${route.path}|${route.query.id || ''}|${route.query.mode || ''}|${session.roleKey}`);
+const viewKey = computed(() => {
+  if (isInventoryPath(route.path)) {
+    return `${route.path}|${route.query.id || ''}|${route.query.mode || ''}|${session.roleKey}`;
+  }
+  // 商品编辑自保存后会 replace 路由 id（内部已用 loadedRouteId 去重），不可因 key 变化重挂载表单。
+  return `${route.path}|${session.roleKey}`;
+});
 
 const routeDeniedPermission = computed(() => {
   const perm = requiredInventoryPermission(route.path, route.query);
