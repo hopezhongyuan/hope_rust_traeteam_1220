@@ -2,10 +2,10 @@
 import { computed, onMounted, ref, watch } from 'vue';
 import Icon from '../components/Icon.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
-import AssetInputDialog from '../components/AssetInputDialog.vue';
+import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
 import { api } from '../api/endpoints';
 import { ApiClientError } from '../api/client';
-import type { CategoryAdminItem, ImageInput } from '../api/types';
+import type { CategoryAdminItem, ImageInput, PickerSelected } from '../api/types';
 import { route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
@@ -156,14 +156,18 @@ function openEdit(item: CategoryAdminItem): void {
   formName.value = item.name;
   formSort.value = String(item.sort_no);
   formStatus.value = item.status === 1;
-  formImage.value = item.image_url ? { url: item.image_url } : null;
+  formImage.value = item.image_url ? { url: item.image_url, asset_id: item.image_asset_id || undefined } : null;
   formError.value = '';
   formFieldError.value = '';
   catModalOpen.value = true;
 }
 
-function onImagePicked(img: ImageInput): void {
-  formImage.value = img;
+function onImagePicked(picked: PickerSelected[]): void {
+  const first = picked[0];
+  if (first) {
+    formImage.value = { asset_id: first.asset_id, url: first.url };
+    showToast(`已选择分类图（asset_id ${first.asset_id}），保存分类后建立引用`);
+  }
   pickerOpen.value = false;
 }
 
@@ -182,7 +186,7 @@ async function submitCategory(): Promise<void> {
     return;
   }
   if (catMode.value !== 'edit' && !formImage.value?.url && !formImage.value?.asset_id) {
-    formFieldError.value = '新建分类需提供 1:1 分类图（可从 URL 录入通道选择）';
+    formFieldError.value = '新建分类需从素材中心选择 1:1 分类图';
     return;
   }
   formSaving.value = true;
@@ -419,9 +423,9 @@ watch(() => session.roleKey, () => load());
             <div class="field-hint">固定两级：二级分类不可再创建下级；已有分类归属不可跨级修改</div>
           </div>
           <div class="field">
-            <label>分类图 <span class="req">*</span><span class="chip chip-amber" style="margin-left:6px">05 素材未联通</span></label>
+            <label>分类图 <span class="req">*</span><span class="chip chip-blue" style="margin-left:6px">05 素材选择器</span></label>
             <div class="upload-row">
-              <div class="upload-fill is-main" :style="formImage?.url ? '' : ''">
+              <div class="upload-fill is-main" :data-asset-id="formImage?.asset_id || ''" data-testid="cat-image-slot">
                 <span class="fill-tag">1:1</span>
                 <img v-if="formImage?.url" :src="formImage.url" alt="分类图预览" />
                 <span v-else style="font-size:11px">未选择</span>
@@ -430,7 +434,7 @@ watch(() => session.roleKey, () => load());
                 <Icon name="img" :size="17" /><span>{{ formImage ? '更换' : '选择分类图' }}</span>
               </button>
             </div>
-            <div class="field-hint">1:1，≥600×600，≤2MB；05 选择器预留，当前可用 URL 契约录入</div>
+            <div class="field-hint">1:1，≥600×600，≤2MB；从素材中心选择原图，保存分类后建立素材引用</div>
           </div>
           <div class="field">
             <label>分类名称 <span class="req">*</span></label>
@@ -463,7 +467,17 @@ watch(() => session.roleKey, () => load());
       </div>
     </div>
 
-    <AssetInputDialog :open="pickerOpen" title="分类图 · 05 素材与 URL 录入" category-image @confirm="onImagePicked" @close="pickerOpen = false" />
+    <AssetPickerDialog
+      :open="pickerOpen"
+      mode="single"
+      :limit="1"
+      :selected-ids="formImage?.asset_id ? [formImage.asset_id] : []"
+      title="选择分类图"
+      caller-label="01 分类管理 · 分类图（需 1:1、≥600×600、≤2MB）"
+      confirm-text="使用此分类图"
+      @confirm="onImagePicked"
+      @close="pickerOpen = false"
+    />
 
     <ConfirmDialog
       :open="confirmOpen"

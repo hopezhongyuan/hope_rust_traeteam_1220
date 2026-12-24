@@ -267,6 +267,12 @@ export function toggleOrderedSelection(
   return { next: [...current, candidate], changed: true, reason: null };
 }
 
+export function normalizeInitialSelectedIds(rawIds: number[], limit: number): { ids: number[]; truncated: boolean } {
+  const safeLimit = Math.max(1, limit);
+  const unique = [...new Set(rawIds.filter((id) => Number.isInteger(id) && id > 0))];
+  return { ids: unique.slice(0, safeLimit), truncated: unique.length > safeLimit };
+}
+
 export function createIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `upl-${crypto.randomUUID()}`;

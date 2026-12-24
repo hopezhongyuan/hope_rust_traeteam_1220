@@ -213,10 +213,10 @@ describe('OSS 未配置、失败重试幂等、尺寸建议与 429 退避', () =
         return makeAsset(1, body.width, body.height);
       }),
     });
-    let first = true;
+    let throttleLeft = 3;
     runtime.requestTicket = vi.fn(async (body: UploadTicketRequest) => {
-      if (first && body.filename === 'fourth.jpg') {
-        first = false;
+      if (throttleLeft > 0 && body.filename === 'fourth.jpg') {
+        throttleLeft -= 1;
         throw new ApiClientError(429, { code: 'UPLOAD_CONCURRENCY_LIMIT', message: '第 4 个上传受限' }, '第 4 个上传受限');
       }
       return makeTicket(body.filename, body.idempotency_key || 'k');
