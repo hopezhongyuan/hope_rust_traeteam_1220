@@ -1,0 +1,139 @@
+# e2e 运行说明与种子超管复现（09 真实会话）
+
+09 设置模块合入后，所有 `/admin/*` 接口只认 `Authorization: Bearer <后台会话令牌>`（伪造的 `x-operator-id` / `x-permissions` 已失效，内部接口使用 `x-service-token` 且不得用于前端）。`e2e/verify.mjs` 与 `e2e/seed-demo.mjs` 均通过真实 `/admin/auth/login` 获取超管令牌。
+
+数据库迁移只预置 5 个角色与 41 个权限点，不内置任何管理员账号；后端亦未提供超管初始化接口，因此在**本地 / 隔离测试库**中需用 SQL 写入一条 `admin_user`（`is_super = 1`）。密码使用 **Argon2id** 哈希、手机号使用 **AES-256-GCM** 加密 + SHA-256 哈希索引，格式与 `crates/infra/src/settings/crypto.rs` 完全一致，无需修改 `crates/`。
+
+> 仅用于本地或隔离测试环境。生产超管初始化请走受控运维流程，勿复用示例密码。
+
+---
+
+## 1. 前置条件
+
+1. PostgreSQL 17 已启动，可执行 `psql`；Python 3.10+；依赖 `argon2-cffi` 与 `cryptography`（下方提供免安装临时环境的 `uv run` 命令，也可自行 `pip install argon2-cffi cryptography`）。
+2. 已完成数据库迁移（超管角色 `super_admin` 必须存在）：
+
+```bash
+export MIGRATION_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/hope_dev"
+export DATABASE_URL="$MIGRATION_DATABASE_URL"
+cargo run --bin migrate
+```
+
+3. **与后端进程环境一致**：若启动 `shop-api` 时设置了非空 `PHONE_ENCRYPTION_KEY` 或自定义了 `PASSWORD_HASH_MEMORY_KIB` / `PASSWORD_HASH_ITERATIONS` / `PASSWORD_HASH_PARALLELISM`，执行下方种子脚本时必须使用同一组环境变量（未设置时脚本默认与后端一致：开发兜底密钥 `hope-dev-phone-encryption-key-change-me` 的 SHA-256 作为 AES 密钥，Argon2id `m=19456, t=2, p=1`）。
+
+---
+
+## 2. 一键生成并写入种子超管（默认 `13800000001` / `AdminPass1`）
+
+默认账号密码可通过 `SEED_ADMIN_PHONE`、`SEED_ADMIN_PASSWORD`、`SEED_ADMIN_NAME` 覆盖。脚本幂等：同一手机号重复执行会重置为给定密码、启用账号并清除锁定与强制改密标记，便于 e2e 反复重跑。
+
+```bash
+SEED_DATABASE_URL="postgres://postgres:postgres@127.0.0.1:5432/hope_dev" \
+SEED_ADMIN_PHONE="13800000001" \
+SEED_ADMIN_PASSWORD="AdminPass1" \
+uv run --quiet --with argon2-cffi --with cryptography python - <<'PY'
+import base64, hashlib, os, re, subprocess
+from argon2.low_level import hash_secret, Type
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+phone = os.environ.get('SEED_ADMIN_PHONE', '13800000001').strip()
+password = os.environ.get('SEED_ADMIN_PASSWORD', 'AdminPass1')
+name = os.environ.get('SEED_ADMIN_NAME', '系统超管').strip()
+db_url = (os.environ.get('SEED_DATABASE_URL') or os.environ.get('MIGRATION_DATABASE_URL') or os.environ.get('DATABASE_URL')).strip()
+
+assert re.fullmatch(r'1[3-9]\d{9}', phone), f'手机号格式无效: {phone}'
+assert 8 <= len(password) <= 20 and re.search(r'[a-z]', password) and re.search(r'[A-Z]', password) and re.search(r'\d', password), \
+    '密码需 8-20 位且含大小写字母与数字'
+
+# 1) Argon2id 密码哈希（PHC 字符串，参数与后端 env_u32 默认值一致）
+m = int(os.environ.get('PASSWORD_HASH_MEMORY_KIB', '19456'))
+t = int(os.environ.get('PASSWORD_HASH_ITERATIONS', '2'))
+p = int(os.environ.get('PASSWORD_HASH_PARALLELISM', '1'))
+pwd_hash = hash_secret(password.encode(), os.urandom(16), time_cost=t, memory_cost=m, parallelism=p, hash_len=32, type=Type.ID).decode()
+# 说明：os.urandom(16) 为随机盐；argon2-cffi 会输出标准 PHC 字符串（base64 无填充），与后端 argon2 crate 完全兼容。
+
+# 2) 手机号 AES-256-GCM 密文（v1:<nonce_hex>:<cipher+tag_hex>）与 SHA-256 phone_hash（与后端 phone_key_from_str 对齐）
+raw_key = os.environ.get('PHONE_ENCRYPTION_KEY', '').strip()
+if not raw_key:
+    key = hashlib.sha256(b'hope-dev-phone-encryption-key-change-me').digest()
+elif len(raw_key) == 64 and re.fullmatch(r'[0-9a-fA-F]{64}', raw_key):
+    key = bytes.fromhex(raw_key)
+else:
+    try:
+        decoded = base64.b64decode(raw_key, validate=True)
+        key = decoded if len(decoded) == 32 else hashlib.sha256(raw_key.encode()).digest()
+    except Exception:
+        key = hashlib.sha256(raw_key.encode()).digest()
+
+nonce = os.urandom(12)
+ct = AESGCM(key).encrypt(nonce, phone.encode(), None)
+cipher_text = f'v1:{nonce.hex()}:{ct.hex()}'
+phone_hash = hashlib.sha256(phone.encode()).hexdigest()
+phone_masked = f'{phone[:3]}****{phone[-4:]}'
+
+sql = f"""
+INSERT INTO admin_user (
+  name, phone_cipher, phone_hash, phone_masked, password_hash, password_history,
+  role_id, is_super, status, must_change_password, failed_count, created_by
+)
+SELECT '{name}', '{cipher_text}', '{phone_hash}', '{phone_masked}', '{pwd_hash}', '[]'::jsonb,
+       id, 1, 1, 0, 0, 1
+FROM role WHERE code = 'super_admin'
+ON CONFLICT (phone_hash) DO UPDATE SET
+  name = EXCLUDED.name,
+  phone_cipher = EXCLUDED.phone_cipher,
+  phone_masked = EXCLUDED.phone_masked,
+  password_hash = EXCLUDED.password_hash,
+  role_id = EXCLUDED.role_id,
+  status = 1,
+  must_change_password = 0,
+  failed_count = 0,
+  locked_until = NULL,
+  updated_at = now();
+"""
+subprocess.run(['psql', db_url, '-v', 'ON_ERROR_STOP=1', '-q'], input=sql, text=True, check=True)
+print(f'种子超管已就绪: {phone}（密码见 SEED_ADMIN_PASSWORD，默认 AdminPass1）')
+PY
+```
+
+如果没有 `uv`，先用虚拟环境安装依赖后把上面 Python 代码块保存为脚本运行即可：
+
+```bash
+python3 -m venv /tmp/seed-venv && /tmp/seed-venv/bin/pip install argon2-cffi cryptography
+# 然后用 SEED_DATABASE_URL=... /tmp/seed-venv/bin/python seed_admin.py 执行上面同一段 Python 代码
+```
+
+验证登录（`shop-api` 需已启动且与脚本使用相同的数据库和 `PHONE_ENCRYPTION_KEY`）：
+
+```bash
+curl -s -X POST http://127.0.0.1:8080/admin/auth/login \
+  -H 'content-type: application/json' \
+  -d '{"phone":"13800000001","password":"AdminPass1"}'
+# 期望返回 200，包含 token、must_change_password=false、user.is_super=true
+```
+
+---
+
+## 3. `E2E_ADMIN_PHONE` / `E2E_ADMIN_PASSWORD` 用法
+
+`e2e/verify.mjs` 和 `e2e/seed-demo.mjs` 默认使用 `13800000001` / `AdminPass1`；若种子脚本使用了自定义手机号或密码，运行前导出同名环境变量即可：
+
+```bash
+export API_BASE_URL="http://127.0.0.1:8080"        # 后端地址（默认即此）
+export ADMIN_URL="http://127.0.0.1:5173"           # admin-web 地址（默认即此）
+export E2E_ADMIN_PHONE="13800000001"
+export E2E_ADMIN_PASSWORD="AdminPass1"
+
+# 1. 可选：通过真实登录后的 Bearer 令牌写入分类与商品演示数据（脚本也会读取 ADMIN_PHONE/ADMIN_PASSWORD，未设则用 E2E_*）
+node e2e/seed-demo.mjs
+
+# 2. 跑完整 52 项浏览器 e2e（需本机 Chrome；非 /opt/google/chrome/chrome 时设 CHROME_BIN）
+npm run test:e2e
+```
+
+注意事项：
+
+- `verify.mjs` 中业务接口辅助函数 `apiJson` 在收到 401 时会自动重新登录刷新超管令牌；浏览器端登录态存放在 `sessionStorage`，退出登录即调 `/admin/auth/logout` 使服务端会话立即失效。
+- e2e 的 403 与锁定用例会**自行通过 API 创建临时子账号**（随机手机号）并触发真实 5 次失败锁定/超管解锁，不会消耗种子超管的失败计数；`e2e` 本身不直接写数据库（唯一不经过接口的初始化仅为本地超管种子写入）。
+- 完整 52 项断言还依赖库中存在可用分类/商品演示数据（先跑 `seed-demo.mjs`）以及若干尺寸合规的素材行（`asset` 表）。隔离新库首次跑通素材选择器断言前，需先通过 05 上传流程或等价素材数据准备 `width=height>=800` 且 `bytes<=5MB` 的 jpg/png/webp 素材。
+- 完整跑完后请勿将 `e2e` 临时子账号当作真实账号复用；测试账号密码仅在当次运行内存中使用。
