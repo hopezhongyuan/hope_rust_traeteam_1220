@@ -1,36 +1,38 @@
 # HOPE 商城 · 进度与责任
 
-> 只记录事实状态，不使用百分比。当前无业务开发任务。
+> 只记录事实状态，不使用百分比。自检不等于验收，独立验收由质量负责人完成。
 
-## 1. 本轮任务（工程骨架与文档入库）
+## 1. 当前任务（01 商品模块后端主链路）
 
 | 任务 | 责任 | 状态 | 证据 |
 | --- | --- | --- | --- |
-| Rust Cargo workspace 空骨架（api / domain / infra） | 03 Rust 架构与数据库 | 已完成，待独立验收 | [Cargo.toml](Cargo.toml)、`crates/` |
-| PostgreSQL 迁移目录与命名约定（不建业务表） | 03 Rust 架构与数据库 | 已完成，待独立验收 | [migrations/README.md](migrations/README.md) |
-| CI、`.gitignore`、配置样例、README | 03 Rust 架构与数据库 | 已完成，待独立验收 | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[.env.example](.env.example)、[README.md](README.md) |
-| 23 份冻结文档原样入库 | 03 Rust 架构与数据库 | 已完成（23/23） | [docs/product/](docs/product/)、[QUALITY.md](QUALITY.md) |
-| 根目录五份文档整理 | 03 Rust 架构与数据库 | 已完成 | PROJECT.md / PRODUCT.md / TECH.md / PROGRESS.md / QUALITY.md |
-| fmt / clippy / test 本地自检 | 03 Rust 架构与数据库 | 通过（自检） | [QUALITY.md](QUALITY.md) |
-| 推送 main 与远端 CI | 03 Rust 架构与数据库 | 已推送；CI run 51549310027 成功 | [ci.yml](.github/workflows/ci.yml)、[QUALITY.md](QUALITY.md) |
+| 01 数据库迁移（6 张表 + 约束/索引 + down 回退） | 03 Rust 架构与数据库 | 已实现，待独立验收 | [migrations/20261224093000_create_product_module.up.sql](migrations/20261224093000_create_product_module.up.sql)、[down](migrations/20261224093000_create_product_module.down.sql) |
+| 分类接口与规则（一二级同表、排序、启停、分类图、商品数、占用拦截） | 03 Rust 架构与数据库 | 已实现，待独立验收 | [category.rs](crates/infra/src/product/category.rs)、[category_tests.rs](crates/api/tests/category_tests.rs) |
+| 商品与规格 SKU（SPU/SKU 编码、草稿/上架/下架/软删、价格区间、初始库存、素材） | 03 Rust 架构与数据库 | 已实现，待独立验收 | [catalog.rs](crates/infra/src/product/catalog.rs)、[product_admin_tests.rs](crates/api/tests/product_admin_tests.rs) |
+| 定时上下架、失败通知与幂等执行 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [schedule.rs](crates/infra/src/product/schedule.rs)、[schedule_tests.rs](crates/api/tests/schedule_tests.rs) |
+| 小程序分类/列表/详情接口（搜索、排序、售罄、下架可见性） | 03 Rust 架构与数据库 | 已实现，待独立验收 | [mp.rs](crates/infra/src/product/mp.rs)、[product_mp_tests.rs](crates/api/tests/product_mp_tests.rs) |
+| 08 / 05 契约 trait 与未联通桩、鉴权头适配、操作日志/通知桩 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [gateway.rs](crates/domain/src/product/gateway.rs)、[gateway.rs（桩）](crates/infra/src/product/gateway.rs)、[auth.rs](crates/api/src/auth.rs) |
+| fmt / clippy / migrate / test 本地自检 | 03 Rust 架构与数据库 | 通过（自检，53 项测试） | [QUALITY.md](QUALITY.md) |
+| 推送 main 与远端 CI | 03 Rust 架构与数据库 | 待推送后确认 | [.github/workflows/ci.yml](.github/workflows/ci.yml) |
 
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |
 | --- | --- | --- | --- |
-| 01 商品 | v0.5 | 未开发（待批准） | 未派工 |
-| 02 用户 | v0.4 | 未开发（待批准） | 未派工 |
-| 03 订单 | v0.4 | 未开发（待批准） | 未派工 |
-| 04 分销员 | v0.3 | 未开发（待批准） | 未派工 |
-| 05 素材 | v0.3 | 未开发（待批准） | 未派工 |
-| 06 装修 | v0.3 | 未开发（待批准） | 未派工 |
-| 07 数据分析 | v0.4 | 未开发（待批准） | 未派工 |
-| 08 库存 | v0.4 | 未开发（待批准） | 未派工 |
-| 09 设置 | v0.4 | 未开发（待批准） | 未派工 |
-| 10 营销 | v0.4 | 未开发（待批准） | 未派工 |
+| 01 商品 | v0.5 | 后端主链路已实现，待独立验收；实现口径/偏差待产品确认（见 [TECH.md](TECH.md) §3.4） | 03 Rust 架构与数据库 |
+| 02 用户 | v0.4 | 未开发 | 未派工 |
+| 03 订单 | v0.4 | 未开发 | 未派工 |
+| 04 分销员 | v0.3 | 未开发 | 未派工 |
+| 05 素材 | v0.3 | 未开发（01 仅 trait 桩） | 未派工 |
+| 06 装修 | v0.3 | 未开发 | 未派工 |
+| 07 数据分析 | v0.4 | 未开发 | 未派工 |
+| 08 库存 | v0.4 | 未开发（01 仅 trait 桩） | 未派工 |
+| 09 设置 | v0.4 | 未开发（01 仅请求头/日志适配） | 未派工 |
+| 10 营销 | v0.4 | 未开发 | 未派工 |
 
 ## 3. 阻塞与待决
 
-- 当前骨架阶段无阻塞。
-- 业务开发、数据模型与首个迁移、测试用例转化、独立质量验收均待负责人批准或质量负责人独立复核。
-- 冻结文档中如存在需确认的口径问题，进入开发前由负责人/产品确认，不自行裁定。
+- 冻结文档的 13 项不一致/空缺已按验收断言实现并记录于 [TECH.md](TECH.md) §3.4，需产品/负责人确认；未修改冻结文档。
+- 08 库存、05 素材、站内消息、09 鉴权/操作日志真实联调未开始，相关断言仅覆盖到适配层/桩。
+- 前端页面、OSS 直传与缓存未实现，相关断言未覆盖（见 [QUALITY.md](QUALITY.md)）。
+- 独立质量复核与验收待进行。

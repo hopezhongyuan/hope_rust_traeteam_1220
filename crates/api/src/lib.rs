@@ -1,3 +1,10 @@
-//! API 层骨架：HTTP 路由与请求处理将在获得开发批准后实现。
+//! API 层：HTTP 路由、鉴权适配与请求处理。
 
+pub mod auth;
+pub mod error;
+pub mod product;
 pub mod routes;
+pub mod state;
+
+pub use routes::build_router;
+pub use state::AppState;

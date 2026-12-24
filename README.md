@@ -1,40 +1,46 @@
 # HOPE 商城
 
-高并发 B2C 微信分销商城。当前仓库仅包含 Rust 工程空骨架与已冻结的产品文档，**业务功能尚未开发**。
+高并发 B2C 微信分销商城。当前仓库已实现 **01 商品模块后端主链路**（分类 / 商品 / 规格 SKU / 小程序查询 / 定时上下架），其余模块仍为占位；冻结产品文档保持原样。
 
 ## 当前状态
 
-- 后端：Rust Cargo workspace，按 `api` / `domain` / `infra` 三层建空骨架，模块占位均可编译。
-- 数据库：仅提供 PostgreSQL 迁移目录与命名约定（[migrations/README.md](migrations/README.md)），无业务表、无 SQL 文件。
-- 文档：10 份需求文档、12 份设计稿、1 份设计总览原样入库至 [docs/product/](docs/product/)，入口为 [design-index.html](docs/product/design-index.html)。
-- 进度：未进入业务开发排期，无业务代码、无接口、无业务表。
+- 后端：Rust Cargo workspace（`api` / `domain` / `infra`），Tokio + Axum + SQLx，实现 01 商品模块接口与事务服务。
+- 数据库：PostgreSQL 迁移 `migrations/20261224093000_create_product_module.{up,down}.sql`（6 张表），提供 `migrate` 二进制；迁移账号与应用账号分离。
+- 外部依赖：08 初始入库/可用库存、05 素材选择器/引用、站内消息、09 操作日志均以 trait 隔离并提供**显式未联通桩**，不写真实库存或素材数据。
+- 鉴权：09 未实现，暂以 `x-operator-id` / `x-permissions` 请求头适配，生产需替换。
+- 文档：10 份需求文档、12 份设计稿、1 份设计总览原样入库至 [docs/product/](docs/product/)，未修改。
+- 测试：6 个领域单元测试 + 47 个 PostgreSQL 集成测试（覆盖 §8 断言，详见 [QUALITY.md](QUALITY.md)）；未覆盖项已列明。
 
 ## 目录结构
 
 ```text
 crates/
-  api/        API 层（路由占位）
-  domain/     领域层（10 个模块占位）
-  infra/      基础设施层（db / cache / oss 占位）
-migrations/   PostgreSQL 迁移约定（当前无迁移文件）
+  api/        Axum 路由、鉴权适配、错误映射、shop-api / migrate 二进制
+  domain/     01 领域类型、校验规则、外部契约 trait
+  infra/      SQLx 数据访问、事务服务、未联通网关桩
+migrations/   PostgreSQL 迁移（成对 up/down）
 docs/product/ 冻结产品文档 23 份
-.github/workflows/ci.yml  CI：fmt / clippy / test
+.github/workflows/ci.yml  CI：fmt / clippy / migrate / test（PostgreSQL 17）
 ```
 
 ## 文档入口
 
 - [PROJECT.md](PROJECT.md)：项目总览与决策记录
 - [PRODUCT.md](PRODUCT.md)：已定稿模块、版本与断言条数
-- [TECH.md](TECH.md)：技术基线、骨架结构、迁移与配置约定
+- [TECH.md](TECH.md)：技术基线、01 数据/接口/适配层、迁移与实现口径
 - [PROGRESS.md](PROGRESS.md)：任务责任与当前状态
-- [QUALITY.md](QUALITY.md)：自检结果与待独立验证事项
+- [QUALITY.md](QUALITY.md)：自检结果、断言覆盖与待独立验证事项
 
 ## 本地检查
 
 ```bash
+export DATABASE_URL=postgres://<app_user>:<password>@127.0.0.1:5432/<database>
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
+MIGRATION_DATABASE_URL="$DATABASE_URL" cargo run --bin migrate
 cargo test --workspace
 ```
+
+说明：集成测试使用 `TEST_DATABASE_URL` 或 `DATABASE_URL`，每个测试创建独立 schema 并执行迁移；未配置数据库时测试打印跳过提示并返回。CI 通过 PostgreSQL 17 service 提供数据库，不会跳过。
 
 配置样例见 [.env.example](.env.example)，仅含占位符，不含真实密钥或凭据。

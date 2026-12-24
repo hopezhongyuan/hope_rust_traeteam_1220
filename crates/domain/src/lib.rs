@@ -1,4 +1,4 @@
-//! 领域层骨架：业务规则与实体将在获得开发批准后实现。
+//! 领域层：业务规则与实体。
 
 pub mod analytics;
 pub mod asset;

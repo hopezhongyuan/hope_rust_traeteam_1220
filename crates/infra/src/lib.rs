@@ -1,5 +1,6 @@
-//! 基础设施层骨架：数据库、缓存与对象存储适配将在获得开发批准后实现。
+//! 基础设施层：数据库、缓存、对象存储与 01 商品模块服务实现。
 
 pub mod cache;
 pub mod db;
 pub mod oss;
+pub mod product;
