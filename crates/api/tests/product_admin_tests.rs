@@ -5,6 +5,7 @@ use std::sync::Arc;
 use axum::http::{Method, StatusCode};
 use common::*;
 use serde_json::json;
+use shop_api::{build_router, AppState};
 use shop_domain::product::*;
 use shop_infra::product::{
     ProductService, SystemClock, TracingOperationLogGateway, UnconnectedAssetGateway,
@@ -906,7 +907,7 @@ async fn ac_e_08_remove_spec_value_with_stock_blocked_and_soft_deleted_code_occu
             ],
             "skus": [
                 { "code": "SKU-S-01", "price_cents": 1000, "spec_values": ["松针绿", "S"] },
-                { "code": "SKU-XXL-01", "price_cents": 2000, "spec_values": ["松针绿", "XXL"] }
+                { "code": "SKU-XXL-01", "price_cents": 2000, "initial_stock": 8, "spec_values": ["松针绿", "XXL"] }
             ]
         })),
     )
@@ -950,6 +951,11 @@ async fn ac_e_08_remove_spec_value_with_stock_blocked_and_soft_deleted_code_occu
     assert_eq!(body["code"], "SKU_HAS_STOCK");
     assert!(body["message"].as_str().unwrap().contains("8"));
     assert!(body["message"].as_str().unwrap().contains("库存"));
+    // 已提交过初始库存的草稿 SKU 移除时仍查询 08。
+    assert_eq!(
+        env.inventory.available_calls().last().unwrap(),
+        &vec![xxl_id]
+    );
 
     env.inventory.set_stock(xxl_id, 0);
     let (status, updated) = admin_write(
@@ -1069,6 +1075,220 @@ async fn product_image_meta_and_carousel_limits() {
         created["main_image_url"],
         "https://oss.example.com/main-1200.jpg"
     );
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn f01_draft_only_name_then_add_specs_skips_inventory_for_unsubmitted_draft_sku() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (status, created) = admin_write(
+        &env,
+        Method::POST,
+        "/admin/products",
+        Some(json!({ "name": "仅名称草稿" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let product_id = created["id"].as_i64().unwrap();
+    let version = created["version"].as_i64().unwrap();
+    let default_sku_id = created["skus"][0]["id"].as_i64().unwrap();
+    assert!(created["skus"][0]["initial_stock"].is_null());
+    let calls_before = env.inventory.available_calls().len();
+
+    let (status, updated) = admin_write(
+        &env,
+        Method::PATCH,
+        &format!("/admin/products/{product_id}"),
+        Some(json!({
+            "version": version,
+            "spec_groups": spec_groups_12()
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["sku_count"], 12);
+    let active_ids: Vec<i64> = updated["skus"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|sku| sku["id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(active_ids.len(), 12);
+    assert!(!active_ids.contains(&default_sku_id));
+    let new_calls_all = env.inventory.available_calls();
+    let new_calls = &new_calls_all[calls_before..];
+    assert!(
+        new_calls.iter().all(|ids| !ids.contains(&default_sku_id)),
+        "removed unsubmitted draft sku must not query 08: {new_calls:?}"
+    );
+    let default_sku_deleted: bool =
+        sqlx::query_scalar("SELECT deleted_at IS NOT NULL FROM sku WHERE id = $1")
+            .bind(default_sku_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert!(default_sku_deleted);
+
+    let (status, generated) = admin_write(
+        &env,
+        Method::POST,
+        &format!("/admin/products/{product_id}/skus/generate-codes"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{generated}");
+    let mut codes: Vec<String> = generated["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|sku| sku["code"].as_str().unwrap().to_string())
+        .collect();
+    codes.sort();
+    let expected: Vec<String> = (1..=12)
+        .map(|seq| format!("SKU-20261219-{seq:03}"))
+        .collect();
+    assert_eq!(codes, expected);
+
+    // initial_stock = 0 也未提交过初始库存，移除时同样不查询 08。
+    let (status, zero_draft) = admin_write(
+        &env,
+        Method::POST,
+        "/admin/products",
+        Some(json!({
+            "name": "零初始库存草稿",
+            "skus": [{ "code": "SKU-ZERO", "price_cents": 100, "initial_stock": 0 }]
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{zero_draft}");
+    let zero_id = zero_draft["id"].as_i64().unwrap();
+    let zero_sku_id = zero_draft["skus"][0]["id"].as_i64().unwrap();
+    let zero_calls_before = env.inventory.available_calls().len();
+    let (status, zero_updated) = admin_write(
+        &env,
+        Method::PATCH,
+        &format!("/admin/products/{zero_id}"),
+        Some(json!({
+            "version": zero_draft["version"],
+            "spec_groups": spec_groups_12()
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{zero_updated}");
+    let zero_calls_all = env.inventory.available_calls();
+    let zero_new_calls = &zero_calls_all[zero_calls_before..];
+    assert!(
+        zero_new_calls.iter().all(|ids| !ids.contains(&zero_sku_id)),
+        "zero initial_stock draft sku must not query 08: {zero_new_calls:?}"
+    );
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn f01_unconnected_inventory_allows_unsubmitted_draft_specs_but_checks_initialized_sku() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let service = Arc::new(ProductService::new(
+        env.pool.clone(),
+        Arc::new(UnconnectedInventoryGateway),
+        Arc::new(UnconnectedAssetGateway),
+        Arc::new(UnconnectedNotificationGateway),
+        Arc::new(TracingOperationLogGateway),
+        Arc::new(SystemClock),
+    ));
+    let router = build_router(AppState::new(service));
+
+    let (status, created) = request(
+        &router,
+        Method::POST,
+        "/admin/products",
+        Some((OPERATOR, WRITE)),
+        Some(json!({ "name": "仅名称草稿" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let product_id = created["id"].as_i64().unwrap();
+    let version = created["version"].as_i64().unwrap();
+
+    // 08 未联通时，未提交过初始库存的默认草稿 SKU 移除不调用 08，流程可继续（F-01）。
+    let (status, updated) = request(
+        &router,
+        Method::PATCH,
+        &format!("/admin/products/{product_id}"),
+        Some((OPERATOR, WRITE)),
+        Some(json!({ "version": version, "spec_groups": spec_groups_12() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["sku_count"], 12);
+    let (status, generated) = request(
+        &router,
+        Method::POST,
+        &format!("/admin/products/{product_id}/skus/generate-codes"),
+        Some((OPERATOR, WRITE)),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{generated}");
+    assert_eq!(generated["items"].as_array().unwrap().len(), 12);
+
+    // 已有初始入库（initial_stock > 0）的草稿 SKU 移除仍按现规则查询 08，未联通返回 503。
+    let legacy_id: i64 = sqlx::query_scalar(
+        "INSERT INTO product (name, created_by, updated_by) VALUES ('已有初始入库草稿', 100, 100) RETURNING id",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO sku (product_id, initial_stock, spec_text, created_by, updated_by) \
+         VALUES ($1, 8, '默认', 100, 100)",
+    )
+    .bind(legacy_id)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let (status, body) = request(
+        &router,
+        Method::PATCH,
+        &format!("/admin/products/{legacy_id}"),
+        Some((OPERATOR, WRITE)),
+        Some(json!({ "version": 0, "spec_groups": spec_groups_12() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["code"], "INVENTORY_NOT_CONNECTED");
+
+    // 非草稿 SKU 可能已有 08 流水，移除仍按现规则查询 08，未联通返回 503。
+    let off_sale_id: i64 = sqlx::query_scalar(
+        "INSERT INTO product (name, status, created_by, updated_by) \
+         VALUES ('已下架商品', 'off_sale', 100, 100) RETURNING id",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO sku (product_id, spec_text, created_by, updated_by) \
+         VALUES ($1, '默认', 100, 100)",
+    )
+    .bind(off_sale_id)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let (status, body) = request(
+        &router,
+        Method::PATCH,
+        &format!("/admin/products/{off_sale_id}"),
+        Some((OPERATOR, WRITE)),
+        Some(json!({ "version": 0, "spec_groups": spec_groups_12() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(body["code"], "INVENTORY_NOT_CONNECTED");
     env.cleanup().await;
 }
 

@@ -114,7 +114,9 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 定时任务：`shop-api` 启动后每 30s 调用 `execute_due_schedules(Utc::now())`；执行使用 `FOR UPDATE SKIP LOCKED` + 清空任务保证同商品同动作只生效一次；上架校验失败保持原状态、清空任务、写 `schedule_failed_at/reason` 并向创建人与管理员发通知。
 
-### 3.4 实现口径与文档偏差（待产品/负责人确认）
+### 3.4 实现口径与文档偏差（已确认（2026-12-24））
+
+状态：已确认（2026-12-24），以下 13 项内容按现实现保留。
 
 冻结文档存在以下不一致或空缺，本次按验收断言与可执行性实现，未修改冻结文档：
 
@@ -131,6 +133,8 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 11. **编码日期时区**：SPU/SKU 生成日期按 Asia/Shanghai（+08:00）。
 12. **图片校验**：服务端对请求或 05 返回的 `width/height/size_bytes/mime` 做 1:1、尺寸、大小、格式校验；01 不实现 OSS 直传与 HEAD 校验（归 05）。
 13. **权限/日志/消息归属**：09 鉴权与操作日志、02/09 站内消息未实现，分别以请求头适配与 trait 桩隔离，不能直接作为生产鉴权。
+
+补充（F-01 修复）：草稿 SKU 若 `initial_stock` 为空或 0（从未提交过初始库存），规格变更移除该 SKU 时不查询 08；非草稿 SKU 或 `initial_stock > 0`（已有初始入库）的草稿 SKU 仍按原规则查询 08，未联通返回 503、有可用库存返回 409。
 
 ## 4. 配置与密钥
 
@@ -190,7 +194,7 @@ cargo test --workspace
 - **05 素材选择器 / OSS 直传**：弹层内显式预留「打开素材选择器」按钮与「未联通」标签，点击展示 `ASSET_SERVICE_NOT_CONNECTED` 说明，不返回假 `asset_id`、不伪造上传成功；同时提供契约允许的 `ImageInput.url` 录入通道与本地文件尺寸/大小/格式预校验（本地校验通过后明确提示 OSS 未联通无法上传）。
 - **08 初始库存与可用库存**：接口返回 `inventory_connected=false`、`available_stock/stock_total/sold_out` 为 `null` 时，后台与小程序均显示「— / 库存未联通 / 库存待 08 联通」，绝不把 null 当作 0 库存伪造售罄。初始库存填 >0 保存时调用真实保存接口，服务端返回 503 `INVENTORY_NOT_CONNECTED` 并回滚，前端如实展示回滚文案。
 - **后端限制记录（供后端/负责人后续决策，前端未改 Rust）**：
-  1. 08 未联通时 `rebuild_specs` 无法回读库存而拒绝**任何** SKU 移除（503 `INVENTORY_NOT_CONNECTED`）。因此「先仅名称保存草稿（已落库 1 条默认 SKU）→ 再添加规格保存」会因移除默认 SKU 被回滚；新建商品先配好规格再首次保存（或首次批量生成编码时自动保存）不受此限。是否对从未提交初始库存的草稿 SKU 放行移除，待后端/负责人确认。
+  1. （F-01 已修复）此前 08 未联通时 `rebuild_specs` 无法回读库存而拒绝任何 SKU 移除（503 `INVENTORY_NOT_CONNECTED`）。现对从未提交初始库存（`initial_stock` 为空/0）的草稿 SKU 移除不查询 08，「先仅名称保存草稿 → 再添加规格保存」可正常完成；非草稿或已提交过初始库存的 SKU 仍按原规则校验 08。
   2. `ProductUpdateRequest.skus[].price_cents` 为 `None/null` 时后端视为「不修改」而非清空为 null；前端在已保存价格被清空时本地阻断并提示输入新价格，避免界面空值与库内旧值不一致。
   3. `/admin/categories` 一级分类的 `product_count` 仅统计直接挂在一级的商品（业务上一级不挂商品故常为 0）；后台表格一级行展示「自身 + 二级子类商品数合计」与 MP/商品计数口径保持一致。
 - 自检命令：根目录 `npm run lint`、`npm run typecheck`、`npm test`（Vitest 18 项纯逻辑用例）、`npm run build`；在 8080 后端、5173 后台、5174 预览均已启动并执行过 `node e2e/seed-demo.mjs` 后运行 `node e2e/verify.mjs`（31 项端到端检查与 1440 / 375 截图输出至 `artifacts/`）。微信开发者工具模拟器、扫码与真机均未验证（当前环境无微信 IDE 与真机签名条件）。

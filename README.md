@@ -9,7 +9,7 @@
 - 外部依赖：08 初始入库/可用库存、05 素材选择器/引用、站内消息、09 操作日志均以 trait 隔离并提供**显式未联通桩**，不写真实库存或素材数据。
 - 鉴权：09 未实现，暂以 `x-operator-id` / `x-permissions` 请求头适配，生产需替换。
 - 文档：10 份需求文档、12 份设计稿、1 份设计总览原样入库至 [docs/product/](docs/product/)，未修改。
-- 测试：6 个领域单元测试 + 47 个 PostgreSQL 集成测试（覆盖 §8 断言，详见 [QUALITY.md](QUALITY.md)）；未覆盖项已列明。
+- 测试：6 个领域单元测试 + 49 个 PostgreSQL 集成测试（覆盖 §8 断言与 F-01 回归，详见 [QUALITY.md](QUALITY.md)）；未覆盖项已列明。
 - 前端（自检通过，待独立验收）：`admin-web/`（Vue 3 + TS，固定 1440 管理后台）与 `miniprogram/`（WXML/WXSS/TS 原生小程序，源码在 `src/`、构建产物在 `dist/`）。运行方式见 [TECH.md](TECH.md) §8。
 
 ## 目录结构

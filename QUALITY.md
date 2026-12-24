@@ -17,7 +17,7 @@
 | 静态检查 | `cargo clippy --workspace --all-targets -- -D warnings` | 通过（exit 0，无告警） |
 | 迁移正向 | `MIGRATION_DATABASE_URL=... cargo run --bin migrate`（全新库 `hope_ci`） | 成功；`_sqlx_migrations` 记录 `20261224093000 create product module success=t`，生成 6 张业务表 |
 | 迁移回退/重放 | `psql -f ...down.sql && psql -f ...up.sql`；集成测试 `migration_down_then_up_reversible` | 通过 |
-| 测试 | `DATABASE_URL=... cargo test --workspace` | 53 passed / 0 failed（6 单元 + 47 集成） |
+| 测试 | `DATABASE_URL=... cargo test --workspace` | 55 passed / 0 failed（6 单元 + 49 集成） |
 
 测试分布：
 
@@ -25,11 +25,16 @@
 | --- | --- | --- |
 | `shop-domain` 单元测试 | 6 | 编码/名称/价格/图片/规格/定时时间/生成码校验 |
 | `category_tests` 集成 | 11 | 分类 CRUD、排序移动、占用拦截、启停可见性、分类图/素材/元数据、空分类、迁移回退 |
-| `product_admin_tests` 集成 | 24 | 草稿、SPU/SKU 编码、规格、价格、初始库存、素材、并发锁、只读、权限、未联通桩 |
+| `product_admin_tests` 集成 | 26 | 草稿、SPU/SKU 编码、规格、价格、初始库存、素材、并发锁、只读、权限、未联通桩、F-01 回归（仅名称草稿→加规格不查询 08；已提交初始库存/非草稿仍校验 08） |
 | `product_mp_tests` 集成 | 8 | 小程序列表分页/搜索/排序/售罄/下架、价格排序可售最低价、销量降级 |
 | `schedule_tests` 集成 | 4 | 定时下架执行、定时上架失败与通知、时间/状态规则、覆盖取消与权限 |
 
 > 集成测试每个用例创建独立 schema 并执行全部 `.up.sql`；未配置 `DATABASE_URL`/`TEST_DATABASE_URL` 时打印跳过提示并返回。CI 配置 PostgreSQL 17 service 与 `DATABASE_URL`，不会跳过。
+
+F-01 回归测试：
+
+- `f01_draft_only_name_then_add_specs_skips_inventory_for_unsubmitted_draft_sku`：仅名称草稿 → 添加 3×4 规格 → 生成 12 个编码；移除默认 SKU 不查询 08，默认 SKU 软删；`initial_stock=0` 边界同样不查询 08。
+- `f01_unconnected_inventory_allows_unsubmitted_draft_specs_but_checks_initialized_sku`：08 未联通桩下上述流程成功；`initial_stock=8` 草稿 SKU 与非草稿 SKU 移除仍查询 08 并返回 503 `INVENTORY_NOT_CONNECTED`。
 
 ## 3. §8 验收断言覆盖情况
 
@@ -39,8 +44,8 @@
 | --- | --- | --- |
 | AC-N-01 | 覆盖 | `category_tests::ac_n_01_category_sort_changes_mp_order`（改 sort_no 后小程序顺序） |
 | AC-N-02 | 覆盖 | `ac_n_02_*`：新建二级、商品数 0、默认启用、小程序立即可见（无缓存，60s 内满足） |
-| AC-N-03 | 覆盖 | `product_admin_tests::ac_n_03_*`：仅填名称草稿保存成功、后台可见、小程序不可见 |
-| AC-N-04 | 覆盖 | `ac_n_04_*`：3×4 生成 12 个 `SKU-20261219-001..012`，价格空并逐行提示 |
+| AC-N-03 | 覆盖 | `product_admin_tests::ac_n_03_*`：仅填名称草稿保存成功、后台可见、小程序不可见；F-01 回归覆盖「仅名称草稿→加规格」组合流程 |
+| AC-N-04 | 覆盖 | `ac_n_04_*`：3×4 生成 12 个 `SKU-20261219-001..012`，价格空并逐行提示；F-01 回归覆盖默认 SKU 移除不查询 08 |
 | AC-N-05 | 覆盖 | `ac_n_05_n_10_*`：8900/9900/12900 → 后台与小程序 `¥89.00–¥129.00` |
 | AC-N-06 | 覆盖 | `ac_n_06_*`：必填齐全 + 6 SKU 有价上架，写 published_at，小程序可访问 |
 | AC-N-07 | 覆盖 | `schedule_tests::ac_n_07_*`：定时标签、到点变已下架、详情提示已下架（注入时钟执行） |
@@ -76,7 +81,7 @@
 | AC-E-05 | 覆盖 | `ac_e_05_*`：6 个二级阻止删除一级，提示先删除或迁移二级分类 |
 | AC-E-06 | 覆盖 | `schedule_tests::ac_e_06_*`：3 分钟定时 400 `SCHEDULE_TIME_TOO_SOON` |
 | AC-E-07 | 覆盖 | `ac_n_23_e_07_*`：模拟主图被删后定时上架失败，保持草稿、记录原因、列表标失败（通知为 fake） |
-| AC-E-08 | 覆盖 | `ac_e_08_*`：XXL 库存 8 取消规格值 409「该规格下有 8 件库存」；库存 0 后移除并软删，编码不可复用 |
+| AC-E-08 | 覆盖 | `ac_e_08_*`：XXL 已提交初始库存 8，取消规格值 409「该规格下有 8 件库存」并确认查询 08；库存 0 后移除并软删，编码不可复用 |
 | AC-E-09 | 覆盖 | `ac_n_24_*`：整数分 0/-1/1000000000 拒绝、89.00=8900 通过；89.005 小数在整数分契约下由 JSON 反序列化拒绝，未单独断言前端范围提示 |
 | AC-E-10 | 覆盖 | `ac_e_10_e_19_*`：SKU 编码中文/空格/33 位 400 且字段 `code` |
 | AC-E-11 | 覆盖 | `ac_e_11_*`：软删 SKU 编码被占用，提示「编码已被占用（含已删除 SKU）」 |
@@ -108,7 +113,7 @@
 - `docs/product/` 23 份冻结文档未修改（`git diff --stat docs/product/` 为空）。
 - 未实现 01 以外模块、未建 01 以外业务表；未触碰 1224 / 1221 仓库。
 - 迁移与应用账号分离通过 `DATABASE_URL` / `MIGRATION_DATABASE_URL` 环境变量约定，`.env.example` 仅占位符。
-- 文档口径偏差与待确认项见 [TECH.md](TECH.md) §3.4。
+- 文档口径偏差 13 项已确认（2026-12-24），见 [TECH.md](TECH.md) §3.4。
 
 ## 5. 待独立验证与验收事项
 
@@ -116,5 +121,6 @@
 | --- | --- | --- |
 | 独立复核 01 实现、迁移、权限与数据一致性 | 待进行 | 质量负责人 |
 | 独立验收 01 后端主链路 | 未验收 | 质量负责人 / 负责人 |
-| 产品确认 [TECH.md](TECH.md) §3.4 的 13 项实现口径/偏差 | 待确认 | 产品 / 负责人 |
-| 远端 CI（fmt / clippy / migrate / test） | 已通过：实现提交 `f72e3d8`，[run 51556216086](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51556216086) `success`（Format / Clippy / Migration forward / Test 全绿） | 质量负责人复核 |
+| 产品确认 [TECH.md](TECH.md) §3.4 的 13 项实现口径/偏差 | 已确认（2026-12-24），内容按现实现保留 | 产品 / 负责人 |
+| F-01 修复（未提交初始库存的草稿 SKU 移除不查询 08） | 已修复，55 项测试通过；待独立复核 | 03 / 质量负责人 |
+| 远端 CI（fmt / clippy / migrate / test） | 历史提交 `f72e3d8` / `49a90d5` / `b4e146a` 均已通过；本次 F-01 修复提交待推送后确认 | 03 / 质量负责人 |

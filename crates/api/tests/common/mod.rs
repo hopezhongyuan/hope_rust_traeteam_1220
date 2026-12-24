@@ -44,6 +44,7 @@ impl Clock for FixedClock {
 pub struct FakeInventory {
     pub connected: bool,
     pub initial_calls: Mutex<Vec<InitialStockItem>>,
+    pub available_calls: Mutex<Vec<Vec<i64>>>,
     pub stock: Mutex<HashMap<i64, i64>>,
 }
 
@@ -52,6 +53,7 @@ impl FakeInventory {
         Self {
             connected: true,
             initial_calls: Mutex::new(Vec::new()),
+            available_calls: Mutex::new(Vec::new()),
             stock: Mutex::new(HashMap::new()),
         }
     }
@@ -62,6 +64,10 @@ impl FakeInventory {
 
     pub fn initial_calls(&self) -> Vec<InitialStockItem> {
         self.initial_calls.lock().unwrap().clone()
+    }
+
+    pub fn available_calls(&self) -> Vec<Vec<i64>> {
+        self.available_calls.lock().unwrap().clone()
     }
 }
 
@@ -82,6 +88,7 @@ impl InventoryGateway for FakeInventory {
     }
 
     async fn available_stock(&self, sku_ids: &[i64]) -> Result<HashMap<i64, i64>, GatewayError> {
+        self.available_calls.lock().unwrap().push(sku_ids.to_vec());
         if !self.connected {
             return Err(GatewayError::NotConnected {
                 service: "08 库存服务",

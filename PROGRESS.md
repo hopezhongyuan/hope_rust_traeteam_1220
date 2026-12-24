@@ -12,14 +12,15 @@
 | 定时上下架、失败通知与幂等执行 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [schedule.rs](crates/infra/src/product/schedule.rs)、[schedule_tests.rs](crates/api/tests/schedule_tests.rs) |
 | 小程序分类/列表/详情接口（搜索、排序、售罄、下架可见性） | 03 Rust 架构与数据库 | 已实现，待独立验收 | [mp.rs](crates/infra/src/product/mp.rs)、[product_mp_tests.rs](crates/api/tests/product_mp_tests.rs) |
 | 08 / 05 契约 trait 与未联通桩、鉴权头适配、操作日志/通知桩 | 03 Rust 架构与数据库 | 已实现，待独立验收 | [gateway.rs](crates/domain/src/product/gateway.rs)、[gateway.rs（桩）](crates/infra/src/product/gateway.rs)、[auth.rs](crates/api/src/auth.rs) |
-| fmt / clippy / migrate / test 本地自检 | 03 Rust 架构与数据库 | 通过（自检，53 项测试） | [QUALITY.md](QUALITY.md) |
-| 推送 main 与远端 CI | 03 Rust 架构与数据库 | 已推送实现提交 `f72e3d8`；CI [run 51556216086](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51556216086) `success` | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[QUALITY.md](QUALITY.md) |
+| F-01 修复：未提交初始库存的草稿 SKU 移除不查询 08 | 03 Rust 架构与数据库 | 已修复，待独立验收 | [catalog.rs](crates/infra/src/product/catalog.rs)、[product_admin_tests.rs](crates/api/tests/product_admin_tests.rs) |
+| fmt / clippy / migrate / test 本地自检 | 03 Rust 架构与数据库 | 通过（自检，55 项测试） | [QUALITY.md](QUALITY.md) |
+| 推送 main 与远端 CI | 03 Rust 架构与数据库 | 历史提交已通过 CI；本次 F-01 修复提交待推送后确认 | [.github/workflows/ci.yml](.github/workflows/ci.yml)、[QUALITY.md](QUALITY.md) |
 
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |
 | --- | --- | --- | --- |
-| 01 商品 | v0.5 | 后端主链路已实现，待独立验收；PC 后台与小程序前端已实现并完成本地自检（待独立验收；微信开发者工具/真机未验证）；实现口径/偏差见 [TECH.md](TECH.md) §3.4、§8.3 | 03 Rust 架构与数据库 / 04 多端前端工程师 |
+| 01 商品 | v0.5 | 后端主链路已实现，待独立验收；PC 后台与小程序前端已实现并完成本地自检（待独立验收；微信开发者工具/真机未验证）；实现口径/偏差 13 项已确认（2026-12-24，见 [TECH.md](TECH.md) §3.4、§8.3）；F-01 已修复 | 03 Rust 架构与数据库 / 04 多端前端工程师 |
 | 02 用户 | v0.4 | 未开发 | 未派工 |
 | 03 订单 | v0.4 | 未开发 | 未派工 |
 | 04 分销员 | v0.3 | 未开发 | 未派工 |
@@ -32,7 +33,8 @@
 
 ## 3. 阻塞与待决
 
-- 冻结文档的 13 项不一致/空缺已按验收断言实现并记录于 [TECH.md](TECH.md) §3.4，需产品/负责人确认；未修改冻结文档。
+- 冻结文档的 13 项不一致/空缺已按验收断言实现并记录于 [TECH.md](TECH.md) §3.4，负责人已确认（2026-12-24）；未修改冻结文档。
+- F-01 已修复：未提交初始库存的草稿 SKU 移除不查询 08；已提交初始库存/非草稿 SKU 仍按原规则校验 08。
 - 08 库存、05 素材、站内消息、09 鉴权/操作日志真实联调未开始，相关断言仅覆盖到适配层/桩。
 - PC 后台与小程序前端已由 04 实现并通过本地自检（31 项端到端检查，截图证据未提交进仓库）；OSS 直传、缓存仍未实现，微信开发者工具/扫码/真机与独立质量验收待进行（见 [TECH.md](TECH.md) §8）。
 - 独立质量复核与验收待进行。

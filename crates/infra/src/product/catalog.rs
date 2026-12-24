@@ -96,6 +96,7 @@ impl ProductService {
         &self,
         conn: &mut PgConnection,
         product_id: i64,
+        product_status: &str,
         operator_id: i64,
         normalized: &[NormalizedSpecGroup],
     ) -> Result<(), AppError> {
@@ -255,20 +256,41 @@ impl ProductService {
             }
         }
         if !removed_ids.is_empty() {
-            let stock = self.fetch_stock(&removed_ids).await;
-            if !stock.connected {
-                return Err(AppError::service_unavailable(
-                    "INVENTORY_NOT_CONNECTED",
-                    "08 库存服务未联通，无法校验规格移除时的库存",
-                ));
-            }
-            for sku_id in &removed_ids {
-                let available = stock.map.get(sku_id).copied().unwrap_or(0);
-                if available > 0 {
-                    return Err(AppError::conflict(
-                        "SKU_HAS_STOCK",
-                        format!("该规格下有 {available} 件库存"),
+            // 从未提交过初始库存（initial_stock 为空/0）的草稿 SKU 不查询 08，
+            // 避免仅填名称保存草稿后再添加规格时因 08 未联通而卡死（F-01）。
+            // 非草稿 SKU 或已提交过初始库存的草稿 SKU 仍按原规则向 08 校验库存。
+            let initial_stock_by_sku: HashMap<i64, Option<i32>> = existing_skus
+                .iter()
+                .map(|sku| (sku.id, sku.initial_stock))
+                .collect();
+            let stock_check_ids: Vec<i64> = removed_ids
+                .iter()
+                .copied()
+                .filter(|sku_id| {
+                    let initial = initial_stock_by_sku
+                        .get(sku_id)
+                        .copied()
+                        .flatten()
+                        .unwrap_or(0);
+                    !(product_status == "draft" && initial <= 0)
+                })
+                .collect();
+            if !stock_check_ids.is_empty() {
+                let stock = self.fetch_stock(&stock_check_ids).await;
+                if !stock.connected {
+                    return Err(AppError::service_unavailable(
+                        "INVENTORY_NOT_CONNECTED",
+                        "08 库存服务未联通，无法校验规格移除时的库存",
                     ));
+                }
+                for sku_id in &stock_check_ids {
+                    let available = stock.map.get(sku_id).copied().unwrap_or(0);
+                    if available > 0 {
+                        return Err(AppError::conflict(
+                            "SKU_HAS_STOCK",
+                            format!("该规格下有 {available} 件库存"),
+                        ));
+                    }
                 }
             }
             sqlx::query(
@@ -668,8 +690,14 @@ impl ProductService {
             .await
             .map_err(Self::db_error)?;
 
-        self.rebuild_specs(&mut tx, product.id, operator_id, &normalized_specs)
-            .await?;
+        self.rebuild_specs(
+            &mut tx,
+            product.id,
+            &product.status,
+            operator_id,
+            &normalized_specs,
+        )
+        .await?;
         let newly_initial = self
             .apply_sku_inputs(&mut tx, &product, operator_id, &req.skus)
             .await?;
@@ -844,7 +872,7 @@ impl ProductService {
                 ));
             }
             if changed {
-                self.rebuild_specs(&mut tx, product_id, operator_id, normalized)
+                self.rebuild_specs(&mut tx, product_id, &before.status, operator_id, normalized)
                     .await?;
             }
         }
