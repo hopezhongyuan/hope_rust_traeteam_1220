@@ -44,7 +44,7 @@ CI 配置：[.github/workflows/ci.yml](.github/workflows/ci.yml) 在 `push` / `p
 ## 4. 文档链接检查
 
 - 检查范围：根目录文档、`README.md`、`migrations/README.md`、`docs/product/` 下全部 Markdown 与 HTML 的相对链接（忽略 `#` 页内锚点与外部 URL）。
-- 结果：共检查 265 条相对链接，0 死链；需求文档 → 设计稿、`design-index.html` → 12 份设计稿的同目录相对链接均可解析到实际文件。
+- 结果：共检查 267 条相对链接，0 死链；需求文档 → 设计稿、`design-index.html` → 12 份设计稿的同目录相对链接均可解析到实际文件。
 
 ## 5. 工程边界核对
 
