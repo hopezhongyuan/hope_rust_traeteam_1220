@@ -319,3 +319,144 @@ F-01 回归测试：
 整改后本地自检：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 通过（11 单元 + 126 集成 = 137，0 失败）；定时/迁移无变更。
 
 整改提交：`e95e35b`（`fix(asset,inventory): 修复验收 D1-D4 并发限流、宽高校验、引用补偿与盘点确认`）已推送 `main`；远端 CI [run 51610047650](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51610047650) `success`（Format / Clippy / Migration forward / Test 全绿）。
+
+---
+
+# 09 设置模块独立验收（2026-12-25）
+
+## 9.0 结论（先写）
+
+- **09 暂不判通过**：阻断项 1 个——**D-01（中危，P0 / S-ACC-01）**：子账号列表按完整 11 位手机号搜索返回 0 条。前端已用“11 位号码转脱敏号”变通使界面可用，但后端 API 契约未满足 S-ACC-01；修复并补后端回归后可复验通过。
+- 规格 `docs/product/product-09-requirements.md` v0.4 §8：**正常 15/15 通过；异常 25/26 通过，1 项未测（S-E-01，依赖 02 用户详情接口，不得记为通过）**。
+- 前端：`npm run test:e2e` **52/52 通过**（独立复跑）；另跑独立 UI 探针 **8/8 通过**（真实登录全站无 401、401 跳登录保留路由并回跳、403/423 状态、权限码控制菜单与按钮、角色页/日志页/子账号页关键交互）。
+- 低危缺陷/观察项 4 项 + 口径观察 6 项，均不阻断；见 §9.5。
+- 验收对象：`main = 41a8f38`（本地为浅克隆，仅可见 41a8f38；任务所述 eaa0b62 / accc5dd / 1a2c5fc 不在本地历史，按 main 工作树实测）。未修改任何产品代码，仅原位更新本文件。
+
+## 9.1 独立环境与可复现性
+
+| 项 | 实测 |
+| --- | --- |
+| 数据库 | 全新隔离库 `hope_qa09`（PostgreSQL 17.12，Debian 17.12-0+deb13u1）；迁移账号 `qa09_migrator` 与应用账号 `qa09_app` 分离，应用账号对 `operation_log` 仅 `SELECT/INSERT` |
+| 后端 | `cargo build --bin shop-api --bin migrate`（rustc 1.96.0）；`shop-api` 以 `DATABASE_URL=qa09_app` 启动于 `127.0.0.1:8080`，`SERVICE_API_TOKEN` 已配置，`PHONE_ENCRYPTION_KEY` 未设（走 README 默认开发兜底） |
+| 前端 | `npm ci`；`admin-web` vite dev `127.0.0.1:5173`、`miniprogram` preview `127.0.0.1:5174`；Chrome 157 headless |
+| 迁移正向 | `migrate` 成功；`_sqlx_migrations` 4 条均 `success=t`；09 生成 6 张表（`role`/`permission`/`role_permission`/`admin_user`/`admin_session`/`operation_log`）+ 2 个触发器；预置 `role=5 / permission=41（menu 10 + button 31）/ role_permission=55`（31+6+4+6+8） |
+| 迁移回退/重放 | 临时库执行全部 up → 09 down（6 表与触发器移除）→ 09 up，恢复 `5/41/55/2 触发器` |
+| 种子超管 | 按 [e2e/README.md](e2e/README.md) 原脚本（`uv run --with argon2-cffi --with cryptography`）复现成功；**连续执行两次幂等**，`admin_user=1`（`13800000001/AdminPass1`，Argon2id、AES-GCM `v1:`、SHA-256 哈希、`is_super=1/must_change_password=0`）；`POST /admin/auth/login` 200，返回 31 权限与 8h `expires_at` |
+| E2E 前置数据 | `e2e/seed-demo.mjs` 经真实超管 Bearer 写入 4 一级/11 二级分类、31 商品（含上架/下架/草稿/已删/定时）；另按 README 说明以等价素材数据向 `asset`/`asset_group` 写入 25 条 `800×800`、约 9KB 的 png 夹具（指向 `admin-web/public/seed/*.png`，`status=active`），未使用真实 OSS |
+
+证据：`/home/trae/qa09-evidence/01-migrate.log`、`02-db-schema.txt`、`03-migration-reversible.txt`、`04-seed-admin.log`、`05-login-seed.json`、`shop-api.log`。
+
+## 9.2 §8 验收断言逐条结果
+
+### 9.2.1 正常路径（15 条）
+
+| ID | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| S-N-01 | 通过 | `backend_probe.log` S-N-01 / S-N-01-LOG：创建 周明/13900001111/商品运营 200，`must_change_password=true`、手机号 `139****1111`；日志记录 `系统超管/超管` 与初始角色；e2e 创建 + 脱敏列表通过 |
+| S-N-02 | 通过 | S-N-02-FIRST / S-N-02 / S-N-02-OLD：首次登录 200 带受限令牌，改密后原密码 401、新密码 200 且不再强制改密；e2e 改密弹层通过 |
+| S-N-03 | 通过 | S-N-03：无原因 400，停用后旧会话 401、登录 403 `ACCOUNT_DISABLED`，日志含原因「离职」；e2e 停用弹层通过 |
+| S-N-04 | 通过 | S-N-04：启用后 `status=1`、角色不变、历史日志保留、可登录；e2e 通过 |
+| S-N-05 | 通过 | S-N-05：重置后旧会话 401、旧密码 401、新密码 200 且强制改密，日志记录操作人；e2e 通过 |
+| S-N-06 | 通过 | S-N-06：正确登录 200，`failed_count=0`、`last_login_at/ip=10.20.30.40` 落库 |
+| S-N-07 | 通过 | S-N-07 / S-N-07-LOG / S-N-07-EFFECT：12 权限自定义角色保存成功并写日志；成员既有会话下一次请求按新权限生效（加 `role:write` 放行、减 `asset:read` 403） |
+| S-N-08 | 通过 | S-N-08：写操作日志含操作人/角色快照/对象/前后值/IP/请求 ID（自定义 `x-request-id` 命中）/结果；e2e 日志页通过 |
+| S-N-09 | 通过 | S-N-09：库内 1,000 条 `user` 日志（900 成功/100 失败）+ 100 条 30 天前日志；`module=user&result=1&近 7 天` total=900、20/页分页联动，默认 7 天 total=1000 不含 30 天前 |
+| S-N-10 | 通过 | S-N-10：超管访问 8 个后台读接口全部 200；超管角色权限树/接口不可编辑（S-E-12）；e2e 超管全选禁用通过 |
+| S-N-11 | 通过 | S-N-11：0 成员自定义角色删除 200、详情 404、日志 `role.delete` 成功；e2e 二次确认删除通过 |
+| S-N-12 | 通过 | S-N-12：五类齐全、`super_admin is_system=true`、权限数 31/6/4/6/8、成员数正确、字段齐全；e2e 角色页「系统内置」与 41 节点通过 |
+| S-N-13 | 通过 | S-N-13 / UNLOCK-NOT-LOCKED：空原因 400；解锁 200 计数清零、立即登录 200、日志含原因与操作人；未锁 409 `ACCOUNT_NOT_LOCKED`；e2e UI 解锁通过 |
+| S-N-14 | 通过 | S-N-14：商品运营加 2（`inventory:read`、`analytics:read`）减 1（`asset:read`）保存成功，编码/名称不变；成员下一次请求 /admin/assets 403、/admin/inventory/balances 200 |
+| S-N-15 | 通过 | S-N-15：`product:write` + `order:read` 保存成功并写日志；传入 `product:menu` 被过滤不落库；e2e 权限树父子联动/半选通过 |
+
+### 9.2.2 异常与边界（26 条）
+
+| ID | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| S-E-01 | **未测** | 依赖 02 用户详情接口（未实现）；按任务要求标「未测」，不记为通过。权限机制本身由 S-E-17 与 01/05/08 的 403 用例覆盖 |
+| S-E-02 | 通过 | S-E-02：重复手机号 409 `PHONE_EXISTS` 字段 `phone`，账号数不变；e2e 字段级提示 + 原账号入口通过 |
+| S-E-03 | 通过 | S-E-03：财务角色 3 成员 → 删除 409 `ROLE_IN_USE`，`member_count=3`、前 3 名成员返回、角色保留；e2e 拦截弹层与「去改派」通过 |
+| S-E-04 | 通过 | S-E-04：超管停用自己 409 `SUPER_ADMIN_PROTECTED`，`status` 仍 1，失败日志落库；e2e 超管行置灰 |
+| S-E-05 | 通过 | S-E-05：前 4 次 401，第 5 次 423 `ACCOUNT_LOCKED`，`remaining_seconds=900`，库 `failed_count=5`、`locked_until≈15min`；e2e 通过 |
+| S-E-06 | 通过 | S-E-06：锁定中正确密码仍 423、不签发令牌、剩余秒数 899→898 递减 |
+| S-E-07 | 通过 | S-E-07-API：PUT/DELETE/PATCH/POST `/admin/settings/logs/{id}` 均 405；S-E-07-DB-APP：应用账号 UPDATE/DELETE/TRUNCATE 被权限拒绝；S-E-07-DB-TRIGGER：owner 执行被触发器 55000 拒绝，行内容不变；e2e DELETE 拒绝通过 |
+| S-E-08 | 通过 | S-AUTH-01 / e2e：未注册手机号与密码错误均 401 `BAD_CREDENTIALS`，提示完全一致「手机号或密码错误」，无剩余次数提示 |
+| S-E-09 | 通过 | S-E-05：第 5 次失败立即锁定（423），不等第 6 次 |
+| S-E-10 | 通过 | S-N-03：停用账号正确/错误密码均 403 `ACCOUNT_DISABLED`（停用优先于密码校验） |
+| S-E-11 | 通过 | S-E-11：`last_seen_at` 回拨 31 分钟 → 401 `SESSION_EXPIRED`；29 分钟仍 200 且刷新 `last_seen_at`（S-AUTH-07-REFRESH） |
+| S-E-12 | 通过 | S-E-12-PERM/UPDATE/DELETE/KEEP：超管角色裁剪/编辑/删除均 409 `SYSTEM_ROLE_PROTECTED`，权限仍 31 |
+| S-E-13 | 通过 | S-E-13：删除超管 409 `SUPER_ADMIN_PROTECTED`（「系统必须保留唯一超管」），普通账号删除 409 `ACCOUNT_DELETE_NOT_ALLOWED`，均写失败日志 |
+| S-E-14 | 通过 | S-E-14：8 轮并发「PATCH 改派到新角色 vs DELETE 角色」→ 6 轮改派成功/删除 409 `ROLE_IN_USE`，2 轮删除成功/改派 404 `ROLE_NOT_FOUND`，0 次出现成员挂已删角色；`admin_user_role_id_fkey` 为 RESTRICT（`r`） |
+| S-E-15 | 通过 | S-E-15：13 个月前日志按该时间段查询 total=0 且 `retention_notice`「仅保留近 1 年日志，超期日志不返回」；详情 404 `LOG_EXPIRED`；跨期查询不返回旧日志 |
+| S-E-16 | 通过（等价验证） | S-E-16：仓库无 C 端令牌签发器（02/小程序登录未实现），以 JWT 形态伪令牌（`aud=miniprogram`）与随机令牌调用 `/admin/*` 均 401 `UNAUTHORIZED`；真实 C 端 token 联调待 02 |
+| S-E-17 | 通过 | S-E-17：无 `role:write` 成员保存角色权限 403 `FORBIDDEN`、权限不变、失败日志 `actor_role=商品运营/error_code=FORBIDDEN`；携带伪造 `x-permissions` 仍 403；e2e 只读角色真实 403 页通过 |
+| S-E-18 | 通过 | S-E-18：新密码 `12345678` → 400 `WEAK_PASSWORD` 字段 `new_password`；e2e 通过 |
+| S-E-19 | 通过 | S-AUTH-07-8H / S-E-19：`expires_at-issued_at=28800s`，活动后 `expires_at` 不变；到期后请求 401 `SESSION_EXPIRED` |
+| S-E-20 | 通过 | S-E-20：6 个不同 `X-Forwarded-For` 的失败与锁定尝试全部按账号计数，第 5 次 423，换 IP 正确密码仍 423；日志记录 6 个不同 IP |
+| S-E-21 | 通过 | S-E-21：角色「快照角色甲」成员写操作后改派、角色改名「快照角色乙」并删除，旧日志详情 `actor_role` 仍为「快照角色甲」 |
+| S-E-22 | 通过 | S-E-22-DELETE/CODE/KEEP：未引用预置角色 finance 删除/改编码均 409 `SYSTEM_ROLE_PROTECTED`，角色保留、编码仍 `finance` |
+| S-E-23 | 通过 | S-E-23：停用账号手机号再建 409 `PHONE_EXISTS` 字段 `phone`，`details.existing_status=0` 与原账号 ID，不新增账号 |
+| S-E-24 | 通过 | S-E-24-PRODUCTS/OTHERS：未改密访问 `/admin/products`、`/admin/auth/me`、`/admin/settings/accounts` 均 403 `PASSWORD_CHANGE_REQUIRED`（仅改密/退出放行）；e2e 通过 |
+| S-E-25 | 通过 | S-E-25：重置密码日志含操作人、`139****1111`，无明文密码/哈希/`password*` 键；全量日志扫描无任何测试明文密码、`$argon2`、`v1:` 密文、11 位完整手机号（S-LOG-02） |
+| S-E-26 | 通过 | S-E-26：`order:export` → 400 `UNKNOWN_PERMISSION_CODE` 字段 `permission_codes`，角色权限不变，失败日志落库 |
+
+## 9.3 必测要点核对（任务清单）
+
+| 要点 | 结果 | 证据 |
+| --- | --- | --- |
+| 登录：账号密码、失败计数与锁定、解锁、停用立即失效；8h 绝对到期 + 30min 闲置 | 通过 | S-AUTH-01/07/09、S-E-05/06/09/10/11/19/20、S-N-03/06/13；e2e 锁定/解锁/停用/启用 |
+| 强制改密：首次登录必须改密后才能用其他接口 | 通过 | S-N-02、S-E-18/24、S-BR-AUTH-06-REVOKE；e2e 改密弹层 |
+| 会话与权限：伪造 `x-operator-id`/`x-permissions` 401；内部接口只认 `x-service-token`；换角色会话不失效且下一次请求按新权限 | 通过 | AUTH-FORGED-HEADERS / AUTH-HEADERS-IGNORED；INTERNAL-AUTH（无凭证/用户会话/错误凭证 401，正确凭证进入业务 404）；S-N-07-EFFECT、e2e 换角色 |
+| 超管与账号保护：唯一超管不可停用/删除/降级自己；子账号 CRUD、停用启用、重置密码、解锁 | 通过 | S-E-04、S-E-13、S-ACC-07-DEMOTE、SELF-PROTECTED、S-N-01/03/04/05/13、S-ACC-01/02/03/05 |
+| 角色权限：41 个权限码、预置角色不可删不可改编码、可调权限；结构码只展示不作鉴权 | 通过（口径观察 O-1） | ROLE-PERM-41/CODES、S-ROLE-05、S-E-12/22/26、S-N-14/15；菜单码不落库、`role_permission` 仅 31 业务码；前端 10 菜单标注「结构码 · 不作鉴权」 |
+| 操作日志：只追加（UPDATE/DELETE/TRUNCATE 被触发器拒绝）、手机号脱敏、密码不记录 | 通过 | S-E-07-API/DB-APP/DB-TRIGGER、S-LOG-02/03/04/05、S-E-15/25；应用账号权限拒绝 + owner 触发器 55000 |
+| 前端：真实登录后全站不再 401、401 跳登录、403/423 状态、权限码控制按钮；`npm run test:e2e` 52 项 | 通过 | `e2e-verify.log` 52/52；`frontend_probe.log` 8/8（FE-LOGIN-NO-401、FE-401-REDIRECT、FE-403-PAGE、FE-423-LOCK、FE-PERM-BUTTONS、FE-ROLE-PAGE、FE-LOG-PAGE、FE-ACC-SEARCH-PHONE）；截图见 §9.6 |
+| S-E-01 | 未测 | 依赖 02 用户详情接口，未实现 |
+
+## 9.4 前端验收（独立复跑）
+
+- `npm run test:e2e`（真实后端 + 真实库 + 1440×960 Chrome + 375×812 小程序预览）：**52/52 PASS**，`ALL E2E PASSED: 52 checks`；`fontViolations=[]`；console errors 仅为用例刻意触发的 409/403/404 业务响应（分类占用、403 页、重复手机号、角色引用、已下架/草稿详情）。结果：`/home/trae/qa09-evidence/e2e-artifacts/e2e-results.json`（工作区副本 `artifacts/e2e-results.json`）。
+- 独立 UI 探针（不依赖 `e2e/verify.mjs`）：8/8 PASS，覆盖：真实超管登录后访问 09/01/08/05 页面 0 个 401；服务端登出后下一次请求 401 → 跳登录带 `redirect` 与过期提示 → 重新登录回原页；403 页显示 `role:write`/当前角色/返回工作台；423 锁定倒计时/按钮禁用/联系超管提示/解锁后登录；无 `role:write` 按钮禁用与提示、无 `inventory:read` 隐藏库存菜单、有 `inventory:read` 可见；角色页 5 类/10 结构码标注/31 子项/超管全选禁用/预置角色可编辑；日志页只追加提示/筛选一致/只读抽屉含角色名快照与请求 ID 且无保存删除按钮；子账号页脱敏展示与完整手机号搜索（前端转脱敏）命中。
+- 09 页面截图：`/home/trae/qa09-evidence/fe09-screens/`（13 张）与 `artifacts/screenshots/09-*.png`（e2e 5 张）。
+
+## 9.5 缺陷与观察项
+
+| 编号 | 级别 | 是否阻断 | 摘要 |
+| --- | --- | --- | --- |
+| D-01 | 中危 | **是** | 子账号列表按完整 11 位手机号搜索返回 0（P0 / S-ACC-01） |
+| D-02 | 低 | 否 | 密码历史阻止当前及前 3 次（共 4 个），比规格「最近 3 次」严格 1 个 |
+| D-03 | 低 | 否 | 日志脱敏按 key 含 `password` 过度剔除，`must_change_password` 字段丢失，改密日志 before/after 均为 `{}` |
+| D-04 | 低 | 否 | `account.update` 前后值写入全部可编辑字段（含未变更项），未严格「仅记录变更字段」 |
+
+**D-01（中危，阻断，S-ACC-01 P0）完整手机号搜索失效**
+- 位置：[service.rs](crates/infra/src/settings/service.rs#L889-L934) `SettingsService::list_accounts`；WHERE 为 `(name ILIKE $1 OR phone_masked ILIKE $1) AND (phone_hash = $2)`。
+- 复现：超管创建 `周明 / 13900001111 / 商品运营`；`GET /admin/settings/accounts?keyword=13900001111`（带超管 Bearer）。
+- 预期：`total=1`，返回该账号（S-ACC-01「姓名 / 手机号搜索」）。
+- 实际：`total=0, items=[]`。原因：keyword 为 11 位手机号时 `$1='%13900001111%'` 不匹配姓名/脱敏串 `139****1111`，第一组条件为 false，与 `phone_hash=$2` 以 AND 连接后恒 false。脱敏号搜索 `139****1111` 与姓名搜索正常。
+- 影响：后端 API 与任何直接调用方无法按完整手机号检索；前端 [SettingsAccountView.vue](admin-web/src/views/SettingsAccountView.vue) `loadList` 主动把 11 位号码转成 `139****1111` 才使界面可用（e2e 仅因此通过），属绕过而非修复，契约仍破损。证据：`backend_probe.log` `S-ACC-01-PHONE`、`backend_report.json`。
+- 建议修复：条件改为 `($1 IS NULL OR u.name ILIKE $1 OR u.phone_masked ILIKE $1 OR u.phone_hash = $2)`（`phone_hash` 为空时由 `IS NULL` 兜底），并补一条后端集成断言覆盖完整 11 位手机号检索；前端变通可保留或简化。
+
+**D-02（低）密码历史多拦 1 个**：连续改密 A→B→C→D 后，尝试 A（当前之前第 3 个）返回 400 `PASSWORD_REUSED`，更早的初始密码才允许（`S-AUTH-05-HISTORY`：`cur/prev/prev2/prev3=400, prev4=200`；`password_history` 保留 3 个哈希 + 当前密码）。规格 S-BR-AUTH-05 为“不得与最近 3 次相同”；TECH §11.4 已声明“严于”。影响：轻微可用性，无安全风险。证据：`backend_probe.log`。
+
+**D-03（低）日志脱敏误删 `must_change_password`**：[settings.rs](crates/domain/src/settings.rs) `sanitize_log_value` 对 key 含 `password` 一律丢弃，`must_change_password` 被剔除；实测 `auth.password_change` 的 `before_json/after_json` 均为 `{}`，`account.reset_password` after 仅 `{phone_masked, sessions_revoked}`，`auth.login_success` 无该字段。安全无泄漏，但审计摘要不完整（S-LOG-02/03）。建议改为精确匹配密码字段名（`password`、`old_password`、`new_password`、`password_hash`）或白名单保留 `must_change_password`。
+
+**D-04（低）`account.update` 前后值未裁剪未变更字段**：日志 id 136/135 等 `before_json/after_json` 同时含未变的 `name`/`remark`；前端差异表用 `changed` 高亮区分。未泄漏敏感信息，仅日志冗余，与 S-BR-LOG-02「仅记录变更字段」有偏差。
+
+**观察项（不阻断）**
+- O-1 权限树为两级（10 菜单结构码 + 31 业务码），设计稿/§5.4 文字为菜单/按钮/接口三级且示例含 `:api` 结构码；任务口径 41 码与「结构码只展示不作鉴权」已满足，TECH §11.1/§11.3 已记录，建议产品确认口径。
+- O-2 审计 IP 取自 `x-forwarded-for`/`x-real-ip`（[auth.rs](crates/api/src/auth.rs) `request_meta`），直连可伪造；生产必须由网关剥离并覆盖。
+- O-3 迁移未自动 `REVOKE UPDATE, DELETE, TRUNCATE ON operation_log`（TECH 声明为部署建议）；本次验收手动为应用账号 REVOKE 并验证拒绝，触发器对 owner 同样拒绝（55000），双层兜底。部署需落实账号权限分离。
+- O-4 S-LOG-07 超期归档清理任务未实现（P1），仅查询/详情强制 1 年边界并返回提示（S-E-15 通过）；TECH §11.4 已声明。
+- O-5 会话失效跳转的 `redirect` 在无查询串时带尾随 `?`（如 `redirect=/admin/settings/log?`），回跳正常，仅观感。
+- O-6 换角色会话口径：S-BR-AUTH-06 与 S-BR-ACC-06/S-N-07 冲突，实现按本次任务口径「保留会话、下一次请求按新权限生效」并通过；建议在需求文档收敛表述。
+
+## 9.6 未测项、范围外与证据路径
+
+- **未测**：S-E-01（02 用户详情接口未实现）；真实 C 端 token 联调（C 端签发器未实现，已用 JWT 形态伪令牌等价验证 401）；归档清理定时任务（未实现）；真实 OSS 上传（按要求不做，素材夹具为等价库内数据）。
+- **按要求未做**：发布、部署、压测、真实 OSS；未触碰 1224 / 1221 仓库；未修改 `docs/product/`、产品代码与测试；仅原位更新本文件。
+- **证据目录**：`/home/trae/qa09-evidence/`
+  - `01-migrate.log`、`02-db-schema.txt`、`03-migration-reversible.txt`、`04-seed-admin.log`、`05-login-seed.json`：迁移与种子复现
+  - `backend_probe.mjs`、`backend_probe.log`、`backend_report.json`：89 项后端独立断言（88 通过，仅 `S-ACC-01-PHONE` 失败）
+  - `e2e-verify.log`、`e2e-artifacts/e2e-results.json`、`e2e-artifacts/screenshots/`：52 项 e2e 复跑
+  - `frontend_probe.mjs`、`frontend_probe.log`、`frontend_report.json`、`fe09-screens/`：8 项独立 UI 探针与 13 张截图
+  - `shop-api.log`、`vite-admin.log`、`vite-mp.log`：运行日志
+- **阻断项清单**：仅 **D-01**（中危，S-ACC-01 完整手机号搜索）；其余低危与观察项不阻断，可在后续迭代处理。
