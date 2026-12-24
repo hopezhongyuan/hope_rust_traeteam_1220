@@ -332,7 +332,7 @@ cargo test --workspace
 | GET | `/admin/assets/{id}` | `asset:read` | 详情与引用来源；软删记录仍可按 ID 追溯（`status=deleted`、`deleted_at/by`），默认列表与选择器不可见 |
 | POST | `/admin/assets/upload-ticket` | `asset:upload` | 单张直传凭据：入参 `filename + size_bytes/bytes + mime + idempotency_key?`；返回 `idempotency_key/object_key/method=POST/upload_url/headers/expires_at/max_bytes` |
 | POST | `/admin/assets/upload-tickets` | `asset:upload` | 批量直传凭据：`files` ≤20，超过返回 400 `BATCH_LIMIT` 且整批不处理；全部文件先校验；批量同样受单账号 pending 上限 3 约束，超过剩余额度整批返回 429 `UPLOAD_CONCURRENCY_LIMIT`（`details: limit/pending/remaining/requested`） |
-| POST | `/admin/assets` | `asset:upload` | 上传完成入库：入参 `object_key/name?/group_id?/width/height/idempotency_key`；服务端 HEAD + 读取文件头校验真实 MIME/字节数，并解码图片真实宽高（JPEG/PNG/WebP）与服务端上报宽高比对，不一致 400 `ASSET_DIMENSION_MISMATCH`；幂等重放返回原素材 |
+| POST | `/admin/assets` | `asset:upload` | 上传完成入库：入参 `object_key/name?/group_id?/width/height/idempotency_key`；服务端 HEAD + 读取文件头校验真实 MIME/字节数，并解码图片显示方向真实宽高（JPEG/PNG/WebP；JPEG 按 EXIF Orientation 5–8 交换宽高）与服务端上报宽高比对，不一致 400 `ASSET_DIMENSION_MISMATCH`；幂等重放返回原素材 |
 | PATCH | `/admin/assets/{id}` | `asset:manage` | 改名（≤60 字，允许重名）与/或移动分组（`group_id: null` 为未分组）；传 `url`/`object_key`/`replace_url` 返回 400 `ASSET_REPLACE_UNSUPPORTED` |
 | POST | `/admin/assets/move` | `asset:manage` | 批量移动：`ids + group_id`，返回 `moved/ids/group_id`；不改引用关系 |
 | DELETE | `/admin/assets/{id}` | `asset:manage` | 软删：引用数 >0 返回 409 `ASSET_IN_USE` 与 `details.references`；成功写 `deleted_at/deleted_by`，保留 30 天 |
@@ -378,7 +378,7 @@ cargo test --workspace
 12. **真实 OSS 未联调**：`RealOssGateway` 实现 V1 签名（PostObject 策略、HEAD/GET Range/DELETE 签名）与 reqwest rustls 访问；测试使用 `FakeOss`（显式测试替身）覆盖全部断言，真实 OSS Bucket 凭证未在本地联通验证。
 13. **06 / 10 调用未联调**：N-03 装修轮播以 01 商品轮播同契约（多图 `asset_id` + 引用 + 上限/顺序/解除）覆盖；06 装修与 10 营销模块尚未实现，其页面保存调用待后续联调。
 14. **01 分类图/分类软删引用事务取舍（D3 整改）**：01 与 05 同库，但 `AssetGateway` 仍是独立连接/事务接口，无法将 05 引用写入直接并入 01 主事务（除非把 sqlx 连接传入 domain trait，破坏分层）。取舍：01 分类新建/更新/删除与商品保持一致，先原子同步 05 引用，再在主事务 SQL/提交失败时调用反向 `sync_references` 补偿回滚；正常失败路径（校验失败、SQL 失败、提交失败）不留悬空引用并由 `asset_d3_category_commit_failure_rolls_back_references` 用延迟约束触发器强制提交失败验证；仅进程在同步后、补偿前崩溃的极端窗口依赖后续 09 对账/人工核对，未做 2PC/outbox。商品与分类引用同步本身为单事务原子。
-15. **宽高解码（D2 整改）**：不引入重量级图像解码依赖，服务端读取 OSS 对象前 512KB，按格式解析 JPEG SOF、PNG IHDR、WebP VP8X/VP8/VP8L 真实宽高并与客户端上报值比对；无法解析视为损坏图片拒绝（400 `ASSET_INVALID_IMAGE`）。未做完整像素解码/CRC 校验，极端畸形头部仍可能通过（仅校验头部声明宽高与文件头）。
+15. **宽高解码（D2 整改 + D-05-01 修复）**：不引入重量级图像解码依赖，服务端读取 OSS 对象前 512KB，按格式解析 JPEG SOF、PNG IHDR、WebP VP8X/VP8/VP8L 真实宽高并与客户端上报值比对；无法解析视为损坏图片拒绝（400 `ASSET_INVALID_IMAGE`）。未做完整像素解码/CRC 校验，极端畸形头部仍可能通过（仅校验头部声明宽高与文件头）。**EXIF 方向口径（D-05-01）**：浏览器 `createImageBitmap` 会按 EXIF Orientation 旋转显示，相机竖拍 JPEG（SOF 原始 1240×800、Orientation=6）在前端报 800×1240；服务端在解析 JPEG 段时读取 APP1 `Exif\0\0` 后 IFD0 的 Orientation（0x0112，支持 II/MM 字节序），值为 5–8（存在 90° 旋转/镜像）时交换 SOF 宽高后再与客户端上报值比对，并以交换后的显示宽高入库；Orientation=1–4、缺失/畸形 EXIF、非 EXIF APP1 均保持 SOF 原值；PNG/WebP 无此逻辑不受影响。伪造宽高仍按上述显示方向真实尺寸校验并拒绝（400 `ASSET_DIMENSION_MISMATCH`），D2 校验未削弱。回归用例：`jpeg_exif_orientation_swaps_dimensions`（单元，覆盖 1–8、大小端、XMP/畸形 EXIF）与 `asset_d05_exif_orientation_matches_browser_display_dimensions`（集成：Orientation=6 通过并落库 800×1240、反向上报 1240×800 拒绝、Orientation=1 保持 1240×800、带 EXIF 的 100×100 伪报 1200×1200 拒绝）。
 
 ### 10.5 自检结果
 
