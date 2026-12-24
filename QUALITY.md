@@ -296,7 +296,7 @@ F-01 回归测试：
 
 ## 8.4 未覆盖项汇总与原因（05）
 
-1. **05 前端页面与交互**：素材中心网格/列表、上传队列进度与失败重试、预览/重命名/移动/删除二次确认弹层、选择器弹窗置灰与 403 页均属前端任务（04 负责 `admin-web/`）；本次仅实现后端接口与数据层，未改前端目录。
+1. **05 前端页面与交互**：素材中心网格/列表、上传队列进度与失败重试、预览/重命名/移动/删除二次确认弹层、选择器弹窗置灰与 403 页均属前端任务（04 负责 `admin-web/`）；本次仅实现后端接口与数据层，未改前端目录。（2026-12-25 已补齐独立验收，见下方「05 前端独立验收（2026-12-25）」；此处保留后端自检时的范围说明。）
 2. **06 装修 / 10 营销真实调用**：06、10 模块未实现；N-03 以 01 商品轮播同契约覆盖多图引用与顺序/解除，06 装修页轮播、10 广告/社区图片保存时的引用登记联调待后续。
 3. **真实 OSS Bucket 联通**：`RealOssGateway` 实现 V1 签名与 HEAD/GET Range/DELETE，但本地无真实 OSS 凭证；全部断言通过显式 `FakeOss` 测试替身验证，真实 Bucket 直传、对象读取与清理未实测。
 4. **09 鉴权与操作日志持久化**：权限点、超管与内部接口凭证仍通过 `x-operator-id`/`x-permissions` 请求头适配；操作日志仍为 `TracingOperationLogGateway`/测试 `FakeOperationLog`，未落 09 持久化表；失败操作日志为 `OperationLogGateway` 条目 + `tracing::warn!`。
@@ -319,6 +319,166 @@ F-01 回归测试：
 整改后本地自检：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 通过（11 单元 + 126 集成 = 137，0 失败）；定时/迁移无变更。
 
 整改提交：`e95e35b`（`fix(asset,inventory): 修复验收 D1-D4 并发限流、宽高校验、引用补偿与盘点确认`）已推送 `main`；远端 CI [run 51610047650](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51610047650) `success`（Format / Clippy / Migration forward / Test 全绿）。
+
+---
+
+# 05 前端独立验收（2026-12-25）
+
+## F-05.0 结论（先写）
+
+- **结论：通过（2026-12-25 D-05-01 定向复验后）**。初验唯一未通过项 **D-05-01（中危，EXIF 旋转 JPEG 被 400 误拒）** 已在 `878b845` 修复；本轮按任务要求仅定向复验该条、未重跑全量，`probe_d0501_reverify.mjs` **8/8 PASS**：UPL-12 原夹具（Orientation=6，原始 1240×800）经原 UI 上传链路成功入库且库内宽高 **800×1240**；同一夹具按原始 1240×800 上报仍 400 `ASSET_DIMENSION_MISMATCH`；伪造宽高仍被拒；方向 1/3/8、MM 大端、畸形 EXIF 与 PNG/WebP 抽测均符合预期；新增回归用例 `jpeg_exif_orientation_swaps_dimensions`（单元）与 `asset_d05_exif_orientation_matches_browser_display_dimensions`（集成）单独运行通过。**无剩余阻断项/失败项。**
+- 其余结论沿用初验（`main = 5f433d9`，本轮未重跑）：`npm run test:e2e` **52/52 PASS**；独立探针 API **8/8**、素材库 **16/16**、选择器 **6/6**、上传 **12/13**（唯一失败 UPL-12 已随 D-05-01 关闭，按修复后口径合计 **43/43**）；素材库/分组/筛选/分页、上传（三格式、5MB 边界、单批 20/21、并发 3、429 退避、失败重试幂等）、选择器接入（主图上限 1、轮播上限 9 与顺序、分类图回显/保存/更换）、权限码按钮与 UI 状态均通过。
+- 视觉（初验，本轮未重跑）：素材中心（含加载/空/失败/403/已删除）、上传队列（成功/超限/GIF/MIME/批量/429/重试）、选择器（加载/空/失败/403/置灰/角标/上传条）、预览/引用抽屉/各编辑与确认弹层、分类弹层、商品编辑图片区共 **42 个状态**审计：**字号全部落在 TECH §8.1 基线阶梯**（实测 9/9.5/11/12/13/15/17/22/28px），**0 emoji**，**0 pageerror**；console error 仅为用例刻意触发的 400/403/409/415/429/500 与网络中断。
+- 缺陷：初验中危 1（D-05-01，已修复并定向复验通过，关闭）、低危 2（D-05-02 只读角色仍显示上传队列菜单、D-05-03 重试失败项包含不可重试项）、观察项 4（替换原图按钮命名、分组创建人/时间未展示、字号文档口径、O-05-04 03 报告 `auth_token` 测试辅助并发建角色偶发撞 `uk_role_name`），见 §F-05.4。
+- 验收对象：初验 `main = 5f433d9`；D-05-01 定向复验 `main = 878b845`（仅复验该条，未重跑全量 e2e/其余探针）；工作树未改动产品代码，仅原位更新本文件；未做发布、部署、压测与真实 OSS。
+
+## F-05.1 独立环境与可复现性
+
+| 项 | 实测 |
+| --- | --- |
+| 数据库 | 全新隔离库 `hope_qa05fe`（PostgreSQL 17.12）；迁移账号 `qa05fe_migrator` / 应用账号 `qa05fe_app` 分离；`migrate` 正向 27 表（含 `asset/asset_group/asset_reference/upload_task`），预置 5 角色/41 权限 |
+| 后端 | `cargo build --bin shop-api --bin migrate`（rustc 1.96.0）；`shop-api` 绑 `127.0.0.1:8080`，`DATABASE_URL=qa05fe_app`，`SERVICE_API_TOKEN` 已配；OSS 指向本地替身 `http://oss.local:19000`（`/etc/hosts` 映射 `oss.local`/`hope-assets.oss.local`） |
+| 本地存储替身 | `oss_stub.mjs`（Node HTTP）：实现 `POST /` PostObject 表单直传、`HEAD`、`GET`（含 Range）、`DELETE` 与 `/__control`、`/__log`；对象落 `oss-stub/objects/`；**未连接真实 OSS Bucket** |
+| 前端 | `admin-web` Vite 5173、`miniprogram` 预览 5174（e2e 需要）；Chrome 157 headless，1440×960；`node_modules` 来自共享缓存 |
+| 数据 | `e2e/seed-demo.mjs`（4 一级/11 二级分类、31 商品）+ `seed_assets.mjs` 经真实上传流程（凭据 → 本地替身 → 完成入库）写入 31 条素材（8×800×800 商品主图、装修 9、未分组 14）；超管 `13800000001/AdminPass1` |
+| 复现 | `/home/trae/qa05-fe-evidence/run_all.sh`（重置库→种子→52 项 e2e→4 个探针）、`reset_env.sh`、`start_services.sh`、`oss_stub.mjs` |
+
+证据：`logs/00-reset.log`、`logs/00-services.log`、`logs/01-migrate.log`、`logs/02-seed-admin.log`、`logs/03-db-schema.txt`、`logs/04-seed-demo.log`、`logs/05-seed-assets.log`/`json`、`logs/shop-api.log`、`logs/oss-stub.log`。
+
+## F-05.2 范围与逐项结果
+
+### F-05.2.1 素材库（列表/分组/筛选/搜索/分页）
+
+| 项 | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| 网格初载与字段 | 通过 | LIB-01：分组栏全部/未分组/各分组计数与接口一致；卡片展示缩略图、名称、大小、引用数；`fontSizes=11/12/13/28/9.5px`、无 emoji |
+| 列表视图 | 通过 | LIB-07：切换列表视图，表头含素材/尺寸/大小/格式/引用/上传人/上传时间/操作，首屏 24 行与网格一致 |
+| 搜索 | 通过 | LIB-05：`banner` 包含匹配忽略大小写 6 条（`Home-Banner-*` 等），与接口 total 一致 |
+| 格式/尺寸/分组叠加筛选 | 通过 | LIB-05：`banner+jpg` 4 条、`+1240×1240` 3 条、装修+webp 1 条；分页统计同步 |
+| 分页 | 通过 | LIB-06：38 条→24/页 2 页（24+14）、下一页切换数据、48/页单页、页码禁用态与 URL 同步 |
+| 加载/空/失败态 | 通过 | LIB-02 真实延迟 1.2s 捕获骨架；LIB-04 搜索无结果「未找到匹配的素材」+清除筛选、空分组「该分组还没有素材」；LIB-03 注入 500 展示服务端信息并失败重试恢复 |
+| 分组新建/校验/重名 | 通过 | LIB-08：空名/21 字本地 `400 GROUP_NAME_INVALID`；同名「装修」`409 GROUP_NAME_DUPLICATE`；新建成功入栏 |
+| 分组重命名/删空 | 通过 | LIB-08：重命名落库并同步分组栏；空分组二次确认硬删后消失 |
+| 非空分组删除 409 | 通过 | LIB-08：商品主图 8 张→`409 GROUP_NOT_EMPTY` 弹层展示数量与「去移动素材」，点击后筛选该分组；分组保留 |
+| 预览/元信息/复制 URL/引用来源 | 通过 | LIB-09：原图加载（naturalWidth>0）、尺寸/大小/MIME/上传人/object_key/URL；引用来源展示商品主图、轮播图第 2 张、分类配图；复制 URL toast；引用抽屉与跳转商品/分类 |
+| 重命名 | 通过 | LIB-10：空/61 字本地拦截；保存后列表与详情更新，ID/URL/object_key/字节数不变 |
+| 移动分组 | 通过 | LIB-11：批量 2 个二次确认展示「将移动 2 个素材」，归属与分组计数更新；被引用素材移动后 `ref_count=1` 不变并还原 |
+| 软删 30 天与入口 | 通过 | LIB-12/13：单删二次确认、默认列表消失、已删除筛选可见且灰化不可选、无改名/移动/删除/恢复/清理入口、预览提示「保留 30 天；本期不提供恢复或清理入口」；批量 2 个软删落库 |
+| 被引用禁删 409 | 通过 | LIB-14：单删被引用素材直接 409 `ASSET_IN_USE` 弹层列来源（商品 `SPU-QA05-*` 主图）且素材保留；混合批量（引用+未引用）409 整批取消、未引用素材仍 active |
+| 替换不支持 400 | 通过 | API-04：`PATCH /admin/assets/{id} {url}` → 400 `ASSET_REPLACE_UNSUPPORTED`，原图 URL/object_key 不变；LIB-09 点击「替换原图」仅展示说明、无 PATCH 请求 |
+| 宽高不符 400（防伪造） | 通过 | API-02：真实 100×100 伪报 1200×1200 → 400 `ASSET_DIMENSION_MISMATCH`（details actual 100×100 / reported 1200×1200），任务 failed 不建素材；API-03 如实 100×100 入库并返回 `size_warning` |
+| 软删 30 天仅超管 purge | 通过 | API-05：普通 `asset:manage`（product_ops）清理 403 `SUPER_ADMIN_REQUIRED` 记录保留；超管未满 30 天 409 `PURGE_NOT_DUE`；回拨 31 天后超管 200 删除记录且 OSS 替身对象 HEAD 200→404；恢复接口 404 `ASSET_RESTORE_DISABLED`；LIB-12/16 已删除页无 purge/恢复入口 |
+
+### F-05.2.2 上传流程
+
+| 项 | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| 上传页与规则提示 | 通过 | UPL-01：拖拽区、jpg/jpeg/png/webp、≤5MB、单批≤20、并发上限 3、空队列提示；视觉审计通过 |
+| jpg/png/webp 上传入库 | 通过 | UPL-02：3 张同时上传至商品主图，逐项成功「已入库 #A-*」，分组 +3，尺寸/格式/MIME/分组与服务端一致 |
+| 单张 ≤5MB（含边界） | 通过 | UPL-04：6.2MB 本地 413 `ASSET_TOO_LARGE`「超过单张 5MB 上限」未入库、不可重试；UPL-05：恰好 5,242,880 字节 jpg 成功入库（边界放行）；API-01 服务端 413 兜底 |
+| 格式/真实 MIME | 通过 | UPL-06：`.gif` 本地 415 `ASSET_TYPE_UNSUPPORTED` 未入库不可重试；UPL-07：`.jpg` 实为 GIF 内容经直传+服务端复核 415 `ASSET_MIME_MISMATCH`，任务失败未入库；API-01 服务端 415 兜底 |
+| 单批 ≤20 | 通过 | UPL-08：21 张→横幅 `400 BATCH_LIMIT`「单批最多上传 20 张，本次选择了 21 张，已整批拒绝且未处理任何文件」，队列为空未入库；API-07 服务端 21 条 400 且不建任务 |
+| 单账号并发 3 | 通过 | UPL-09：20 张上传时 UI 同时进行峰值 3、排队峰值 17，OSS 替身并发重叠峰值 3，全部成功入库 20 条；API-06：4 个并发凭据 3×200 + 1×429 `UPLOAD_CONCURRENCY_LIMIT`（details limit 3/pending 3/remaining 0），前 3 个保持可用 |
+| 超额退避重试 | 通过 | UPL-10：首个凭据请求返回 429 → 任务「排队中」展示「已有 3 个上传任务进行中，排队等待空位（429）」，约 1.2s（实测 1319ms）自动第 2 次请求成功，无需手动操作，仅 1 条素材 |
+| 失败重试幂等 | 通过 | UPL-11：拦截 OSS 直传模拟网络中断 → 任务 failed 提示网络中断/未入库、可重试；点击重试后 ticket/complete 复用同一 `idempotency_key`（`upl-*`），成功仅 1 条素材 |
+| 400×400 建议尺寸 | 通过 | UPL-03：允许入库并显示「最短边建议 ≥600px（已允许入库，不阻断）」，`size_warning` 落库；API-03 同 |
+| 选择器内上传 | 通过 | PICK-06：弹窗内上传成功自动入库并自动选中（角标 1）、归档到商品主图、提示「上传成功已入库并自动选中」；关闭重开素材仍在 |
+| EXIF 旋转 JPEG | 通过（定向复验） | 初验 UPL-12 失败 → `878b845` 修复后定向复验：REV-01 原夹具 UI 上传 200 入库且库内 800×1240；REV-02 原始 1240×800 上报仍 400；REV-03 伪造宽高仍 400；REV-04/05/06 方向 1/3/8、MM 大端、畸形 EXIF 均符合预期；详见 D-05-01 修复与定向复验 |
+
+### F-05.2.3 选择器接入（01 商品主图/轮播、分类图）
+
+| 项 | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| 主图单选上限 1 | 通过 | PICK-02：弹窗「单选·上限 1」；选 1 张后其余卡片 `is-disabled`+「已达上限」，点第二张提示「已达选择上限（最多 1 张）」选择仍为 1；取消后可改选；确认回填槽位 asset_id/URL；保存草稿后 `main_image_asset_id/url` 落库且引用 +1（0→1）；重开回显已选与角标 1 |
+| 轮播多选上限 9 与顺序 | 通过 | PICK-03：按 9 张指定顺序选择角标 1..9，第 10 张置灰并提示上限；取消第 5 张后重选第 10 张顺序重排为第 9；确认后槽位顺序/URL 一致；保存后 `image_asset_ids/image_urls` 顺序落库、9 张引用各 +1、被取消项不增 |
+| 轮播回显与二次改选 | 通过 | PICK-03：重开回显 9 张已选与角标顺序；取消第 1 张后追加新素材为第 9 张并保存，顺序更新落库，旧素材引用回落、新素材 +1 |
+| 分类图新建/回显/保存 | 通过 | PICK-04：分类图选择器单选新建分类，槽位/服务端 `image_asset_id/url` 落库、引用 0→1、来源 `category/image`；编辑回显槽位与选择器已选（1/1、角标 1）；不改图保存引用仍为 +1（不重复）；换图后旧图引用 -1、新图 +1；删除分类后新图引用回落 0/0 |
+| 选择器状态 | 通过 | PICK-01：真实延迟捕获骨架；无结果空态+清除筛选；注入 500 失败态+重试恢复；注入 403 展示「403 · 缺少 asset:read」；视觉均通过 |
+| 软删素材 | 通过 | PICK-05：选中后并发软删，确认返回 409 `ASSET_DELETED`，提示（409/已自动取消选中）且选择器保持打开；软删素材搜索不出现；初始已选被并发软删时打开选择器自动取消选中并提示「已软删（409 ASSET_DELETED）…已自动取消选中」；API-05 按 ID 直选 409 |
+| 选择器权限/写入口 | 通过 | API-08：无 asset:read 读列表/选择器/分组 403；只读角色上传凭据/改名/移动/删除/建分组均 403 且数据不变；LIB-15：只读预览无改名/移动/删除按钮 |
+
+### F-05.2.4 UI 状态、权限码与视觉
+
+| 项 | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| 加载/空/失败态 | 通过 | 素材中心 LIB-02/03/04、上传页 UPL-01、选择器 PICK-01、引用抽屉加载/空/错误；点击重试均恢复 |
+| 权限码控制按钮 | 通过（附低危 D-05-02） | LIB-15/16：`asset:read` 只读角色隐藏上传素材/新建分组/分组重命名删除/卡片改名移动删除/预览写按钮，可看列表/预览/引用；无 `asset:read` 角色隐藏素材菜单、直访 #assets 显示 403 状态且隐藏分组面板；`asset:upload+manage` 角色按钮可见；服务端逐接口 403（API-08）。只读角色侧栏仍显示「上传队列」菜单（D-05-02） |
+| 字号阶梯 | 通过 | 42 个状态计算样式审计，实测集合 `9/9.5/11/12/13/15/17/22/28px`，全部落在 TECH §8.1 基线（34/28/22/17/15/13/12/11/9.5/9），0 越界；与需求 §9 文档口径差异见 O-05-03 |
+| 无 emoji | 通过 | 上述 42 状态 innerText 及 title/aria-label/alt/placeholder/输入值扫描 0 命中；图标均为内联 SVG |
+| 无页面脚本错误 | 通过 | 各探针 `pageErrors=[]`；console error 均为用例注入/负向业务响应（400/403/409/415/429/500/网络中断） |
+| 移动端/响应式 | 不适用 | 后台固定 1440（需求口径），1440×960 验收 |
+
+## F-05.3 必跑检查（e2e 与探针）
+
+| 检查 | 结果 | 证据 |
+| --- | --- | --- |
+| `npm run test:e2e`（初验 `5f433d9`，本轮未重跑；真实后端+隔离库+Chrome 1440×960+小程序 375×812 预览） | **52/52 PASS**（`ALL E2E PASSED: 52 checks`） | `logs/e2e-verify.log`、`logs/e2e-results.json` |
+| 独立探针 · API/契约 `probe_api.mjs`（初验） | **8/8 PASS** | `logs/probe_api.log`、`logs/probe_api.report.json` |
+| 独立探针 · 素材库 `probe_ui_library.mjs`（初验） | **16/16 PASS**，视觉 20/20 | `logs/probe_ui_library.log`、`logs/probe_ui_library.report.json` |
+| 独立探针 · 上传 `probe_ui_upload.mjs` | 初验 **12/13 PASS**（失败 UPL-12 = D-05-01，已修复；定向复验见下行），视觉 8/8 | `logs/probe_ui_upload.log`、`logs/probe_ui_upload.report.json`、`logs/exif_probe.log` |
+| D-05-01 定向复验 `probe_d0501_reverify.mjs`（`main = 878b845`，仅本项，未重跑全量） | **8/8 PASS**：REV-00 浏览器尺寸口径、REV-01 UI 原夹具 200 入库 800×1240、REV-02 原始尺寸上报 400、REV-03 伪造宽高 400、REV-04 方向 1/3/8、REV-05 MM 大端、REV-06 畸形 EXIF、REV-07 PNG/WebP | `logs/probe_d0501_reverify.log`/`.report.json`、`screens/reverify-d0501-upl12-success.png`、`logs/d0501-reset.log` |
+| 新增回归用例（定向单跑） | `jpeg_exif_orientation_swaps_dimensions` 1 passed（12 filtered）；`asset_d05_exif_orientation_matches_browser_display_dimensions` 1 passed（36 filtered） | `logs/d0501-unit-test.log`、`logs/d0501-integration-test.log` |
+| 独立探针 · 选择器 `probe_ui_picker.mjs`（初验） | **6/6 PASS**，视觉 14/14 | `logs/probe_ui_picker.log`、`logs/probe_ui_picker.report.json` |
+| 视觉审计合计（初验） | **42/42 状态通过**（0 字号越界、0 emoji、0 pageerror） | 各 `*.report.json` `visual[]` |
+| 截图 | 53 张（`05-*.png`），关键：`05-library-grid/list/loading/empty/error`、`05-preview-ref`、`05-in-use-409`、`05-deleted-list`、`05-upload-*`、`05-picker-*`、`05-category-*`、`05-403-state` | `/home/trae/qa05-fe-evidence/screens/` |
+
+## F-05.4 缺陷与观察项
+
+| 编号 | 级别 | 是否阻断 | 摘要 |
+| --- | --- | --- | --- |
+| D-05-01 | 中危 | 否（已修复并定向复验通过，关闭） | EXIF Orientation=6 的 1240×800 JPEG 上传被误判宽高不符 400 `ASSET_DIMENSION_MISMATCH`，不入库；`878b845` 修复，见下方定向复验记录 |
+| D-05-02 | 低危 | 否 | 只读角色（仅 asset:read）侧栏仍显示「上传队列」菜单，点击后才提示缺少 asset:upload |
+| D-05-03 | 低危 | 否 | 队列仅含不可重试本地校验失败时仍显示「重试失败项」，点击会重新排队并再次本地失败 |
+| O-05-01 | 观察 | 否 | 预览底部「替换原图」按钮（设计稿未列）仅展示不支持替换说明，不发请求；按钮命名易误解 |
+| O-05-02 | 观察 | 否 | 需求 ASSET-GRP-01 要求分组列表展示创建人与时间；设计稿与前端分组栏仅展示名称与数量（接口已返回） |
+| O-05-03 | 观察 | 否 | 需求 §9 字号阶梯记为 34/28/26/22/17/15/13.5/12.5/11.5/10.5/9.5，实际统一为 TECH §8.1 基线 34/28/22/17/15/13/12/11/9.5/9 |
+| O-05-04 | 观察（测试基础设施，非 05 范围） | 否 | 03 报告 `auth_token` 测试辅助并发插入角色偶发撞 `uk_role_name`（重跑即过、与本次改动无关）；本轮不要求修复 |
+
+**D-05-01（中危，初验记录，已修复）EXIF 旋转 JPEG 上传被 400 误拒**
+- 位置（初验 `5f433d9`）：前端 [assetUpload.ts](admin-web/src/stores/assetUpload.ts#L109-L137) `readImageDimensions` 使用 `createImageBitmap(file)`（Chrome 默认按 EXIF orientation 显示方向返回 800×1240），回退 `<img>` 同样应用方向；后端 [asset.rs](crates/domain/src/asset.rs#L214-L268) `decode_jpeg_dimensions` 直接读 SOF 原始宽高 1240×800；[service.rs](crates/infra/src/asset/service.rs#L843-L855) 比对后返回 400 `ASSET_DIMENSION_MISMATCH`。
+- 复现步骤：
+  1. 构造 1240×800 的 JPEG 并写入 EXIF `Orientation=6`（顺时针旋转 90°，常见于手机竖拍原图），文件 ≤5MB（本次夹具 `images/exif_orient6.jpg`，15.88 KB）。
+  2. 以超管登录后台进入 `#asset-upload`，点击/拖拽该文件上传。
+  3. 观察队列；API 等价复现：`upload-ticket` → 直传替身 → `POST /admin/assets` 上报 `width=800,height=1240`。
+- 预期：合法 jpg（≤5MB）应上传入库；前后端对宽高口径一致（要么都取原始像素、要么都按 EXIF 归一化）。
+- 实际：队列显示 `800 × 1240 · 15.88 KB` → `上报宽高与图片实际宽高不一致；未入库 400 ASSET_DIMENSION_MISMATCH`，任务 failed；API 返回 `details: {"actual":{"width":1240,"height":800},"reported":{"width":800,"height":1240}}`；无素材记录。
+- 影响：带 EXIF 方向的非正方形 JPEG（手机竖拍常见）被整体拒收，管理员无法上传此类正常照片，报错文案会被误解为文件问题；正方形图片因旋转前后相等不受影响。证据：`logs/probe_ui_upload.log` UPL-12、`logs/exif_probe.log`、`screens/05-upload-exif.png`。
+- 建议修复（已按后端解析 EXIF 方案修复，见下方定向复验）：统一宽高口径并补 EXIF 旋转 JPEG 回归用例。可选：前端 `createImageBitmap(file, { imageOrientation: 'none' })` 读取原始像素宽高（与后端 SOF 对齐），或后端解析 EXIF Orientation 归一化宽高并与前端默认行为对齐（同时确认需求「实际像素」口径与预览方向一致）。修复后复验 UPL-12 及 `asset_d2_forged_dimensions_rejected_and_webp_decoded`。
+
+**D-05-01 修复与定向复验（2026-12-25，`main = 878b845`）**
+- 修复实现：[asset.rs](crates/domain/src/asset.rs#L214-L330) `decode_jpeg_dimensions` / `parse_exif_orientation`：解析 APP1 `Exif\0\0` 的 TIFF IFD0 `0x0112`（支持 II/MM 字节序），Orientation 5–8 交换 SOF 宽高以与浏览器显示方向一致；畸形/非 EXIF 返回 None 保持原值；PNG/WebP 路径未改。新增单元 [asset.rs](crates/domain/src/asset.rs#L1005-L1051) `jpeg_exif_orientation_swaps_dimensions` 与集成 [asset_tests.rs](crates/api/tests/asset_tests.rs#L1230) `asset_d05_exif_orientation_matches_browser_display_dimensions`。
+- 定向实测（`probe_d0501_reverify.mjs`，隔离库 `hope_qa05fe` + 本地 OSS 替身 + Chrome 1440×960，**8/8 PASS**，`logs/probe_d0501_reverify.log`/`.report.json`）：
+  - REV-00 浏览器 `createImageBitmap` 口径：UPL-12 夹具 800×1240；Orientation=1/3 为 1240×800；8、MM(6) 为 800×1240；畸形 EXIF 为 1240×800。
+  - REV-01 原 UPL-12 夹具按原 UI 上传链路：队列成功「已生成素材记录 #A-1，已入库」，响应 200，`width=800,height=1240`，库内 `SELECT width,height` = **800x1240**，bytes=16264；截图 `screens/reverify-d0501-upl12-success.png`。
+  - REV-02 同一夹具按原始 1240×800 上报：仍 **400 `ASSET_DIMENSION_MISMATCH`**（details actual 800×1240 / reported 1240×800），任务 `failed|ASSET_DIMENSION_MISMATCH`，未入库。
+  - REV-03 伪造宽高：100×100 伪报 1200×1200 → 400（actual 100×100）；Orientation=6 伪报 1200×1200 → 400（actual 800×1240）；均未入库且任务 failed。
+  - REV-04 方向 1/3/8：1→1240×800、3→1240×800、8→800×1240，均 200 且库内一致（#A-2/#A-3/#A-4）。
+  - REV-05 MM 大端 Orientation=6 → 200，库内 800×1240（#A-5）；REV-06 畸形 EXIF → 200，库内 1240×800（#A-6）；REV-07 PNG/WebP → 200，库内 800×800（#A-7/#A-8）。
+- 新增回归用例单独运行：`cargo test -p shop-domain jpeg_exif_orientation_swaps_dimensions` → **1 passed**（12 filtered）；`TEST_DATABASE_URL=...hope_qa05_test cargo test -p shop-api --test asset_tests asset_d05_exif_orientation_matches_browser_display_dimensions` → **1 passed**（36 filtered）。日志：`logs/d0501-unit-test.log`、`logs/d0501-integration-test.log`。
+- 结论：D-05-01 关闭；按任务要求未重跑 52 项 e2e 与其余探针，初验其余结论继续有效。
+
+**D-05-02（低危）只读角色仍显示「上传队列」菜单**：[App.vue](admin-web/src/App.vue#L227-L242) 素材区菜单整体仅以 `session.canAssetRead` 控制，只读角色（audit_readonly）侧栏出现「上传队列」，点击后页面展示「缺少 asset:upload 权限」（[AssetUploadPanel.vue](admin-web/src/components/assets/AssetUploadPanel.vue#L73-L77)），无上传按钮、拖拽拒绝、服务端 403，不构成越权。复现：audit_readonly 子账号登录→侧栏可见「上传队列」→点击进入只见无权限提示。预期（按 ASSET-BR-AUTH-01「只读账号隐藏上传按钮」）可隐藏该菜单或标注只读；实际可见。证据：LIB-15（navUpload=true）、`screens/05-readonly-upload.png`。建议按 `canAssetUpload` 控制该菜单显隐。
+
+**D-05-03（低危）「重试失败项」包含不可重试的本地校验失败**：[assetUpload.ts](admin-web/src/stores/assetUpload.ts#L290-L304) `retryFailed()` 将所有 `status=failed` 置为 `queued`（含本地 413/415 且 `retryable=false` 的任务），[AssetUploadPanel.vue](admin-web/src/components/assets/AssetUploadPanel.vue#L144-L146) 只要 `failed>0` 即显示「重试失败项」。复现：上传 `anim.gif`→队列仅 1 个失败（415、不可重试、无单条重试按钮）→点击「重试失败项」→任务重新排队后再次本地校验失败（实测无网络请求、不产生重复记录，`UPL-13`）。影响：轻微困惑与闪动，无数据风险。证据：`logs/probe_ui_upload.log` UPL-13。建议仅重试 `retryable=true` 的任务，或按钮仅在存在可重试失败时显示。
+
+**观察项**
+- O-05-01：预览弹层底部有「替换原图」按钮（[AssetPreviewModal.vue](admin-web/src/components/assets/AssetPreviewModal.vue#L191-L200)），设计稿未列；点击只展示「不支持替换原图（ASSET_REPLACE_UNSUPPORTED）」说明且不发请求（LIB-09 实测无 PATCH）。行为符合 BR-REF-07，建议改文案为「不支持替换」或移除以免误解。
+- O-05-02：需求 ASSET-GRP-01 要求分组列表展示创建人与时间；分组栏仅展示名称与素材数（[AssetCenterView.vue](admin-web/src/views/AssetCenterView.vue#L697-L726)），设计稿同样未展示；接口已返回 `created_by/created_at`，建议产品确认是否接受设计稿口径。
+- O-05-03：字号口径：需求 §9 列 34/28/26/22/17/15/13.5/12.5/11.5/10.5/9.5，设计稿 mock 含 13.5/12.5/11.5/10.5；实际 admin-web 统一遵循 TECH §8.1 与 01/08/09 基线（34/28/22/17/15/13/12/11/9.5/9），本次实测均在基线上，无越界；建议文档统一口径。
+- O-05-04（测试基础设施，非 05 范围，不阻断）：03 报告 `auth_token` 测试辅助在并发插入角色时偶发撞 `uk_role_name`（重跑即过、与本次改动无关）。[common/mod.rs](crates/api/tests/common/mod.rs#L582-L632) `auth_token` 以固定 `role_code=test_role_{operator_id}` / `role_name=测试角色{operator_id}` 执行 `INSERT ... ON CONFLICT (code) DO UPDATE`，`ON CONFLICT` 仅仲裁 code 唯一约束；并发/重入时名称唯一约束仍可能竞争（主要影响测试夹具稳定性，不涉及产品逻辑与本次 D-05-01）。建议角色名/编码带 schema 或随机后缀（或按 name/code 双冲突处理并串行化）；本轮不要求修复。
+
+## F-05.5 未测项、范围外与证据路径
+
+- **按要求未做**：发布、部署、压测、真实 OSS Bucket 直传/原图访问（统一使用本地存储替身 `oss_stub.mjs`；V1 表单字段/签名由后端单测覆盖）；未触碰 1224/1221 仓库；未修改 `docs/product/`、产品代码与测试；仅原位更新本文件。
+- **范围外/未测**：06 装修、10 营销/社区对选择器的真实调用（模块未实现）；选择器 `ext`/`groupId` 入参限制场景（现调用方未传该入参）；真实微信小程序端（无素材功能）；非 Chrome 浏览器与真机；无障碍/键盘专项（仅代码确认 Escape 关闭选择器，未单独断言）；EXIF 仅测 Orientation=6 一种（其余旋转/镜像值未逐一验证）。
+- **证据目录**：`/home/trae/qa05-fe-evidence/`
+  - `run_all.sh`、`reset_env.sh`、`start_services.sh`、`oss_stub.mjs`、`seed_assets.mjs`：一键复现与本地存储替身
+  - `probe_common.mjs`、`probe_api.mjs`、`probe_ui_library.mjs`、`probe_ui_upload.mjs`、`probe_ui_picker.mjs`：独立探针脚本（不依赖 `e2e/verify.mjs`）
+  - `logs/e2e-verify.log`、`logs/e2e-results.json`：52 项 e2e
+  - `logs/00-reset.log`、`00-services.log`、`01-migrate.log`、`02-seed-admin.log`、`03-db-schema.txt`、`04-seed-demo.log`、`05-seed-assets.log`/`json`、`accounts.json`、`shop-api.log`、`oss-stub.log`：环境与运行
+  - `logs/probe_api.log`/`.report.json`、`probe_ui_library.log`/`.report.json`、`probe_ui_upload.log`/`.report.json`、`probe_ui_picker.log`/`.report.json`、`exif_probe.log`：初验独立探针结果
+  - `probe_d0501_reverify.mjs`、`logs/probe_d0501_reverify.log`/`.report.json`、`logs/d0501-reset.log`、`logs/d0501-unit-test.log`、`logs/d0501-integration-test.log`、`screens/reverify-d0501-upl12-success.png`：D-05-01 定向复验（8/8）与新增回归用例单独运行记录
+  - `screens/05-*.png`：53 张初验页面/弹层/状态截图；`images/`：测试图片夹具（含 `exif_orient6.jpg`、`exif1/3/8.jpg`、`exif6_mm.jpg`、`exif_malformed.jpg`）
 
 ---
 
