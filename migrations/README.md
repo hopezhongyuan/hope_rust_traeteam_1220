@@ -26,6 +26,7 @@
 | 20261225120000 | `20261225120000_create_user_module.{up,down}.sql` | 02 用户模块：`user`（"user"）、`user_identity`、`user_level`（预置 4 级）、`point_account/point_ledger`、`balance_account/balance_ledger`、`user_status_log`、`user_session`、`wechat_code_usage`、`point_ledger_archive/balance_ledger_archive` + 流水只追加触发器 |
 | 20261225150000 | `20261225150000_create_order_module.{up,down}.sql` | 03 订单模块：`order_doc_seq`、`user_address`、`orders`、`order_item`、`order_address`、`payment`、`after_sale`、`after_sale_item`、`refund`、`shipment`、`order_log`、`order_anomaly` + 订单日志只追加触发器 |
 | 20261225160000 | `20261225160000_order_doc_no_sequences.{up,down}.sql` | 03 单据号发号修正：新增 `order_no_seq` / `after_sale_no_seq` / `refund_no_seq` 独立序列（不随业务事务回滚），从既有 `order_doc_seq` 与已落库单号初始化；回退同步 `order_doc_seq` 后删除序列 |
+| 20261225170000 | `20261225170000_order_anomaly_cancelled_paid_idem.{up,down}.sql` | 03 已取消订单支付回调异常退款幂等：`uk_order_anomaly_cancelled_paid_txn` 部分唯一索引（`type='cancelled_order_paid'` 且 `transaction_id IS NOT NULL`），迁移前将历史重复记录的 `transaction_id` 置空仅保留最早一条；回退删除索引 |
 
 - 正向与回退已在本地 PostgreSQL 17.12 验证（up → down → up）；集成测试 `inventory_migration_down_then_up_reversible`、`asset_migration_down_then_up_reversible`、`settings_migration_down_then_up_reversible`、`user_migration_down_then_up_reversible`、`order_migration_down_then_up_reversible` 与 `order_doc_no_sequence_migration_up_down_up` 分别覆盖 08 / 05 / 09 / 02 / 03 迁移 down → up 及 03 发号序列 up → down → up。
 - 回退脚本按外键/依赖逆序删除对应表；生产回退前须确认数据备份与单独审批。

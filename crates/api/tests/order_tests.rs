@@ -2599,6 +2599,235 @@ async fn ord_cancelled_order_callback_records_anomaly_refund() {
 }
 
 #[tokio::test]
+async fn ord_cancelled_order_callback_replay_is_idempotent() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 9900, 5).await;
+    let (token, _user_id, address_id) =
+        new_user_with_address(&env, "ord-cancel-replay", "13800000061").await;
+    let order = order_ok(&env, &token, sku_id, 2, address_id).await;
+    let order_id = order["id"].as_i64().unwrap();
+    let order_no = order["order_no"].as_str().unwrap().to_string();
+    let (status, body) = mp_authed(
+        &env,
+        Method::POST,
+        &format!("/mp/orders/{order_id}/cancel"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(balance_of(&env, sku_id).await, (5, 0));
+
+    let transaction_id = "4200000000000000000000000061";
+    for index in 0..3 {
+        let (status, body) = notify_paid(&env, transaction_id, &order_no, 19800).await;
+        assert_eq!(status, StatusCode::OK, "push {index}: {body}");
+        assert_eq!(body["result"], "anomaly_refund", "push {index}: {body}");
+        assert_eq!(
+            body["anomaly"], "cancelled_order_paid",
+            "push {index}: {body}"
+        );
+        assert_eq!(body["order_status"], "cancelled", "push {index}: {body}");
+    }
+
+    assert_eq!(payment_count(&env, order_id).await, 0);
+    assert_eq!(refund_count(&env, order_id).await, 1);
+    assert_eq!(
+        anomaly_count(&env, &order_no, "cancelled_order_paid").await,
+        1
+    );
+    let (refund_status, refund_amount): (String, i32) =
+        sqlx::query_as("SELECT status, amount FROM refund WHERE order_id = $1")
+            .bind(order_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(refund_status, "success");
+    assert_eq!(refund_amount, 19800);
+    let (order_status, refunded_amount): (String, i32) =
+        sqlx::query_as("SELECT status, refunded_amount FROM orders WHERE id = $1")
+            .bind(order_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(order_status, "cancelled");
+    assert_eq!(refunded_amount, 19800);
+    let anomaly_status: String = sqlx::query_scalar(
+        "SELECT status FROM order_anomaly WHERE order_no = $1 AND type = 'cancelled_order_paid'",
+    )
+    .bind(&order_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(anomaly_status, "resolved");
+    let anomaly_logs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM order_log WHERE order_id = $1 AND action = 'payment_anomaly_refund'",
+    )
+    .bind(order_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(anomaly_logs, 1);
+    assert_eq!(env.payment_gateway.refund_call_count(), 1);
+    assert_eq!(env.marketing.paid_call_count(), 0);
+    assert_eq!(env.commission.snapshot_call_count(), 0);
+    assert_eq!(env.marketing.refund_call_count(), 0);
+    assert_eq!(env.commission.reversal_call_count(), 0);
+    assert_eq!(ledger_count(&env, sku_id, "deduct", &order_no).await, 0);
+
+    // 同一交易号用于另一张已取消订单：409 冲突并记异常，不为第二单退款。
+    let order2 = order_ok(&env, &token, sku_id, 1, address_id).await;
+    let order2_id = order2["id"].as_i64().unwrap();
+    let order2_no = order2["order_no"].as_str().unwrap().to_string();
+    let (status, body) = mp_authed(
+        &env,
+        Method::POST,
+        &format!("/mp/orders/{order2_id}/cancel"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let (status, body) = notify_paid(&env, transaction_id, &order2_no, 9900).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "PAYMENT_TRANSACTION_CONFLICT");
+    assert_eq!(refund_count(&env, order2_id).await, 0);
+    assert_eq!(
+        anomaly_count(&env, &order2_no, "duplicate_txn_conflict").await,
+        1
+    );
+    assert_eq!(env.payment_gateway.refund_call_count(), 1);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ord_cancelled_order_callback_concurrent_replay_processed_once() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 9900, 5).await;
+    let (token, _user_id, address_id) =
+        new_user_with_address(&env, "ord-cancel-concurrent", "13800000062").await;
+    let order = order_ok(&env, &token, sku_id, 2, address_id).await;
+    let order_id = order["id"].as_i64().unwrap();
+    let order_no = order["order_no"].as_str().unwrap().to_string();
+    let (status, body) = mp_authed(
+        &env,
+        Method::POST,
+        &format!("/mp/orders/{order_id}/cancel"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let transaction_id = "4200000000000000000000000062";
+    let results = tokio::join!(
+        notify_paid(&env, transaction_id, &order_no, 19800),
+        notify_paid(&env, transaction_id, &order_no, 19800),
+        notify_paid(&env, transaction_id, &order_no, 19800),
+        notify_paid(&env, transaction_id, &order_no, 19800),
+    );
+    for (index, (status, body)) in [results.0, results.1, results.2, results.3]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(status, StatusCode::OK, "push {index}: {body}");
+        assert_eq!(body["result"], "anomaly_refund", "push {index}: {body}");
+        assert_eq!(
+            body["anomaly"], "cancelled_order_paid",
+            "push {index}: {body}"
+        );
+    }
+
+    assert_eq!(refund_count(&env, order_id).await, 1);
+    assert_eq!(
+        anomaly_count(&env, &order_no, "cancelled_order_paid").await,
+        1
+    );
+    assert_eq!(env.payment_gateway.refund_call_count(), 1);
+    let (refund_status, refunded_amount): (String, i32) = sqlx::query_as(
+        "SELECT r.status, o.refunded_amount FROM refund r JOIN orders o ON o.id = r.order_id \
+         WHERE r.order_id = $1",
+    )
+    .bind(order_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(refund_status, "success");
+    assert_eq!(refunded_amount, 19800);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ord_paid_then_cancel_callback_replay_is_idempotent() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 9900, 5).await;
+    let (token, _user_id, address_id) =
+        new_user_with_address(&env, "ord-paid-cancel-replay", "13800000063").await;
+    let order = order_ok(&env, &token, sku_id, 2, address_id).await;
+    let order_id = order["id"].as_i64().unwrap();
+    let order_no = order["order_no"].as_str().unwrap().to_string();
+    let transaction_id = "4200000000000000000000000063";
+    pay_order_ok(&env, &order, transaction_id).await;
+    assert_eq!(balance_of(&env, sku_id).await, (3, 0));
+
+    let (status, body) = admin_order_req(
+        &env,
+        Method::POST,
+        &format!("/admin/orders/{order_id}/cancel"),
+        ORDER_REFUND,
+        Some(json!({ "reason": "已支付后取消" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "cancelled");
+    assert_eq!(body["refunds"].as_array().unwrap().len(), 1);
+    assert_eq!(body["refunds"][0]["status"], "success");
+    assert_eq!(body["refunded_amount"], 19800);
+    assert_eq!(env.payment_gateway.refund_call_count(), 1);
+    assert_eq!(env.marketing.refund_call_count(), 1);
+    assert_eq!(env.commission.reversal_call_count(), 1);
+    let paid_calls = env.marketing.paid_call_count();
+    let snapshot_calls = env.commission.snapshot_call_count();
+
+    for index in 0..3 {
+        let (status, body) = notify_paid(&env, transaction_id, &order_no, 19800).await;
+        assert_eq!(status, StatusCode::OK, "push {index}: {body}");
+        assert_eq!(body["result"], "idempotent_success", "push {index}: {body}");
+        assert_eq!(body["order_status"], "cancelled", "push {index}: {body}");
+        assert!(body.get("anomaly").is_none(), "push {index}: {body}");
+    }
+
+    assert_eq!(payment_count(&env, order_id).await, 1);
+    assert_eq!(refund_count(&env, order_id).await, 1);
+    assert_eq!(
+        anomaly_count(&env, &order_no, "cancelled_order_paid").await,
+        0
+    );
+    assert_eq!(env.payment_gateway.refund_call_count(), 1);
+    assert_eq!(env.marketing.paid_call_count(), paid_calls);
+    assert_eq!(env.commission.snapshot_call_count(), snapshot_calls);
+    assert_eq!(balance_of(&env, sku_id).await, (3, 0));
+    let (order_status, refunded_amount): (String, i32) =
+        sqlx::query_as("SELECT status, refunded_amount FROM orders WHERE id = $1")
+            .bind(order_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(order_status, "cancelled");
+    assert_eq!(refunded_amount, 19800);
+    env.cleanup().await;
+}
+
+#[tokio::test]
 async fn ord_pay_01_06_prepay_jsapi_retry_same_order_and_status_guard() {
     if !require_env() {
         return;
