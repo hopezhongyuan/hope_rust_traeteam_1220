@@ -86,6 +86,17 @@ const HASH_ALIASES: Record<string, string> = {
   'mk-popup': '/admin/marketing/ads',
   'mk-audit': '/admin/marketing/community',
   'mk-audit-detail': '/admin/marketing/community/detail',
+  overview: '/admin/analytics/overview',
+  'an-overview': '/admin/analytics/overview',
+  analytics: '/admin/analytics/overview',
+  'an-goods': '/admin/analytics/goods',
+  'an-dist': '/admin/analytics/distributors',
+  users: '/admin/analytics/users',
+  'an-users': '/admin/analytics/users',
+  exports: '/admin/analytics/exports',
+  perms: '/admin/analytics/scopes',
+  'an-states': '/admin/analytics/states',
+  'export-new': '/admin/analytics/exports',
 };
 
 const PATH_TO_SHORT: Record<string, string> = {
@@ -135,6 +146,13 @@ const PATH_TO_SHORT: Record<string, string> = {
   '/admin/marketing/community': 'mk-audit',
   '/admin/marketing/community/detail': 'mk-audit-detail',
   '/admin/marketing/states': 'mkt-states',
+  '/admin/analytics/overview': 'overview',
+  '/admin/analytics/goods': 'an-goods',
+  '/admin/analytics/distributors': 'an-dist',
+  '/admin/analytics/users': 'users',
+  '/admin/analytics/exports': 'exports',
+  '/admin/analytics/scopes': 'perms',
+  '/admin/analytics/states': 'an-states',
 };
 
 export interface RouteState {
@@ -157,6 +175,7 @@ function parseLocation(hash: string): { path: string; query: Record<string, stri
   if (head === 'level-edit' || head === 'ad-edit') query.editId = query.editId || query.id || '';
   if (head === 'coupon-new') query.open = query.open || 'create';
   if (head === 'asset-list') query.view = query.view || 'list';
+  if (head === 'export-new') query.open = 'create';
   if (head === 'picker-single') query.picker = query.picker || 'single';
   if (head === 'picker-multi') {
     query.picker = query.picker || 'multiple';

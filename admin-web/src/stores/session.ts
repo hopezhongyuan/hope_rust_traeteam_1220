@@ -215,6 +215,8 @@ export const session = Object.assign(baseState, {
   canMarketingConfig: computed<boolean>(() => hasPermissionCode('marketing:config')),
   canMarketingCoupon: computed<boolean>(() => hasPermissionCode('marketing:coupon')),
   canMarketingCommunity: computed<boolean>(() => hasPermissionCode('marketing:community')),
+  canAnalyticsRead: computed<boolean>(() => hasPermissionCode('analytics:read')),
+  canAnalyticsExport: computed<boolean>(() => hasPermissionCode('analytics:export')),
   hasPermission(permission: string): boolean {
     return hasPermissionCode(permission);
   },

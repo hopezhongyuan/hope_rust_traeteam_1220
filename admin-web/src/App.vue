@@ -51,6 +51,13 @@ import MarketingAdsView from './views/MarketingAdsView.vue';
 import MarketingCommunityListView from './views/MarketingCommunityListView.vue';
 import MarketingCommunityDetailView from './views/MarketingCommunityDetailView.vue';
 import MarketingStatesView from './views/MarketingStatesView.vue';
+import AnalyticsOverviewView from './views/AnalyticsOverviewView.vue';
+import AnalyticsGoodsView from './views/AnalyticsGoodsView.vue';
+import AnalyticsDistributorsView from './views/AnalyticsDistributorsView.vue';
+import AnalyticsUsersView from './views/AnalyticsUsersView.vue';
+import AnalyticsExportsView from './views/AnalyticsExportsView.vue';
+import AnalyticsScopesView from './views/AnalyticsScopesView.vue';
+import AnalyticsStatesView from './views/AnalyticsStatesView.vue';
 import ChangePasswordModal from './components/settings/ChangePasswordModal.vue';
 import { navigate, route } from './router';
 import { clearSessionLocal, openChangePassword, session } from './stores/session';
@@ -66,12 +73,14 @@ setInterval(() => {
 
 onForbidden((err: ApiClientError, apiPath: string, requiredPermission?: string) => {
   if (route.path === '/admin/403' || route.path === '/admin/login' || !session.isAuthenticated) return;
+  const currentQs = window.location.hash.split('?')[1] || '';
+  const latestFrom = currentQs ? `${route.path}?${currentQs}` : route.fullKey;
   navigate('/admin/403', {
     perm: requiredPermission || '',
     message: err.message,
     code: err.code,
     api: apiPath,
-    from: route.fullKey,
+    from: latestFrom,
   }, { replace: true });
 });
 
@@ -230,6 +239,13 @@ const activeView = computed(() => {
   if (route.path === '/admin/marketing/community') return MarketingCommunityListView;
   if (route.path === '/admin/marketing/community/detail') return MarketingCommunityDetailView;
   if (route.path === '/admin/marketing/states') return MarketingStatesView;
+  if (route.path === '/admin/analytics' || route.path === '/admin/analytics/overview') return AnalyticsOverviewView;
+  if (route.path === '/admin/analytics/goods') return AnalyticsGoodsView;
+  if (route.path === '/admin/analytics/distributors') return AnalyticsDistributorsView;
+  if (route.path === '/admin/analytics/users') return AnalyticsUsersView;
+  if (route.path === '/admin/analytics/exports') return AnalyticsExportsView;
+  if (route.path === '/admin/analytics/scopes') return AnalyticsScopesView;
+  if (route.path === '/admin/analytics/states') return AnalyticsStatesView;
   return ProductListView;
 });
 
@@ -260,7 +276,13 @@ const inMarketing = computed(() =>
   (route.path === '/admin/403' && (route.query.perm?.startsWith('marketing:') || route.query.from?.startsWith('/admin/marketing'))),
 );
 
+const inAnalytics = computed(() =>
+  route.path.startsWith('/admin/analytics') ||
+  (route.path === '/admin/403' && (route.query.perm?.startsWith('analytics:') || route.query.from?.startsWith('/admin/analytics') || route.query.api?.startsWith('/admin/analytics'))),
+);
+
 const sectionLabel = computed(() => {
+  if (inAnalytics.value) return '数据分析';
   if (inMarketing.value) return '营销';
   if (inDeco.value) return '装修';
   if (inDist.value) return '分销';
@@ -273,6 +295,14 @@ const sectionLabel = computed(() => {
 });
 
 const crumb = computed(() => {
+  if (route.path === '/admin/403' && route.query.from?.startsWith('/admin/analytics')) return '无权限';
+  if (route.path === '/admin/analytics' || route.path === '/admin/analytics/overview') return '经营总览';
+  if (route.path === '/admin/analytics/goods') return '商品与分类分析';
+  if (route.path === '/admin/analytics/distributors') return '分销分析';
+  if (route.path === '/admin/analytics/users') return '用户分析';
+  if (route.path === '/admin/analytics/exports') return '导出中心';
+  if (route.path === '/admin/analytics/scopes') return '数据范围设置';
+  if (route.path === '/admin/analytics/states') return '批次状态与对账';
   if (route.path === '/admin/category') return '分类管理';
   if (route.path === '/admin/product/edit') return '商品编辑';
   if (route.path === '/admin/403') return '无权限';
@@ -355,6 +385,11 @@ watch(
           <div class="brand-sub">管理后台 · {{ sectionLabel }}</div>
         </div>
       </div>
+
+      <div class="nav-label">数据分析（07）</div>
+      <button type="button" class="nav-item" :class="{ 'is-active': inAnalytics }" data-testid="nav-analytics" @click="navigate('/admin/analytics/overview')">
+        <Icon name="grid" :size="15" />数据分析
+      </button>
 
       <template v-if="session.canMarketingRead || inMarketing">
         <div class="nav-label">营销（10）</div>
@@ -556,7 +591,8 @@ watch(
       <header class="admin-top">
         <div class="crumb"><span>{{ sectionLabel }}</span><span class="sep">/</span><b>{{ crumb }}</b></div>
         <div class="top-right">
-          <span v-if="inMarketing" class="chip chip-blue">10 营销 · 先审后发 / 券不叠加 / 幂等防重</span>
+          <span v-if="inAnalytics" class="chip chip-blue">07 数据分析 · T+1 02:30 · 口径可追溯</span>
+          <span v-else-if="inMarketing" class="chip chip-blue">10 营销 · 先审后发 / 券不叠加 / 幂等防重</span>
           <span v-else-if="inDeco" class="chip chip-blue">06 装修 · 草稿与线上分离 · 保留 5 版</span>
           <span v-else-if="inDist" class="chip chip-blue">04 分销 · 两级关系 · 自购不计佣</span>
           <span v-else-if="inOrder" class="chip chip-blue">03 订单 · 手机号脱敏</span>
