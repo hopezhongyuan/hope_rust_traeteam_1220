@@ -1208,12 +1208,11 @@ impl DecorationService {
         .await
         .map_err(Self::db_error)?;
         replace_page_blocks(&mut tx, page_id, &target_blocks, now).await?;
+        // D-06-01 修复：old_refs 仅取「当前草稿 ∪ 当前线上」引用，不得并入目标版本区块；
+        // 目标版本独有素材需作为 added 重新登记（并校验未软删），否则 05 计数少计、可误删线上素材。
         let old_refs = merge_refs(
-            merge_refs(
-                collect_block_asset_refs(&old_draft_blocks),
-                collect_block_asset_refs(&old_published_blocks),
-            ),
-            collect_block_asset_refs(&target_blocks),
+            collect_block_asset_refs(&old_draft_blocks),
+            collect_block_asset_refs(&old_published_blocks),
         );
         let new_refs = collect_block_asset_refs(&target_blocks);
         self.sync_page_refs(page_id, &page.name, &old_refs, &new_refs)

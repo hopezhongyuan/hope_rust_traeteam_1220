@@ -934,10 +934,10 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 ### 15.5 测试与自检结果
 
-- 新增集成测试 `crates/api/tests/decoration_tests.rs` **43 项**，覆盖 §8 全部正常 18 条（DEC-N-01..18）与异常 21 条（DEC-E-01..21，其中 E-20 由 `dec_n_16_home_page_builtin_protected` 覆盖），并补充：导航失效隐藏/回退（`dec_nav_target_invalid_hides_tab_or_falls_back`）、权限与令牌隔离/内部服务凭证（`dec_permissions_and_token_isolation_and_internal_service_token`）、缓存命中/脏缓存回源/失效/Redis 不可达降级（`dec_cache_and_redis_fallback_not_source_of_truth`）、区块与链接/店铺校验、发布校验与对比度警告（`dec_validation_limits_links_and_publish_rules`）、店铺 Logo 引用与 05 禁删（`dec_shop_logo_reference_and_asset_delete_path`）、条款门禁与内部状态（`dec_terms_order_gate_and_internal_status`）、数据库约束/只追加触发器/条款不可变（`dec_db_constraints_append_only_and_immutable_terms`）、迁移 down→up 可逆（`dec_migration_down_then_up_reversible`）。
+- 新增集成测试 `crates/api/tests/decoration_tests.rs` **45 项**（含 D-06-01 回归 2 项），覆盖 §8 全部正常 18 条（DEC-N-01..18）与异常 21 条（DEC-E-01..21，其中 E-20 由 `dec_n_16_home_page_builtin_protected` 覆盖），并补充：导航失效隐藏/回退（`dec_nav_target_invalid_hides_tab_or_falls_back`）、权限与令牌隔离/内部服务凭证（`dec_permissions_and_token_isolation_and_internal_service_token`）、缓存命中/脏缓存回源/失效/Redis 不可达降级（`dec_cache_and_redis_fallback_not_source_of_truth`）、区块与链接/店铺校验、发布校验与对比度警告（`dec_validation_limits_links_and_publish_rules`）、店铺 Logo 引用与 05 禁删（`dec_shop_logo_reference_and_asset_delete_path`）、条款门禁与内部状态（`dec_terms_order_gate_and_internal_status`）、数据库约束/只追加触发器/条款不可变（`dec_db_constraints_append_only_and_immutable_terms`）、迁移 down→up 可逆（`dec_migration_down_then_up_reversible`）、回滚素材引用重登与已删素材拒绝（`dec_d_06_01_rollback_reregisters_asset_ref_and_blocks_delete`、`dec_d_06_01_rollback_to_version_with_deleted_asset_conflict`）。
 - 新增单元测试：`shop-infra::cache` 4 项（URL 解析、RESP 编码、`MemoryCache` 过期计数、`RedisCache` 对 mock RESP 服务的 SET/GET/DEL 往返）。
-- 自检命令（2026-12-25，本地 PostgreSQL 17.12）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run --bin migrate`（全新库 10 个迁移含 `20261225190000 create decoration module`）、`cargo test --workspace` 全部通过：全量 **405 项**（PostgreSQL 集成 367 项含 06 的 43 项；单元 38 项：domain 23 + infra 15）。
-- e2e（2026-12-25）：本地 PostgreSQL 17.12 + 种子超管 + `e2e/seed-demo.mjs` + 05 素材夹具 + 本地 OSS/10 模拟 + `mock` 微信适配启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` **113 项**全部通过（既有 01/02/03/04 用例零回退；06 后端新增未改前端页面与既有 e2e 断言）。
+- 自检命令（2026-12-25，本地 PostgreSQL 17.12）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run --bin migrate`（全新库 10 个迁移含 `20261225190000 create decoration module`）、`cargo test --workspace` 全部通过：全量 **407 项**（PostgreSQL 集成 369 项含 06 的 45 项；单元 38 项：domain 23 + infra 15）。
+- e2e（2026-12-25）：本地 PostgreSQL 17.12 + 种子超管 + `e2e/seed-demo.mjs` + 05 素材夹具 + 本地 OSS/10 模拟 + `mock` 微信适配启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` **129 项**全部通过（既有 113 项零回退 + 06 前端 16 项；06 后端修复后复跑全绿）。
 
 ### 15.6 06 前端实现与口径/歧义自决记录（PC 后台 + 小程序）
 
@@ -963,3 +963,13 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - `npm run test:e2e` **129 项全部通过**（既有 113 项零回退 + 新增 `e2e/decoration06-verify.mjs` **16 项** 06 关键路径断言），截图输出至 `artifacts/screenshots/06-*.png`。06 用例中重复执行同一测试套件两次亦通过（幂等/清理可重跑）。
 - 浏览器模拟预览已验证；**微信开发者工具与真机未验证**，10 优惠券真实领取与真实 OSS/微信环境未联调。
 
+
+### 15.7 06 验收整改记录（D-06-01，中危）
+
+- **缺陷与根因**：独立验收 D-06-01 指出 `rollback_page` 计算素材引用差集时把目标版本区块误并入 `old_refs`（原为 `old_refs = merge(草稿, 当前线上, target_blocks)`，`new_refs = target_blocks`）。当目标版本独有的素材 X 当前未被草稿/线上引用时，`old_set` 与 `new_set` 都包含 X，05 `sync_references` 的 `added = new_set - old_set` 为空，既不重新登记 `asset_reference`/`ref_count`，也不校验素材状态；导致回滚后线上仍引用 X 但 `ref_count=0`、05 可 `DELETE` 返回 200（应 409 `ASSET_IN_USE`），且回滚到引用已软删素材 Y 的版本返回 200（应 409 `ASSET_DELETED`）。
+- **修复口径**：`old_refs` 仅取「当前草稿 ∪ 当前线上已发布快照」的引用并集（`collect_block_asset_refs(old_draft) ∪ collect_block_asset_refs(old_published)`），**不再并入 `target_blocks`**；`new_refs = collect_block_asset_refs(target_blocks)`。`sync_page_refs` 在发布事务提交前执行：目标版本独有素材作为 `added` 经 05 `sync_references` 重新登记（`ref_count +1`、写入 `asset_reference`，05 删除返回 409 `ASSET_IN_USE`），若目标素材已软删则由 05 同步返回 409 `ASSET_DELETED` 并回滚本事务（版本、线上页面、`page_block` 均不变）；目标版本不再包含的旧引用作为 `removed` 核减（解除后可删）；提交失败仍按既有逻辑反向补偿。
+- **失效引用口径确认**：回滚按目标版本快照直接还原区块，不重新执行发布期的商品/分类业务校验；引用已停用/下架商品或停用/删除分类时继续按渲染降级处理（商品跳过、分类隐藏/整块隐藏、不足时页面空态），不因业务对象状态阻断回滚；仅 05 素材引用在同步阶段做存在性与未软删校验并在失败时拒绝回滚（409 `ASSET_DELETED`/404 `ASSET_NOT_FOUND`），以保护 05 引用计数与线上素材可用性。
+- **回归用例**：
+  - `dec_d_06_01_rollback_reregisters_asset_ref_and_blocks_delete`：v1(素材 X) → v2(无 X，X `ref_count=0`) → 回滚 v1 生成 v3，断言 X `ref_count=1`、`asset_reference` 1 行（`decoration/page/{page_id}/b0.img0`）、05 删除 409 `ASSET_IN_USE`；再回滚 v2 生成 v4，断言引用释放为 0 且 05 删除 200。
+  - `dec_d_06_01_rollback_to_version_with_deleted_asset_conflict`：v1(素材 Y) → v2(无 Y) → 05 软删 Y 200 → 回滚 v1 断言 409 `ASSET_DELETED`；断言线上仍为 v2（`published_version_no=2`、内容为 v2、版本列表仍为 v2/v1）、`ref_count=0`、引用 0 行。
+- **验证**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（**407 项**）、`npm run test:e2e`（**129 项**）全绿；O-06-01..05 观察项按验收建议保留现状并记录于 `PROJECT.md` §7 待决策，不改代码。

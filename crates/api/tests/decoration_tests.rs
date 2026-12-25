@@ -2064,3 +2064,179 @@ async fn dec_db_constraints_append_only_and_immutable_terms() {
     assert_eq!(current_count, 1);
     env.cleanup().await;
 }
+
+#[tokio::test]
+async fn dec_d_06_01_rollback_reregisters_asset_ref_and_blocks_delete() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let asset_id = make_asset(&env, "rollback-ref.png").await;
+    let page_id = create_page(&env, "回滚素材重登").await;
+    save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "banner", "props": { "images": [{ "asset_id": asset_id }] } }]),
+    )
+    .await;
+    let (status, v1) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{v1}");
+    assert_eq!(v1["version_no"], 1);
+    let (status, _) = save_blocks(&env, page_id, json!([])).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, v2) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{v2}");
+    assert_eq!(v2["version_no"], 2);
+    let ref_count: i32 = sqlx::query_scalar("SELECT ref_count FROM asset WHERE id = $1")
+        .bind(asset_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(ref_count, 0);
+
+    // 回滚到仅目标版本引用的旧素材版本：必须重新登记 05 引用且 05 删除被 409 拦截
+    let (status, rollback) = admin(
+        &env,
+        Method::POST,
+        &format!("/admin/pages/{page_id}/rollback"),
+        Some(json!({ "version_no": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rollback}");
+    assert_eq!(rollback["version_no"], 3);
+    let (_, mp) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(mp["version_no"], 3);
+    assert_eq!(mp["blocks"][0]["props"]["images"][0]["asset_id"], asset_id);
+    let ref_count: i32 = sqlx::query_scalar("SELECT ref_count FROM asset WHERE id = $1")
+        .bind(asset_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(ref_count, 1);
+    let refs: Vec<(String, String, i64, String)> = sqlx::query_as(
+        "SELECT module, target_type, target_id, field FROM asset_reference WHERE asset_id = $1",
+    )
+    .bind(asset_id)
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        refs,
+        vec![(
+            "decoration".to_string(),
+            "page".to_string(),
+            page_id,
+            "b0.img0".to_string()
+        )]
+    );
+    let (status, blocked) = asset_request(
+        &env,
+        Method::DELETE,
+        &format!("/admin/assets/{asset_id}"),
+        ASSET_MANAGE,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{blocked}");
+    assert_eq!(blocked["code"], "ASSET_IN_USE");
+
+    // 再回滚到不含该素材的版本：引用应释放，05 可删除
+    let (status, rollback_v2) = admin(
+        &env,
+        Method::POST,
+        &format!("/admin/pages/{page_id}/rollback"),
+        Some(json!({ "version_no": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rollback_v2}");
+    assert_eq!(rollback_v2["version_no"], 4);
+    let ref_count: i32 = sqlx::query_scalar("SELECT ref_count FROM asset WHERE id = $1")
+        .bind(asset_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(ref_count, 0);
+    let (status, deleted) = asset_request(
+        &env,
+        Method::DELETE,
+        &format!("/admin/assets/{asset_id}"),
+        ASSET_MANAGE,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{deleted}");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_d_06_01_rollback_to_version_with_deleted_asset_conflict() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let asset_id = make_asset(&env, "rollback-deleted.png").await;
+    let page_id = create_page(&env, "回滚已删素材").await;
+    save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "banner", "props": { "images": [{ "asset_id": asset_id }] } }]),
+    )
+    .await;
+    let (status, v1) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{v1}");
+    let (status, _) = save_blocks(&env, page_id, json!([notice_block("回滚前线上")])).await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, v2) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{v2}");
+    assert_eq!(v2["version_no"], 2);
+    // 素材不再被引用，05 软删成功
+    let (status, deleted) = asset_request(
+        &env,
+        Method::DELETE,
+        &format!("/admin/assets/{asset_id}"),
+        ASSET_MANAGE,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{deleted}");
+
+    // 回滚到引用已软删素材的版本：409 ASSET_DELETED，事务回滚，线上与版本不变
+    let (status, body) = admin(
+        &env,
+        Method::POST,
+        &format!("/admin/pages/{page_id}/rollback"),
+        Some(json!({ "version_no": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "ASSET_DELETED");
+    let (_, detail) = admin_read(&env, &format!("/admin/pages/{page_id}")).await;
+    assert_eq!(detail["status"], "published");
+    assert_eq!(detail["published_version_no"], 2);
+    assert_eq!(detail["blocks"][0]["type"], "notice");
+    assert_eq!(detail["blocks"][0]["props"]["text"], "回滚前线上");
+    let (_, versions) = admin_read(&env, &format!("/admin/pages/{page_id}/versions")).await;
+    let nos: Vec<i64> = versions["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["version_no"].as_i64().unwrap())
+        .collect();
+    assert_eq!(nos, vec![2, 1]);
+    let (_, mp) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(mp["version_no"], 2);
+    assert_eq!(mp["blocks"][0]["props"]["text"], "回滚前线上");
+    let ref_count: i32 = sqlx::query_scalar("SELECT ref_count FROM asset WHERE id = $1")
+        .bind(asset_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(ref_count, 0);
+    let refs: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM asset_reference WHERE asset_id = $1")
+        .bind(asset_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(refs, 0);
+    env.cleanup().await;
+}
