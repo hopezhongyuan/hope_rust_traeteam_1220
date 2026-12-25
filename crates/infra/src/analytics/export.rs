@@ -571,7 +571,8 @@ impl AnalyticsService {
         meta: &RequestMeta,
         query: ExportListQuery,
     ) -> Result<ExportListResponse, AppError> {
-        self.require_read(actor, meta, "analytics.exports").await?;
+        self.require_export(actor, meta, "analytics.exports")
+            .await?;
         let now = self.now();
         self.expire_user_tasks(actor.operator_id, now).await?;
         let (page, page_size) = parse_page(query.page, query.page_size);

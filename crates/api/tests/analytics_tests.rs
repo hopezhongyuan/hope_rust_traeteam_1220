@@ -5030,9 +5030,20 @@ async fn anl_e01_e02_permission_denied_and_logged() {
     assert_eq!(export_logs[0].result, 0);
     assert_eq!(export_logs[0].error_code.as_deref(), Some("FORBIDDEN"));
 
-    // 只读能力仍可用
-    let (status, _) = get(&env, no_export, READ, "/admin/analytics/exports").await;
-    assert_eq!(status, StatusCode::OK);
+    // D-07-01：仅 analytics:read 不可读导出列表，同样要求 analytics:export
+    let (status, list_denied) = get(&env, no_export, READ, "/admin/analytics/exports").await;
+    assert_eq!(
+        status,
+        StatusCode::FORBIDDEN,
+        "read-only list: {list_denied}"
+    );
+    assert_eq!(list_denied["code"], "FORBIDDEN");
+    assert!(list_denied.get("items").is_none());
+    let list_logs = logs_for(&env, no_export, "analytics.exports").await;
+    assert_eq!(list_logs.len(), 1);
+    assert_eq!(list_logs[0].module, "analytics");
+    assert_eq!(list_logs[0].result, 0);
+    assert_eq!(list_logs[0].error_code.as_deref(), Some("FORBIDDEN"));
     // 重试/URL 同样要求 analytics:export
     let (status, retry_denied) = api(
         &env,
@@ -5048,6 +5059,111 @@ async fn anl_e01_e02_permission_denied_and_logged() {
     let (status, url_denied) = get(&env, no_export, READ, "/admin/analytics/exports/1/url").await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     assert_eq!(url_denied["code"], "FORBIDDEN");
+}
+
+// ---------------- D-07-01 导出列表需 analytics:export ----------------
+
+#[tokio::test]
+async fn anl_d07_01_export_list_requires_export_permission() {
+    let Some(env) = setup_env().await else {
+        return;
+    };
+    let read_only = 760i64;
+    let export_only = 761i64;
+    let super_op = 762i64;
+
+    // 仅 analytics:read：读导出列表 403、不返回任务、写失败日志
+    let (status, denied) = get(&env, read_only, READ, "/admin/analytics/exports").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "read-only list: {denied}");
+    assert_eq!(denied["code"], "FORBIDDEN");
+    assert!(
+        denied.get("items").is_none(),
+        "must not leak items: {denied}"
+    );
+    let logs = logs_for(&env, read_only, "analytics.exports").await;
+    assert_eq!(logs.len(), 1, "read-only denied log");
+    assert_eq!(logs[0].module, "analytics");
+    assert_eq!(logs[0].result, 0);
+    assert_eq!(logs[0].error_code.as_deref(), Some("FORBIDDEN"));
+
+    // 仅 analytics:export（不含 analytics:read）：可创建且可读列表
+    let (status, created) = api(
+        &env,
+        export_only,
+        "analytics:export",
+        Method::POST,
+        "/admin/analytics/exports",
+        Some(json!({
+            "data_scope": "overview",
+            "start": "2026-12-18",
+            "end": "2026-12-19",
+            "scope": "all"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "export-only create: {created}");
+    let task_id = created["id"].as_i64().unwrap();
+    assert_eq!(created["status"], "queued");
+    assert_eq!(created["user_id"].as_i64(), Some(export_only));
+    env.analytics
+        .process_pending_exports(10)
+        .await
+        .expect("process exports");
+
+    let (status, list) = get(
+        &env,
+        export_only,
+        "analytics:export",
+        "/admin/analytics/exports",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "export-only list: {list}");
+    assert_eq!(list["total"].as_i64(), Some(1));
+    assert_eq!(list["items"][0]["id"].as_i64(), Some(task_id));
+    assert_eq!(list["items"][0]["status"], "success");
+    let (status, url) = get(
+        &env,
+        export_only,
+        "analytics:export",
+        &format!("/admin/analytics/exports/{task_id}/url"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "export-only url: {url}");
+    assert!(url["url"]
+        .as_str()
+        .unwrap_or_default()
+        .contains("/download"));
+
+    // 超管：可读列表且可创建（仅看本人任务）
+    let (status, super_list) = get(&env, super_op, "super_admin", "/admin/analytics/exports").await;
+    assert_eq!(status, StatusCode::OK, "super list: {super_list}");
+    assert_eq!(super_list["total"].as_i64(), Some(0));
+    let (status, super_created) = api(
+        &env,
+        super_op,
+        "super_admin",
+        Method::POST,
+        "/admin/analytics/exports",
+        Some(json!({
+            "data_scope": "overview",
+            "start": "2026-12-19",
+            "end": "2026-12-19",
+            "scope": "all"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "super create: {super_created}");
+    let (status, super_list) = get(&env, super_op, "super_admin", "/admin/analytics/exports").await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "super list after create: {super_list}"
+    );
+    assert_eq!(super_list["total"].as_i64(), Some(1));
+    assert_eq!(
+        super_list["items"][0]["id"].as_i64(),
+        super_created["id"].as_i64()
+    );
 }
 
 // ---------------- 只读分析：不写业务表 ----------------

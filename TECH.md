@@ -1195,12 +1195,12 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | `GET /admin/analytics/scopes` | `analytics:read` 或 `role:write` | 角色数据范围列表（含超管固定全部说明、configured/updated_by/updated_at）。 |
 | `PUT /admin/analytics/roles/{id}/scope` | `role:write` | 配置 `data_scope`/`category_ids`/`reason`；返回 `changed`、`before_scope`、`before_category_ids`、`role`，写 `analytics.scope_change` 日志（含前后范围与时间）；不支持字段/`row` 400 `ROW_LEVEL_SCOPE_NOT_SUPPORTED`。 |
 | `POST /admin/analytics/exports` | `analytics:export` | 创建异步导出（`data_scope` ∈ `overview/goods/category/distributor/user`、`start/end`、`scope`、`category_id`/`keyword`/`sort`/`order`、`idempotency_key` 可选）；校验区间/跨度/范围/行数（>100000 → 400 `EXPORT_ROW_LIMIT` 提示收窄）、用户维度 advisory lock 串行、30 秒内同请求哈希或显式幂等键去重（返回 `idempotent=true` 原任务；同键不同参 409 `IDEMPOTENCY_CONFLICT`）、同账号 queued+running 上限 3（超出 429 `EXPORT_CONCURRENCY_LIMIT`）；返回任务视图。 |
-| `GET /admin/analytics/exports` | `analytics:export` | 仅返回当前账号任务；筛选 `status/data_scope/keyword`、分页；返回 `counts`（五状态）、`active_count`、`concurrency_limit/row_limit/file_ttl_days/download_url_ttl_seconds`；惰性标记过期并清理文件。 |
+| `GET /admin/analytics/exports` | `analytics:export` | 仅返回当前账号任务（仅 `analytics:read` 访问返回 403 `FORBIDDEN`、不返回列表并写失败日志 `analytics.exports`）；筛选 `status/data_scope/keyword`、分页；返回 `counts`（五状态）、`active_count`、`concurrency_limit/row_limit/file_ttl_days/download_url_ttl_seconds`；惰性标记过期并清理文件。 |
 | `POST /admin/analytics/exports/{id}/retry` | `analytics:export` | 仅本人且 `failed` 可重试，创建新 `queued` 任务并写 `retry_of` 日志，原失败任务保留；非 `failed` 409 `EXPORT_NOT_RETRYABLE`。 |
 | `GET /admin/analytics/exports/{id}/url` | `analytics:export` | 仅创建人；未完成 409 `EXPORT_NOT_READY`，过期 410 `EXPORT_EXPIRED`；成功返回 10 分钟 HMAC-SHA256 签名链接 `/admin/analytics/exports/{id}/download?token=&expires=`、`expires_at`、`filename`，写 `export.download_url` 日志。 |
 | `GET /admin/analytics/exports/{id}/download` | `analytics:export`（且创建人） | 校验创建人（他人 403）、任务 7 天有效期（过期 410 `EXPORT_EXPIRED`，旧链接点击亦先返回 410）、签名与 10 分钟有效期（链接过期 403 `EXPORT_URL_EXPIRED`，签名错误 403 `EXPORT_URL_INVALID`）；返回 `text/csv` + `Content-Disposition`，写 `export.download` 日志（含范围、文件名、字节数、时间）。 |
 
-错误码：`VALIDATION_ERROR`（字段）、`RANGE_INVALID`（结束早于开始）、`RANGE_TOO_LONG`（>366 天，`details.max_days/days`）、`SCOPE_INVALID`、`FORBIDDEN`、`ROW_LEVEL_SCOPE_NOT_SUPPORTED`、`ROLE_NOT_FOUND`、`EXPORT_ROW_LIMIT`、`EXPORT_CONCURRENCY_LIMIT`、`IDEMPOTENCY_CONFLICT`、`EXPORT_NOT_READY`、`EXPORT_NOT_RETRYABLE`、`EXPORT_EXPIRED`（410）、`EXPORT_URL_EXPIRED`、`EXPORT_URL_INVALID`。
+错误码：`VALIDATION_ERROR`（字段）、`RANGE_INVALID`（结束早于开始）、`RANGE_TOO_LONG`（>366 天，`details.max_days/days`）、`SCOPE_INVALID`、`FORBIDDEN`（缺所需权限、角色范围越权或非创建人；导出列表/创建/重试/URL/下载均要求 `analytics:export`，仅 `analytics:read` 访问导出列表同样 403 并写失败日志 `analytics.exports`）、`ROW_LEVEL_SCOPE_NOT_SUPPORTED`、`ROLE_NOT_FOUND`、`EXPORT_ROW_LIMIT`、`EXPORT_CONCURRENCY_LIMIT`、`IDEMPOTENCY_CONFLICT`、`EXPORT_NOT_READY`、`EXPORT_NOT_RETRYABLE`、`EXPORT_EXPIRED`（410）、`EXPORT_URL_EXPIRED`、`EXPORT_URL_INVALID`。
 
 ### 17.5 跑批、对账、缓存、超时与后台任务
 
@@ -1230,7 +1230,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 ### 17.7 测试与自检结果
 
-- 新增集成测试 `crates/api/tests/analytics_tests.rs` **24 项**（全部使用隔离 schema、可控时钟固定北京时间 2026-12-19 10:00、真实迁移与 `Router` 请求），覆盖 07 全部 **17 条正常断言（ANL-N-01..N-17）**、**18 条异常断言（ANL-E-01..E-18）** 及业务规则/权限/只读/迁移可逆：
+- 新增集成测试 `crates/api/tests/analytics_tests.rs` **25 项**（全部使用隔离 schema、可控时钟固定北京时间 2026-12-19 10:00、真实迁移与 `Router` 请求），覆盖 07 全部 **17 条正常断言（ANL-N-01..N-17）**、**18 条异常断言（ANL-E-01..E-18）** 及业务规则/权限/只读/迁移可逆：
   - `anl_n01_n06_core_caliber_and_cross_page`：ANL-N-01..N-06（800 单×125,000 分=100,000,000；48 退款=6,000,000；净 GMV 94,000,000；客单价 125,000；退款率 600 bps；新增用户 320；下单转化 800/1000=8000 bps；一级 1,200,000 + 二级 350,000 = 1,550,000）、今日缓存命中、与 03/02/04 原表对账、总览↔商品↔分类↔分销↔用户同口径。
   - `anl_n07_t_plus_1_batch_switch_and_idempotent_rerun`：ANL-N-07、ANL-BR-ETL-04/API-03（T+1 批次 20261218、标签「已汇总 · 批次 20261218」、批后新增不读实时、幂等重跑覆盖同日、meta/数据更新至）。
   - `anl_n08_n09_ranges_comparison_and_validation`：ANL-N-08、ANL-N-09、ANL-E-03、ANL-E-04、ANL-BR-QRY-01/02（默认今日、近 7 天与上一同长周期环比、2026-01-01..2026-12-31 365 天允许、366 允许/367 拒绝、RANGE_TOO_LONG、RANGE_INVALID 全接口、导出同校验）。
@@ -1252,8 +1252,9 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
   - `anl_e09_partial_missing_dates_notice`：ANL-E-09、ANL-BR-ETL-05（缺 12-17：partial_missing、missing_dates、灰条「部分数据缺失」、其余日期正常、meta 同步）。
   - `anl_e13_query_timeout_degradation`：ANL-E-13、ANL-BR-QRY-04（超时 0：overview/goods/category/distributors/users 均 200 `degraded=true` 提示收窄、简化响应；权限/区间校验仍先行）。
   - `anl_e14_reconciliation_diff_alert`：ANL-E-14、ANL-BR-CAL-07（50 bps 不告警、60 bps=0.6% 告警、台账落库、告警网关、总览/meta 口径差异提示）。
-  - `anl_e01_e02_permission_denied_and_logged`：ANL-E-01、ANL-E-02、ANL-BR-AUTH-01（未登录 401；无 `analytics:read` 所有查询/列表 403 不返回指标且写失败日志；无 `analytics:export` 创建/重试/URL 403 不建任务并写日志；只读仍可用）。
+  - `anl_e01_e02_permission_denied_and_logged`：ANL-E-01、ANL-E-02、ANL-BR-AUTH-01（未登录 401；无 `analytics:read` 所有查询/列表 403 不返回指标且写失败日志；无 `analytics:export` 创建/读列表/重试/URL 403 不建任务并写日志；仅 `analytics:read` 读导出列表亦 403）。
+  - `anl_d07_01_export_list_requires_export_permission`：D-07-01 回归（仅 `analytics:read` 读导出列表 403 `FORBIDDEN`、不返回 `items` 且写 `analytics.exports` 失败日志；仅 `analytics:export` 账号可创建导出、读列表并取签名 URL；超管可读列表且可创建）。
   - `analytics_readonly_does_not_modify_business_tables`：只读约束（14 张业务表摘要前后一致；分析表/操作日志有写入；总览口径与实时一致）。
   - `analytics_migration_up_down_is_reversible`：07 迁移独立时间戳 up/down 可逆（表、索引、序列增删与业务表保留、恢复后可写可查）。
 - 新增 domain 单元测试 7 项（`shop-domain::analytics::tests`）：`shanghai_day_bounds_are_fixed_utc_plus_eight`、`natural_month_boundaries_work_across_year`、`range_validation_rejects_reversed_and_overlong`、`rate_and_average_rounding_is_half_up`、`proportional_allocation_preserves_total`、`expected_latest_stat_date_respects_0230_boundary`、`scope_filter_json_roundtrip`。
-- 自检命令（2026-12-25，本地 PostgreSQL 17.12 `127.0.0.1:55440` 独立库）：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 全量 **456 项**全部通过（既有 425 项零回退 + 07 集成 24 项 + 07 domain 单测 7 项）；e2e（全新隔离库 `hope_e2e07` 迁移 + 种子超管 + `seed-demo` + 05 素材 + 本地 OSS 替身 + `WECHAT_ADAPTER/PAY/COMMISSION/DISTRIBUTION_WECHAT=mock` + `MARKETING_ADAPTER=internal`，后端二进制为本次含 07 的构建）`npm run test:e2e` **151 项**全部通过（pass=151, fail=0，零回退）。未改冻结文档、未触碰 1224/1221、未发布、未自验放行。
+- 自检命令（2026-12-25，本地 PostgreSQL 17.12 `127.0.0.1:55440` 独立库）：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 全量 **457 项**全部通过（既有 425 项零回退 + 07 集成 25 项 + 07 domain 单测 7 项）；e2e（全新隔离库 `hope_e2e07` 迁移 + 种子超管 + `seed-demo` + 05 素材 + 本地 OSS 替身 + `WECHAT_ADAPTER/PAY/COMMISSION/DISTRIBUTION_WECHAT=mock` + `MARKETING_ADAPTER=internal`，后端二进制为本次含 07 的构建）`npm run test:e2e` **186 项**全部通过（pass=186, fail=0，零回退；含 07 数据分析前端 35 项，其中 ANL-E-02 已实测仅 `analytics:read` 访问导出列表返回真实 403）。未改冻结文档、未触碰 1224/1221、未发布、未自验放行。
