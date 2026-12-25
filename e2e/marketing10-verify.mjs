@@ -570,6 +570,7 @@ export async function runMarketing10E2e(ctx) {
     // ---------- 12. 社区先审后发、敏感词转人工、拒绝理由、重提新记录、审核通过评论与隐藏 ----------
     const author = await makeMpUser('community_author');
     const viewer = await makeMpUser('community_viewer');
+    let pickerImgMetrics = null;
     await openMp(mp, author.token, '#/pages/community/edit');
     await mp.waitForSelector('[data-testid="topic-title-input"]');
     const topicTitle = `针织开衫实穿${runTag}`;
@@ -578,6 +579,15 @@ export async function runMarketing10E2e(ctx) {
     await mp.locator('[data-testid="topic-content-input"]').fill(topicContent);
     await mp.click('[data-testid="open-asset-picker-btn"]');
     await mp.waitForSelector('[data-testid="mp-asset-picker"]');
+    await mp.waitForSelector('.mk-pick-item img[data-wxml-tag="image"]', { timeout: 10000 });
+    await mp.waitForFunction(() => [...document.querySelectorAll('.mk-pick-item img[data-wxml-tag="image"]')].every((img) => img.complete && img.naturalWidth > 0));
+    pickerImgMetrics = await mp.evaluate(() => {
+      const item = document.querySelector('.mk-pick-item');
+      const img = item?.querySelector('img[data-wxml-tag="image"]');
+      if (!item || !img) return null;
+      const ir = item.getBoundingClientRect(), r = img.getBoundingClientRect();
+      return { naturalWidth: img.naturalWidth, width: r.width, height: r.height, inside: r.left >= ir.left - 1 && r.right <= ir.right + 1 };
+    });
     await mp.fill('[data-testid="asset-id-input"]', String(adAsset.id));
     await mp.click('[data-testid="add-asset-id-btn"]');
     await mp.click('[data-testid="close-asset-picker-btn"]');
@@ -594,7 +604,19 @@ export async function runMarketing10E2e(ctx) {
     const viewerList = (await mpApi(viewer.token, 'GET', '/api/community/topics?page=1&page_size=50')).body;
     assert(!viewerList.items.some((t) => t.id === parsedTopicId), 'E-10 待审主题对普通用户列表不可见');
     assert((await mpApi(viewer.token, 'GET', `/api/community/topics/${parsedTopicId}`)).status === 404, 'E-10 待审主题对他人详情 404');
+    await mp.waitForFunction(() => [...document.querySelectorAll('.mk-topic-imgs img[data-wxml-tag="image"]')].some((img) => img.complete && img.naturalWidth > 0));
+    const topicImgMetrics = await mp.evaluate(() => {
+      const grid = document.querySelector('.mk-topic-imgs');
+      const img = grid?.querySelector('img[data-wxml-tag="image"]');
+      if (!grid || !img) return null;
+      const gr = grid.getBoundingClientRect(), r = img.getBoundingClientRect(), cs = getComputedStyle(img);
+      const phoneRight = document.getElementById('preview-phone')?.getBoundingClientRect().right || 0;
+      return { naturalWidth: img.naturalWidth, width: r.width, height: r.height, borderRadius: cs.borderRadius, inside: r.left >= gr.left - 1 && r.right <= gr.right + 1 && r.right <= phoneRight + 1 };
+    });
+    assert(pickerImgMetrics && pickerImgMetrics.naturalWidth >= 800 && pickerImgMetrics.width < 130 && pickerImgMetrics.height === 88 && pickerImgMetrics.inside, `O-10-01 选图器图片未按容器缩放：${JSON.stringify(pickerImgMetrics)}`);
+    assert(topicImgMetrics && topicImgMetrics.naturalWidth >= 800 && topicImgMetrics.width < 130 && topicImgMetrics.height === 100 && topicImgMetrics.borderRadius === '10px' && topicImgMetrics.inside, `O-10-01 主题配图未按容器缩放或越界裁切：${JSON.stringify(topicImgMetrics)}`);
     await shootPhone(mp, '10-mp-community-pending.png');
+    pass('[10] O-10-01 375 预览类选择器命中 <img>：800×800 主题配图与发布选图器缩略图均在容器内等比缩小、无原始尺寸溢出裁切');
     pass('[10] MKT-COM-01/02/03、Q-08 小程序真实选 05 素材发主题：pending 仅作者可见、敏感词命中转人工且待审不可评论');
 
     // 后台审核列表检索 + 详情命中高亮 + 拒绝

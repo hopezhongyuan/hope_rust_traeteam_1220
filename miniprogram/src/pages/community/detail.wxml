@@ -21,7 +21,7 @@
           <view class="mk-author"><image wx:if="{{topic.author.avatar_url}}" class="mk-avatar" src="{{topic.author.avatar_url}}" mode="aspectFill" /><text>{{topic.author.nickname}}</text><text class="mk-tiny num">{{topic.timeText}}</text><text wx:if="{{topic.status !== 'approved'}}" class="mk-badge {{topic.statusClass}}">{{topic.statusLabel}}</text></view>
           <view class="mk-topic-title">{{topic.title}}</view>
           <view class="mk-detail-body" data-testid="detail-topic-content">{{topic.content}}</view>
-          <view wx:if="{{topic.images.length}}" class="mk-topic-imgs"><image wx:for="{{topic.images}}" wx:for-item="img" wx:key="asset_id" src="{{img.url}}" mode="aspectFill" data-testid="detail-topic-image" /></view>
+          <view wx:if="{{topic.images.length}}" class="mk-topic-imgs"><image wx:for="{{topic.images}}" wx:for-item="img" wx:key="asset_id" class="mk-topic-imgs-img" src="{{img.url}}" mode="aspectFill" data-testid="detail-topic-image" /></view>
           <button wx:if="{{topic.status === 'rejected' && topic.is_own}}" class="mk-btn mk-btn-wide" style="margin-top:14px" bindtap="onResubmit" data-testid="detail-resubmit-btn">修改并重新提交审核</button>
         </view>
 

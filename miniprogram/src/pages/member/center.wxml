@@ -33,22 +33,22 @@
 
     <view class="mk-card">
       <view class="mk-entry-row" bindtap="goMall" data-testid="member-mall-entry">
-        <view class="mk-entry-ico"><image src="/assets/icons/bag.svg" mode="aspectFit" /></view>
+        <view class="mk-entry-ico"><image class="mk-entry-ico-img" src="/assets/icons/bag.svg" mode="aspectFit" /></view>
         <view class="mk-entry-main"><view class="mk-entry-title">积分商城</view><view class="mk-entry-sub">兑换优惠券与精选实物 · 兑换后不可撤销</view></view>
         <text class="mk-link">›</text>
       </view>
       <view class="mk-entry-row" bindtap="goCouponCenter" data-testid="member-coupon-center-entry">
-        <view class="mk-entry-ico"><image src="/assets/icons/tag.svg" mode="aspectFit" /></view>
+        <view class="mk-entry-ico"><image class="mk-entry-ico-img" src="/assets/icons/tag.svg" mode="aspectFit" /></view>
         <view class="mk-entry-main"><view class="mk-entry-title">领券中心</view><view class="mk-entry-sub">领取满减券与无门槛券 · 一单一张</view></view>
         <text class="mk-link">›</text>
       </view>
       <view class="mk-entry-row" bindtap="goMyCoupons" data-testid="member-my-coupons-entry">
-        <view class="mk-entry-ico"><image src="/assets/icons/doc.svg" mode="aspectFit" /></view>
+        <view class="mk-entry-ico"><image class="mk-entry-ico-img" src="/assets/icons/doc.svg" mode="aspectFit" /></view>
         <view class="mk-entry-main"><view class="mk-entry-title">我的券</view><view class="mk-entry-sub">查看未使用、已使用与已过期优惠券</view></view>
         <text class="mk-link">›</text>
       </view>
       <view class="mk-entry-row mk-entry-row-last" bindtap="goCommunity" data-testid="member-community-entry">
-        <view class="mk-entry-ico"><image src="/assets/icons/chat.svg" mode="aspectFit" /></view>
+        <view class="mk-entry-ico"><image class="mk-entry-ico-img" src="/assets/icons/chat.svg" mode="aspectFit" /></view>
         <view class="mk-entry-main"><view class="mk-entry-title">社区</view><view class="mk-entry-sub">穿搭分享与真实交流 · 内容先审后发</view></view>
         <text class="mk-link">›</text>
       </view>
