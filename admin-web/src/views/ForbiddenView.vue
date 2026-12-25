@@ -9,9 +9,14 @@ const isInventoryContext = computed(() =>
   Boolean(route.query.perm?.startsWith('inventory:') || route.query.from?.startsWith('/admin/inventory')),
 );
 const missingPermission = computed(() => route.query.perm || (isInventoryContext.value ? 'inventory:read' : 'product:write'));
+const isAnalyticsContext = computed(() =>
+  Boolean(route.query.perm?.startsWith('analytics:') || route.query.from?.startsWith('/admin/analytics') || route.query.api?.startsWith('/admin/analytics')),
+);
+const isExportDenied = computed(() => route.query.perm === 'analytics:export' && isAnalyticsContext.value);
 
 const safeFrom = computed(() => {
   const from = route.query.from || '';
+  if (isExportDenied.value && from.startsWith('/admin/analytics/exports')) return '';
   return from.startsWith('/admin/') && !from.startsWith('/admin/403') && from !== '/admin/login' ? from : '';
 });
 
@@ -22,7 +27,7 @@ async function switchAccountLogin(defaultTarget: string): Promise<void> {
 }
 
 function backHome(): void {
-  navigate('/admin/product', {}, { replace: true });
+  navigate(isAnalyticsContext.value ? '/admin/analytics/overview' : '/admin/product', {}, { replace: true });
 }
 
 function backSource(): void {
@@ -62,9 +67,16 @@ function backSource(): void {
           <b class="num">{{ route.query.code }}</b>
         </div>
         <p v-if="route.query.api" class="hint" style="margin:0 0 6px">被拒绝接口：<span class="mono">{{ route.query.api }}</span></p>
+        <div v-if="route.query.perm?.startsWith('analytics:')" class="an-banner an-banner-info" style="margin:0 0 12px;text-align:left" data-testid="forbidden-apply-hint">
+          <Icon name="info" :size="15" />
+          <div v-if="isExportDenied">
+            申请权限说明：导出中心的数据列表、创建任务与下载均要求 <b>analytics:export</b>。请向管理员申请在「09 设置 → 角色与权限」为当前角色授予 <b>analytics:export</b>；仅持 analytics:read 可查看数据分析看板，如需导出请申请开通导出权限后重新登录。
+          </div>
+          <div v-else>申请权限说明：请向管理员申请在「09 设置 → 角色与权限」为当前角色授予 <b>analytics:read</b> 权限后重新登录。</div>
+        </div>
         <p class="hint" style="margin:0 0 4px">权限说明：服务端按会话角色实时校验业务权限码（前端隐藏或禁用入口不替代服务端鉴权）；如需该权限，请联系超管调整角色权限后重试。</p>
         <div style="display:flex;gap:10px;justify-content:center;margin-top:22px;flex-wrap:wrap">
-          <button type="button" class="btn btn-secondary" data-testid="forbidden-back-workbench" @click="backHome">返回工作台</button>
+          <button type="button" class="btn btn-secondary" data-testid="forbidden-back-workbench" @click="backHome">{{ isAnalyticsContext ? '返回数据总览' : '返回工作台' }}</button>
           <button v-if="safeFrom" type="button" class="btn btn-secondary" @click="backSource">返回来源页</button>
           <button
             v-if="isInventoryContext"
@@ -80,7 +92,7 @@ function backSource(): void {
             type="button"
             class="btn btn-primary"
             data-testid="switch-operator-btn"
-            @click="switchAccountLogin('/admin/product')"
+            @click="switchAccountLogin(isAnalyticsContext ? '/admin/analytics/overview' : '/admin/product')"
           >
             切换账号登录
           </button>

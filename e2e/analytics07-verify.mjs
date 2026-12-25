@@ -306,15 +306,18 @@ export async function runAnalytics07E2e(ctx) {
 
     // 9. N-10 分类下钻与面包屑返回
     await gotoAdmin(superPage, `#/admin/analytics/goods?tab=category&start=${D_DRILL}&end=${D_DRILL}&preset=custom`, '[data-testid="category-table"]');
-    await superPage.click(`[data-testid="category-drill-${rootCatId}"]`);
+    const [drillResp] = await Promise.all([
+      superPage.waitForResponse((r) => r.url().includes('/admin/analytics/goods') && r.url().includes(`category_id=${rootCatId}`) && r.status() === 200),
+      superPage.click(`[data-testid="category-drill-${rootCatId}"]`),
+    ]);
+    const drillApi = await drillResp.json();
     await superPage.waitForSelector('[data-testid="goods-drill-breadcrumb"]');
-    await superPage.waitForFunction(() => !document.querySelector('[data-testid="an-skeleton"]'));
-    const drillRows = await superPage.locator('[data-testid="goods-table"] tbody tr').allInnerTexts();
+    await superPage.waitForFunction((expected) => document.querySelectorAll('[data-testid="goods-table"] tbody tr').length === expected, drillApi.total);
+    const rowTestIds = await superPage.locator('[data-testid="goods-table"] tbody tr').evaluateAll((els) => els.map((el) => el.getAttribute('data-testid')));
     const crumbText = await superPage.locator('[data-testid="goods-drill-breadcrumb"]').innerText();
     assert(crumbText.includes('商品与分类') && crumbText.includes(rootCatName), `下钻面包屑异常：${crumbText}`);
-    assert(drillRows.length === 3 && !drillRows.some((t) => t.includes(`#${otherProdId}`)), `下钻列表未严格限定分类：${JSON.stringify(drillRows)}`);
-    const drillApi = await adminApi(`/admin/analytics/goods?start=${D_DRILL}&end=${D_DRILL}&category_id=${rootCatId}`);
-    assert(drillApi.body.total === 3 && drillApi.body.items.every((i) => leafProdIds.includes(i.goods_id)), '下钻接口返回越出分类商品');
+    assert(drillApi.total === 3 && rowTestIds.length === 3 && leafProdIds.every((id) => rowTestIds.includes(`goods-row-${id}`)) && !rowTestIds.includes(`goods-row-${otherProdId}`), `下钻列表未严格限定分类：${JSON.stringify(rowTestIds)}`);
+    assert(drillApi.items.every((i) => leafProdIds.includes(i.goods_id)), '下钻接口返回越出分类商品');
     await auditVisual(superPage, '07-goods-drill');
     await superPage.click('[data-testid="goods-back-category"]');
     await superPage.waitForSelector('[data-testid="category-table"]');
@@ -548,24 +551,69 @@ export async function runAnalytics07E2e(ctx) {
     await auditVisual(noReadPage, '07-forbidden-read');
     pass('07 ANL-E-01 / BR-AUTH-01：缺少 analytics:read 接口真实 403 不含指标，前端跳转 403 页且不展示指标卡');
 
-    // 20. E-02 无 analytics:export -> 按钮禁用 + 列表/创建真实 403
+    // 20. D-07-01 / E-02：导出中心全链路归入 analytics:export
     const readOnlyExp = await makeAdmin('只读无导出', ['analytics:read']);
+    const readListApi = await adminApi('/admin/analytics/exports', 'GET', undefined, readOnlyExp.token);
+    assert(readListApi.status === 403 && !('items' in readListApi.body), `仅 read 请求导出列表未返回 403：${JSON.stringify(readListApi)}`);
     const readOnlyPage = await newPageFor(profileWithToken(readOnlyExp));
     await gotoAdmin(readOnlyPage, '#overview', '[data-testid="overview-export-btn"]');
     assert(await readOnlyPage.locator('[data-testid="overview-export-btn"]').isDisabled(), '无导出权限时总览导出按钮未禁用');
+
+    // 直达深链 -> 标准 403 页（由列表接口真实 403 驱动）
+    await gotoAdmin(readOnlyPage, '#exports', '[data-testid="forbidden-card"]');
+    assert(/#(\/admin\/403|403)/.test(readOnlyPage.url()), `直达导出中心未进入 403 路由：${readOnlyPage.url()}`);
+    assert((await readOnlyPage.locator('[data-testid="forbidden-perm"]').innerText()).includes('analytics:export'), '403页未标明 analytics:export');
+    const applyHint = await readOnlyPage.locator('[data-testid="forbidden-apply-hint"]').innerText();
+    const deepLinkPageText = await readOnlyPage.locator('body').innerText();
+    assert(applyHint.includes('申请') && applyHint.includes('analytics:export'), `403页缺少申请权限说明：${applyHint}`);
+    assert(!deepLinkPageText.includes('服务端不返回任务列表') && !deepLinkPageText.includes('查看完整 403 页面'), '出现误导或旧面板文案');
+    assert(await readOnlyPage.locator('[data-testid="export-table"]').count() === 0 && await readOnlyPage.locator('[data-testid="export-forbidden"]').count() === 0, '403页展示了导出任务表或旧内联面板');
+    assert(await readOnlyPage.locator('button', { hasText: '返回来源页' }).count() === 0, '403页仍提供回到被拒绝导出页的死循环按钮');
+    await auditVisual(readOnlyPage, '07-export-403-page');
+    await shootAdmin(readOnlyPage, 'admin07-export-403-page.png');
+
+    // 返回数据总览 -> 侧栏「导出中心」入口与页内 Tab 入口 -> 同样进入真实 403 页
+    await readOnlyPage.click('[data-testid="forbidden-back-workbench"]');
+    await readOnlyPage.waitForSelector('[data-testid="overview-export-btn"]');
+    await readOnlyPage.click('[data-testid="nav-analytics-exports"]');
+    await readOnlyPage.waitForSelector('[data-testid="forbidden-card"]');
+    assert((await readOnlyPage.locator('[data-testid="forbidden-apply-hint"]').innerText()).includes('analytics:export'), '侧栏入口进入403缺少申请说明');
+    await readOnlyPage.goto(`${ADMIN}/?back=${Date.now()}#overview`, { waitUntil: 'networkidle' });
+    await readOnlyPage.waitForSelector('[data-testid="overview-export-btn"]');
     await readOnlyPage.click('[data-testid="an-tab-exports"]');
-    await readOnlyPage.waitForSelector('[data-testid="export-forbidden"]');
-    assert(await readOnlyPage.locator('[data-testid="export-create-btn"]').isDisabled(), '无导出权限时导出中心新建按钮未禁用');
-    const forbiddenText = await readOnlyPage.locator('[data-testid="export-forbidden"]').innerText();
-    assert(forbiddenText.includes('403') && forbiddenText.includes('FORBIDDEN') && forbiddenText.includes('analytics:export'), `导出中心 403 提示不完整：${forbiddenText}`);
+    await readOnlyPage.waitForSelector('[data-testid="forbidden-card"]');
+
+    // 创建接口同样 403 且不建任务
     const expBefore = Number(querySql(`SELECT COUNT(*) FROM export_task WHERE user_id=${readOnlyExp.id}`));
     const createDenied = await adminApi('/admin/analytics/exports', 'POST', { data_scope: 'overview', start: D1, end: D1 }, readOnlyExp.token);
     const expAfter = Number(querySql(`SELECT COUNT(*) FROM export_task WHERE user_id=${readOnlyExp.id}`));
     assert(createDenied.status === 403 && expBefore === expAfter, '无 export 权限创建未被拒绝或产生了任务');
-    await readOnlyPage.click('[data-testid="export-forbidden-page"]');
-    await readOnlyPage.waitForSelector('[data-testid="forbidden-card"]');
-    assert((await readOnlyPage.locator('[data-testid="forbidden-perm"]').innerText()).includes('analytics:export'), '403详情页未标明 analytics:export');
-    pass('07 ANL-E-02 / AUTH-01：缺少 analytics:export 时导出按钮禁用，列表显示真实 403，创建被拒且不建任务');
+
+    // 仅持 analytics:export（不含 analytics:read）账号：可正常看列表、创建并下载 CSV
+    const exportOnlyAcc = await makeAdmin('仅导出权限', ['analytics:export']);
+    const expOnlyListApi = await adminApi('/admin/analytics/exports', 'GET', undefined, exportOnlyAcc.token);
+    assert(expOnlyListApi.status === 200 && Array.isArray(expOnlyListApi.body.items), '仅 export 账号请求导出列表未通过');
+    const exportOnlyPage = await newPageFor(profileWithToken(exportOnlyAcc));
+    await gotoAdmin(exportOnlyPage, '#exports', '[data-testid="export-create-btn"]');
+    assert(!(await exportOnlyPage.locator('[data-testid="export-create-btn"]').isDisabled()), '仅 export 账号新建导出按钮被误禁用');
+    await exportOnlyPage.click('[data-testid="export-create-btn"]');
+    await exportOnlyPage.fill('[data-testid="export-start"]', D1);
+    await exportOnlyPage.fill('[data-testid="export-end"]', D1);
+    const [eoCreateResp] = await Promise.all([
+      exportOnlyPage.waitForResponse((r) => r.url().endsWith('/admin/analytics/exports') && r.request().method() === 'POST' && r.status() === 200),
+      exportOnlyPage.click('[data-testid="export-submit"]'),
+    ]);
+    const eoTask = await eoCreateResp.json();
+    createdExportIds.push(eoTask.id);
+    await exportOnlyPage.waitForFunction((id) => document.querySelector(`[data-testid="export-row-${id}"]`)?.getAttribute('data-status') === 'success', eoTask.id, { timeout: 25000 });
+    const [eoDownload] = await Promise.all([
+      exportOnlyPage.waitForEvent('download', { timeout: 12000 }),
+      exportOnlyPage.click(`[data-testid="export-download-${eoTask.id}"]`),
+    ]);
+    assert(eoDownload.suggestedFilename().endsWith('.csv'), '仅 export 账号浏览器下载文件非 CSV');
+    await exportOnlyPage.waitForSelector('[data-testid="export-download-success"]');
+    await shootAdmin(exportOnlyPage, 'admin07-export-only-download.png');
+    pass('07 ANL-E-02 / D-07-01 / AUTH-01：仅 analytics:read 账号在直达深链、侧栏与 Tab 入口均进真实 403 页（含申请 analytics:export 说明、无误导文案），总览导出按钮禁用；仅 analytics:export 账号可正常看列表、创建与下载 CSV');
 
     // 21. E-03 / E-04 367/730 RANGE_TOO_LONG 与主筛选反向区间不发起请求
     await gotoAdmin(superPage, '#an-states', '[data-testid="range-probe-card"]');

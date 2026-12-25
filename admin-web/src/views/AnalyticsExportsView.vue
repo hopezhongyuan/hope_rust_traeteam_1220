@@ -14,7 +14,6 @@ import {
 } from '../api/analytics';
 import { ApiClientError } from '../api/client';
 import type { CategoryAdminItem } from '../api/types';
-import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { exportStatusChipClass, formatInt, formatTimeLabel, readHashQuery, replaceHashQuery, scopeFilterLabel } from '../utils/analytics';
@@ -34,7 +33,6 @@ const loading = ref(true);
 const error = ref('');
 const errorCode = ref('');
 const errorStatus = ref(0);
-const forbiddenBox = ref<{ status: number; code: string; message: string } | null>(null);
 
 const exportOpen = ref(false);
 const modalDefaults = ref<{ data_scope: ExportDataScope; start: string; end: string }>({ data_scope: 'overview', start: '', end: '' });
@@ -78,26 +76,7 @@ async function load(silent = false) {
   error.value = '';
   errorCode.value = '';
   errorStatus.value = 0;
-  forbiddenBox.value = null;
   syncUrl();
-  // 后端列表接口按 analytics:read 放行，创建/下载按 analytics:export 校验；
-  // 缺少导出权限时主动请求一次创建接口以展示真实服务端 403（后端 require_export 先于入库执行，不会建任务）。
-  if (!session.canAnalyticsExport) {
-    try {
-      await analyticsApi.createExport({ data_scope: 'overview', start: defaultToday(), end: defaultToday() });
-      forbiddenBox.value = { status: 403, code: 'FORBIDDEN', message: '当前账号缺少 analytics:export 权限' };
-    } catch (err) {
-      if (err instanceof ApiClientError) {
-        forbiddenBox.value = { status: err.status || 403, code: err.code, message: err.message };
-      } else {
-        forbiddenBox.value = { status: 403, code: 'FORBIDDEN', message: '缺少 analytics:export 权限' };
-      }
-    }
-    data.value = null;
-    loading.value = false;
-    stopPolling();
-    return;
-  }
   try {
     const res = await analyticsApi.listExports({
       status: statusFilter.value || undefined,
@@ -105,7 +84,7 @@ async function load(silent = false) {
       keyword: keyword.value || undefined,
       page: page.value,
       page_size: pageSize.value,
-    });
+    }, { skipForbiddenRedirect: false });
     if (current !== seq) return;
     data.value = res;
     syncPolling();
@@ -113,7 +92,6 @@ async function load(silent = false) {
     if (current !== seq) return;
     if (err instanceof ApiClientError) {
       if (err.status === 403) {
-        forbiddenBox.value = { status: err.status, code: err.code, message: err.message };
         data.value = null;
         stopPolling();
       } else {
@@ -222,17 +200,6 @@ function reExport(item: ExportTaskView) {
   openCreate({ data_scope: item.data_scope, start: item.range_start, end: item.range_end });
 }
 
-function openForbiddenPage() {
-  const f = forbiddenBox.value;
-  navigate('/admin/403', {
-    perm: 'analytics:export',
-    message: f?.message || '缺少 analytics:export 权限',
-    code: f?.code || 'FORBIDDEN',
-    api: '/admin/analytics/exports',
-    from: route.fullKey,
-  }, { replace: true });
-}
-
 onMounted(() => {
   load();
   loadAllCategories().then((items) => { categories.value = items; }).catch(() => {});
@@ -266,19 +233,7 @@ onBeforeUnmount(stopPolling);
       </div>
     </div>
 
-    <div v-if="forbiddenBox" class="card an-forbidden-panel" data-testid="export-forbidden">
-      <div class="empty-icon" style="background:var(--red-soft);color:var(--red)"><Icon name="lock" :size="28" /></div>
-      <div class="forbidden-code" style="font-size:34px">403</div>
-      <div class="empty-title">无导出权限 · HTTP 403</div>
-      <p class="empty-desc">{{ forbiddenBox.message }}。缺少 <b class="num">analytics:export</b>，接口错误码 <b class="num">{{ forbiddenBox.code }}</b>；服务端不返回任务列表，「新建导出」按钮已禁用。</p>
-      <div style="display:flex;gap:10px;justify-content:center">
-        <button type="button" class="btn btn-secondary btn-sm" data-testid="export-forbidden-retry" @click="load()">重新请求列表</button>
-        <button type="button" class="btn btn-primary btn-sm" data-testid="export-forbidden-page" @click="openForbiddenPage">查看完整 403 页面</button>
-      </div>
-    </div>
-
     <AsyncState
-      v-else
       :loading="loading && !data"
       :error="error && !data ? error : ''"
       :error-code="errorCode"
