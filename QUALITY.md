@@ -1446,3 +1446,180 @@ F-01 回归测试：
 
 - **备注**：D-10-01 修复采用迁移 `20261225210000` 放宽 `ck_coupon_instance_used`（`expired` 允许保留使用字段；未使用即过期仍须为空），`internal_refund` 过期分支 SQL 未改即可成功置 `expired` 并保留 `used_order_no/used_at`，与首轮建议的「清楚/保留口径」等价且更利于审计追溯；TECH §16.1/§16.3/§16.4#5 已同步记录。O-10-01 修复在 WXML 增类 + WXSS 双选择器（保留原标签选择器兼容真机）。本轮未重跑全量 e2e / UI 探针 / 全量 `cargo test`（按 CTO 要求）；首轮结果保留于 10.4 与 `logs/26-e2e-verify.log`、`logs/21-cargo-test.log`。未改产品代码、迁移与冻结文档，未触碰 1224/1221，未发布，仅更新本文件。**结论：D-10-01、O-10-01 关闭；10 营销模块独立验收通过（无阻断项）。**
 - **证据路径（定向复验）**：`/home/trae/qa10-evidence/`：`reverify_10.mjs`、`reverify_10_report.json`（13/13 通过）、`logs/44-reverify-10.console`、`logs/43-migration-210000-reversible.txt`、`logs/45-d10-01-regression-test.log`、`logs/40-cargo-build-fa3ff25.log`、`logs/42-migrate-hope_qa10-fa3ff25.log`、`logs/42-migrate-hope_qa10_migtest-fa3ff25.log`、`logs/13-shop-api.log`、`screens/10-mp-community-fixed-detail.png`、`screens/10-mp-community-fixed-list.png`、`screens/10-mp-community-fixed-picker.png`。
+
+---
+
+# 07 数据分析模块独立验收（首轮 2026-12-25 `main = 1a92c83`；D-07-01 定向复验 2026-12-26 `main = aed7bc6`）
+
+## 07.0 结论（先写）
+
+- **07 数据分析模块（首轮 `main = 1a92c83`；D-07-01 定向复验 `main = aed7bc6`，含后端 `d97ee57` 与前端 `aed7bc6`）独立验收结论：通过（无阻断项；首轮 D-07-01 已关闭，6 项低风险观察项 OBS-07-01..06）。** 首轮在全新隔离库独立实测：全新库 `hope_qa07`（迁移账号 `qa07_migrator` / 应用账号 `qa07_app` 分离）+ `hope_qa07_migtest` + `hope_qa07_test`，独立构建 `shop-api`/`migrate`（目标目录 `/home/trae/qa07-target`）与 admin-web，自写独立后端探针（`probe07_core.mjs` + 独立 Rust harness `qa07_harness` 直连真实 `AnalyticsService`，固定时钟/捕获告警/内存缓存）与 1440 UI 探针（`probe07_ui.mjs`）；不采信开发自检。未改产品代码、迁移与冻结文档，未触碰 1224/1221，未发布、未压测，仅原位更新本文件。
+- 规格 §8 断言：**正常 17/17 通过；异常与边界 18/18 通过**（逐条见 07.2）。§1.3 口径与 TECH §17 核对：GMV/实收/退款/净额、客单价与退款率零分母、跨页同口径与 02/03/04 原表对账、Asia/Shanghai 自然日与自然月边界、口径版本历史不重算、归档可查标注、跑批失败重试 3 次与数据延迟、部分缺失、超时降级、对账 0.5% 阈值告警、只读性、权限与范围、导出全链路均通过。
+- 已知取舍核对：**O-07-02 导出文件落库未上 OSS 确认属实**（`export_file.content` 存 CSV，`file_key` 仅逻辑对象键 `analytics/exports/{task_no}.csv`，本地 OSS 替身无 analytics 导出对象）；O-07-01 归档可查并标注（按 N-16）；O-07-03 分类范围跨分类订单总览整单归属（实测 15000）≥ 商品明细授权项合计（10000）；O-07-04 今日 5 分钟缓存与逐日实时（MemoryCache 实测二次命中 `hit=true`，TTL 300s）；O-07-05 `order_users` 含未支付下单（08-10 paid_orders=3 vs order_users=5）已在 PROJECT.md/TECH 记录，页面展示定义与公式。
+- **D-07-01（中，首轮发现；`main = aed7bc6` 修复并经 07.7 定向复验 30/30 通过关闭）**：首轮 `GET /admin/analytics/exports` 按 `analytics:read` 放行（只读 200 / 仅导出 403），与 TECH §17.4 需 `analytics:export` 不一致，前端导出中心对只读账号合成 403 面板并称「服务端不返回任务列表」。修复后（后端 `d97ee57` 列表改用 `require_export`；前端 `aed7bc6` 移除合成面板与主动 POST、侧栏新增导出中心入口、`ForbiddenView` 增加申请说明并排除导出页回跳）：仅 read 列表 403 且不返回 `items`、失败审计仍写；仅 export 列表 200、可创建并下载 CSV；仅 read 从侧栏/直达深链/页内 Tab 三种入口均到标准 403 页（含「申请 analytics:export」说明、无误导文案、无「返回来源页」死循环、可返回数据总览）；超管与分类范围回归正常，无新增越权或数据泄漏。新观察 OBS-07-06（低）：无 `analytics:read` 账号在看板 403 页点击「返回数据总览」会回到同一 403（read 账号导出 403 返回总览正常无循环）。
+- 独立探针结果：后端 `probe07_core.mjs` **122 项 118 通过 + 4 项探针自身期望修正后复核 4/4 通过**（见 07.1；均为探针夹具/期望问题，非产品缺陷）；UI 探针 **68/68 通过**（pageerror 0、非预期 console error 0、站内字号阶梯违规 0、emoji 0、横向溢出 0，19 张截图）；缓存命中专项 1/1；**D-07-01 定向复验 `reverify07_d01.mjs` 30/30 通过**（后端 16 项 + UI 14 项，含首轮总结论抽查 2 项，见 07.7）。
+- 独立复跑：`cargo fmt --all -- --check` 通过；`cargo test --workspace` **456/456 通过**（隔离库 `hope_qa07_test`）；`npm run test:e2e` **186/186 PASS**（`fontViolations=0`，console errors 6 条均为用例刻意触发的 409/404；使用独立构建的 `E2E_SHOP_API_BIN=/home/trae/qa07-target/debug/shop-api`）。零回退。D-07-01 定向复验（`main = aed7bc6`）仅运行 `cargo test -p shop-api --test analytics_tests` **25/25 通过**（含新增 `anl_d07_01_export_list_requires_export_permission`）与 `cargo fmt --all -- --check` 通过，未重跑全量 457 项 / e2e 186 项（按 CTO 要求）。
+- 未测：真实 OSS、真实 Redis（未启动，降级直读）、真实微信/小程序（07 不做小程序报表）、10 万行真实导出文件生成（仅验证上限拒绝）、多实例 worker、压测/长稳/生产部署与发布、Chrome 以外浏览器。
+
+## 07.1 独立环境与可复现性
+
+| 项 | 实测 |
+| --- | --- |
+| 数据库 | 全新隔离库 `hope_qa07`（PostgreSQL 17.12，数据目录 `/tmp/qa07-pgdata`，端口 55442）；迁移账号 `qa07_migrator` 与应用账号 `qa07_app` 分离：`has_schema_privilege('qa07_app','public','CREATE')=f`，应用账号 `CREATE TABLE` 被拒（permission denied），`TRUNCATE operation_log` 被拒；另建 `hope_qa07_migtest`（07 迁移 down/up 可逆）、`hope_qa07_test`（`cargo test --workspace`） |
+| 迁移 | 独立构建 `migrate` + 独立 `MIGRATION_DATABASE_URL` 执行：`_sqlx_migrations` **13 条全部成功**（含 `20261225220000`）；07 十张表存在。`hope_qa07_migtest` 独立验证 `20261225220000` down（07 表 10→0、8 个只读索引→0、业务表保留）→ up（07 表 10、只读索引 8、`stat_daily` 可插入）成功（`logs/15-migration-reversible.txt`） |
+| 后端 | 独立构建 `cargo build --bin shop-api --bin migrate`（`/home/trae/qa07-target`，rustc 1.96.0）；`shop-api` 绑定 `127.0.0.1:8080`：`DATABASE_URL` 为应用账号、`APP_ENV=development`、`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=internal`、`COMMISSION_ADAPTER=mock`、`DISTRIBUTION_WECHAT_ADAPTER=mock`、`SERVICE_API_TOKEN=qa07-service-token`、`ANALYTICS_EXPORT_SIGNING_SECRET=qa07-analytics-signing-secret`、`OSS_*` 指向自写本地 OSS 替身（19030）、`REDIS_URL` 指向未启动端口（缓存降级直读）；另起 `127.0.0.1:8081` 独立进程 `ANALYTICS_QUERY_TIMEOUT_MS=1` 实测超时降级（`logs/13b-shop-api-timeout.log`） |
+| 独立 harness | `/home/trae/qa07-evidence/harness`（独立 crate，path 依赖仓库 `shop-domain`/`shop-infra`，`CARGO_TARGET_DIR=/home/trae/qa07-target`）直接装配真实 `AnalyticsService`（`FixedClock` 固定北京时间、`CaptureAlert` 捕获告警、`MemoryCache` 观察缓存），用于无 HTTP 触发入口的 T+1 跑批/重试/对账/归档/缓存命中验证 |
+| 前端 | `npm ci`（230 包）；admin-web Vite `127.0.0.1:5173`；Chrome headless `/opt/google/chrome/chrome`，后台 1440×960 |
+| 前置数据 | `seed_admin.py` 写入超管 `13800000001/AdminPass1`（真实登录 200）；`node e2e/seed-demo.mjs` 写入 31 商品与分类；自写 `seed_assets.mjs` 经真实 05 上传流程写入 8 张 800×800 PNG；`fixture07.sql` 写入 2026-08-10..15 主区间 + 07-31/08-01/08-05/08-16..19/08-17 跨分类/2023-12 归档夹具（真实业务表数据，07 只读） |
+| 探针期望修正说明 | `probe07_core.mjs` 首轮 4 项失败均为探针自身问题，非产品缺陷：`CROSS-02` 一级分类列表返回全部 7 个一级分类（含 5 个零数据 `has_data=false`，合计仍 90000/16000）；`TZ-02/TZ-03` 07-31/08-01/08-05 未跑批，补跑真实批次后通过（08-01 新增=2 因 u1 注册于 08-01 10:00 且 u10 注册于 00:00:00，07-31 新增=1 为 u9 23:59:59，月边界正确）；`RANGE-01` 原用 2025-01-01..2026-01-01 实为 366 天，改 2025-01-01..2026-01-02（367 天）后返回 400 `RANGE_TOO_LONG`（`details.days=367,max_days=366`）。复核结果 5/5 通过（`probe07_core_fix_report.json`、`logs/32-probe07-core-fix.console`） |
+
+## 07.2 §8 验收断言逐条结果
+
+独立后端探针：`probe07_core.mjs` → `probe07_core_report.json`、`logs/31-probe07-core.console`（122 项，118 通过 + 4 项探针期望修正后复核通过，见 07.1）；修正复核：`probe07_core_fix_report.json`、`logs/32-probe07-core-fix.console`（5/5）；缓存命中：`logs/34-cache-hit.json`；UI 探针：`probe07_ui.mjs` → `probe07_ui_report.json`、`logs/33-probe07-ui.console`（68/68）；e2e：`logs/26-e2e-verify.log`、`logs/26b-e2e-results.json`（186/186）。
+
+### 07.2.1 正常路径（17 条）
+
+| ID | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| ANL-N-01 | 通过 | `CAL-01`/`RAW-01`/`UI-OV-02`：2026-08-10..15 主区间 GMV=90000 分（¥900.00）、支付订单=13，与 `orders.paid_at` 原表 `SUM(pay_amount)=90000/COUNT=13` 一致；未支付 O3(3000) 与未支付取消 O6(2000) 未计入（`RAW-02`） |
+| ANL-N-02 | 通过 | `CAL-01`/`RAW-01`/`UI-OV-03`：退款=16000 分（¥160.00），净 GMV=74000 分（¥740.00），与 `refund.status='success'` 原表一致；退款卡展示「净 GMV ¥740.00」 |
+| ANL-N-03 | 通过 | `CAL-02`/`UI-OV-02`：客单价=6923 分（¥69.23 = 90000÷13 四舍五入到分） |
+| ANL-N-04 | 通过 | `CAL-02`/`UI-OV-02`：退款率=1778 bps（17.78% = 16000÷90000 四舍五入） |
+| ANL-N-05 | 通过 | `CAL-04`/`RAW-01`/`UI-OV-02`：一级佣金 4900 + 二级 750 = 5650 分（¥56.50），与 `commission_ledger` 原表公式一致；页面展示一/二级与已入账/待结算分项 |
+| ANL-N-06 | 通过 | `CAL-03`/`CROSS-05`/`UI-USR-01`：新增用户=7，与 02 `"user".registered_at` 原表计数 7 一致；用户页「新增用户已与 02 用户表完成对账」；仅注册未下单 u7/u8 计入新增但不计入支付用户/新客/转化（`CROSS-08`） |
+| ANL-N-07 | 通过 | `ETL-01`/`ETL-05`/`ETL-06`/`UI-OV-01`：T+1 批次写 `batch_no=20260810`、`finished_at`、`attempts=1`、`cal_version=v1`；08-18 批后新增支付 2222 不读实时仍返回汇总值 5000；顶部「数据更新至 / 已汇总 · 批次 / 口径 v1」；同日幂等重跑覆盖原值不重复（`ETL-04`） |
+| ANL-N-08 | 通过 | `UI-OV-05` + 响应断言：默认今日切近 7 天请求 `days=7`、趋势 7 点、环比上一同长周期 `compare_range.days=7`、筛选回写 |
+| ANL-N-09 | 通过 | `RANGE-02`/`RANGE-02b`：2026 全年 365 天、2024 闰年 366 天均 200；UI 状态页 365/366 探测（e2e 186 项内）；367 天见 E-03 |
+| ANL-N-10 | 通过 | `GDS-07`/`GDS-08`/`UI-GDS-04`/`UI-GDS-05`：外套 9102 下钻仅 12 个商品且全部属于外套；UI 二级分类切换后下钻面包屑「商品与分类 / QA07验收外套」、12 行，可返回分类列表；下钻受时间约束（08-16 为空） |
+| ANL-N-11 | 通过 | `SCOPE-03`/`SCOPE-05`/`SCOPE-08`/`SCOPE-10`/`SCOPE-11`：分类角色仅外套范围（`scope=category/locked`、GMV=75000/订单 8/退款 16000/佣金 5650/新增 2/缓存模式 `scoped_live`），商品 12 个、分类仅 9102、用户 3 支付用户/GMV 75000、分销 5650；`scope=all` 403（`SCOPE-04`） |
+| ANL-N-12 | 通过 | `EXP-01..08`/`UI-EXP-02`/`UI-EXP-03`：创建 queued→worker 生成 success（`row_count=6`、`file_key=analytics/exports/{task_no}.csv`、`expire_at-finished_at=7d`）→ 10 分钟签名 URL→下载 `text/csv`（22 列表头、6 行数据、08-10 行 `18000,3,0`）；创建/取链接/下载均写 `operation_log`（含范围、字节数、时间） |
+| ANL-N-13 | 通过 | `EDGE-01`/`UI-OV-06`：08-16 已汇总零值日 `empty=true`、16 项指标全 `null`、趋势 `has_data=false`；UI 空态「该区间暂无经营统计数据」且指标卡显示「—」非 0；商品/用户页空态不伪造 0（`EDGE-03`） |
+| ANL-N-14 | 通过 | `VER-01..05`/`UI-OV-07`：v2 口径跑批 08-19 写 `cal_version=v2`（gmv 8000）；v1 历史 08-10 行值/版本/`updated_at` 不变；v1 服务查 v2 行值仍 8000 并标 `legacy_cal_version=true`；v2 查 v1 区间值仍 90000/16000/5650 并标旧版本 v1；混合区间标注两版本；UI 显示「含历史旧口径 · 不自动重算」与「口径 v2」 |
+| ANL-N-15 | 通过 | `CAL-04`/`CROSS-03`/`UI-OV-02`：已入账净额 4900 + 待结算净额 750 = 5650；回冲 650 单列（50+500+100）；待抵扣 500 仅计入回冲、不重复计入支出/已入账/待结算；与 04 台账公式一致；卡片展示「已入账 ¥49.00 + 待结算 ¥7.50」 |
+| ANL-N-16 | 通过 | `ARC-01..03`/`UI-OV-08`：归档任务将 3 年前 2023-12-01..03 五表行标 `archived_at`、3 年内 12-30/31 不归档；归档数据仍可查（GMV 37035），响应/趋势/meta 标 `archived`/`archived_dates`/`archive_cutoff_date=2023-12-26`；UI 灰条「归档数据标注…仍可查询并标注归档」 |
+| ANL-N-17 | 通过 | `GDS-01..04`/`UI-GDS-01`/`UI-GDS-02`：商品 P1 维度退款率 1200 bps（6000÷50000）、P2 6667 bps（10000÷15000）；分类外套 2133 bps（16000÷75000）、服饰 2078 bps；整体退款率 1778 bps 不混用；goods `note`、`definitions.refund_rate` 与页脚「维度退款率 = 维度退款额 ÷ 维度销售额…二者不可混用」明示 |
+
+### 07.2.2 异常与边界（18 条）
+
+| ID | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| ANL-E-01 | 通过 | `AUTH-01`/`AUTH-02`/`UI-PERM-03`：无 `analytics:read` 对 overview/goods/category/distributors/users/meta/scopes/exports 全部 403 `FORBIDDEN`，响应不含 metrics/items/gmv；写 `operation_log`（module=analytics, result=0）；UI 进 403 页显示缺失权限码且无指标卡 |
+| ANL-E-02 | 通过 | `AUTH-03`/`AUTH-04`/`UI-PERM-01`/`UI-PERM-02`：有 read 无 export 创建导出 403、`export_task` 不新增、写失败日志；retry/url 403；UI 导出按钮禁用、导出中心显示 403 面板（含 FORBIDDEN 与 analytics:export） |
+| ANL-E-03 | 通过 | `RANGE-01`/`RANGE-04`：367 天（2025-01-01..2026-01-02）返回 400 `RANGE_TOO_LONG`，`details.days=367,max_days=366`；全部查询接口与导出创建统一校验；UI 状态页 367 探测返回真实 400（`UI-STATE-02`） |
+| ANL-E-04 | 通过 | `RANGE-03` + e2e（186 项内）：反向区间 API 返回 400 `RANGE_INVALID` 且无指标；前端本地拦截不发请求（e2e 实测请求数 0） |
+| ANL-E-05 | 通过 | `EXP-14`：同账号已有 3 个进行中（running）任务时第 4 个返回 429 `EXPORT_CONCURRENCY_LIMIT`（`details.limit=3`），前 3 保持 running 不受影响 |
+| ANL-E-06 | 通过 | `EXP-20`/`UI-EXP-04`：文件到期（第 8 天）取新 URL 410 `EXPORT_EXPIRED`、旧签名链接点击同样优先 410、列表状态 `expired`/`downloadable=false`、`export_file` 已清理（0 行）；UI 行标「已过期」并给「重新导出」入口 |
+| ANL-E-07 | 通过 | `EXP-15`：`stat_goods_daily` 100001 行时创建 goods 导出返回 400 `EXPORT_ROW_LIMIT`，`details.limit=100000`，消息含「收窄时间范围或数据范围」 |
+| ANL-E-08 | 通过 | `DELAY-03`/`UI-OV-11`：期望批次失败时看板/meta `delayed=true`、`status_label=数据延迟`、`retry_count=3`、`delay_message` 含「数据更新至 2026-08-19（批次时间…）」，保留上一版数据（08-10..15 GMV 仍 90000）；UI 黄条与状态标签「数据延迟」 |
+| ANL-E-09 | 通过 | `MISS-01`/`UI-OV-09`：08-10..08-20 缺 08-20 → `partial_missing=true`、`missing_dates=[2026-08-20]`、`missing_notice` 含「部分数据缺失」，其余日期正常；meta 同步；UI 灰条展示缺失日期且不以 0 补齐 |
+| ANL-E-10 | 通过 | `EDGE-02`：08-13 无支付（gmv=0、paid_orders=0）时客单价/退款率/下单转化均为 `null`，响应无 NaN/∞；UI 零值日指标显示「—」 |
+| ANL-E-11 | 通过 | `SCOPE-04`/`SELF-04`：分类/仅本人角色请求 `scope=all` 返回 403 `FORBIDDEN`，无 metrics/gmv，写 `after_json.reason=scope_denied` 失败日志 |
+| ANL-E-12 | 通过 | `EXP-10`：他人列表不含该任务；他人取 URL/下载/重试均 403 且不返回内容；写 `export_owner_only` 失败日志（≥2 条） |
+| ANL-E-13 | 通过 | `DEGRADE-01..03` + e2e（186 项内）：独立 1ms 超时进程下 overview/goods/category/distributors/users 均 200 `degraded=true`、`degradation_tip` 提示收窄；权限/区间校验先于超时（403/400）；简化响应空指标/空趋势/`stock_turnover.source=degraded`，无 5xx；UI 降级横幅与「收窄至近 7 天」由独立 e2e 复跑覆盖 |
+| ANL-E-14 | 通过 | `RECON-01..03`/`UI-OV-10`：50 bps（0.5%）不告警（`alerted=false`、max=50）；60 bps（0.6%）告警、落 `stat_reconciliation(true:60:50)`、告警网关调用 1 次；总览/meta 返回 `reconciliation_alerted=true` 与「最大差异 0.60% 超过阈值 0.50%」；UI 红色横幅展示 |
+| ANL-E-15 | 通过 | `EXP-16..18`/`UI-EXP-05`/`UI-EXP-06`：失败任务展示原因与 `retryable=true`；重试生成新任务并成功、原失败任务保留、写 `export.retry` 日志含 `retry_of`；非失败任务重试 409 `EXPORT_NOT_RETRYABLE`；UI 失败行展示原因与「重试」按钮并重试成功 |
+| ANL-E-16 | 通过 | `EXP-11..13`：相同 `idempotency_key` 并发 3 次仅 1 个任务（同 id、全部 200）；同键不同参 409 `IDEMPOTENCY_CONFLICT`；无幂等键 30 秒内相同请求并发 3 次仅 1 条任务 |
+| ANL-E-17 | 通过 | `DELAY-01..04`/`UI-OV-11`：注入 12-24 插入失败 → 自动重试 3 次（`attempts=3`）、状态 failed、`finished_at=NULL`、告警网关调用 1 次（attempts=3）、保留上一版 `stat_daily`（gmv=777）；看板/meta 标「数据延迟」与重试 3 次；故障解除后重跑 success，延迟标注消失 |
+| ANL-E-18 | 通过 | `E18-01..05`/`SCOPE-15`/`SCOPE-16`/`UI-SCOPE-01`/`UI-SCOPE-02`：`data_scope=row`、未知字段 `user_ids`、`custom/order_ids` 均 400 `ROW_LEVEL_SCOPE_NOT_SUPPORTED` 且范围保持原值；超管角色 400；不存在分类 400；无 `role:write` 403 并写失败日志；合法切换写 `analytics.scope_change` 前后范围日志并即时生效；UI 矩阵展示超管固定全部与按角色固定说明，行级探测展示 400 拒绝 |
+
+## 07.3 重点必测核对（任务清单）
+
+| 要点 | 结果 | 证据 |
+| --- | --- | --- |
+| 口径真实性：GMV/实收/退款/净额、客单价与退款率零分母、跨页同口径、与 02/03/04 原表对账、时区自然日/月边界、口径版本历史不重算、`order_users` 张力记录与页面标注 | 通过 | `CAL-01..05`、`RAW-01..03`、`CROSS-01..08`、`TZ-01..03`、`EDGE-01..03`、`GDS-01..08`、`VER-01..05`、`ARC-01..03`、`UI-OV-02..10`；原始 SQL 对账 `rawGmv=90000/rawOrders=13/rawRefund=16000/rawNewUsers=7/rawComm=5650`；自然日 23:59:59/00:00:00 边界（08-10/08-11）与自然月边界（07-31/08-01，新增 1/2 含 u1 08-01 注册）；`order_users` 含未支付下单：PROJECT.md O-07-05、TECH §17.2/§17.6#6 已记录，页面口径说明展示定义与「支付单 ÷ 下单用户（N 人下单）」公式（观察项 OBS-07-03：未显式写「含未支付」） |
+| 只读性：分析查询/跑批/对账/归档/导出/范围配置不得改业务表 | 通过 | `RO-01..03`：18 张业务表（orders/order_item/payment/refund/after_sale/after_sale_item/commission_*/inventory_*/user/product/sku/category/distributor）行数与全表 md5 摘要前后完全一致；`shipment`/`order_log` 排除探针自建归属夹具行后摘要一致；仅 07 自有表与 `operation_log` 有写入；OSS 替身无 analytics 导出对象 |
+| 范围与权限：`analytics:read`/`analytics:export`、分类/自身范围、越权 403、`role` 行级自定义拒绝 | 通过（D-07-01 已关闭） | `AUTH-01..07`、`SCOPE-01..16`、`SELF-01..05`、`E18-01..05`、`UI-PERM-01..03`、`UI-SCOPE-01..02`；分类范围（外套 9102，含越权分类/父分类/导出 403 与日志）与仅本人范围（发货/操作日志归属 O1+O2）逐页核对；行级自定义 400 `ROW_LEVEL_SCOPE_NOT_SUPPORTED`；**D-07-01（首轮中风险）**：`GET /admin/analytics/exports` 按 `analytics:read` 放行（只读 200 / 仅导出 403），与 TECH §17.4 需 `analytics:export` 不一致（详见 07.5）；`main = aed7bc6` 修复后定向复验 30/30 通过关闭（07.7） |
+| 导出全链路：并发 3、10 万行上限、幂等、失败重试、7 天过期、10 分钟签名 URL、他人不可见；确认导出文件当前落库未上 OSS 属已知取舍 | 通过 | `EXP-01..20`、`UI-EXP-01..06`：3 并发上限 429、100001 行 400 `EXPORT_ROW_LIMIT`、显式幂等键与 30 秒同参去重、失败原因+重试（原任务保留+日志）、`expire_at-finished_at=7d`、签名链接 600s/过期 403 `EXPORT_URL_EXPIRED`/签名错误 403 `EXPORT_URL_INVALID`/文件到期 410 `EXPORT_EXPIRED`（新旧链接均 410、文件清理）、他人列表不可见且 URL/下载/重试 403；**O-07-02 确认**：`export_file.content` 落库、`file_key` 为逻辑键 `analytics/exports/{task_no}.csv`，OSS 替身无导出对象（`EXP-07`/`RO-03`） |
+| 稳定性：跑批失败/延迟/部分缺失/超时降级的页面表现；归档可查标注；对账告警 | 通过 | `DELAY-01..04`、`MISS-01`、`DEGRADE-01..03`、`ARC-01..03`、`RECON-01..03`、`CACHE-01/02`、`logs/34-cache-hit.json`（二次命中 `hit=true`、TTL 300s）、`UI-OV-06..13`、`UI-STATE-01/02`；失败重试 3 次+告警一次+保留上一版+黄条延迟；部分缺失灰条；超时 200 降级+提示收窄（页面降级横幅由独立 e2e 复跑覆盖）；归档可查并标注；对账 0.5% 边界 50bps 不告警/60bps 告警+红条；Redis 未启动降级直读（日志含 cache 降级告警） |
+| 前端 1440 视觉：字号阶梯、0 emoji、无横向溢出、骨架/空态/失败重试、无未捕获异常 | 通过（字号阶梯口径见 OBS-07-01） | UI 探针 `probe07_ui.mjs` **68/68**：8 个页面（overview/goods+category/drill/distributors/users/exports/scopes/states/403）1440×960 实测 `scrollWidth=1440` 全部无横向溢出、emoji 0、计算字号集合 `9.5/11/12/13/15/17/22/28/34px` 全部命中站内阶梯（34/28/22/17/15/13/12/11/9.5/9）；骨架屏（延迟响应时 `an-skeleton`）、空态（08-16 空态 + 指标「—」）、500 失败态+重试恢复（GMV ¥900.00）、旧口径/归档/缺失/对账/延迟横幅、分类下钻与返回、排序、导出弹层/下载/过期/重试、只读与无读 403；`pageerror=0`、非预期 console error=0（3 条均为刻意触发 403/500）；截图 19 张 |
+| 独立复跑 `cargo test --workspace`（456）与 `npm run test:e2e`（186） | 通过 | `cargo test --workspace` **456 passed / 0 failed**（23 个测试目标，`TEST_DATABASE_URL=hope_qa07_test`，`logs/21-cargo-test.log`）；`npm run test:e2e` **186/186 PASS**（`logs/26-e2e-verify.log`、`logs/26b-e2e-results.json`，`fontViolations=[]`、`consoleErrors=6` 均为刻意 409/404；独立 `E2E_SHOP_API_BIN`）；`cargo fmt --all -- --check` 通过（`logs/27-cargo-fmt.log`）；零回退 |
+
+## 07.4 前端验收（独立复跑 + 独立 UI 探针）
+
+- **`npm run test:e2e` 独立复核：186/186 PASS**（`ALL E2E PASSED: 186 checks`；`fontViolations=[]`；`consoleErrors=6` 均为用例刻意触发的 409/404；环境：全新隔离库 `hope_qa07`、独立构建 `E2E_SHOP_API_BIN=/home/trae/qa07-target/debug/shop-api`、`E2E_SERVICE_TOKEN=qa07-service-token`、自写 OSS 替身、`MARKETING_ADAPTER=internal`）。结果：`logs/26-e2e-verify.log`、`logs/26b-e2e-results.json`。
+- **独立 UI 探针：68/68 PASS**（`probe07_ui.mjs`、`probe07_ui_report.json`、`logs/33-probe07-ui.console`、`screens/` 19 张）：
+  - 总览：真实登录表单登录；顶部「数据更新至 / 已汇总 · 批次 / 口径 v1」；8 指标卡与 API 同口径（GMV ¥900.00、13 单、客单 ¥69.23、退款 ¥160.00 含净 GMV ¥740.00、退款率 17.78%、新增 7、转化 86.67%、佣金 ¥56.50 含已入账 ¥49.00+待结算 ¥7.50）；库存周转 143.00 天/近 14 天/期初 1,500/期末 1,360/出库 140；内联 SVG 折线图与环比；近 7 天切换同步；空态（08-16 指标「—」）；旧口径 v2 标注；归档标注；部分缺失灰条；对账告警红条；数据延迟黄条（更新至 2026-08-19、重试 3 次）；骨架屏；500 失败重试恢复。
+  - 商品与分类：15 商品行、维度退款率 P2 66.67%、页脚 ANL-BR-CAL-11 维度口径说明；按销量排序首行 P1（5 件）；分类一级→二级→外套下钻 12 商品、面包屑与返回。
+  - 分销/用户：佣金 ¥56.50=已入账 ¥49.00+待结算 ¥7.50、回冲 ¥6.50、待抵扣不重复计入、Top 榜 QA07用户1 ¥49.00；用户新增 7、复购率 66.67%、客单价 ¥69.23、与 02 对账通过、新客/老客分层与页脚说明。
+  - 范围/状态/导出：角色矩阵与超管固定全部、行级探测 400 `ROW_LEVEL_SCOPE_NOT_SUPPORTED`；状态页批次/保留策略（1095 天/7 天/366 天/100000 行/3 并发/600 秒）与 367 天真实 400；导出弹层（10 万行/7 天/366 天/并发 3）、创建→成功、下载 CSV（`EXP-*.csv`，表头 `stat_date,gmv,...`）、过期行「已过期」+重新导出、失败行原因+重试成功。
+  - 权限：只读账号导出按钮禁用与 403 面板；无 `analytics:read` 403 页不渲染指标卡；`pageerror=0`、非预期 console error=0；所有页面 `scrollWidth=1440`、emoji 0、字号均在站内阶梯（OBS-07-01）。
+- 模拟与真机区分：07 仅 PC 后台固定 1440，Chrome headless 实渲染；小程序报表不在 07 范围（未测）。
+
+## 07.5 缺陷与观察项
+
+| 编号 | 级别 | 是否阻断 | 摘要 |
+| --- | --- | --- | --- |
+| D-07-01 | 中 | 否（**已关闭，07.7 定向复验**） | `GET /admin/analytics/exports` 权限校验与 TECH §17.4 不一致：实现按 `analytics:read` 放行，TECH 标注需 `analytics:export`；只读账号可列本人任务（200），仅 `analytics:export` 账号可创建但列表 403（前端误报缺少 analytics:export）。**修复（`main = aed7bc6`）：列表改用 `require_export`；前端移除合成 403 面板与主动 POST，三种入口统一走标准 403 页（含申请 analytics:export 说明、无回跳死循环），仅导出账号可列表/创建/下载 CSV；定向复验 30/30 通过后关闭** |
+| OBS-07-01 | 观察（低） | 否 | 07 规格 §9 字号阶梯（34/28/26/22/17/15/13.5/12.5/11.5/10.5/9.5）与设计稿/站内 01–06 实际阶梯（34/28/22/17/15/13/12/11/9.5/9）不一致；实现采用站内阶梯（实测 9.5/11/12/13/15/17/22/28/34px，站内违规 0），按 07 规格字面 13/12/11 不在其列 |
+| OBS-07-02 | 观察（低） | 否 | TECH §17.5 写 `ANALYTICS_QUERY_TIMEOUT_MS`「0 用于测试强制降级」，但 `from_env` 过滤 0 回退 8000ms；e2e 用 1ms 触发并已注释说明 |
+| OBS-07-03 | 观察（低） | 否 | `order_users` 含未支付下单已记录（PROJECT.md O-07-05 / TECH §17.2/§17.6#6），页面口径说明展示「下单用户数=自然日内下单的去重用户数…」与「支付单 ÷ 下单用户（N 人下单）」，但未显式写明「含未支付/取消下单」；实测 08-10 paid_orders=3 vs order_users=5 |
+| OBS-07-04 | 观察（低） | 否 | 分类数据范围下「新客」按授权范围内首次支付判定：u1 历史针织订单不在外套范围，故在外套范围计为新客（新客 3/老客 0）；TECH §17.2 未单列该范围语义 |
+| OBS-07-05 | 观察（低） | 否 | 新建导出弹层未展示「签名链接 10 分钟」（仅在 429 并发弹层与导出页/状态页保留策略展示）；规格 M1 仅要求提示行数上限与 7 天有效，不构成缺陷 |
+| OBS-07-06 | 观察（低，复验新发现） | 否 | 无 `analytics:read` 账号（仅导出 / 无读）在 analytics:read 403 页点击「返回数据总览」会再次请求 overview 并回到同一 403（按钮对该角色无效/轻微循环）；read 账号在导出 403 页返回总览正常无循环 |
+
+**D-07-01（中，非阻断）导出列表权限与 TECH §17.4 不一致，仅导出角色无法列出任务**
+- 位置：[export.rs](crates/infra/src/analytics/export.rs#L574)（`admin_list_exports` 调用 `self.require_read(actor, meta, "analytics.exports")`）；对照 [TECH.md](TECH.md#L1198)（`GET /admin/analytics/exports` 权限列写 `analytics:export`）、[product-07-requirements.md](docs/product/product-07-requirements.md#L157)（ANL-AUTH-01 `analytics:read` 查看看板；`analytics:export` 导出）；[analytics_tests.rs](crates/api/tests/analytics_tests.rs#L5034-L5035) 断言只读账号列表 200；[AnalyticsExportsView.vue](admin-web/src/views/AnalyticsExportsView.vue#L83-L99) 在无 export 权限时主动 POST 创建接口以展示 403，[L273](admin-web/src/views/AnalyticsExportsView.vue#L273) 文案称「服务端不返回任务列表」。
+- 实测（`probe07_core.mjs` `AUTH-05`/`AUTH-07`）：仅 `analytics:read` 账号 `GET /admin/analytics/exports` → **200**（可列本人任务，与 TECH 与前端文案不符）；仅 `analytics:export` 账号 `POST /admin/analytics/exports` → **200**（任务创建成功），但 `GET /admin/analytics/exports` → **403 `FORBIDDEN`**；其 `overview` 403。前端对该角色会进入导出中心列表 403 面板并显示「缺少 analytics:export」（与实际拥有 export 矛盾），无法看到/下载自己的任务（仅可按 id 直接取 URL/下载）。
+- 影响与建议：列表仅返回 `user_id = 当前账号` 的任务，无越权数据泄露；默认 read+export 角色与规格 ANL-E-01/E-02 不受影响。建议将 `admin_list_exports` 改为 `require_export`（与 TECH §17.4 一致），同步修正单测 L5034 期望与前端去掉「为展示 403 主动创建」的副作用及「服务端不返回任务列表」文案；若产品确意 read 可列，则改 TECH §17.4 与前端文案并明确只读可列本人任务。证据：`logs/31-probe07-core.console`（AUTH-03..07）、`probe07_core_report.json`。
+- **修复与复验关闭（`main = aed7bc6`，后端 `d97ee57` + 前端 `aed7bc6`）**：后端 [export.rs](crates/infra/src/analytics/export.rs#L574-L575) 列表改为 `require_export`；前端移除导出页内联 403 面板与主动 POST 创建（[AnalyticsExportsView.vue](admin-web/src/views/AnalyticsExportsView.vue#L76-L100)），列表 403 由 [client.ts](admin-web/src/api/client.ts#L111-L115) 统一推断 `analytics:export` 并跳转标准 403 页，侧栏新增「导出中心」入口（[App.vue](admin-web/src/App.vue#L390-L396)），[ForbiddenView.vue](admin-web/src/views/ForbiddenView.vue#L10-L35) 增加 analytics 申请权限说明、`safeFrom` 排除导出页回跳（[L70-L78](admin-web/src/views/ForbiddenView.vue#L70-L78)）、返回数据总览。定向复验 30/30 通过（详见 07.7），**D-07-01 关闭**。
+
+**OBS-07-01（观察，低）07 规格 §9 字号阶梯与站内实际阶梯不一致**
+- 位置：[product-07-requirements.md](docs/product/product-07-requirements.md#L414)（§9 字号 34/28/26/22/17/15/13.5/12.5/11.5/10.5/9.5）；实现 [analytics.css](admin-web/src/styles/analytics.css) 与视图使用 34/28/22/17/15/13/12/11/9.5/9（与 01–06 站内阶梯一致）；e2e 白名单 [verify.mjs](e2e/verify.mjs#L226) 为站内阶梯。
+- 实测：UI 探针 9 个页面计算字号集合 `9.5px,11px,12px,13px,15px,17px,22px,28px,34px`，站内阶梯违规 0；按 07 规格字面 13/12/11 不在其列，26/13.5/12.5/11.5/10.5 未使用。建议规格 §9 与站内阶梯统一或确认采用站内阶梯。证据：`probe07_ui_report.json`（fontSet）、`logs/33-probe07-ui.console`。
+
+**OBS-07-02（观察，低）TECH §17.5 超时测试参数「0」与实现不符**
+- 位置：[mod.rs](crates/infra/src/analytics/mod.rs#L65-L69)（`filter(|value| *value > 0)` 将 0 回退默认 8000ms）；[TECH.md](TECH.md#L1211) 写「0 用于测试强制降级」；[analytics07-verify.mjs](e2e/analytics07-verify.mjs#L809) 已注释改用 1ms。
+- 实测：`ANALYTICS_QUERY_TIMEOUT_MS=1` 独立进程 8081 上五接口均 200 降级通过（`DEGRADE-01..03`）。建议将 TECH 文案改为 1ms 或允许 0 表示立即超时。证据：`logs/13b-shop-api-timeout.log`、`probe07_core_report.json`。
+
+**OBS-07-03（观察，低）`order_users` 含未支付下单：已记录，页面未显式注明「含未支付」**
+- 位置：[PROJECT.md](PROJECT.md#L115)（O-07-05）、TECH §17.2/§17.6#6；[analytics.rs](crates/domain/src/analytics.rs#L442)（`order_users` 定义）、[AnalyticsOverviewView.vue](admin-web/src/views/AnalyticsOverviewView.vue#L410-L413)（口径说明卡）、卡片 foot「支付单 ÷ 下单用户（N 人下单）」。
+- 实测：08-10 下单用户 5（含未支付 O3、未支付取消 O6 的用户）vs 支付订单 3，下单转化 6000 bps；PROJECT/TECH 已如实记录张力，页面展示定义与公式；建议在定义/页脚补一句「含未支付/取消下单」以消除与 §1.3 字面的歧义。证据：`probe07_core_report.json`（RAW-03、CROSS-01..08）。
+
+**OBS-07-04（观察，低）分类范围下新客按授权范围内首次支付判定**
+- 位置：[dimensions.rs](crates/infra/src/analytics/dimensions.rs#L1691-L1708)（`first_paid` 的 `{cond}` 按当前范围过滤订单）；TECH §17.2 新客定义未单列范围语义。
+- 实测（`SCOPE-10`）：外套范围下 u1 历史针织订单不在范围 → u1 首次外套支付在 08-10，计为新客；外套范围新客 3/老客 0（全量范围新客 5/老客 1）。建议 TECH 补充范围语义或产品确认。证据：`logs/31-probe07-core.console`。
+
+**OBS-07-05（观察，低）新建导出弹层未展示「10 分钟签名链接」**
+- 位置：[ExportCreateModal.vue](admin-web/src/components/analytics/ExportCreateModal.vue#L206-L247)（展示 7 天/100,000 行/366 天/并发 3）、[L182-L183](admin-web/src/components/analytics/ExportCreateModal.vue#L182-L183)（429 弹层展示 10 分钟）。规格 M1 仅要求提示行数上限与 7 天有效，导出页/状态页展示签名链接保留策略；记录实际。
+
+**OBS-07-06（观察，低，复验新发现）无 analytics:read 账号在看板 403 页「返回数据总览」回到同一 403**
+- 位置：[ForbiddenView.vue](admin-web/src/views/ForbiddenView.vue#L31-L33)（`backHome()` 对 analytics 上下文统一导航 `/admin/analytics/overview`）；该页面本身要求 `analytics:read`，无 read 账号（仅 `analytics:export` 或 `product:write` 等）点击后 overview 再次 403 并回到同一 403 页。
+- 实测（`reverify07_d01.mjs` `UI-10b`/`UI-12`）：仅导出账号在看板 403（perm=analytics:read）点击「返回数据总览」→ 1200ms 后仍在 403（perm=analytics:read）；无读账号同理。read 账号在导出 403 页点击「返回数据总览」正常回总览（`UI-03`）。不影响 D-07-01 目标场景与权限边界（无越权/无泄露），建议按 `session` 权限选择可访问落地页（仅导出回导出中心、无读回工作台）或隐藏该按钮。证据：`logs/50-reverify07-d01.console`、`reverify07_d01_report.json`。
+
+## 07.6 未测项、范围外与证据路径
+
+- **未测（不得记为已联调）**：
+  - 真实 OSS：**未测**；按已知取舍 O-07-02 导出 CSV 落 07 自有 `export_file` 表（本地 OSS 替身仅用于 05 素材前置与 e2e 全量），未调用真实 OSS SDK。
+  - 真实 Redis：**未测**；本次未启动 Redis（`REDIS_URL=127.0.0.1:19039` 连接拒绝，分析查询降级直读 DB，日志有降级告警）；今日 5 分钟缓存命中由 harness `MemoryCache` 实测（`logs/34-cache-hit.json`）。
+  - 真实微信/小程序：07 不做小程序报表，未测；e2e 186 项内小程序部分为 375 浏览器预览（非微信开发者工具/真机）。
+  - 10 万行真实导出文件生成：仅验证 >10 万行拒绝（`EXPORT_ROW_LIMIT`）与常规区间导出内容，未实际生成 10 万行 CSV 文件。
+  - 多实例部署下导出 worker 并发领取、独立 worker 进程：未测；本次为单进程 `shop-api`（500ms 轮询）。
+  - 压测/长稳/生产部署与发布：按要求未做；并发验证为 3 并发上限、3 次并发幂等与 12 路 HTTP 级并发（前序模块）范围。
+  - 浏览器兼容矩阵（仅 Chrome headless 1440×960）、真机字号/缩放：未测。
+  - 3 年真实业务数据归档迁移：未测；归档标注以 2023-12 汇总行夹具 + 真实 `archive_expired_stats` 验证。
+- **按要求未做**：未改产品代码、迁移、`docs/product/` 冻结文档；未触碰 1224/1221 仓库；未发布；仅原位更新本文件（新增 07 小节）。test 与探针期间创建的临时数据位于本机隔离环境（PG 数据目录 `/tmp/qa07-pgdata`、目标目录 `/home/trae/qa07-target`），未写入仓库。
+- **证据目录**：`/home/trae/qa07-evidence/`
+  - 环境与复现：`reset_all.sh`、`setup_db.sh`、`start_services.sh`、`stop_services.sh`、`seed_admin.py`、`seed_assets.mjs`、`oss_stub.mjs`、`fixture07.sql`、`harness/`（独立 Rust harness）；`logs/01-initdb.log`、`logs/02-pg.log`、`logs/03-roles.log`、`logs/10-cargo-build.log`、`logs/11-npm-ci.log`、`logs/12-migrate-hope_qa07*.log`、`logs/13-grant.log`、`logs/13-shop-api.log`、`logs/13b-shop-api-timeout.log`、`logs/14-migrate-summary.txt`、`logs/15-migration-reversible.txt`、`logs/16-seed-admin.log`、`logs/17-seed-assets.json`、`logs/18-start-services.log`、`logs/19-seed-demo.log`、`logs/20-seed-assets.log`、`logs/27-cargo-fmt.log`
+  - 独立探针：`probe07_core.mjs`、`logs/31-probe07-core.console`、`probe07_core_report.json`（122 项：118 通过 + 4 项探针期望修正）、`probe07_core_fix_report.json`、`logs/32-probe07-core-fix.console`（5/5）、`logs/34-cache-hit.json`（缓存二次命中）；`probe07_ui.mjs`、`logs/33-probe07-ui.console`、`probe07_ui_report.json`（68/68，fontSet/pageErrors/consoleErrors）、`screens/` 19 张（`07-overview*.png` 8 张、`07-goods*.png` 2 张、`07-category.png`、`07-distributors.png`、`07-users.png`、`07-scopes.png`、`07-states.png`、`07-exports*.png` 3 张、`07-forbidden.png`）
+  - 套件独立复跑：`logs/21-cargo-test.log`（`cargo test --workspace` 456/456）、`logs/26-e2e-verify.log`、`logs/26b-e2e-results.json`（`npm run test:e2e` 186/186，`fontViolations=[]`）、`logs/30-harness-build.log`、`logs/30b-harness-rebuild.log`
+- **阻断项清单**：**无**。首轮 D-07-01（中）已由 `main = aed7bc6` 修复并经 07.7 定向复验 30/30 通过关闭；OBS-07-01..06 为低风险观察项。**结论：07 数据分析模块独立验收通过（无阻断项；未测项见上）。** 首轮 §8 35 条断言（17 正常 / 18 异常）、重点路径、只读性、权限与数据范围、导出全链路、稳定性与降级、前端 1440 视觉与交互、`cargo test --workspace` 456 项与 `npm run test:e2e` 186 项均通过；D-07-01 定向复验见 07.7。
+
+## 07.7 D-07-01 定向复验（2026-12-26，main `aed7bc6`，后端 `d97ee57` + 前端 `aed7bc6`）
+
+- **范围**：仅按首轮发现 D-07-01 的原路径定向复验，不重跑全量 `cargo test --workspace`（457 项）与 `npm run test:e2e`（186 项）；首轮全量结果与证据保留于 07.1–07.6。复验对象 `main = aed7bc6`（含后端 `d97ee57`：`admin_list_exports` 改用 `require_export` + 单测 `anl_d07_01_export_list_requires_export_permission`；前端 `aed7bc6`：移除导出页合成 403 面板与主动 POST、列表 403 走统一 403 跳转、侧栏新增「导出中心」入口、`ForbiddenView` 增加 analytics 申请说明并排除导出页回跳；TECH §17.4/§17.7 同步）。
+- **独立环境**：PG 17.12 重新初始化全新隔离库 `hope_qa07`（端口 55442，`qa07_migrator`/`qa07_app` 分离，13 条迁移成功）+ `hope_qa07_migtest` + `hope_qa07_test`；独立构建 `cargo build --bin shop-api --bin migrate`（`/home/trae/qa07-target`，`logs/40-cargo-build-aed7bc6.log`）、独立 harness 重建（`logs/42-harness-build-aed7bc6.log`）、`npm ci`（`logs/41-npm-ci-aed7bc6.log`）；`reset_all.sh` 种子超管/演示数据/素材 + `fixture07.sql` + 真实 T+1 批次（08-10..19、07-31/08-01/08-05、08-19 v2、2023-12 归档夹具）；`shop-api` 8080 + admin-web 5173，Chrome headless 1440×960。
+- **结论：定向复验 30/30 通过；D-07-01 关闭；07 数据分析模块独立验收结论更新为通过（无阻断项；新增低风险观察 OBS-07-06）。** 探针：`reverify07_d01.mjs` → `reverify07_d01_report.json`、`logs/50-reverify07-d01.console`；定向后端套件：`logs/51-analytics-tests-aed7bc6.log`（25/25）；fmt：`logs/52-cargo-fmt-aed7bc6.log`。
+
+| 复验项 | 结果 | 独立实测证据（main `aed7bc6`） |
+| --- | --- | --- |
+| 1. 仅 `analytics:read` 访问导出列表/创建/重试/URL/下载 | 通过 | `BE-01..05`：`GET /admin/analytics/exports` → **403 `FORBIDDEN`**，响应仅 `code,message`（无 `items/total/counts`、不含任何任务号）；带 `status/keyword/page` 同样 403；`operation_log` 写 `action=analytics.exports/result=0/error_code=FORBIDDEN`（≥2 条）；创建/重试/URL/下载均 403、不建任务（`export_task` 0 条）、下载不返回 CSV；overview 仍 200（GMV 90000） |
+| 2. 仅 `analytics:export` 列表/创建/下载与看板隔离 | 通过 | `BE-06..10`：列表 200（`items` 数组，初始仅本人 0 条、不含超管任务）；创建 overview 08-10..12 → 200 queued（`user_id=本人`）→ worker success（`row_count=3`）；列表 200 可见本人任务；签名 URL 200（`expires_in_seconds=600`）；下载 CSV 200 `text/csv`（22 列表头 + 3 行，08-10 行 `18000,3,0`）；成功审计 `export.create/export.download_url/export.download` 齐全；overview/goods/category/distributors/users 全 403 无指标、失败审计 ≥5 条 |
+| 3. 超管正常 + 他人隔离 + 分类范围回归 | 通过 | `BE-00`/`BE-11..13`：超管创建/列表/URL 正常；另一仅导出账号列表 0 条（看不到他人任务），URL/下载/重试均 403 且写 `export_owner_only` 日志（3 条），自身可创建 200；分类范围角色 overview 200 scoped（GMV 75000）、`scope=all` 403、越权下钻 403、导出列表 200、越权分类导出 403、授权范围导出 200（`scope_filter` 固化 9102） |
+| 4. 首轮 07 总结论抽查（口径/跨页/原表/版本/归档/缺失） | 通过 | `SPOT-01`/`SPOT-02`：overview GMV 90000/退款 16000/净 74000/客单 6923/退款率 1778/新增 7/佣金 5650；商品/分类合计 90000、分销 5650、用户 GMV 90000/新增 7；原表 SQL `rawGmv=90000/rawRefund=16000/rawNewUsers=7` 一致；P1 维度退款率 1200bps；08-19 legacy v2=8000；2023-12-01..03 归档可查 37035；08-10..20 缺 08-20 |
+| 5. 仅 read 前端：侧栏入口 / 直达深链 / 页内 Tab 三路径 | 通过 | `UI-01..06`：三路径均进入标准 403 页（`forbidden-card`），`forbidden-perm=analytics:export`，`forbidden-apply-hint` 含「申请…analytics:export」说明；无「服务端不返回任务列表」「查看完整 403 页面」、无旧 `export-forbidden` 面板与 `export-table`；无「返回来源页」死循环按钮（仅「返回数据总览」+「切换账号登录」）；点击「返回数据总览」回到可访问总览（指标区渲染、URL 非 403）；三路径期间对 `/admin/analytics/exports` 的 POST 次数=0（旧主动创建副作用已移除） |
+| 6. 仅 export 前端：列表 / 创建 / 下载 CSV / 看板 403 | 通过 | `UI-07..10b`/`UI-12`：直达导出中心正常渲染列表（非 403，仅本人任务、不含超管任务）；弹层创建 overview 08-10..13 → 成功行 → 浏览器下载 `EXP-*.csv`（表头 `stat_date,gmv,paid_orders…`）；访问看板 → 403 页 `analytics:read` + 申请说明、无指标卡、无误导文案；无读账号看板 403 同样展示申请说明且无指标泄露；新观察 `OBS-07-06`：无 read 账号在 analytics:read 403 页点「返回数据总览」会回到同一 403（read 账号导出 403 返回总览正常） |
+| 7. 超管前端回归 + 异常 | 通过 | `UI-11`/`UI-ERR`：超管导出中心正常显示列表（含超管任务）、无 403；全程 `pageerror=0`，console 7 条均为刻意 403 资源错误（非未捕获异常） |
+| 8. 定向后端套件与格式 | 通过 | `cargo test -p shop-api --test analytics_tests` **25 passed / 0 failed**（含 `anl_d07_01_export_list_requires_export_permission` 与更新后的 `anl_e01_e02_permission_denied_and_logged`，`logs/51-analytics-tests-aed7bc6.log`）；`cargo fmt --all -- --check` 通过（`logs/52-cargo-fmt-aed7bc6.log`） |
+
+- **备注**：D-07-01 修复与首轮建议一致（列表 `require_export` + 前端不再合成 403/不再主动 POST），并额外补齐侧栏导出中心入口与标准 403 页申请说明；`ForbiddenView` 对导出 403 排除 `from=/admin/analytics/exports` 回跳，read 账号无循环按钮。仅发现 1 项低风险观察 OBS-07-06（无 read 账号看板 403 页「返回数据总览」轻微循环），不影响权限边界、无越权或数据泄漏，不阻断。本轮未重跑全量 457 项 `cargo test` / 186 项 e2e（按 CTO 要求）；首轮结果保留于 07.1–07.6。未改产品代码、迁移与冻结文档，未触碰 1224/1221，未发布，仅更新本文件。
+- **证据路径（定向复验）**：`/home/trae/qa07-evidence/`：`reverify07_d01.mjs`、`reverify07_d01_report.json`（30/30 通过）、`logs/50-reverify07-d01.console`、`logs/51-analytics-tests-aed7bc6.log`（25/25）、`logs/52-cargo-fmt-aed7bc6.log`、`logs/40-cargo-build-aed7bc6.log`、`logs/42-harness-build-aed7bc6.log`、`logs/41-npm-ci-aed7bc6.log`、`screens/rv07-read-sidebar-403.png`、`rv07-read-deeplink-403.png`、`rv07-read-tab-403.png`、`rv07-export-only-exports.png`、`rv07-export-only-dashboard-403.png`、`rv07-no-read-403.png`。
