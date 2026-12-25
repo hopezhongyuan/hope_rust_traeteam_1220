@@ -1126,11 +1126,11 @@ F-01 回归测试：
 
 ## 06.0 结论（先写）
 
-- **06 店铺装修模块（后端 + 前端）独立验收结论：通过（无高危阻断项）；发现 1 项中危缺陷 D-06-01（建议发布前修复）与 5 项观察项，均不阻断本次验收结论。** 验收对象 `main = f05e1de`（后端 `6cf48f3` + 前端 `f05e1de`；本仓库快照仅含单一合并提交 `f05e1de`，`6cf48f3` 不在本仓库对象库，内容以 `main = f05e1de` 为准），规格 `docs/product/product-06-requirements.md` v0.3 与设计稿、TECH.md §15。全程按本机全新隔离库独立实测（全新库、迁移/应用账号分离、独立构建 `shop-api`、admin-web 1440×960 + 小程序 375×812 预览、自写 OSS/10 营销/RESP 替身、自写探针），不采信开发自检结论；未改产品代码、迁移与冻结文档，未发布，未触碰 1224/1221，仅原位更新本文件。
+- **06 店铺装修模块（后端 + 前端）独立验收结论：通过（无阻断项）。** 首轮验收对象 `main = f05e1de`（后端 `6cf48f3` + 前端 `f05e1de`；本仓库快照仅含单一合并提交 `f05e1de`，`6cf48f3` 不在本仓库对象库，内容以 `main = f05e1de` 为准）发现 1 项中危缺陷 D-06-01；开发于 `main = adb81de`（代码修复 `adb81de`）修复后，本轮按原复现路径**定向复验 3/3 通过**（详见 06.8），**D-06-01 已关闭**；O-06-01..05 观察项按 `PROJECT.md` 记录保留现状、不阻断。首轮与复验均按本机全新隔离库独立实测（全新库、迁移/应用账号分离、独立构建 `shop-api`、admin-web 1440×960 + 小程序 375×812 预览、自写 OSS/10 营销/RESP 替身、自写探针），不采信开发自检结论；未改产品代码、迁移与冻结文档，未发布，未触碰 1224/1221，仅原位更新本文件。规格 `docs/product/product-06-requirements.md` v0.3 与设计稿、TECH.md §15。
 - 规格 §8：**正常 18/18 通过；异常 21/21 通过**（逐条见 06.2）。
-- 独立探针结果：后端探针 **72/76**（4 失败 = D-06-01×3 + O-06-01×1）；条款/权限/缓存探针 **41/42**（1 失败 = O-06-02）；D-06-01 最小复现 **0/2**（缺陷复现）；UI 探针 **42/42**；补充 E-14 探针 **2/2**。失败项全部对应 D-06-01 或观察项，无其它未解释失败。
+- 首轮独立探针结果（`main = f05e1de`）：后端探针 **72/76**（4 失败 = D-06-01×3 + O-06-01×1）；条款/权限/缓存探针 **41/42**（1 失败 = O-06-02）；D-06-01 最小复现 **0/2**（缺陷复现）；UI 探针 **42/42**；补充 E-14 探针 **2/2**。失败项全部对应 D-06-01 或观察项，无其它未解释失败。**定向复验（`main = adb81de`，06.8）**：D-06-01 原复现路径 **3/3 通过**（回滚重登引用 `ref_count=1`/`asset_reference` 1 行/05 删除 409 `ASSET_IN_USE`；再回滚到不引用版本后 `ref_count=0`/05 删除 200；已软删素材回滚 409 `ASSET_DELETED` 且线上版本、内容、版本列表、草稿、`page_block` 与事务均不变）；两条新增回归用例单独运行均通过。
 - 独立复跑：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` **405/405 通过**（隔离库 `hope_qa06_test`）；`npm run lint` / `typecheck` / `build` 通过，`npm test` **105/105 通过**；`npm run test:e2e` **129/129 PASS**（既有 113 项零回退 + 06 的 16 项；`fontViolations=0`；`consoleErrors=6` 均为刻意触发的 409/403/404 业务响应）。
-- **D-06-01（中危，不阻断，建议发布前修复）**：回滚到引用旧素材的历史版本时未重新登记 05 素材引用——`rollback_page` 计算 `old_refs` 时误并入目标版本区块（[service.rs](crates/infra/src/decoration/service.rs#L1211-L1219)），使「仅存在于目标版本」的素材被视为已登记（`added=∅`）。实测：v1(素材 X)→v2(无 X)→回滚 v1 得 v3 后，线上 v3 引用 X 但 05 `ref_count=0`、`asset_reference` 0 行，05 `DELETE /admin/assets/{X}` 返回 **200 已软删**（应 409 `ASSET_IN_USE`），线上页面继续引用已删除素材；且回滚到引用已软删素材 Y 的版本返回 **200**（应 409 `ASSET_DELETED`）。详见 06.6。
+- **D-06-01（中危，已修复关闭）**：首轮回滚到引用旧素材的历史版本时未重新登记 05 素材引用——`rollback_page` 计算 `old_refs` 时误并入目标版本区块（[service.rs](crates/infra/src/decoration/service.rs#L1211-L1219)），使「仅存在于目标版本」的素材被视为已登记（`added=∅`）。首轮实测：v1(素材 X)→v2(无 X)→回滚 v1 得 v3 后，线上 v3 引用 X 但 05 `ref_count=0`、`asset_reference` 0 行，05 `DELETE /admin/assets/{X}` 返回 **200 已软删**（应 409 `ASSET_IN_USE`），线上页面继续引用已删除素材；且回滚到引用已软删素材 Y 的版本返回 **200**（应 409 `ASSET_DELETED`）。详见 06.6。**已于 `main = adb81de` 修复（`old_refs` 改为「当前草稿 ∪ 当前线上」，不含目标版本区块）并经 06.8 定向复验 3/3 通过关闭。**
 - 观察项（不阻断）：O-06-01 店铺 `PATCH logo_url:''` 不释放 `logo_asset_id`/05 引用（UI 仅「更换 Logo」无清除入口）；O-06-02 `/api/page/*` 缓存快照内嵌 `theme` 在主题保存后最长 120s 陈旧（小程序以 `/api/theme` 实时取色，UI 实测即时换色，DEC-THM-04 满足）；O-06-03 主题页原生取色器计算字号 13.3333px（无可见文本）；O-06-04 跨模块 01 商品/分类状态变化依赖缓存 TTL 120s（TECH §15.4#7 已声明）；O-06-05 已知取舍核对（条款无服务端草稿、券区块因 10 未实现隐藏、派生色示例值、字号阶梯）——结论见 06.5。
 - **未测**：真实微信开发者工具/真机、真实 OSS、真实 10 营销（券启用态渲染）、真实 Redis 服务（以自写 RESP 替身验证真实 `RedisCache` 协议路径）、高并发压测/长稳/生产部署与发布。
 
@@ -1204,8 +1204,8 @@ F-01 回归测试：
 
 | 要点 | 结果 | 证据 |
 | --- | --- | --- |
-| 草稿/发布/回滚版本链：草稿绝不外泄（小程序只取已发布）、回滚生成新版本并生效、并发发布 409、幂等键重放 | 通过（回滚素材引用见 D-06-01） | `E-01`/`DRAFT-SAVE-NOT-ONLINE`/`N-02..N-05`/`HAS-UNPUBLISHED-CLEARED`/`PUBLISH-IDEMPOTENCY-*`/`ROLLBACK-IDEMPOTENCY-KEY-REPLAY`/`E-16-*`/`UI-A2-*`；草稿/下线 MP 404 无泄露；回滚 v2→v4 生效；并发 409 且版本唯一；同键重放返回原版本 `idempotent=true`（含 `Idempotency-Key` 头）；无修改重复发布幂等 |
-| 素材引用：装修引用后 05 删除仍 409 且计数正确，解除引用后可删 | 部分失败（D-06-01 回滚路径） | 草稿引用 +1/线上∪草稿保护/发布移除后归零可删/更换素材引用转移/导航图标与店铺 Logo 引用保护与释放均通过（`N-12-*`、`ASSET-*`、`NAV-ICON-*`、`SHOP-LOGO-REF/REPLACE`）；**回滚重新引用旧素材时引用未登记、05 可删（D-06-01）** |
+| 草稿/发布/回滚版本链：草稿绝不外泄（小程序只取已发布）、回滚生成新版本并生效、并发发布 409、幂等键重放 | 通过 | `E-01`/`DRAFT-SAVE-NOT-ONLINE`/`N-02..N-05`/`HAS-UNPUBLISHED-CLEARED`/`PUBLISH-IDEMPOTENCY-*`/`ROLLBACK-IDEMPOTENCY-KEY-REPLAY`/`E-16-*`/`UI-A2-*`；草稿/下线 MP 404 无泄露；回滚 v2→v4 生效；并发 409 且版本唯一；同键重放返回原版本 `idempotent=true`（含 `Idempotency-Key` 头）；无修改重复发布幂等 |
+| 素材引用：装修引用后 05 删除仍 409 且计数正确，解除引用后可删 | 通过（D-06-01 已修复关闭，见 06.8） | 草稿引用 +1/线上∪草稿保护/发布移除后归零可删/更换素材引用转移/导航图标与店铺 Logo 引用保护与释放均通过（`N-12-*`、`ASSET-*`、`NAV-ICON-*`、`SHOP-LOGO-REF/REPLACE`）；**回滚重登引用/释放引用/已软删素材拒绝回滚经 `main = adb81de` 定向复验通过（`D-06-01-SCENARIO-1A/1B/2`）** |
 | 条款：登录未勾选 403 `TERMS_NOT_ACCEPTED`、版本更新需重同意且幂等、同意记录永久保留与筛选、下单门禁 | 通过 | `E-09`/`N-13`/`N-09`/`N-17`/`E-18`/`CONSENT-OLD-VERSION-REJECTED`/`CONSENT-OBJECT-LEVEL-OWN-USER-ONLY`/`N-18`/`CONSENT-FILTERS-AND-PAGINATION`/`CONSENT-RESPONSE-MASKED-PHONE`/`CONSENT-APPEND-ONLY-DB-TRIGGERS`/`TERMS-IMMUTABLE-AFTER-PUBLISH`/`ORDER-GATE-403-BROWSE-OK`/`ORDER-GATE-CLEARED-AFTER-CONSENT`/`INTERNAL-TERMS-STATUS-*`；DB 触发器拒绝 UPDATE/DELETE/TRUNCATE（含超管）；筛选覆盖 doc_type/version_no/version_id/user（用户号/脱敏手机号/ID）/from-to/分页；浏览不受限、下单 403 且同意后解除 |
 | 缓存：Redis 不可达降级、发布后失效、脏缓存回源 | 通过 | `CACHE-PAGE-HIT-AND-TTL`（120s）、`CACHE-CONFIG-KEYS-TTL`（300s）、`CACHE-THEME-INVALIDATE`、`CACHE-PUBLISH-INVALIDATES-PAGE-AND-NAV`、`CACHE-NAV-SHOP-TERMS-INVALIDATE`、`CACHE-DIRTY-FALLBACK-DB`（非法 JSON 回源并覆盖）、`CACHE-REDIS-UNREACHABLE-DEGRADE`（停 RESP 后 6 读 + 1 写全 200 直读 DB）、`CACHE-REDIS-RESTART-RESUMES`；均走真实 `RedisCache` RESP 协议路径 |
 | 导航与链接合法性、失效目标隐藏、空装修 200 降级、内置首页保护 | 通过 | `NAV-LINK-VALIDATION`（外链/`javascript:`/`//`/站内 path/草稿页/不存在/下架商品等 9 类 400 `LINK_INVALID`）、`LINK-DRAFT-TARGET-REJECT-AT-PUBLISH`、`NAV-INVALID-TARGET-HIDE-AND-FALLBACK`（下线隐藏 1 个 → 不足 2 回退默认 4 项 `fallback=true`）、`NAV-CATEGORY-DISABLED-HIDDEN`、`EMPTY-AFTER-DEGRADE-200`、`EMPTY-PAGE-PUBLISH-200`、`SETUP-HOME-EMPTY-DEGRADE`、`E-20-*` |
@@ -1235,20 +1235,21 @@ F-01 回归测试：
 
 | 编号 | 级别 | 是否阻断 | 摘要 |
 | --- | --- | --- | --- |
-| D-06-01 | 中 | 否（建议发布前修复） | 回滚到引用旧素材的版本时未重新登记 05 素材引用：`rollback_page` 的 `old_refs` 误包含目标版本区块，导致目标版本独有的素材不被 `sync_references` 重新登记；05 `ref_count` 少计、可删除仍被线上引用的素材（应 409 `ASSET_IN_USE`）；回滚到引用已软删素材的版本未拒绝（应 409 `ASSET_DELETED`） |
+| D-06-01 | 中 | 否（已关闭 06.8） | 回滚到引用旧素材的版本时未重新登记 05 素材引用：`rollback_page` 的 `old_refs` 误包含目标版本区块，导致目标版本独有的素材不被 `sync_references` 重新登记；05 `ref_count` 少计、可删除仍被线上引用的素材（应 409 `ASSET_IN_USE`）；回滚到引用已软删素材的版本未拒绝（应 409 `ASSET_DELETED`）；`main = adb81de` 已修复并经 06.8 定向复验 3/3 通过关闭 |
 | O-06-01 | 观察（低） | 否 | `PATCH /admin/shop {logo_url:""}` 仅清空 `logo_url`，保留 `logo_asset_id` 与 05 引用（删除仍 409）；UI 仅提供「更换 Logo」无清除入口 |
 | O-06-02 | 观察（低） | 否 | `/api/page/*` 缓存响应内嵌 `theme` 在主题保存后最长 120s 陈旧（实测保存 `#C8102E` 后缓存页面仍 `#0071E3`）；小程序渲染以 `/api/theme` 实时取色，UI 实测即时换色，DEC-THM-04 满足 |
 | O-06-03 | 观察（低） | 否 | 主题页原生 `<input type="color" class="dec-color-picker">` 未显式设置字号，计算字号 13.3333px 不在字号阶梯内（无可见文本） |
 | O-06-04 | 观察（低） | 否 | 跨模块 01 商品下架/分类停用不做主动缓存失效，依赖页面缓存 TTL 120s（TECH §15.4#7 已声明）；实测下架跳过即时、恢复上架后未清缓存仍隐藏、清缓存回源后恢复 |
 | O-06-05 | 观察 | 否 | 已知取舍核对：条款无服务端草稿（与 §6.3 字面偏离、与 §11.1 一致）、券区块隐藏（符合 E-15，启用态未测）、派生色示例值、字号阶梯、导出禁用——详见 06.5 |
 
-**D-06-01（中危，不阻断，建议发布前修复）回滚素材引用同步缺失**
+**D-06-01（中危，已修复关闭 06.8）回滚素材引用同步缺失**
 - 位置：[service.rs](crates/infra/src/decoration/service.rs#L1211-L1219)（`rollback_page`：`let old_refs = merge_refs(merge_refs(old_draft, old_published), target_blocks); let new_refs = collect_block_asset_refs(&target_blocks);`；`old_refs` 并入 `target_blocks` 使 `sync_references` 的 `added = new_set - old_set` 对「目标版本独有素材」为空，既不重新登记引用也不校验素材状态）。
 - 复现（`defect_06_01.mjs`、`logs/defect-06-01.txt`）：
   1. 上传素材 X（ref 0）；建页放轮播 X → 发布 v1（X ref=1）→ 草稿清空 → 发布 v2（X ref=0）→ `POST /admin/pages/{id}/rollback {version_no:1}` 返回 200 生成 v3，`/api/page/{id}` v3 轮播仍引用 X；但 05 `GET /admin/assets/X` `ref_count=0`、`asset_reference` 0 行；`DELETE /admin/assets/X` 返回 **200 `{"deleted":true}`**（期望 409 `ASSET_IN_USE`）；删除后线上 v3 仍引用已软删素材 X（05 status=deleted）。
   2. 素材 Y：发布 v1(Y) → v2(无 Y，Y ref=0) → 05 删除 Y 200 → 回滚 v1 返回 **200** 生成 v3（期望 409 `ASSET_DELETED`），线上 v3 引用已软删素材 Y。
 - 期望：按 TECH §15.3「发布/回滚/删除页面/移除区块/更换 Logo 时同步解除（与登记）」与 05 引用保护：回滚后目标版本独有素材应重新登记引用（`ref_count` +1、05 删除 409 `ASSET_IN_USE`）；目标版本引用已软删素材时回滚应被拒绝（409 `ASSET_DELETED`）且线上不变。
 - 影响与建议：回滚后 05 引用计数少计，05 可删除仍被线上页面使用的素材，导致线上页面图片失效（软删可经 05 恢复，非资金/权限/数据丢失问题，故定中危）；且回滚可把已删除素材带回线上。建议 `rollback_page` 的 `old_refs` 改为 `draft ∪ 当前线上`（不含 `target_blocks`），`new_refs = target_blocks`，并补充回归用例：回滚重新引用旧素材 `ref_count` 恢复且 05 删除 409；回滚到引用已软删素材版本 409 `ASSET_DELETED` 且线上不变；回滚到引用已停用/下架商品或分类的处理口径一并确认。证据：`probe_backend.mjs`（`D-06-01-ROLLBACK-ASSET-REFS-RESYNC`、`D-06-01-ROLLBACK-TO-VERSION-WITH-DELETED-ASSET`、`D-06-01-ROLLBACK-REF-CLEANUP-RELEASES`）、`defect_06_01.mjs`、`logs/defect-06-01.txt`、`backend_report.json`、`defect_06_01_report.json`。
+- **修复与复验关闭（`main = adb81de`）**：`rollback_page` 的 `old_refs` 改为「当前草稿 ∪ 当前线上已发布快照」（不再并入 `target_blocks`），目标版本独有素材作为 `added` 经 05 `sync_references` 重新登记并校验未软删；`sync_page_refs` 在事务提交前执行，失败则事务回滚（版本、线上页面、`page_block` 不变）。定向复验 3/3 通过（详见 06.8）；两条回归用例 `dec_d_06_01_rollback_reregisters_asset_ref_and_blocks_delete`、`dec_d_06_01_rollback_to_version_with_deleted_asset_conflict` 已新增并单独运行通过。**D-06-01 关闭。**
 
 **观察项（不阻断，摘要见上表）**：O-06-01 店铺 Logo 仅传 `logo_url:""` 不释放素材引用；O-06-02 页面快照内嵌主题最长 120s 陈旧（UI 用 `/api/theme` 不受影响）；O-06-03 主题页取色器字号；O-06-04 跨模块状态依赖缓存 TTL；O-06-05 已知取舍见 06.5。
 
@@ -1268,4 +1269,19 @@ F-01 回归测试：
   - 独立探针：`probe_common.mjs`、`probe_backend.mjs`、`logs/40-probe-backend.console`、`backend_report.json`（76 项：72 通过 / 4 失败 = D-06-01×3 + O-06-01）；`probe_terms_perm_cache.mjs`、`logs/41-probe-terms-perm-cache.console`、`terms_perm_cache_report.json`（42 项：41 通过 / 1 观察 O-06-02）；`probe_extra.mjs`、`logs/43-probe-extra.console`、`extra_report.json`（E-14 2/2）；`defect_06_01.mjs`、`logs/40b-defect-06-01.console`、`defect_06_01_report.json`、`logs/defect-06-01.txt`
   - 前端独立探针：`probe_ui.mjs`、`logs/42-probe-ui.console`、`ui_report.json`（42/42 + 视觉/运行审计）、`screens/` 16 张（`06-admin-pages/editor/preview/nav/theme/shop/terms/consents/states/403.png`、`06-mp-home/shop/login/reconsent/terms/order-gate.png`）
   - 套件独立复跑：`logs/20-cargo-test.log`（`cargo test --workspace` 405/405）、`logs/26-cargo-fmt.log`、`logs/27-cargo-clippy.log`、`logs/21-npm-lint.log`、`logs/22-npm-typecheck.log`、`logs/23-npm-test.log`（105/105）、`logs/24-npm-build.log`、`logs/25-e2e-verify.log`、`logs/25b-e2e-results.json`（129/129，`fontViolations=[]`）
-- **阻断项清单**：**无高危阻断项**。D-06-01（中危）建议发布前修复并补回归；O-06-01..05 为观察项不阻断。**结论：06 店铺装修模块独立验收通过（无阻断项；D-06-01 中危建议修复；未测项与边界见上）。**
+- **阻断项清单**：**无**。D-06-01（中危）已由 `main = adb81de` 修复并经 06.8 定向复验 3/3 通过关闭；O-06-01..05 为观察项不阻断（口径见 `PROJECT.md`）。**结论：06 店铺装修模块独立验收通过（无阻断项；未测项与边界见上）。**
+
+## 06.8 D-06-01 定向复验（2026-12-25，main `adb81de`）
+
+- **范围**：仅按首轮原复现路径定向复验 D-06-01 修复与两条新增回归用例，不重跑全量 e2e / UI 探针 / 全量 `cargo test --workspace`（按 CTO 要求）；首轮全量结果与证据保留于 06.1–06.7。复验对象 `main = adb81de`（代码修复 `adb81de`；`6467e2d` 不在本地对象库，验收文档 06 小节内容已含于 `adb81de` 快照）。重新 `cargo build --bin shop-api --bin migrate`（`/home/trae/qa06-target`）；全新隔离库 `hope_qa06`（PostgreSQL 17.12 重新初始化，`/tmp/qa06-pgdata`，端口 55438，迁移/应用账号分离，10 条迁移成功）、种子超管、`seed-demo` 31 商品与 8 张素材、自写 OSS/10 营销/RESP 替身、`shop-api` + admin-web + 小程序预览。
+- **结论：定向复验 3/3 通过；D-06-01 关闭；06 店铺装修模块独立验收结论更新为通过（无阻断项）。** 探针：`defect_06_01.mjs`，结果 `defect_06_01_reverify_report.json`、`logs/51-defect-06-01-reverify.console`、`logs/defect-06-01-reverify.txt`。
+
+| 复验项 | 结果 | 独立实测证据（main `adb81de`） |
+| --- | --- | --- |
+| 1A. 回滚到引用旧素材的版本：`ref_count` 与 `asset_reference` 恢复、05 删除 409 `ASSET_IN_USE` | 通过 | `D-06-01-SCENARIO-1A-ROLLBACK-REREGISTERS-REF`：上传素材 X（ref 0）→ 发布 v1（ref 1）→ 草稿清空发布 v2（ref 0）→ `rollback {version_no:1}` 返回 200 生成 v3（`block_count=1`，线上 `/api/page/{id}` v3 轮播引用 X）；回滚后 X `ref_count=1`、`asset_reference` 1 行 `["decoration","page",{page_id},"b0.img0"]`；`DELETE /admin/assets/{X}` → **409 `ASSET_IN_USE`**（`details.ref_count=1`，references 指向 `decoration/page/{page_id}/b0.img0`） |
+| 1B. 再回滚到不再引用该素材的版本：引用释放、05 删除 200 | 通过 | `D-06-01-SCENARIO-1B-RE-ROLLBACK-RELEASES-AND-DELETABLE`：继续 `rollback {version_no:2}` 返回 200 生成 v4，线上 v4 `blocks=[]`；X `ref_count=0`、`asset_reference` 0 行；`DELETE /admin/assets/{X}` → **200 `{"deleted":true}`** |
+| 2. 回滚到引用已软删素材的版本：409 `ASSET_DELETED`，线上版本/内容/版本列表/草稿/事务均不变 | 通过 | `D-06-01-SCENARIO-2-DELETED-ASSET-ROLLBACK-409-NO-CHANGE`：素材 Y：发布 v1(Y) → v2(无 Y，ref 0) → 05 删除 Y 200（status=deleted）→ `rollback {version_no:1}` → **409 `ASSET_DELETED`**（message=素材已删除）；回滚前后 `micro_page` 行完全一致 `["published",{version_id},2,2,"f","[]"]`（`published_version_no=2`、`version` 计数未增、`has_unpublished=f`、`draft_json=[]`）、`/api/page/{id}` 仍 200 v2 `blocks=[]`（不引用 Y）、`page_version` 列表 `["1","2"]→["1","2"]`、`page_block` 0→0、Y `asset_reference` 0→0（事务回滚无副作用） |
+| 3. 两条新增回归用例存在且单独运行通过 | 通过 | `cargo test -p shop-api --test decoration_tests -- --list` 列出 45 项且含两条：`dec_d_06_01_rollback_reregisters_asset_ref_and_blocks_delete`、`dec_d_06_01_rollback_to_version_with_deleted_asset_conflict`；各自 `--exact` 单独运行均 `1 passed; 0 failed`（44 filtered out，0.54s / 0.51s）（`logs/53-regression-tests.log`）；`cargo fmt --all -- --check` 通过（`logs/52-cargo-fmt-adb81de.log`） |
+
+- **备注**：代码修复与首轮建议一致（`old_refs = 草稿 ∪ 当前线上`，不再并入 `target_blocks`，见 [service.rs](crates/infra/src/decoration/service.rs#L1211-L1219)）；TECH §15.7 已记录失效引用口径（回滚不重跑商品/分类业务校验，仅 05 素材做存在性/未软删校验并在失败时拒绝回滚）。O-06-01..05 观察项按 `PROJECT.md` 口径保留不改代码（不阻断）。本轮未重跑全量 e2e / UI 探针 / 全量 `cargo test`；首轮结果保留于 06.4 与 `logs/25-e2e-verify.log`、`logs/20-cargo-test.log`。未改产品代码、迁移与冻结文档，未触碰 1224/1221，未发布，仅更新本文件。**结论：D-06-01 关闭；06 店铺装修模块独立验收通过（无阻断项）。**
+- **证据路径（定向复验）**：`/home/trae/qa06-evidence/`：`defect_06_01.mjs`（按复验更新）、`defect_06_01_reverify_report.json`（3/3 通过）、`logs/51-defect-06-01-reverify.console`、`logs/defect-06-01-reverify.txt`、`logs/50-cargo-build-adb81de.log`、`logs/52-cargo-fmt-adb81de.log`、`logs/53-regression-tests.log`（45 项含 2 条回归，各自 1 passed）。
