@@ -393,7 +393,61 @@ impl DecorationCache for MemoryCache {
     }
 }
 
+#[async_trait]
+impl shop_domain::analytics::AnalyticsCache for RedisCache {
+    async fn get(&self, key: &str) -> Result<Option<String>, String> {
+        <Self as DecorationCache>::get(self, key).await
+    }
+
+    async fn set(&self, key: &str, value: &str, ttl_seconds: u64) -> Result<(), String> {
+        <Self as DecorationCache>::set(self, key, value, ttl_seconds).await
+    }
+
+    async fn del(&self, keys: &[String]) -> Result<(), String> {
+        <Self as DecorationCache>::del(self, keys).await
+    }
+}
+
+#[async_trait]
+impl shop_domain::analytics::AnalyticsCache for NoopCache {
+    async fn get(&self, _key: &str) -> Result<Option<String>, String> {
+        Ok(None)
+    }
+
+    async fn set(&self, _key: &str, _value: &str, _ttl_seconds: u64) -> Result<(), String> {
+        Ok(())
+    }
+
+    async fn del(&self, _keys: &[String]) -> Result<(), String> {
+        Ok(())
+    }
+}
+
+#[async_trait]
+impl shop_domain::analytics::AnalyticsCache for MemoryCache {
+    async fn get(&self, key: &str) -> Result<Option<String>, String> {
+        <Self as DecorationCache>::get(self, key).await
+    }
+
+    async fn set(&self, key: &str, value: &str, ttl_seconds: u64) -> Result<(), String> {
+        <Self as DecorationCache>::set(self, key, value, ttl_seconds).await
+    }
+
+    async fn del(&self, keys: &[String]) -> Result<(), String> {
+        <Self as DecorationCache>::del(self, keys).await
+    }
+}
+
 pub fn cache_from_env() -> std::sync::Arc<dyn DecorationCache> {
+    let redis = RedisCache::from_env();
+    if redis.is_configured() {
+        std::sync::Arc::new(redis)
+    } else {
+        std::sync::Arc::new(NoopCache)
+    }
+}
+
+pub fn analytics_cache_from_env() -> std::sync::Arc<dyn shop_domain::analytics::AnalyticsCache> {
     let redis = RedisCache::from_env();
     if redis.is_configured() {
         std::sync::Arc::new(redis)

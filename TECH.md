@@ -24,10 +24,10 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 ### 2.1 分层与依赖方向
 
-- `shop-domain`：01 商品、05 素材、08 库存、09 设置、02 用户、03 订单、04 分销员、06 装修与 10 营销模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `WechatGateway` / `OrderInventoryGateway` / `PaymentGateway` / `MarketingGateway` / `CommissionGateway` / `DistributorResolver` / `OrderAlertGateway` / `DistributionShareGateway` / `DistributionAlertGateway` / `CouponGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
-- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问；`user` 模块实现 02 登录/换绑/资料/流水/后台/内部记账/归档与微信适配层；`order` 模块实现 03 地址簿、下单/支付/退款/售后/发货/取消、定时任务与支付/10/04 适配层；`distribution` 模块实现 04 佣金规则、分销员与关系、佣金快照/流水/回冲/结算、提现与微信分享参数适配；`decoration` 模块实现 06 微页面/导航/主题/店铺/条款与优惠券启用态适配；`marketing` 模块实现 10 会员等级与成长值、积分规则与兑换、优惠券、弹窗广告、社区审核与 03/06 契约网关。
+- `shop-domain`：01 商品、05 素材、08 库存、09 设置、02 用户、03 订单、04 分销员、06 装修、10 营销与 07 数据分析模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `WechatGateway` / `OrderInventoryGateway` / `PaymentGateway` / `MarketingGateway` / `CommissionGateway` / `DistributorResolver` / `OrderAlertGateway` / `DistributionShareGateway` / `DistributionAlertGateway` / `CouponGateway` / `NotificationGateway` / `OperationLogGateway` / `AnalyticsCache` / `AnalyticsAlertGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
+- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问；`user` 模块实现 02 登录/换绑/资料/流水/后台/内部记账/归档与微信适配层；`order` 模块实现 03 地址簿、下单/支付/退款/售后/发货/取消、定时任务与支付/10/04 适配层；`distribution` 模块实现 04 佣金规则、分销员与关系、佣金快照/流水/回冲/结算、提现与微信分享参数适配；`decoration` 模块实现 06 微页面/导航/主题/店铺/条款与优惠券启用态适配；`marketing` 模块实现 10 会员等级与成长值、积分规则与兑换、优惠券、弹窗广告、社区审核与 03/06 契约网关；`analytics` 模块实现 07 只读聚合、T+1 跑批/对账/归档、角色数据范围、异步导出与签名下载。
 - `shop-api`：依赖 `shop-domain` 与 `shop-infra`；提供 HTTP 路由、后台 `Principal` 与 C 端 `MpUser` / 服务凭证鉴权适配、错误映射与二进制入口。
-- 07 模块仍为占位文件，未实现；05 素材、08 库存、09 设置、02 用户、03 订单、04 分销员、06 装修与 10 营销模块已实现（见 §10、§9、§11、§12、§13、§14、§15、§16）。
+- 05 素材、08 库存、09 设置、02 用户、03 订单、04 分销员、06 装修、10 营销与 07 数据分析模块均已实现（见 §10、§9、§11、§12、§13、§14、§15、§16、§17）。
 
 ## 3. 01 商品模块实现
 
@@ -170,7 +170,8 @@ cargo test --workspace
 
 - 02 用户后端已实现（见 §12）：微信平台接口为可配置适配层与测试替身，未在真实微信环境联调；10 营销积分入账/扣回通过 02 同事务内部方法（`internal_point_change_on` / `internal_point_debit_up_to_on`）联调，真实 04 业务联调未开始。
 - 03 订单后端已实现（见 §13）：08 锁库/扣减/释放通过同库真实 `InventoryService` 内部契约进程内联调；微信支付 JSAPI 按官方 API v3 协议实现签名/验签/AES-GCM 解密与可配置适配层，**未与真实微信支付商户联调**；10 营销默认通过进程内真实 `MarketingContractGateway` 联调（见 §16），保留 `MARKETING_ADAPTER=http|mock` 适配；04 佣金通过可配置 HTTP/模拟适配层按契约调用，**04 模块尚未实现，真实业务联调未开始**；04 分销关系未实现，`distributor_id` 默认空。
-- 07 模块未实现；06 装修后端已实现（见 §15），其素材引用通过 05 `SqlAssetGateway` 进程内真实联调（引用计数、被引用禁删 409、解除引用），优惠券引用通过 `MarketingCouponGateway` 接真实 10 券模板启用态（见 §16）；10 营销后端已实现（见 §16），广告图片与社区主题图片引用通过 05 `SqlAssetGateway` 进程内真实联调；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08/03/06/10 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库。
+- 07 数据分析后端已实现（见 §17）：只读聚合与 T+1 跑批/对账/归档；导出文件当前落 07 自有 `export_file` 表（未上传真实 OSS）、看板前端页面不在本次范围、跨分类订单在分类范围下的订单级与明细级归属差异等取舍见 §17.8。
+- 06 装修后端已实现（见 §15），其素材引用通过 05 `SqlAssetGateway` 进程内真实联调（引用计数、被引用禁删 409、解除引用），优惠券引用通过 `MarketingCouponGateway` 接真实 10 券模板启用态（见 §16）；10 营销后端已实现（见 §16），广告图片与社区主题图片引用通过 05 `SqlAssetGateway` 进程内真实联调；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08/03/06/07/10 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库（07 拒绝访问日志直接写 `operation_log`）。
 - 08 库存后端已实现并与 01 `InventoryGateway`、03 `OrderInventoryGateway` 进程内联调（同一数据库）；03 内部接口缺少 `sku_id` 现返回 400（含字段级错误），满足 ORD-E-23。
 - 05 素材后端已实现并与 01 `AssetGateway` 进程内联调（同一数据库）；真实 OSS Bucket 未联通验证（测试使用 `FakeOss`，真实适配的 V1 签名仅单测）；Redis 限流未接入（上传并发以 `upload_task` pending 记录 + 15 分钟凭据有效期判定）。
 - 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；05 素材/08 库存前端页面不在本次后端任务范围；微信开发者工具与真机未验证。
@@ -1122,7 +1123,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 14. **广告口径**：创建/编辑只校验跳转格式（`product`/`category` 为正整数 ID，`page` 为 `home` 或正整数微页面 ID），不校验目标当前是否存在（允许先配广告后上架/发布），展示时逐条校验：商品 `status='on_sale' AND deleted_at IS NULL`、分类 `status=1 AND deleted_at IS NULL`、微页面 `status='published' AND deleted_at IS NULL`（`home` 取 `is_home` 已发布未删首页），失效跳过取下一优先级，全失效不展示（E-15）；时段 `start_at/end_at` 闭区间、可分别省略；PATCH 省略 `start_at/end_at` 保留原值（不支持显式清空，避免误清空投放时段）；图片仅接受 05 `asset_id`（URL 由 05 回填，1:1 为建议比例、大小/格式沿用 05 规则）；`ad_display` 以自然日主键占用名额，展示即计次、关闭保底 upsert，统一满足「每人每天最多 1 次、关闭后重进不弹」（N-09/E-14）。
 15. **社区口径**：文档要求「敏感词过滤、命中转人工复核、不自动拒绝」但未提供词库与后台配置，本期内置最小词库 `["违禁词","最低价","加微信","刷单","假货","走私"]`（子串匹配，命中词写入 `hit_words` 并在后台审核列表/详情展示，不自动拒绝，Q-08）；不建敏感词表与后台维护。主题标题 ≤60、正文 ≤5000、图片 ≤9 张且 `asset_ids` 不重复；评论 ≤200 字；审核拒绝理由必填 1–200 字（E-09），通过清空理由，隐藏保留原理由并记 `audit_log`（含操作人与前后状态）；用户提交/重提的审核日志 `operator='user:{user_no}'`，管理员为脱敏姓名 + `operator_id`；重提仅作者且旧主题为 `rejected` 时允许，每次生成新 `pending` 行（`resubmit_of=旧 ID`，新 `submit` 语义记 `resubmit` 日志，from=rejected），旧记录与拒绝理由保留（N-16/E-19）；评论不支持重提；主题/评论无编辑、删除接口；审核列表默认按 `created_at DESC, id DESC` 合并主题与评论并返回汇总计数（`pending_count`、`today_approved`、`today_rejected` 按北京时间自然日、`hit_pending_count`）。
 16. **错误码汇总**：400 字段级校验（`VALIDATION_ERROR`：名称/面额/门槛/有效期/库存/积分/比例/跳转格式/reason 缺失/评论与主题超长等）；401 未登录/令牌无效/服务凭证错误；403 `FORBIDDEN`；404 `LEVEL_NOT_FOUND`/`EXCHANGE_GOODS_NOT_FOUND`/`EXCHANGE_NOT_FOUND`/`COUPON_TEMPLATE_NOT_FOUND`/`COUPON_NOT_FOUND`/`AD_NOT_FOUND`/`TOPIC_NOT_FOUND`/`COMMENT_NOT_FOUND`/`USER_NOT_FOUND`/`MARKETING_ORDER_NOT_FOUND`/`ASSET_NOT_FOUND`；409 `LEVEL_NAME_DUPLICATE`/`LEVEL_THRESHOLD_DUPLICATE`/`TOTAL_QTY_BELOW_ISSUED`/`COUPON_OFF_SHELF`/`COUPON_EXPIRED`/`COUPON_NOT_STARTED`/`COUPON_USED`/`COUPON_VOIDED`/`COUPON_UNAVAILABLE`/`COUPON_STACK_FORBIDDEN`/`COUPON_THRESHOLD`/`COUPON_SOLD_OUT`/`COUPON_LIMIT_EXCEEDED`/`COUPON_TEMPLATE_UNAVAILABLE`/`POINTS_INSUFFICIENT`/`EXCHANGE_STOCK_INSUFFICIENT`/`EXCHANGE_GOODS_UNAVAILABLE`/`EXCHANGE_FINAL`/`COMMUNITY_STATUS_INVALID`/`TOPIC_NOT_APPROVED`/`TOPIC_NOT_REJECTED`/`REFUND_EXCEEDS_PAID`/`REFUND_ORDER_MISMATCH`/`IDEMPOTENCY_CONFLICT`；503 `ASSET_SERVICE_ERROR`（05 不可用）与未配置 `SERVICE_API_TOKEN`；05 素材 409 `ASSET_DELETED`/404 `ASSET_NOT_FOUND` 透传。
-17. **未覆盖/未联调**：10 前端页面（PC 后台与小程序 M1–M11）不在本次后端任务范围；07 统计未实现；广告曝光/点击、券转赠、积分过期/清零、社区举报/封禁不在本期；未与外部独立部署的 10 HTTP 服务及真实微信环境联调；集成测试使用可控时钟（`MutableClock`）固定北京时间 2026-12-19 10:00 验证有效期/自然日边界，生产使用系统时钟。
+17. **未覆盖/未联调**：10 前端页面（PC 后台与小程序 M1–M11）不在本次后端任务范围；07 统计由 §17 实现（07 前端页面不在本次后端任务范围）；广告曝光/点击、券转赠、积分过期/清零、社区举报/封禁不在本期；未与外部独立部署的 10 HTTP 服务及真实微信环境联调；集成测试使用可控时钟（`MutableClock`）固定北京时间 2026-12-19 10:00 验证有效期/自然日边界，生产使用系统时钟。
 
 ### 16.5 测试与自检结果
 
@@ -1142,3 +1143,117 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 新增 domain 单元测试 6 项（`shop-domain::marketing`）：`member_and_coupon_math`、`points_growth_and_refund_math`、`ratio_and_discount_label`、`sensitive_words_and_jump_validation`、`coupon_state_and_validation`、`shanghai_day_boundaries`。
 - 自检命令（2026-12-25，本地 PostgreSQL 17.12，`127.0.0.1:55440`）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`MIGRATION_DATABASE_URL=... cargo run --bin migrate`、`cargo test --workspace` 全部通过：全量 **425 项**（既有 407 项零回退 + 新增 10 集成 12 项 + domain 单元 6 项）；10 迁移（含 `20261225210000`）独立库 up → down → up 与集成测试内 down → up 均通过；`20261225210000` 另在独立库验证：写入 `expired` + 使用字段成功 → down 清理使用字段为 NULL 并恢复旧约束 → 再 up 成功。
 - e2e（2026-12-25，本地隔离 PostgreSQL 17.12 + 全新库迁移（含 `20261225210000`）+ 迁移/应用账号分离 + 种子超管 `13800000001` + `seed-demo` + 05 素材夹具；`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`COMMISSION_ADAPTER=mock`、`DISTRIBUTION_WECHAT_ADAPTER=mock`、`MARKETING_ADAPTER=internal`（缺省，进程内真实 10 网关）、本地 OSS/RESP 替身；后端二进制由本次 `main` + 10 实现 + D-10-01 修复构建）：`npm run test:e2e` **151 项**全部通过（`passed=151, failed=0`；既有 129 项零回退，其余为当前 main 合入 10 前端后的端到端用例，含后台建券 → C 端领券 → 确认订单选券 → 真实 10 quote 抵扣/核销/支付返积分）。**模拟与真机区分**：e2e 为浏览器实渲染（1440 后台）与 375 WXML/WXSS 浏览器模拟预览，非微信开发者工具/真机；03 券链路现由真实 10 进程内网关覆盖（原 `MARKETING_ADAPTER=http` 10 模拟桩保留兼容，模拟桩只识别假券 ID，不用于真实券用例），**未与外部独立部署的 10 HTTP 服务及真实微信环境联调**。
+
+## 17. 07 数据分析模块实现
+
+> 规格：`docs/product/product-07-requirements.md` v0.4 与 `docs/product/product-07-design.html`（冻结文档未修改）。代码：`crates/domain/src/analytics.rs`、`crates/infra/src/analytics/{mod,model,queries,dimensions,etl,export}.rs`、`crates/api/src/analytics.rs`、迁移 `migrations/20261225220000_create_analytics_module.{up,down}.sql`、集成测试 `crates/api/tests/analytics_tests.rs`。
+
+### 17.1 权限与数据范围
+
+- 权限码沿用 09 §5.4 预置：`analytics:read`（查询全部看板接口与范围列表）、`analytics:export`（创建/列表/URL/下载/重试导出）、`role:write`（`PUT /admin/analytics/roles/{id}/scope`），不新增权限码；`super_admin`（`is_super=1`）始终全部范围。未登录 401；缺权限 403 `FORBIDDEN`，拒绝与越权请求写 `operation_log`（`module='analytics', result=0, error_code='FORBIDDEN'`，`after_json.reason` 为 `scope_denied`/`category_scope_denied`/`export_owner_only` 等），成功创建/重试/取 URL/下载/范围变更写 `operation_log`（`export.create` / `export.retry` / `export.download_url` / `export.download` / `analytics.scope_change`，含 `data_scope`、`range_start`、`range_end` 与时间字段）。
+- 数据范围按角色固定：`analytics_role_scope(role_id PK, data_scope IN ('all','category','self'), category_ids jsonb, updated_by, updated_at)`；未配置默认 `all`。`POST/PUT` 角色范围仅接受 `data_scope`、`category_ids`、`reason`，携带 `user_ids`/`order_ids` 等未知字段或 `data_scope='row'`/`custom` 一律 400 `ROW_LEVEL_SCOPE_NOT_SUPPORTED`（不支持行级自定义，E-18）；超管角色 1 固定 `all`（400 字段 `role_id`）；`category` 须非空且全部存在的分类（自动展开子分类）；`self` 不存分类。
+- 服务端逐接口校验：请求 `scope` 参数非法 400 `SCOPE_INVALID`，与角色固定范围不一致（如分类角色请求 `scope=all`）403 `FORBIDDEN`（E-11），不返回任何指标字段；商品下钻 `category_id` 必须在授权集合（含祖先）内，否则 403 并记 `category_scope_denied`。`category` 范围按下单订单归属（`EXISTS order_item JOIN product p.category_id = ANY(授权分类及子类)`）；`self` 范围按 `shipment.shipped_by = operator_id OR order_log.operator_id = operator_id` 归属订单；非 `all` 范围逐日实时聚合（`freshness.cache_mode='scoped_live'`），不读全量汇总表，避免越权口径泄露。
+
+### 17.2 指标定义与统一口径（全页面同口径，落 `metric_definitions()` 随响应返回）
+
+| 指标/规则 | 实现口径 |
+| --- | --- |
+| 时区与边界 | 固定 Asia/Shanghai（+08:00），自然日 `[00:00:00, 次日 00:00:00)`；自然月按 1 日 00:00 起；日期边界统一 `day_bounds_utc` 左闭右开；时区不随系统/用户变化。 |
+| GMV | `orders.paid_at IS NOT NULL` 的 `SUM(pay_amount)`（实付含运费，分），按 `paid_at`（支付成功时间）归日；未支付/未支付取消不计；已支付后取消仍保留 `paid_at`，GMV 当日计入、退款按成功时间另计。 |
+| 退款额/退款单数 | `refund.status='success'` 的 `SUM(amount)` / `COUNT(*)`，按 `refunded_at`（退款成功时间）归日；净 GMV = GMV − 退款额。 |
+| 支付订单数 | 当日 `paid_at` 非空订单数（一单计 1）。 |
+| 客单价 | `avg_cents(gmv, paid_orders)` 四舍五入到分；分母 0 → `null`（前端显示「—」）。 |
+| 退款率 | 整体口径 `ratio_bps(refund_amount, gmv)`（万分比四舍五入，600 bps = 6.00%）；分母 0 → `null`。商品/分类页用**维度退款率** = 维度退款额 ÷ 维度销售额（页面 `note` 与 `definitions` 明示，二者不可混用，N-17）。 |
+| 新增用户 | `"user".registered_at` 落入统计日的人数；与 02 用户表实时对账（`reconciliation_with_user_table=true`）。 |
+| 下单用户数与下单转化 | `order_users` = 统计日内下单（`orders.created_at`）去重 `user_id`（含未支付下单、按用户去重；注册未下单不计入）；下单转化 = `paid_orders ÷ order_users`（万分比），分母 0 → `null`。示例 800 ÷ 1000 = 8000 bps。**取舍**：§1.3 字面「取消与未支付订单不计入任何指标」与 ANL-BR-CAL-05 示例 800/1000 存在张力，本实现按「下单用户数」字面与示例口径将未支付下单计入分母、GMV/订单数/退款等金额与单数指标不计未支付/取消单，并在定义与测试中固化。 |
+| 新客/老客与复购 | 新客 = 期内首次支付成功用户（`MIN(paid_at)` 所在日 ∈ 本期；注册未支付不算新客也不计入转化分母）；老客 = 本期有支付且在期前已有支付；复购用户 = 期内支付成功订单 ≥ 2 的用户；复购率 = 复购用户 ÷ 期内支付用户；新/老客 GMV 与客单价按用户粒度实时聚合，无支付时回退 `stat_user_daily`/`stat_daily`。 |
+| 佣金支出 | 按 `commission_ledger.created_at` 归日：已入账 = `status='settled'` 的 `amount - offset_amount`；待结算 = `status='pending'` 的 `amount - reversed_amount`；佣金支出 = 已入账 + 待结算（= 一级 + 二级）；`status='reversed'` 不计支出，回冲 = `SUM(reversed_amount + pending_offset)`；`status='offset'`（待抵扣）只进回冲单列，不重复计入支出/已入账/待结算；与 04 当前余额口径一致。 |
+| 库存周转 | 周期内 `inventory_ledger` 中 `biz_type IN ('out','deduct') AND change_qty < 0` 的出库数量 ÷ 平均库存；平均库存 =（期初库存 + 期末库存）÷ 2；期初/期末按 `DISTINCT ON (sku_id)` 取各时点 `on_hand_after`；默认近 14 天（`period_end=min(end, today)`）；仅本人范围标记不可用（`available=false, source='unavailable_for_self_scope'`）；历史全量范围优先读 `stat_daily` 的库存列（`source='stat_daily'`），今日实时读台账（`source='inventory_ledger'`）；`turnover_ratio_bps = 出库 ÷ 平均库存`，`turnover_days_bps = 周期天数 ÷ 周转率`（分母 0 → `null`）。 |
+| 去重规则 | 支付订单按 `orders.id`；下单用户/支付用户/复购/新客按 `user_id` 去重；商品维度用户按订单用户去重、支付订单按 `DISTINCT order_id`；整单退款按商品 `paid_amount` 权重分摊金额与数量（`allocate_proportional` 保证分摊合计不偏差），有 `after_sale_item` 时按售后明细归属商品/分类。 |
+| 口径版本 | 常量当前 `CAL_VERSION="v1"`（可按 `ANALYTICS_CAL_VERSION` 配置）；跑批写入 `stat_*` 的 `cal_version`；查询按历史行版本返回 `cal_versions` 与 `legacy_cal_version`（含不等于当前版本即为旧版本），不自动重算历史；今日实时按当前版本计算（N-14）。 |
+| 归档 | 日汇总保留 3 年（`STAT_RETENTION_DAYS=1095`）；`archive_expired_stats` 将 `stat_date < today - 1095 天` 的五表行写 `archived_at`；归档行仍可查询并在响应/趋势/新鲜度/`meta` 标注 `archived`/`archived_dates`/`archive_cutoff_date`（N-16）。**取舍**：§5/ANL-BR-ETL-07 写「到期归档不参与在线查询」与 ANL-N-16「归档数据仍可查并标注归档」冲突，本实现按断言 N-16 保留可查并显式标注。 |
+
+### 17.3 数据表与索引（迁移 `20261225220000_create_analytics_module`）
+
+- 五张日汇总表：`stat_daily`（PK `stat_date`）、`stat_goods_daily`（PK `(stat_date, goods_id)`）、`stat_category_daily`（PK `(stat_date, category_id)`）、`stat_distributor_daily`（PK `(stat_date, distributor_id, level)`，`level IN (1,2)`）、`stat_user_daily`（PK `stat_date`）；均含 `cal_version`、`archived_at`、`updated_at`，金额 `BIGINT` 分、比率按万分比整数计算不落浮点。
+- 运行表：`stat_etl_batch`（`uk_etl_batch_no`、`uk_etl_stat_date`，状态 `running/success/failed`、`attempts`、`finished_at`、`error_message`）；`stat_reconciliation`（`stat_date`、`alerted`、`threshold_bps`、`max_diff_bps`、`details jsonb`）；`analytics_role_scope`；`export_task`（`uk_export_task_no`、`uk_export_task_idem(user_id, idempotency_key)` 部分唯一、索引 `idx_export_task_user/status/hash`、约束校验 `status`/`data_scope`/区间/`row_count <= 100000`、独立序列 `export_task_no_seq`）；`export_file`（仅外键到 `export_task ON DELETE CASCADE`，CSV 内容落本表，`file_key` 记逻辑对象键 `analytics/exports/{task_no}.csv`）。
+- 只读优化索引（支持聚合过滤/排序，不建到既有表的外键，避免影响既有 down/up 迁移测试）：`idx_orders_paid_at`、`idx_orders_paid_user`、`idx_order_item_spu`、`idx_refund_success_time`、`idx_commission_ledger_created`、`idx_order_log_operator`、`idx_inventory_ledger_biz_time`、`idx_distributor_created_at`；另 `idx_stat_daily_archived`、`idx_stat_goods_amount(stat_date, sales_amount DESC)`、`idx_stat_goods_id_date`、`idx_stat_category_amount`、`idx_stat_distributor_id_date`。
+- 迁移独立时间戳 `20261225220000`；`down` 先删索引（8 个只读索引）、`export_file`、`export_task`、序列、`analytics_role_scope`、`stat_reconciliation`、`stat_etl_batch`、五张汇总表；集成测试在隔离 schema 验证 down → 表/索引/序列消失且业务表完整 → up 恢复可写可查。
+
+### 17.4 接口清单
+
+均为后台接口，需 09 `Authorization: Bearer <会话令牌>`：
+
+| 方法与路径 | 权限 | 说明 |
+| --- | --- | --- |
+| `GET /admin/analytics/overview` | `analytics:read` | 经营总览：`start/end`（缺省今日；≤366 天）、`scope`、`compare`；返回 `metrics`（16 项，含 GMV/净 GMV/客单价/退款率/新增/下单转化/佣金各口径）、`comparison`（上一同长周期，含 `delta`/`change_rate_bps`/`change_pp_bps`/`direction`）、`compare_range`、`trend`（逐日）、`stock_turnover`、`reconciliation`、`freshness`、`definitions`、`cal_version(s)`、`legacy_cal_version`、`degraded/degradation_tip`、`empty`、`scope*` 字段。 |
+| `GET /admin/analytics/goods` | `analytics:read` | 商品分析：`category_id` 下钻（授权校验）、`keyword`、`sort=sales_amount|sales_qty|refund_rate`、`order=desc|asc`、`page/page_size`（默认 20，上限 100）；返回 `items`（销量、销售额、退款额/量、维度退款率、下单用户、支付订单、转化）、`total/has_more/empty`、`note`、范围/新鲜度/降级。 |
+| `GET /admin/analytics/category` | `analytics:read` | 分类分析：`level`（1/2，默认 1）、`parent_id`（授权分类或其祖先，祖先自动按授权子集汇总）、排序与分页；一级汇总子树不重复；含 `goods_count`、`sub_category_count`、`scope_limited`。 |
+| `GET /admin/analytics/distributors` | `analytics:read` | 分销分析：`distributor_total/new`、`commission_l1/l2/total`、`settled_amount`、`pending_amount`、`pending_offset`、`reversal_amount`、`top`（默认 5，上限 20，含佣金/订单/客单价/回冲）、`items` 明细、`trend`、关键字/分页。 |
+| `GET /admin/analytics/users` | `analytics:read` | 用户分析：`summary`（新增、支付用户、新老客数/单/金额/客单/占比、复购用户/率）、`composition`、`segments`（new/old/total）、`new_users_trend`、`reconciliation_with_user_table=true`、`note`。 |
+| `GET /admin/analytics/meta` | `analytics:read` | 看板元信息：`last_batch_no/date`、`data_updated_to/label`、`batch_status`、`delayed`、`retry_count`、`delay_message`、`missing_*`、`archived_dates`、`archive_cutoff_date`、`cal_versions`、`legacy_cal_version`、`reconciliation`、`retention`（1095/7/366/100000/3/300）、`notes`、`definitions`。 |
+| `GET /admin/analytics/scopes` | `analytics:read` 或 `role:write` | 角色数据范围列表（含超管固定全部说明、configured/updated_by/updated_at）。 |
+| `PUT /admin/analytics/roles/{id}/scope` | `role:write` | 配置 `data_scope`/`category_ids`/`reason`；返回 `changed`、`before_scope`、`before_category_ids`、`role`，写 `analytics.scope_change` 日志（含前后范围与时间）；不支持字段/`row` 400 `ROW_LEVEL_SCOPE_NOT_SUPPORTED`。 |
+| `POST /admin/analytics/exports` | `analytics:export` | 创建异步导出（`data_scope` ∈ `overview/goods/category/distributor/user`、`start/end`、`scope`、`category_id`/`keyword`/`sort`/`order`、`idempotency_key` 可选）；校验区间/跨度/范围/行数（>100000 → 400 `EXPORT_ROW_LIMIT` 提示收窄）、用户维度 advisory lock 串行、30 秒内同请求哈希或显式幂等键去重（返回 `idempotent=true` 原任务；同键不同参 409 `IDEMPOTENCY_CONFLICT`）、同账号 queued+running 上限 3（超出 429 `EXPORT_CONCURRENCY_LIMIT`）；返回任务视图。 |
+| `GET /admin/analytics/exports` | `analytics:export` | 仅返回当前账号任务；筛选 `status/data_scope/keyword`、分页；返回 `counts`（五状态）、`active_count`、`concurrency_limit/row_limit/file_ttl_days/download_url_ttl_seconds`；惰性标记过期并清理文件。 |
+| `POST /admin/analytics/exports/{id}/retry` | `analytics:export` | 仅本人且 `failed` 可重试，创建新 `queued` 任务并写 `retry_of` 日志，原失败任务保留；非 `failed` 409 `EXPORT_NOT_RETRYABLE`。 |
+| `GET /admin/analytics/exports/{id}/url` | `analytics:export` | 仅创建人；未完成 409 `EXPORT_NOT_READY`，过期 410 `EXPORT_EXPIRED`；成功返回 10 分钟 HMAC-SHA256 签名链接 `/admin/analytics/exports/{id}/download?token=&expires=`、`expires_at`、`filename`，写 `export.download_url` 日志。 |
+| `GET /admin/analytics/exports/{id}/download` | `analytics:export`（且创建人） | 校验创建人（他人 403）、任务 7 天有效期（过期 410 `EXPORT_EXPIRED`，旧链接点击亦先返回 410）、签名与 10 分钟有效期（链接过期 403 `EXPORT_URL_EXPIRED`，签名错误 403 `EXPORT_URL_INVALID`）；返回 `text/csv` + `Content-Disposition`，写 `export.download` 日志（含范围、文件名、字节数、时间）。 |
+
+错误码：`VALIDATION_ERROR`（字段）、`RANGE_INVALID`（结束早于开始）、`RANGE_TOO_LONG`（>366 天，`details.max_days/days`）、`SCOPE_INVALID`、`FORBIDDEN`、`ROW_LEVEL_SCOPE_NOT_SUPPORTED`、`ROLE_NOT_FOUND`、`EXPORT_ROW_LIMIT`、`EXPORT_CONCURRENCY_LIMIT`、`IDEMPOTENCY_CONFLICT`、`EXPORT_NOT_READY`、`EXPORT_NOT_RETRYABLE`、`EXPORT_EXPIRED`（410）、`EXPORT_URL_EXPIRED`、`EXPORT_URL_INVALID`。
+
+### 17.5 跑批、对账、缓存、超时与后台任务
+
+- **T+1 跑批**：`run_daily_batch_for(date)` 写 `stat_etl_batch`（`batch_no=YYYYMMDD` 唯一、每 `stat_date` 唯一），同日重跑先清后插五表并覆盖同日结果（幂等重跑，N-07）；失败自动重试 3 次（`attempts=3`），仍失败写 `failed`、`finished_at=NULL`、保留上一版数据并调用 `AnalyticsAlertGateway.batch_failed` 告警一次（E-17）；成功再执行 `run_reconciliation`。
+- **新鲜度与延迟**：`expected_latest_stat_date(now)` 在 02:30 前期望前日、02:30 后期望昨日；期望批次缺失/失败且此前有成功批次 → `delayed=true`、`status='delayed'`、`status_label='数据延迟'`、`retry_count`、`delay_message` 含「数据更新至 {上一成功批次 stat_date}（批次时间 …）」并保留上一版数据（E-08）；今日查询 `today_cache`/标签「实时缓存」，昨日及更早 `summary`/「已汇总 · 批次 YYYYMMDD」，跨今日+历史 `mixed`；区间内历史日在 `stat_daily` 无行 → `partial_missing=true`、`missing_dates`、`missing_notice`「部分数据缺失…」（E-09）。
+- **对账**：`run_reconciliation(date)` 对比 `stat_daily` 与实时明细 7 项指标（gmv、paid_orders、refund_amount、new_users、commission_total、commission_l1、commission_l2），`diff_bps = |stat - live| × 10000 ÷ max(live, 1)`，严格大于 50 bps（0.5%）置 `alerted`、写 `stat_reconciliation` 并调用 `reconciliation_alert`（E-14：0.6% = 60 bps 告警，0.5% = 50 bps 不告警）；看板 `freshness.reconciliation_alerted/reconciliation_message`、`reconciliation` 与 `meta.reconciliation` 展示口径差异提示。
+- **缓存**：仅含今日（及未来）的查询走 `AnalyticsCache`（`MemoryCache`/`RedisCache`/`NoopCache`，Redis 由 `REDIS_URL` 配置），TTL 300 秒；key 含 endpoint/区间/范围/分类/操作人/排序分页/口径版本/过滤参数，缓存仅保存同一口径计算结果，命中只置 `freshness.cache.hit=true`，不改变任何指标口径；缓存不可用时降级直读。
+- **超时降级**：每次查询 `tokio::time::timeout(query_timeout_ms, …)`，默认 8000ms（`ANALYTICS_QUERY_TIMEOUT_MS`，0 用于测试强制降级）；超时返回 200 简化响应 `degraded=true`、`degradation_tip` 提示收窄时间，空指标/空列表且不报 5xx（E-13）；权限/区间校验先于超时执行。
+- **归档**：`archive_expired_stats(now)` 标记 3 年前五表行 `archived_at`。
+- **导出 worker**：`process_pending_exports(limit)` 领取 `queued`→`running`，按导出范围生成粒度日行 CSV（overview/user 每日一行；goods/category/distributor 为汇总日行 + 今日实时日行；非全量范围逐日实时），成功写 `export_file`、`success/row_count/file_key/finished_at/expire_at(now+7 天)`；失败写 `failed` 与截断原因；`expire_exports(now)` 将到期任务置 `expired` 并删除 `export_file`；文件名/表头稳定（UTF-8 CSV）。
+- **生产二进制调度**（`crates/api/src/bin/shop-api.rs`）：启动时执行一次 `ensure_due_batch`，随后每日上海 02:30 触发 T+1 跑批、每 6 小时归档；500ms 轮询处理导出队列与过期清理。
+
+### 17.6 限制与取舍
+
+> 下列取舍与 `order_users` 口径张力已同步记入 [PROJECT.md](PROJECT.md) §7 待决策（O-07-01..O-07-05，均不阻断、待产品确认）。
+
+1. **只读分析**：所有看板/跑批/对账/归档/导出仅 SELECT 业务表，不写 `orders/order_item/refund/after_sale*/commission_ledger/inventory_ledger/user/product/sku/category/distributor/order_log/shipment`；唯一写入为 07 自有表与 `operation_log`。集成测试对 14 张业务表做全表摘要前后比对。
+2. **导出文件落库而非真实 OSS**：`export_file.content` 存 CSV 文本、`file_key` 记逻辑对象键 `analytics/exports/{task_no}.csv`，未调用真实 OSS SDK/上传；后续接入 OSS 时只需替换 `generate_export` 的存储写入与 `admin_download_export` 的读取，签名 URL/权限/有效期逻辑不变。该取舍避免本次引入跨模块凭据与外部依赖。
+3. **分类范围跨分类订单归属差异**：分类范围的总览 GMV/订单/佣金按下单订单是否含授权分类商品整单归属；商品/分类明细仅汇总授权分类商品的明细项金额。单分类订单两页完全一致；跨分类订单在分类范围下总览大于明细合计（`scope_locked`/`scope_limited` 与 `note` 提示范围）。全量范围无此差异（测试覆盖单分类与全量同口径）。
+4. **非全量范围逐日实时**：`category`/`self` 范围最多 366 天逐日执行 `compute_day_live`（每日约 8 组聚合 + 商品/分类/分销明细），有 8 秒超时降级保护；未做权限范围预聚合表，避免越权组合爆炸。
+5. **大区间全量明细内存聚合**：全量范围 `goods/category/distributors` 历史读汇总表后在应用层合并排序分页；单次最多 366 天、导出上限 10 万行，单日汇总行规模受商品/分类/分销员数量约束；后续如单日维度行数显著增长可下推 SQL 聚合/物化视图。
+6. **`order_users` 包含未支付下单用户**：与 §17.2 所述定义一致，保证 800/1000 = 80% 示例与跨页同口径；如未来产品要求仅支付用户请调整 `compute_day_live` 的 order_users 查询与定义版本并升 `CAL_VERSION`。
+7. **今日缓存时效**：含今日的查询结果缓存 300 秒，跑批刚完成或新增业务数据后 5 分钟内仍可能命中旧缓存（各页一致），过期自动回源；昨日及更早始终读汇总表。测试中唯一时钟固定场景通过不同 range 避免缓存干扰。
+8. **归档可查**：见 §17.2 归档行取舍（按 N-16 可查并标注，不物理删除）。
+9. **分布/集中式 worker**：导出队列与跑批在同一进程二进制内以轮询/定时驱动，无独立队列；多实例部署时依赖 `export_task` 行级领取与 advisory lock 避免重复生成，跑批以批次唯一键与事务覆盖保证幂等，后续可拆分独立 worker。
+10. **未覆盖**：07 前端页面（PC 后台看板、导出中心 UI）不在本次后端任务范围；未做预测/地域/渠道/自定义指标/订阅推送等文档范围外能力；未与真实 OSS 联调。
+
+### 17.7 测试与自检结果
+
+- 新增集成测试 `crates/api/tests/analytics_tests.rs` **24 项**（全部使用隔离 schema、可控时钟固定北京时间 2026-12-19 10:00、真实迁移与 `Router` 请求），覆盖 07 全部 **17 条正常断言（ANL-N-01..N-17）**、**18 条异常断言（ANL-E-01..E-18）** 及业务规则/权限/只读/迁移可逆：
+  - `anl_n01_n06_core_caliber_and_cross_page`：ANL-N-01..N-06（800 单×125,000 分=100,000,000；48 退款=6,000,000；净 GMV 94,000,000；客单价 125,000；退款率 600 bps；新增用户 320；下单转化 800/1000=8000 bps；一级 1,200,000 + 二级 350,000 = 1,550,000）、今日缓存命中、与 03/02/04 原表对账、总览↔商品↔分类↔分销↔用户同口径。
+  - `anl_n07_t_plus_1_batch_switch_and_idempotent_rerun`：ANL-N-07、ANL-BR-ETL-04/API-03（T+1 批次 20261218、标签「已汇总 · 批次 20261218」、批后新增不读实时、幂等重跑覆盖同日、meta/数据更新至）。
+  - `anl_n08_n09_ranges_comparison_and_validation`：ANL-N-08、ANL-N-09、ANL-E-03、ANL-E-04、ANL-BR-QRY-01/02（默认今日、近 7 天与上一同长周期环比、2026-01-01..2026-12-31 365 天允许、366 允许/367 拒绝、RANGE_TOO_LONG、RANGE_INVALID 全接口、导出同校验）。
+  - `anl_n10_category_drilldown_and_sort_paging`：ANL-N-10、ANL-GDS-01..05（外套 12 商品下钻仅 12、面包屑根分类 13、一/二级分类汇总不重复、销售额/销量/退款率排序、分页、关键字、空态、参数校验）。
+  - `anl_n11_category_and_self_scope_with_e11_forbidden`：ANL-N-11、ANL-E-11、ANL-AUTH-02/03（分类角色仅外套 scope_locked/scope_category_ids、scope=all 403 与失败日志、越权下钻 403、一级 scope_limited 与二级祖先允许、self 范围按 shipment/order_log 归属、非法 scope 400）。
+  - `anl_e18_role_scope_config_and_audit_logs`：ANL-E-18、ANL-AUTH-04/05（row/user_ids/custom 400 拒绝、超管固定全部、无 role:write 403、合法切换 category/all/self 写 `analytics.scope_change` 前后范围日志、参数与 404、范围即时生效）。
+  - `anl_n13_empty_day_and_e10_zero_denominator`：ANL-N-13、ANL-E-10（空日全指标 null 非 0、空态、混合区间、无支付日客单价/退款率 null 且无 NaN/∞、零值日 T+1 行存在非缺数）。
+  - `anl_n14_cal_version_history_not_recomputed`：ANL-N-14（v1 历史值不重算、标注旧版本、v2 新数据落 v2、混合版本、纯 v2 不标旧、今日按当前版本）。
+  - `anl_n15_and_dst01_dst05_commission_and_distributors`：ANL-N-15、ANL-DST-01..05、ANL-BR-CAL-06（已入账 2,419,000/待结算 324,000/回冲 62,000+50,000=112,000/支出 2,743,000、offset 不重复计入、与 04 台账公式一致、分销员新增/累计、一/二级佣金、Top 佣金/订单/客单价、回冲净额标注、汇总表+实时双路径、关键字/top_limit）。
+  - `anl_n16_archived_data_queryable_with_label`：ANL-N-16、ANL-DATA-05/ETL-07（3 年前五表行归档边界 2023-12-20、归档仍可查并标注 archived/archived_dates、近期不归档、meta 边界）。
+  - `anl_n17_goods_dimension_refund_rate`：ANL-N-17 独立回归（商品 A 销售额 1,000,000 分、退款 60,000 分 → 维度退款率 600 bps；商品 B 销售额 500,000 分无退款 → 0 bps；按退款率降序与分类下钻；总览同区间整体退款率 400 bps 与商品维度 600 bps 不混用；分类服饰 400 bps / 外套 600 bps；`note` 与 `definitions` 明示维度口径；与 03 订单/退款原表对账）。
+  - `anl_ov03_stock_turnover_live_and_summary`：ANL-OV-03（initial 1000 / lock 不计 / deduct 240：期初 1000、期末 760、平均 880、周转率 2727 bps、周转天数 513333 bps、近 14 天标签；历史 `stat_daily` 路径与口径定义）。
+  - `anl_br_cal08_timezone_day_and_month_boundaries`：ANL-BR-CAL-08（12-18 23:59:59+08 归 12-18；12-19 00:00:00 与 23:59:59 归 12-19；12-20 00:00:00 归 12-20；11-30 23:59:59 与 12-01 00:00:00 自然月边界；批前实时与批后汇总、批次号/完成时间）。
+  - `anl_usr01_usr05_user_analytics`：ANL-USR-01..05、ANL-BR-CAL-10（新增趋势 1+3、与 02 用户表对账 3、注册未支付不计入转化/新客、新老客构成与客单价拆分、复购率 1/3 与跨日 2/3、与总览同口径）。
+  - `anl_n12_export_full_flow_and_ownership`：ANL-N-12、ANL-EXP-01..04、ANL-BR-EXP-01/02/05、ANL-BR-AUTH-04（创建 queued→未完成 409→worker 生成 success→列表 7 天有效/行数/file_key→10 分钟签名 URL→CSV 表头/数据/响应头→日志含范围与时间→他人 URL/下载 403 与列表不可见→链接 10 分钟过期与刷新→错误签名→商品导出 CSV）。
+  - `anl_e05_e07_e16_export_limits_and_idempotency`：ANL-E-05、ANL-E-07、ANL-E-16、ANL-EXP-05/06、ANL-BR-EXP-03/04（第 4 个并发 429 `EXPORT_CONCURRENCY_LIMIT` 前 3 保持；连续相同创建 3 次同任务仅 1 条与 1 条创建日志；显式幂等键同参复用、异参 409 `IDEMPOTENCY_CONFLICT`；12 万行 400 `EXPORT_ROW_LIMIT` 提示收窄）。
+  - `anl_e06_expiry_and_e15_failure_retry`：ANL-E-06、ANL-E-15、ANL-EXP-03/07（失败原因展示与 retryable；重试新任务/日志/原任务保留/非失败 409；第 8 天旧链接与新 URL 均 410 `EXPORT_EXPIRED`、列表 expired、文件清理）。
+  - `anl_e08_e17_batch_failure_retry_and_delay_label`：ANL-E-08、ANL-E-17、ANL-BR-ETL-03/06（注入 12-18 插入失败 → 重试 3 次 attempts=3、告警一次、保留 12-17 数据、看板/ meta「数据延迟」与「数据更新至 2026-12-17」、恢复后重跑成功）。
+  - `anl_e09_partial_missing_dates_notice`：ANL-E-09、ANL-BR-ETL-05（缺 12-17：partial_missing、missing_dates、灰条「部分数据缺失」、其余日期正常、meta 同步）。
+  - `anl_e13_query_timeout_degradation`：ANL-E-13、ANL-BR-QRY-04（超时 0：overview/goods/category/distributors/users 均 200 `degraded=true` 提示收窄、简化响应；权限/区间校验仍先行）。
+  - `anl_e14_reconciliation_diff_alert`：ANL-E-14、ANL-BR-CAL-07（50 bps 不告警、60 bps=0.6% 告警、台账落库、告警网关、总览/meta 口径差异提示）。
+  - `anl_e01_e02_permission_denied_and_logged`：ANL-E-01、ANL-E-02、ANL-BR-AUTH-01（未登录 401；无 `analytics:read` 所有查询/列表 403 不返回指标且写失败日志；无 `analytics:export` 创建/重试/URL 403 不建任务并写日志；只读仍可用）。
+  - `analytics_readonly_does_not_modify_business_tables`：只读约束（14 张业务表摘要前后一致；分析表/操作日志有写入；总览口径与实时一致）。
+  - `analytics_migration_up_down_is_reversible`：07 迁移独立时间戳 up/down 可逆（表、索引、序列增删与业务表保留、恢复后可写可查）。
+- 新增 domain 单元测试 7 项（`shop-domain::analytics::tests`）：`shanghai_day_bounds_are_fixed_utc_plus_eight`、`natural_month_boundaries_work_across_year`、`range_validation_rejects_reversed_and_overlong`、`rate_and_average_rounding_is_half_up`、`proportional_allocation_preserves_total`、`expected_latest_stat_date_respects_0230_boundary`、`scope_filter_json_roundtrip`。
+- 自检命令（2026-12-25，本地 PostgreSQL 17.12 `127.0.0.1:55440` 独立库）：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 全量 **456 项**全部通过（既有 425 项零回退 + 07 集成 24 项 + 07 domain 单测 7 项）；e2e（全新隔离库 `hope_e2e07` 迁移 + 种子超管 + `seed-demo` + 05 素材 + 本地 OSS 替身 + `WECHAT_ADAPTER/PAY/COMMISSION/DISTRIBUTION_WECHAT=mock` + `MARKETING_ADAPTER=internal`，后端二进制为本次含 07 的构建）`npm run test:e2e` **151 项**全部通过（pass=151, fail=0，零回退）。未改冻结文档、未触碰 1224/1221、未发布、未自验放行。

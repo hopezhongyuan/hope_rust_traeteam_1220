@@ -2,6 +2,7 @@ use std::sync::Arc;
 
 use shop_domain::asset::OssGateway;
 use shop_domain::product::{Clock, OperationLogGateway};
+use shop_infra::analytics::{AnalyticsService, AnalyticsServiceDeps};
 use shop_infra::asset::{AssetService, SqlAssetGateway};
 use shop_infra::decoration::DecorationService;
 use shop_infra::distribution::{
@@ -27,6 +28,7 @@ pub struct AppState {
     pub distribution: Arc<DistributionService>,
     pub decoration: Arc<DecorationService>,
     pub marketing: Arc<MarketingService>,
+    pub analytics: Arc<AnalyticsService>,
     /// 服务间内部接口静态凭证（环境变量 SERVICE_API_TOKEN 注入），不走后台用户会话。
     pub service_token: Option<String>,
 }
@@ -87,6 +89,11 @@ impl AppState {
             operation_log.clone(),
             clock.clone(),
         ));
+        let analytics = Arc::new(AnalyticsService::new(AnalyticsServiceDeps::from_env(
+            pool.clone(),
+            operation_log.clone(),
+            clock.clone(),
+        )));
         let order = Arc::new(order_service_with(
             pool.clone(),
             operation_log,
@@ -106,6 +113,7 @@ impl AppState {
             distribution,
             decoration,
             marketing,
+            analytics,
             service_token: service_token_from_env(),
         }
     }
@@ -142,6 +150,12 @@ impl AppState {
     /// 测试或显式装配时替换营销服务（注入可控时钟与素材测试替身）。
     pub fn with_marketing_service(mut self, marketing: Arc<MarketingService>) -> Self {
         self.marketing = marketing;
+        self
+    }
+
+    /// 测试或显式装配时替换分析服务（注入可控时钟、缓存与告警替身）。
+    pub fn with_analytics_service(mut self, analytics: Arc<AnalyticsService>) -> Self {
+        self.analytics = analytics;
         self
     }
 }

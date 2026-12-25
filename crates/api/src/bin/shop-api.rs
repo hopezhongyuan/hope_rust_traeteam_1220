@@ -137,6 +137,53 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    // 07 数据分析 T+1 跑批：每日 02:30（Asia/Shanghai）汇总前一日；启动时补偿最近应完成日期。
+    let analytics_batch = state.analytics.clone();
+    tokio::spawn(async move {
+        if let Err(err) = analytics_batch.ensure_due_batch(chrono::Utc::now()).await {
+            tracing::error!(error = %err, "analytics startup catch-up batch failed");
+        }
+        loop {
+            let now = chrono::Utc::now();
+            let next = shop_domain::analytics::next_shanghai_0230(now);
+            let wait = (next - now)
+                .to_std()
+                .unwrap_or_else(|_| Duration::from_secs(60));
+            tokio::time::sleep(wait).await;
+            if let Err(err) = analytics_batch.ensure_due_batch(chrono::Utc::now()).await {
+                tracing::error!(error = %err, "analytics daily batch tick failed");
+            }
+        }
+    });
+
+    // 07 导出任务异步 worker：每 500ms 处理排队任务、清理过期文件；每 6 小时归档 3 年外日汇总。
+    let analytics_exports = state.analytics.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_millis(500));
+        loop {
+            interval.tick().await;
+            if let Err(err) = analytics_exports.process_pending_exports(20).await {
+                tracing::error!(error = %err, "analytics export worker tick failed");
+            }
+            if let Err(err) = analytics_exports.expire_exports(chrono::Utc::now()).await {
+                tracing::error!(error = %err, "analytics export expire tick failed");
+            }
+        }
+    });
+    let analytics_archive = state.analytics.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(6 * 3600));
+        loop {
+            interval.tick().await;
+            if let Err(err) = analytics_archive
+                .archive_expired_stats(chrono::Utc::now())
+                .await
+            {
+                tracing::error!(error = %err, "analytics archive tick failed");
+            }
+        }
+    });
+
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!(%bind_addr, "shop-api listening");
     axum::serve(listener, build_router(state))

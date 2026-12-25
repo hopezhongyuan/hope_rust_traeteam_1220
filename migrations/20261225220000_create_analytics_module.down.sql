@@ -1,0 +1,20 @@
+DROP INDEX IF EXISTS idx_distributor_created_at;
+DROP INDEX IF EXISTS idx_inventory_ledger_biz_time;
+DROP INDEX IF EXISTS idx_order_log_operator;
+DROP INDEX IF EXISTS idx_commission_ledger_created;
+DROP INDEX IF EXISTS idx_refund_success_time;
+DROP INDEX IF EXISTS idx_order_item_spu;
+DROP INDEX IF EXISTS idx_orders_paid_user;
+DROP INDEX IF EXISTS idx_orders_paid_at;
+
+DROP TABLE IF EXISTS export_file;
+DROP TABLE IF EXISTS export_task;
+DROP SEQUENCE IF EXISTS export_task_no_seq;
+DROP TABLE IF EXISTS analytics_role_scope;
+DROP TABLE IF EXISTS stat_reconciliation;
+DROP TABLE IF EXISTS stat_etl_batch;
+DROP TABLE IF EXISTS stat_user_daily;
+DROP TABLE IF EXISTS stat_distributor_daily;
+DROP TABLE IF EXISTS stat_category_daily;
+DROP TABLE IF EXISTS stat_goods_daily;
+DROP TABLE IF EXISTS stat_daily;
