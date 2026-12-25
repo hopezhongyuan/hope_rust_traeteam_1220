@@ -1,3 +1,5 @@
+@import "styles/marketing.wxss";
+
 page, .page-root {
   background: #ffffff;
   color: #1d1d1f;

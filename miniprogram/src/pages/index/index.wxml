@@ -147,6 +147,17 @@
     </view>
   </view>
 
+  <!-- 10 弹窗广告：服务端按自然日占用名额，关闭保底计次 -->
+  <view wx:if="{{popupVisible && popupAd}}" class="mk-ad-mask" data-testid="popup-ad-modal" data-ad-id="{{popupAd.id}}">
+    <view class="mk-ad-box">
+      <view style="display:flex;justify-content:space-between;align-items:center"><text class="mk-muted">限时礼遇</text><text class="mk-sheet-close" bindtap="onClosePopupAd" data-testid="popup-ad-top-close">关闭</text></view>
+      <image wx:if="{{popupAd.image_url}}" class="mk-ad-img" src="{{popupAd.image_url}}" mode="aspectFill" bindtap="onPopupImageTap" data-testid="popup-ad-image" />
+      <view class="mk-ad-title" data-testid="popup-ad-title">{{popupAd.title}}</view>
+      <button class="mk-btn mk-btn-sm mk-btn-blue" style="margin-top:12px" bindtap="onPopupImageTap" data-testid="popup-ad-jump-btn">查看详情</button>
+      <view><button class="mk-ad-close" bindtap="onClosePopupAd" aria-label="关闭弹窗" data-testid="popup-ad-close">×</button></view>
+    </view>
+  </view>
+
   <!-- 版本更新 / 门禁重新同意弹窗 -->
   <view wx:if="{{termsModalVisible}}" class="dec-terms-mask" data-testid="terms-update-modal">
     <view class="dec-terms-sheet">

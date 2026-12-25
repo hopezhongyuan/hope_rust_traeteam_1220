@@ -16,6 +16,7 @@ import distShareWxss from '../src/pages/distribution/share.wxss?raw';
 import homeWxss from '../src/pages/index/index.wxss?raw';
 import shopWxss from '../src/pages/shop/index.wxss?raw';
 import termsWxss from '../src/pages/terms/index.wxss?raw';
+import marketingWxss from '../src/styles/marketing.wxss?raw';
 import { parseWxml, renderWxmlToFragment, type WNode } from './wxml';
 
 const ROUTES = {
@@ -44,6 +45,16 @@ const ROUTES = {
   distWithdrawApply: 'pages/distribution/withdraw-apply',
   distWithdrawals: 'pages/distribution/withdrawals',
   distShare: 'pages/distribution/share',
+  memberCenter: 'pages/member/center',
+  growthLedger: 'pages/member/growth',
+  pointsMall: 'pages/points/mall',
+  exchangeRecords: 'pages/points/exchanges',
+  exchangeResult: 'pages/points/exchange-result',
+  couponCenter: 'pages/coupons/center',
+  myCoupons: 'pages/coupons/mine',
+  communityHome: 'pages/community/index',
+  communityDetail: 'pages/community/detail',
+  communityEdit: 'pages/community/edit',
 } as const;
 
 const rawModules = import.meta.glob('../src/pages/**/*.wxml', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
@@ -65,7 +76,7 @@ let importingRoute = '';
   stack.map((entry) => ({ route: entry.route, options: entry.query, data: entry.instance.data }));
 
 // 预览层故障注入（仅作用于预览 wx.request 适配器，不改产品代码）
-let faultMode: 'none' | 'next_fail' | 'page2_fail' | 'detail_fail' | 'offline' | 'me_fail' | 'ledger_p2_fail' | 'orders_fail' | 'order_detail_fail' | 'dist_center_fail' | 'dist_team_fail' | 'dist_commissions_fail' | 'dist_commissions_p2_fail' | 'dist_withdrawals_fail' | 'dist_share_fail' = 'none';
+let faultMode: 'none' | 'next_fail' | 'page2_fail' | 'detail_fail' | 'offline' | 'me_fail' | 'ledger_p2_fail' | 'orders_fail' | 'order_detail_fail' | 'dist_center_fail' | 'dist_team_fail' | 'dist_commissions_fail' | 'dist_commissions_p2_fail' | 'dist_withdrawals_fail' | 'dist_share_fail' | 'member_center_fail' | 'coupon_center_fail' | 'community_list_fail' | 'exchange_goods_fail' = 'none';
 let fixtureSoldOut = false;
 let lastWrittenHash = '';
 
@@ -355,7 +366,11 @@ const wxShim = {
       (faultMode === 'dist_commissions_fail' && u.pathname === '/mp/distribution/commissions' && params.get('page') !== '2') ||
       (faultMode === 'dist_commissions_p2_fail' && u.pathname === '/mp/distribution/commissions' && params.get('page') === '2') ||
       (faultMode === 'dist_withdrawals_fail' && u.pathname === '/mp/distribution/withdrawals' && method === 'GET') ||
-      (faultMode === 'dist_share_fail' && u.pathname === '/mp/distribution/share');
+      (faultMode === 'dist_share_fail' && u.pathname === '/mp/distribution/share') ||
+      (faultMode === 'member_center_fail' && u.pathname === '/api/member/center') ||
+      (faultMode === 'coupon_center_fail' && u.pathname === '/api/coupons/center') ||
+      (faultMode === 'community_list_fail' && method === 'GET' && u.pathname === '/api/community/topics') ||
+      (faultMode === 'exchange_goods_fail' && u.pathname === '/api/points/goods');
 
     if (shouldFail) {
       setTimeout(() => {
@@ -574,6 +589,10 @@ function updateFaultBadge() {
     dist_commissions_p2_fail: '/mp/distribution/commissions 第 2 页注入失败',
     dist_withdrawals_fail: '/mp/distribution/withdrawals GET 请求注入失败',
     dist_share_fail: '/mp/distribution/share 请求注入失败',
+    member_center_fail: '/api/member/center 会员中心加载注入失败',
+    coupon_center_fail: '/api/coupons/center 领券中心加载注入失败',
+    community_list_fail: '/api/community/topics 社区列表加载注入失败',
+    exchange_goods_fail: '/api/points/goods 积分商城加载注入失败',
   };
   el.textContent = labels[faultMode];
   el.className = faultMode === 'none' ? 'badge ok' : 'badge warn';
@@ -600,6 +619,21 @@ async function resolveLatestOrderId(): Promise<string> {
   const token = safeStorageGet('hope.mp.token');
   if (!token) return '';
   const res = await originalFetch('/mp/orders?page=1&page_size=1', { headers: { Authorization: `Bearer ${token}` } });
+  const data = await res.json().catch(() => ({}));
+  return String(data.items?.[0]?.id || '');
+}
+
+async function resolveLatestExchangeNo(): Promise<string> {
+  const token = safeStorageGet('hope.mp.token');
+  if (!token) return '';
+  const res = await originalFetch('/api/points/exchanges?page=1&page_size=1', { headers: { Authorization: `Bearer ${token}` } });
+  const data = await res.json().catch(() => ({}));
+  return String(data.items?.[0]?.exchange_no || '');
+}
+
+async function resolveApprovedTopicId(): Promise<string> {
+  const token = safeStorageGet('hope.mp.token');
+  const res = await originalFetch('/api/community/topics?page=1&page_size=1', { headers: token ? { Authorization: `Bearer ${token}` } : {} });
   const data = await res.json().catch(() => ({}));
   return String(data.items?.[0]?.id || '');
 }
@@ -682,6 +716,17 @@ async function parseInitialDeepLink() {
       if (latest) query.id = latest;
     }
     openRoute(target, query);
+  } else if (['mk1', 'mk2', 'mk3', 'mk4', 'mk5', 'mk6', 'mk7', 'mk8', 'mk9', 'mk10', 'mk11'].includes(shortKey)) {
+    const mkMap: Record<string, string> = {
+      mk1: ROUTES.memberCenter, mk2: ROUTES.pointsMall, mk3: ROUTES.exchangeRecords, mk4: ROUTES.exchangeResult,
+      mk5: ROUTES.couponCenter, mk6: ROUTES.myCoupons, mk7: ROUTES.home, mk8: ROUTES.communityHome,
+      mk9: ROUTES.communityDetail, mk10: ROUTES.communityEdit, mk11: ROUTES.communityDetail,
+    };
+    const target = mkMap[shortKey];
+    if (target === ROUTES.exchangeResult && !query.exchange_no) query.exchange_no = await resolveLatestExchangeNo();
+    if ((target === ROUTES.communityDetail) && !query.id) query.id = await resolveApprovedTopicId();
+    if (shortKey === 'mk11') query.comment = query.comment || '1';
+    openRoute(target, query);
   } else {
     const routePath = head.replace(/^\//, '');
     openRoute(blueprints[routePath] ? routePath : ROUTES.category, query);
@@ -714,7 +759,7 @@ body { margin:0; background:#ececef; color:#1d1d1f; font-family:-apple-system,Bl
 
 async function bootstrap() {
   const style = document.createElement('style');
-  style.textContent = `${appWxss}\n${catWxss}\n${listWxss}\n${detailWxss}\n${loginWxss}\n${setupWxss}\n${mineWxss}\n${pointsLedgerWxss}\n${balanceLedgerWxss}\n${distCenterWxss}\n${distTeamWxss}\n${distCommissionsWxss}\n${distWithdrawApplyWxss}\n${distWithdrawalsWxss}\n${distShareWxss}\n${homeWxss}\n${shopWxss}\n${termsWxss}\n${HOST_CSS}`;
+  style.textContent = `${appWxss}\n${catWxss}\n${listWxss}\n${detailWxss}\n${loginWxss}\n${setupWxss}\n${mineWxss}\n${pointsLedgerWxss}\n${balanceLedgerWxss}\n${distCenterWxss}\n${distTeamWxss}\n${distCommissionsWxss}\n${distWithdrawApplyWxss}\n${distWithdrawalsWxss}\n${distShareWxss}\n${homeWxss}\n${shopWxss}\n${termsWxss}\n${marketingWxss}\n${HOST_CSS}`;
   document.head.appendChild(style);
 
   document.getElementById('app')!.innerHTML = `
@@ -769,6 +814,10 @@ async function bootstrap() {
             <option value="dist_commissions_p2_fail">04 佣金明细第 2 页加载失败</option>
             <option value="dist_withdrawals_fail">04 提现记录加载失败</option>
             <option value="dist_share_fail">04 推广分享参数加载失败</option>
+            <option value="member_center_fail">10 会员中心 /api/member/center 加载失败</option>
+            <option value="coupon_center_fail">10 领券中心 /api/coupons/center 加载失败</option>
+            <option value="community_list_fail">10 社区列表 /api/community/topics 加载失败</option>
+            <option value="exchange_goods_fail">10 积分商城 /api/points/goods 加载失败</option>
           </select>
           <span id="fault-badge" class="badge ok" style="margin-top:0">网络正常（直连真实 /mp/*）</span>
           <span id="backend-badge" class="badge ok" style="margin-top:0">连接后端中…</span>
@@ -801,6 +850,20 @@ async function bootstrap() {
               <option value="fail">支付调起失败</option>
             </select>
           </label>
+        </div>
+        <div class="mp-btn-row">
+          <span style="font-size:12px;font-weight:600;color:#1d1d1f">10 营销（真实 /api/*）：</span>
+          <button class="mp-btn" data-mk-link="mk1">MK1 会员中心</button>
+          <button class="mp-btn" data-mk-link="mk2">MK2 积分商城</button>
+          <button class="mp-btn" data-mk-link="mk3">MK3 兑换记录</button>
+          <button class="mp-btn" data-mk-link="mk4">MK4 兑换成功</button>
+          <button class="mp-btn" data-mk-link="mk5">MK5 领券中心</button>
+          <button class="mp-btn" data-mk-link="mk6">MK6 我的券</button>
+          <button class="mp-btn" data-mk-link="mk7">MK7 首页弹窗</button>
+          <button class="mp-btn" data-mk-link="mk8">MK8 社区首页</button>
+          <button class="mp-btn" data-mk-link="mk9">MK9 主题详情</button>
+          <button class="mp-btn" data-mk-link="mk10">MK10 发主题</button>
+          <button class="mp-btn" data-mk-link="mk11">MK11 评论输入</button>
         </div>
       </div>
       <div class="preview-phone" id="preview-phone">
@@ -872,6 +935,26 @@ async function bootstrap() {
   await import('../src/pages/shop/index');
   importingRoute = ROUTES.terms;
   await import('../src/pages/terms/index');
+  importingRoute = ROUTES.memberCenter;
+  await import('../src/pages/member/center');
+  importingRoute = ROUTES.growthLedger;
+  await import('../src/pages/member/growth');
+  importingRoute = ROUTES.pointsMall;
+  await import('../src/pages/points/mall');
+  importingRoute = ROUTES.exchangeRecords;
+  await import('../src/pages/points/exchanges');
+  importingRoute = ROUTES.exchangeResult;
+  await import('../src/pages/points/exchange-result');
+  importingRoute = ROUTES.couponCenter;
+  await import('../src/pages/coupons/center');
+  importingRoute = ROUTES.myCoupons;
+  await import('../src/pages/coupons/mine');
+  importingRoute = ROUTES.communityHome;
+  await import('../src/pages/community/index');
+  importingRoute = ROUTES.communityDetail;
+  await import('../src/pages/community/detail');
+  importingRoute = ROUTES.communityEdit;
+  await import('../src/pages/community/edit');
 
   document.getElementById('nav-m1')?.addEventListener('click', () => {
     fixtureSoldOut = false;
@@ -930,6 +1013,14 @@ async function bootstrap() {
     updateTokenBadge();
   });
   updateTokenBadge();
+
+  document.querySelectorAll('[data-mk-link]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const key = (btn as HTMLElement).dataset.mkLink || 'mk1';
+      if (location.hash.replace(/^#/, '') === key) void parseInitialDeepLink();
+      else location.hash = key;
+    });
+  });
 
   document.getElementById('fault-select')?.addEventListener('change', (e) => {
     faultMode = (e.target as HTMLSelectElement).value as typeof faultMode;

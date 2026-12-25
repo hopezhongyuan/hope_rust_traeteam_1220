@@ -41,6 +41,16 @@ import DecorationShopView from './views/DecorationShopView.vue';
 import DecorationTermsView from './views/DecorationTermsView.vue';
 import DecorationConsentsView from './views/DecorationConsentsView.vue';
 import DecorationStatesView from './views/DecorationStatesView.vue';
+import MarketingLevelsView from './views/MarketingLevelsView.vue';
+import MarketingPointsRuleView from './views/MarketingPointsRuleView.vue';
+import MarketingExchangeGoodsView from './views/MarketingExchangeGoodsView.vue';
+import MarketingExchangesView from './views/MarketingExchangesView.vue';
+import MarketingCouponsView from './views/MarketingCouponsView.vue';
+import MarketingCouponGrantsView from './views/MarketingCouponGrantsView.vue';
+import MarketingAdsView from './views/MarketingAdsView.vue';
+import MarketingCommunityListView from './views/MarketingCommunityListView.vue';
+import MarketingCommunityDetailView from './views/MarketingCommunityDetailView.vue';
+import MarketingStatesView from './views/MarketingStatesView.vue';
 import ChangePasswordModal from './components/settings/ChangePasswordModal.vue';
 import { navigate, route } from './router';
 import { clearSessionLocal, openChangePassword, session } from './stores/session';
@@ -108,6 +118,9 @@ const viewKey = computed(() => {
   if (route.path.startsWith('/admin/decoration')) {
     return `${route.path}|${route.query.id || ''}|${session.roleKey}`;
   }
+  if (route.path.startsWith('/admin/marketing')) {
+    return `${route.path}|${route.query.id || ''}|${route.query.type || ''}|${session.roleKey}`;
+  }
   return `${route.path}|${session.roleKey}`;
 });
 
@@ -131,9 +144,13 @@ function requiredDecorationPermission(path: string): string | null {
   return path === '/admin/decoration' || path.startsWith('/admin/decoration/') ? 'decoration:read' : null;
 }
 
+function requiredMarketingPermission(path: string): string | null {
+  return path === '/admin/marketing' || path.startsWith('/admin/marketing/') ? 'marketing:read' : null;
+}
+
 const routeDeniedPermission = computed(() => {
   if (!session.isAuthenticated || session.mustChangePassword) return null;
-  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path) || requiredDistributionPermission(route.path) || requiredDecorationPermission(route.path);
+  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path) || requiredDistributionPermission(route.path) || requiredDecorationPermission(route.path) || requiredMarketingPermission(route.path);
   if (!perm || route.path === '/admin/403') return null;
   return session.hasPermission(perm) ? null : perm;
 });
@@ -153,7 +170,9 @@ watch(
               ? `当前角色缺少 ${denied} 权限，无法访问分销管理页面。`
               : route.path.startsWith('/admin/decoration')
                 ? `当前角色缺少 ${denied} 权限，无法访问店铺装修页面。`
-                : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
+                : route.path.startsWith('/admin/marketing')
+                  ? `当前角色缺少 ${denied} 权限，无法访问营销管理页面。`
+                  : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
         from: route.fullKey,
       }, { replace: true });
     }
@@ -201,6 +220,16 @@ const activeView = computed(() => {
   if (route.path === '/admin/decoration/terms') return DecorationTermsView;
   if (route.path === '/admin/decoration/consents') return DecorationConsentsView;
   if (route.path === '/admin/decoration/states') return DecorationStatesView;
+  if (route.path === '/admin/marketing/levels') return MarketingLevelsView;
+  if (route.path === '/admin/marketing/points') return MarketingPointsRuleView;
+  if (route.path === '/admin/marketing/exchange-goods') return MarketingExchangeGoodsView;
+  if (route.path === '/admin/marketing/exchanges') return MarketingExchangesView;
+  if (route.path === '/admin/marketing/coupons') return MarketingCouponsView;
+  if (route.path === '/admin/marketing/coupon-grants') return MarketingCouponGrantsView;
+  if (route.path === '/admin/marketing/ads') return MarketingAdsView;
+  if (route.path === '/admin/marketing/community') return MarketingCommunityListView;
+  if (route.path === '/admin/marketing/community/detail') return MarketingCommunityDetailView;
+  if (route.path === '/admin/marketing/states') return MarketingStatesView;
   return ProductListView;
 });
 
@@ -226,7 +255,13 @@ const inDeco = computed(() =>
   (route.path === '/admin/403' && (route.query.perm?.startsWith('decoration:') || route.query.perm === 'shop:manage' || route.query.from?.startsWith('/admin/decoration'))),
 );
 
+const inMarketing = computed(() =>
+  route.path.startsWith('/admin/marketing') ||
+  (route.path === '/admin/403' && (route.query.perm?.startsWith('marketing:') || route.query.from?.startsWith('/admin/marketing'))),
+);
+
 const sectionLabel = computed(() => {
+  if (inMarketing.value) return '营销';
   if (inDeco.value) return '装修';
   if (inDist.value) return '分销';
   if (inOrder.value) return '订单';
@@ -276,6 +311,16 @@ const crumb = computed(() => {
   if (route.path === '/admin/decoration/terms') return '条款与隐私';
   if (route.path === '/admin/decoration/consents') return '同意记录';
   if (route.path === '/admin/decoration/states') return '异常与边界态';
+  if (route.path === '/admin/marketing/levels') return '会员等级';
+  if (route.path === '/admin/marketing/points') return '积分规则';
+  if (route.path === '/admin/marketing/exchange-goods') return '兑换商品';
+  if (route.path === '/admin/marketing/exchanges') return '兑换记录';
+  if (route.path === '/admin/marketing/coupons') return '优惠券模板';
+  if (route.path === '/admin/marketing/coupon-grants') return '发放与领取';
+  if (route.path === '/admin/marketing/ads') return '弹窗广告';
+  if (route.path === '/admin/marketing/community') return '社区审核';
+  if (route.path === '/admin/marketing/community/detail') return route.query.type === 'comment' ? '评论审核详情' : '主题审核详情';
+  if (route.path === '/admin/marketing/states') return '营销边界说明';
   return '商品列表';
 });
 
@@ -285,16 +330,17 @@ async function onLogout(): Promise<void> {
   navigate('/admin/login', {}, { replace: true });
 }
 
-function pendingModule(label: string, code: string): void {
-  showToast(`${label}属模块 ${code}，本期前端页面未联通，入口仅作占位`);
-}
-
 function activeInventoryTab(path: string): boolean {
   if (path === '/admin/inventory') return route.path === path;
   return route.path === path || route.path.startsWith(`${path}/`);
 }
 
 const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
+const marketingMenuOpen = ref(inMarketing.value);
+watch(
+  () => route.path,
+  (path) => { if (path.startsWith('/admin/marketing')) marketingMenuOpen.value = true; },
+);
 </script>
 
 <template>
@@ -309,6 +355,23 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
           <div class="brand-sub">管理后台 · {{ sectionLabel }}</div>
         </div>
       </div>
+
+      <template v-if="session.canMarketingRead || inMarketing">
+        <div class="nav-label">营销（10）</div>
+        <button type="button" class="nav-item is-sub" :class="{ 'is-active': inMarketing && !marketingMenuOpen }" data-testid="nav-marketing-toggle" @click="marketingMenuOpen = !marketingMenuOpen">
+          <Icon name="tag" :size="15" />营销管理<span class="nav-tail">{{ marketingMenuOpen ? '收起' : '展开' }}</span>
+        </button>
+        <template v-if="marketingMenuOpen">
+          <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/marketing/levels' }" data-testid="nav-mkt-levels" @click="navigate('/admin/marketing/levels')"><Icon name="user" :size="15" />会员等级</button>
+          <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/marketing/points' }" data-testid="nav-mkt-points" @click="navigate('/admin/marketing/points')"><Icon name="wallet" :size="15" />积分规则</button>
+          <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/marketing/exchange-goods' }" data-testid="nav-mkt-goods" @click="navigate('/admin/marketing/exchange-goods')"><Icon name="bag" :size="15" />兑换商品</button>
+          <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/marketing/exchanges' }" data-testid="nav-mkt-exorders" @click="navigate('/admin/marketing/exchanges')"><Icon name="list" :size="15" />兑换记录</button>
+          <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/marketing/coupons' || route.path === '/admin/marketing/coupon-grants' }" data-testid="nav-mkt-coupons" @click="navigate('/admin/marketing/coupons')"><Icon name="tag" :size="15" />优惠券与发放</button>
+          <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/marketing/ads' }" data-testid="nav-mkt-ads" @click="navigate('/admin/marketing/ads')"><Icon name="img" :size="15" />弹窗广告</button>
+          <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path.startsWith('/admin/marketing/community') }" data-testid="nav-mkt-community" @click="navigate('/admin/marketing/community')"><Icon name="shield" :size="15" />社区审核</button>
+          <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/marketing/states' }" data-testid="nav-mkt-states" @click="navigate('/admin/marketing/states')"><Icon name="alert" :size="15" />异常与未开放说明</button>
+        </template>
+      </template>
 
       <template v-if="session.canInventoryRead">
         <div class="nav-label">库存（08）</div>
@@ -470,11 +533,6 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
         </button>
       </template>
 
-      <div class="nav-label">经营（其他模块）</div>
-      <button class="nav-item nav-pending" @click="pendingModule('营销', '10')">
-        <Icon name="tag" :size="15" />营销管理<span class="nav-tail">10</span>
-      </button>
-
       <div class="side-foot">
         <div class="side-profile" style="display:flex;align-items:center;gap:8px">
           <div class="avatar">{{ session.role.avatar }}</div>
@@ -498,7 +556,8 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
       <header class="admin-top">
         <div class="crumb"><span>{{ sectionLabel }}</span><span class="sep">/</span><b>{{ crumb }}</b></div>
         <div class="top-right">
-          <span v-if="inDeco" class="chip chip-blue">06 装修 · 草稿与线上分离 · 保留 5 版</span>
+          <span v-if="inMarketing" class="chip chip-blue">10 营销 · 先审后发 / 券不叠加 / 幂等防重</span>
+          <span v-else-if="inDeco" class="chip chip-blue">06 装修 · 草稿与线上分离 · 保留 5 版</span>
           <span v-else-if="inDist" class="chip chip-blue">04 分销 · 两级关系 · 自购不计佣</span>
           <span v-else-if="inOrder" class="chip chip-blue">03 订单 · 手机号脱敏</span>
           <span v-else-if="inUser" class="chip chip-blue">手机号默认脱敏</span>

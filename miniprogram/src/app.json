@@ -24,7 +24,17 @@
     "pages/distribution/commissions",
     "pages/distribution/withdraw-apply",
     "pages/distribution/withdrawals",
-    "pages/distribution/share"
+    "pages/distribution/share",
+    "pages/member/center",
+    "pages/member/growth",
+    "pages/points/mall",
+    "pages/points/exchanges",
+    "pages/points/exchange-result",
+    "pages/coupons/center",
+    "pages/coupons/mine",
+    "pages/community/index",
+    "pages/community/detail",
+    "pages/community/edit"
   ],
   "window": {
     "navigationStyle": "custom",

@@ -269,9 +269,9 @@ export function resolveLinkAction(linkType: string, linkTarget: string | number 
     case 'mine':
       return { kind: 'reLaunch', url: '/pages/mine/index' };
     case 'community':
-      return { kind: 'toast', message: '社区属 10 营销模块，本期仅作跳转占位（X-32）' };
+      return { kind: 'navigateTo', url: '/pages/community/index' };
     case 'coupon':
-      return { kind: 'toast', message: '优惠券详情由 10 营销提供' };
+      return { kind: 'navigateTo', url: '/pages/coupons/center' };
     case 'path': {
       const p = String(id || '');
       if (p.startsWith('/pages/')) return { kind: 'navigateTo', url: p };

@@ -1,0 +1,38 @@
+<view class="page-root" data-testid="community-home-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>社区</text>
+    <view class="u-nav-right" style="color:#0071e3;font-weight:500" bindtap="onPublish" data-testid="community-publish-entry">发布</view>
+  </view>
+  <view class="mk-chips">
+    <button class="mk-chip {{tab === 'all' ? 'is-on' : ''}}" data-tab="all" bindtap="onTab" data-testid="community-tab-all">社区精选</button>
+    <button class="mk-chip {{tab === 'mine' ? 'is-on' : ''}}" data-tab="mine" bindtap="onTab" data-testid="community-tab-mine">我的内容</button>
+  </view>
+  <view wx:if="{{tab === 'all'}}" style="padding:6px 14px 2px;display:flex;gap:8px">
+    <input class="mk-input" style="height:34px;flex:1" value="{{keyword}}" placeholder="搜索已公开主题" data-testid="community-search-input" bindinput="onKeywordInput" />
+    <button class="mk-btn mk-btn-sm" bindtap="onSearch">搜索</button>
+  </view>
+
+  <view wx:if="{{loading}}" class="mk-body mk-pad" data-state="loading"><view class="skeleton" style="height:170px;border-radius:16px"></view><view class="skeleton" style="height:170px;border-radius:16px;margin-top:12px"></view></view>
+  <view wx:elif="{{unauthorized || loadError}}" class="state-block" data-state="error" data-testid="community-home-error">
+    <view class="state-title">{{unauthorized ? '登录后参与社区' : '社区加载失败'}}</view><view class="state-desc">{{unauthorized ? '主题与评论均先审后发，登录后可查看公开内容与本人审核进度。' : loadError}}</view>
+    <view class="state-actions"><button wx:if="{{unauthorized}}" class="btn-pill" bindtap="goLogin">去登录</button><button wx:else class="btn-pill" bindtap="onRetry" data-testid="community-home-retry">重新加载</button></view>
+  </view>
+  <scroll-view wx:else scroll-y class="mk-body" bindscrolltolower="onLoadMore" data-state="success">
+    <view class="mk-pad">
+      <view wx:if="{{!rows.length}}" class="state-block" style="min-height:320px" data-state="empty" data-testid="community-empty"><view class="state-title">{{tab === 'mine' ? '你还没有发布过主题' : '暂无公开主题'}}</view><view class="state-desc">发布第一条穿搭或使用心得，审核通过后公开展示。</view><view class="state-actions"><button class="btn-pill" bindtap="onPublish">发布主题</button></view></view>
+      <view wx:for="{{rows}}" wx:key="id" class="mk-topic" data-id="{{item.id}}" data-status="{{item.status}}" data-testid="community-topic-{{item.id}}" bindtap="onTopicTap">
+        <view class="mk-author"><image wx:if="{{item.author.avatar_url}}" class="mk-avatar" src="{{item.author.avatar_url}}" mode="aspectFill" /><text>{{item.author.nickname}}</text><text class="mk-tiny num">{{item.timeText}}</text><text wx:if="{{item.status !== 'approved'}}" class="mk-badge {{item.statusClass}}" data-testid="topic-status-{{item.id}}">{{item.statusLabel}}</text></view>
+        <view class="mk-topic-title">{{item.title}}</view>
+        <view class="mk-topic-text" style="color:#5b5b60">{{item.summary}}</view>
+        <view wx:if="{{item.images.length}}" class="mk-topic-imgs"><image wx:for="{{item.images}}" wx:for-item="img" wx:key="asset_id" src="{{img.url}}" mode="aspectFill" /></view>
+        <view wx:if="{{item.reject_reason}}" class="mk-error" data-testid="topic-reject-reason-{{item.id}}">拒绝理由：{{item.reject_reason}}</view>
+        <view wx:if="{{item.status === 'pending'}}" class="mk-warn">审核中，仅你本人可见；通过后才会公开。</view>
+        <view class="mk-sec-head" style="margin:10px 0 0"><text class="mk-tiny">评论 {{item.comment_count}} · 先审后发</text><button wx:if="{{item.status === 'rejected' && item.is_own}}" class="mk-btn mk-btn-sm mk-btn-light" data-id="{{item.id}}" catchtap="onResubmit" data-testid="topic-resubmit-btn-{{item.id}}">修改重发</button></view>
+      </view>
+      <view wx:if="{{loadingMore}}" class="mk-muted" style="text-align:center;padding:14px">加载中…</view>
+      <view class="mk-tiny" style="text-align:center;margin-top:12px">社区内容均经审核后展示；不做点赞、关注、私信与举报封禁。</view>
+    </view>
+  </scroll-view>
+</view>

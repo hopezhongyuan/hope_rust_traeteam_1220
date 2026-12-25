@@ -1,0 +1,25 @@
+<view class="page-root" data-testid="my-coupons-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav"><view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view><text>我的券</text><view class="u-nav-right" bindtap="goCenter" data-testid="my-coupons-center-link">领券中心</view></view>
+  <view class="mk-chips" style="flex-wrap:nowrap">
+    <button class="mk-chip {{tab === 'unused' ? 'is-on' : ''}}" data-tab="unused" bindtap="onTab" data-testid="my-coupons-tab-unused">未使用 {{counts.unused}}</button>
+    <button class="mk-chip {{tab === 'used' ? 'is-on' : ''}}" data-tab="used" bindtap="onTab" data-testid="my-coupons-tab-used">已使用 {{counts.used}}</button>
+    <button class="mk-chip {{tab === 'expired' ? 'is-on' : ''}}" data-tab="expired" bindtap="onTab" data-testid="my-coupons-tab-expired">已过期 {{counts.expired}}</button>
+  </view>
+  <view wx:if="{{loading}}" class="mk-body mk-pad" data-state="loading"><view class="skeleton" style="height:120px;border-radius:16px"></view><view class="skeleton" style="height:120px;border-radius:16px;margin-top:12px"></view></view>
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error"><view class="state-title">我的券加载失败</view><view class="state-desc">{{loadError}}</view><view class="state-actions"><button class="btn-pill" bindtap="onRetry">重试</button></view></view>
+  <scroll-view wx:else scroll-y class="mk-body" data-state="success">
+    <view class="mk-pad">
+      <view wx:if="{{!items.length}}" class="state-block" style="min-height:360px" data-state="empty" data-testid="my-coupons-empty"><view class="state-title">暂无{{tab === 'unused' ? '未使用' : tab === 'used' ? '已使用' : '已过期'}}优惠券</view><view class="state-desc">去领券中心看看当前可领取的优惠券。</view><view class="state-actions"><button class="btn-pill" bindtap="goCenter">去领券中心</button></view></view>
+      <view wx:for="{{items}}" wx:key="id" class="mk-coupon {{item.status === 'unused' ? '' : 'is-muted'}}" data-coupon-id="{{item.id}}" data-testid="my-coupon-{{item.id}}">
+        <view class="mk-coupon-left"><text class="mk-coupon-amt num">{{item.amountText}}</text><text class="mk-coupon-cond">{{item.conditionText}}</text></view>
+        <view class="mk-coupon-main">
+          <view style="display:flex;justify-content:space-between;gap:8px"><text class="mk-coupon-name">{{item.template_name}}</text><text class="mk-badge {{item.statusClass}}">{{item.statusLabel}}</text></view>
+          <view class="mk-coupon-meta">{{item.validText}}<br />{{item.footerText}}</view>
+          <view class="mk-coupon-foot" style="justify-content:flex-end"><button wx:if="{{item.status === 'unused'}}" class="mk-btn mk-btn-sm mk-btn-blue" bindtap="goUse" data-testid="coupon-use-{{item.id}}">去使用</button></view>
+        </view>
+      </view>
+      <view class="mk-notice">退款成功后，未过期的原券会退回「未使用」，有效期不变；已过期券不退回。已作废状态不提供前端作废入口。</view>
+    </view>
+  </scroll-view>
+</view>

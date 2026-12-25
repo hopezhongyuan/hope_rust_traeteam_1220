@@ -1,4 +1,5 @@
 import { fetchMpAddresses, createMpOrder, type AddressView } from '../../api/order';
+import { fetchMyCoupons, type CouponInstanceItem } from '../../api/marketing';
 import { fetchMpProductDetail } from '../../api/request';
 import type { MpProductDetail, MpSkuDto } from '../../types';
 import { getAccessToken } from '../../utils/session';
@@ -27,6 +28,34 @@ function toSkuView(product: MpProductDetail, sku: MpSkuDto) {
   };
 }
 
+interface CouponOptionView {
+  id: number;
+  name: string;
+  amount: number;
+  threshold: number;
+  amountText: string;
+  thresholdText: string;
+  validText: string;
+  eligibleNow: boolean;
+  stateHint: string;
+}
+
+function toCouponOption(c: CouponInstanceItem, itemAmountCents: number): CouponOptionView {
+  const eligibleNow = itemAmountCents >= c.threshold;
+  const amountText = formatMoney(c.amount);
+  return {
+    id: c.id,
+    name: c.template_name,
+    amount: c.amount,
+    threshold: c.threshold,
+    amountText,
+    thresholdText: c.threshold > 0 ? formatMoney(c.threshold) : '',
+    validText: `有效期至 ${new Date(Date.parse(c.valid_to) + 8 * 3600_000).toISOString().slice(0, 10)}`,
+    eligibleNow,
+    stateHint: c.threshold > 0 ? (eligibleNow ? `已满 ${formatMoney(c.threshold)}` : `未达 ${formatMoney(c.threshold)} 门槛`) : '无门槛可用',
+  };
+}
+
 Page({
   data: {
     statusBarHeight: 20,
@@ -42,6 +71,13 @@ Page({
     estimatedPayText: '¥0.00',
     buyerNote: '',
     couponText: '',
+    couponPickerOpen: false,
+    couponsLoading: false,
+    couponsError: '',
+    couponOptions: [] as CouponOptionView[],
+    selectedCouponId: 0,
+    selectedCouponLabel: '不使用优惠券',
+    couponDiscountPreviewText: '未使用',
     addressesCount: 0,
     selectedAddressId: 0,
     selectedAddress: null as { id: number; receiver: string; phoneText: string; fullText: string } | null,
@@ -55,6 +91,8 @@ Page({
   rawAddresses: [] as AddressView[],
   lastNonceSignature: '',
   loadedOnce: false,
+  initialCouponId: 0,
+  rawCoupons: [] as CouponInstanceItem[],
 
   onLoad(query: Record<string, string | undefined>) {
     const productId = Number(query.id || query.product_id || 0);
@@ -68,6 +106,11 @@ Page({
       nonce: makeNonce(),
       selectedAddressId: Number(query.address_id || 0),
     });
+    const initialCouponId = Number(query.coupon_instance_id || 0);
+    if (Number.isInteger(initialCouponId) && initialCouponId > 0) {
+      this.initialCouponId = initialCouponId;
+      this.setData({ couponText: String(initialCouponId) });
+    }
     if (!productId || !skuId) {
       this.setData({ loading: false, errorKind: 'param', loadError: '缺少商品或 SKU 参数，请从商品详情点击「立即购买」进入' });
       return;
@@ -78,6 +121,7 @@ Page({
   onShow() {
     if (this.loadedOnce && !this.data.submitting) {
       void this.refreshAddresses(true);
+      void this.refreshMyCoupons();
     }
   },
 
@@ -101,6 +145,7 @@ Page({
         addressesCount: addrRes.items.length,
       });
       this.refreshAmounts();
+      void this.refreshMyCoupons();
     } catch (err) {
       const e = err as { statusCode?: number; code?: string };
       this.setData({
@@ -145,7 +190,59 @@ Page({
   refreshAmounts() {
     const unit = this.data.sku ? this.data.sku.unitPriceCents : 0;
     const total = unit * this.data.qty;
-    this.setData({ itemAmountText: formatMoney(total), estimatedPayText: formatMoney(total) });
+    const options = this.rawCoupons.map((c) => toCouponOption(c, total));
+    const selected = options.find((o) => o.id === this.data.selectedCouponId);
+    const discount = selected && selected.eligibleNow ? selected.amount : 0;
+    this.setData({
+      itemAmountText: formatMoney(total),
+      estimatedPayText: formatMoney(Math.max(1, total - discount)),
+      couponDiscountPreviewText: selected ? (discount > 0 ? `−${formatMoney(discount)}` : '未达门槛') : '未使用',
+    });
+  },
+
+  async refreshMyCoupons() {
+    if (!getAccessToken()) return;
+    this.setData({ couponsLoading: true, couponsError: '' });
+    try {
+      const itemAmount = this.data.sku ? this.data.sku.unitPriceCents * this.data.qty : 0;
+      const res = await fetchMyCoupons('unused');
+      this.rawCoupons = res.items;
+      const options = res.items.map((c) => toCouponOption(c, itemAmount));
+      const wantedId = this.data.selectedCouponId || this.initialCouponId;
+      const chosen = wantedId ? options.find((o) => o.id === wantedId) : undefined;
+      const keepDeepLinkId = !chosen && this.initialCouponId > 0;
+      this.setData({
+        couponsLoading: false,
+        couponOptions: options,
+        selectedCouponId: chosen ? chosen.id : 0,
+        couponText: chosen ? String(chosen.id) : keepDeepLinkId ? String(this.initialCouponId) : '',
+        selectedCouponLabel: chosen ? `${chosen.name}（减 ${chosen.amountText}）` : keepDeepLinkId ? `券实例 #${this.initialCouponId}（提交时校验）` : '不使用优惠券',
+      });
+      this.refreshAmounts();
+    } catch (err) {
+      this.setData({ couponsLoading: false, couponsError: orderActionErrorText(err, '可用优惠券加载失败') });
+    }
+  },
+
+  openCouponPicker() {
+    this.setData({ couponPickerOpen: true });
+    void this.refreshMyCoupons();
+  },
+  closeCouponPicker() { this.setData({ couponPickerOpen: false }); },
+  noopConfirm() {},
+  onSelectCoupon(e: { currentTarget?: { dataset?: { id?: number } } }) {
+    this.initialCouponId = 0;
+    const id = Number(e?.currentTarget?.dataset?.id || 0);
+    const chosen = id ? this.data.couponOptions.find((o) => o.id === id) : undefined;
+    if (id && !chosen) return;
+    this.setData({
+      couponPickerOpen: false,
+      selectedCouponId: chosen ? chosen.id : 0,
+      couponText: chosen ? String(chosen.id) : '',
+      selectedCouponLabel: chosen ? `${chosen.name}（减 ${chosen.amountText}）` : '不使用优惠券',
+      submitError: '',
+    });
+    this.refreshAmounts();
   },
 
   onRetry() {

@@ -1,0 +1,37 @@
+<view class="page-root" data-testid="points-mall-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>积分商城</text>
+    <view class="u-nav-right" bindtap="goRecords" data-testid="mall-records-link">兑换记录</view>
+  </view>
+  <view class="mk-card" style="margin:0 14px;padding:12px 14px">
+    <view class="mk-hero-row"><view><view class="mk-tiny">可用积分（积分只兑换、不抵现）</view><view class="mk-balance num" data-testid="mall-points-balance">{{balanceText}} 分</view></view><text class="mk-badge mk-badge-blue">券类即时到账</text></view>
+    <view style="display:flex;gap:8px;margin-top:10px"><input class="mk-input" style="flex:1;height:34px" value="{{keyword}}" placeholder="搜索兑换商品" data-testid="mall-keyword-input" bindinput="onKeywordInput" /><button class="mk-btn mk-btn-sm" bindtap="onSearch">搜索</button></view>
+  </view>
+  <view class="mk-chips">
+    <button class="mk-chip {{activeType === '' ? 'is-on' : ''}}" data-type="" bindtap="onTypeTap" data-testid="mall-type-all">全部</button>
+    <button class="mk-chip {{activeType === 'coupon' ? 'is-on' : ''}}" data-type="coupon" bindtap="onTypeTap" data-testid="mall-type-coupon">优惠券</button>
+    <button class="mk-chip {{activeType === 'goods' ? 'is-on' : ''}}" data-type="goods" bindtap="onTypeTap" data-testid="mall-type-goods">实物</button>
+  </view>
+
+  <view wx:if="{{loading}}" class="mk-body mk-pad" data-state="loading"><view class="skeleton" style="height:180px;border-radius:16px"></view></view>
+  <view wx:elif="{{loadError && !goods.length}}" class="state-block" data-state="error" data-testid="mall-error"><view class="state-title">积分商城加载失败</view><view class="state-desc">{{loadError}}</view><view class="state-actions"><button class="btn-pill" bindtap="onRetry" data-testid="mall-retry">重新加载</button></view></view>
+  <scroll-view wx:else scroll-y class="mk-body" bindscrolltolower="onLoadMore" data-state="success">
+    <view class="mk-pad" style="padding-top:8px">
+      <view wx:if="{{submitError}}" class="mk-error" data-testid="mall-submit-error">{{submitError}}</view>
+      <view wx:if="{{!goods.length}}" class="state-block" style="min-height:260px" data-state="empty" data-testid="mall-empty"><view class="state-title">暂无可兑换商品</view><view class="state-desc">当前分类或搜索条件下没有上架的兑换商品。</view></view>
+      <view class="mk-goods-grid" data-testid="mall-goods-grid">
+        <view wx:for="{{goods}}" wx:key="id" class="mk-goods-card" data-goods-id="{{item.id}}" data-testid="mall-goods-{{item.id}}">
+          <view class="mk-goods-art">{{item.typeLabel}}</view>
+          <view class="mk-goods-name">{{item.name}}</view>
+          <view class="mk-tiny">{{item.stockText}}</view>
+          <view class="mk-goods-points num">{{item.pointsText}}<text style="font-size:11px;font-weight:400"> 分</text></view>
+          <button class="mk-btn mk-btn-wide mk-btn-sm" disabled="{{item.actionDisabled || submittingId === item.id}}" data-id="{{item.id}}" data-testid="mall-exchange-btn-{{item.id}}" bindtap="onExchange">{{submittingId === item.id ? '兑换中…' : item.actionLabel}}</button>
+        </view>
+      </view>
+      <view wx:if="{{loadingMore}}" class="mk-muted" style="text-align:center;padding:14px">正在加载…</view>
+      <view class="mk-notice">兑换提交后不可撤销；积分、库存或发券任一步失败均整单回滚。积分商城库存独立于普通商品库存。</view>
+    </view>
+  </scroll-view>
+</view>

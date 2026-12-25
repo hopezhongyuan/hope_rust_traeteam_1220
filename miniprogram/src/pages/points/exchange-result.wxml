@@ -1,0 +1,24 @@
+<view class="page-root" data-testid="exchange-result-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav"><text>兑换结果</text></view>
+  <view wx:if="{{loading}}" class="state-block" data-state="loading"><view class="state-title">正在确认兑换结果…</view></view>
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error"><view class="state-title">结果查询失败</view><view class="state-desc">{{loadError}}</view><view class="state-actions"><button class="btn-pill" bindtap="loadData">重新查询</button><button class="btn-text" bindtap="goRecords">查看兑换记录</button></view></view>
+  <view wx:else class="mk-body" style="padding:28px 20px" data-state="success">
+    <view class="mk-card" style="margin-top:0;text-align:center;padding:30px 22px" data-testid="exchange-result-success">
+      <view style="width:58px;height:58px;border-radius:50%;background:#e8f7ee;margin:0 auto;display:flex;align-items:center;justify-content:center"><image src="/assets/icons/check.svg" style="width:28px;height:28px" mode="aspectFit" /></view>
+      <view style="font-size:22px;font-weight:600;margin-top:16px">兑换成功</view>
+      <view class="mk-muted" style="margin-top:8px">{{goodsName}} · {{statusLabel}}</view>
+      <view style="margin-top:20px;text-align:left;border-top:1px solid #f2f2f6;padding-top:10px">
+        <view class="mk-ledger-row"><text class="mk-muted">消耗积分</text><text class="num" style="font-weight:600">{{spentText}} 分</text></view>
+        <view class="mk-ledger-row"><text class="mk-muted">剩余积分</text><text class="num" style="font-weight:600">{{balanceText}} 分</text></view>
+        <view wx:if="{{isCoupon}}" class="mk-ledger-row"><text class="mk-muted">券有效期至</text><text class="num" style="font-size:12px">{{validText}}</text></view>
+      </view>
+      <view class="mk-btn-line">
+        <button wx:if="{{isCoupon}}" class="mk-btn mk-btn-blue" bindtap="goMyCoupons" data-testid="result-go-coupons">去我的券</button>
+        <button class="mk-btn {{isCoupon ? 'mk-btn-light' : ''}}" bindtap="goMall" data-testid="result-continue">继续兑换</button>
+      </view>
+      <button class="mk-btn mk-btn-light mk-btn-wide" style="margin-top:10px" bindtap="goRecords" data-testid="result-view-orders">查看兑换记录</button>
+      <view class="mk-tiny" style="margin-top:14px">兑换单提交后不可撤销；券类即时发券，实物商品生成已完成兑换单。</view>
+    </view>
+  </view>
+</view>

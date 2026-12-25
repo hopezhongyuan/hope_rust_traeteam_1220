@@ -186,6 +186,7 @@ function renderElementBody(node: WNode, scope: Scope, ctx: RenderContext, pathId
     'rich-text': 'div',
     button: 'button',
     input: 'input',
+    textarea: 'textarea',
   };
   const htmlTag = tagMap[node.tag] || 'div';
   const el = document.createElement(htmlTag);
@@ -218,7 +219,7 @@ function renderElementBody(node: WNode, scope: Scope, ctx: RenderContext, pathId
       el.setAttribute('type', 'text');
       continue;
     }
-    if (rawKey === 'value' && el instanceof HTMLInputElement) {
+    if (rawKey === 'value' && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
       el.value = val === undefined || val === null ? '' : String(val);
       continue;
     }
@@ -282,7 +283,7 @@ function renderElementBody(node: WNode, scope: Scope, ctx: RenderContext, pathId
   // Events
   const bind = (name: string) => node.attrs[name] || node.attrs[name.replace(/^bind/, 'bind:')];
 
-  const tapHandler = bind('bindtap');
+  const tapHandler = bind('bindtap') || node.attrs.catchtap || node.attrs['catch:tap'];
   if (tapHandler) {
     el.addEventListener('click', (ev) => {
       ev.stopPropagation();
@@ -290,7 +291,7 @@ function renderElementBody(node: WNode, scope: Scope, ctx: RenderContext, pathId
     });
   }
   const inputHandler = bind('bindinput');
-  if (inputHandler && el instanceof HTMLInputElement) {
+  if (inputHandler && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
     el.addEventListener('input', () => {
       triggerHandler(ctx.page, inputHandler, {
         type: 'input',

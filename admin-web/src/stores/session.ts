@@ -211,6 +211,10 @@ export const session = Object.assign(baseState, {
   canDecorationEdit: computed<boolean>(() => hasPermissionCode('decoration:edit')),
   canDecorationPublish: computed<boolean>(() => hasPermissionCode('decoration:publish')),
   canShopManage: computed<boolean>(() => hasPermissionCode('shop:manage')),
+  canMarketingRead: computed<boolean>(() => hasPermissionCode('marketing:read')),
+  canMarketingConfig: computed<boolean>(() => hasPermissionCode('marketing:config')),
+  canMarketingCoupon: computed<boolean>(() => hasPermissionCode('marketing:coupon')),
+  canMarketingCommunity: computed<boolean>(() => hasPermissionCode('marketing:community')),
   hasPermission(permission: string): boolean {
     return hasPermissionCode(permission);
   },

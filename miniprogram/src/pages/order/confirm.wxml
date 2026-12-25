@@ -69,9 +69,12 @@
             <text class="o-k">订单备注</text>
             <input class="o-line-input" value="{{buyerNote}}" placeholder="选填，200 字以内" maxlength="200" data-testid="confirm-note-input" bindinput="onNoteInput" />
           </view>
-          <view class="o-input-line" style="border-top:1px solid #f5f5f8">
+          <view class="o-input-line" style="border-top:1px solid #f5f5f8;cursor:pointer" bindtap="openCouponPicker" data-testid="confirm-coupon-select-btn">
             <text class="o-k">优惠券</text>
-            <input class="o-line-input num" type="number" value="{{couponText}}" placeholder="券实例 ID（选填，提交时校验）" data-testid="confirm-coupon-input" bindinput="onCouponInput" />
+            <view style="display:flex;align-items:center;gap:6px;flex:1;justify-content:flex-end;min-width:0">
+              <text style="font-size:13px;color:{{selectedCouponId ? '#1d1d1f' : '#8e8e93'}};overflow:hidden;text-overflow:ellipsis;white-space:nowrap" data-testid="confirm-selected-coupon">{{selectedCouponLabel}}</text>
+              <text style="color:#8e8e93">›</text>
+            </view>
           </view>
         </view>
 
@@ -79,10 +82,10 @@
         <view class="o-card">
           <view class="o-kv-line"><text class="o-k">商品金额</text><text class="o-v num" data-testid="confirm-item-amount">{{itemAmountText}}</text></view>
           <view class="o-kv-line"><text class="o-k">会员折扣</text><text class="o-muted-line">提交后由 10 quote 计算</text></view>
-          <view class="o-kv-line"><text class="o-k">优惠券抵扣</text><text class="o-muted-line">{{couponText ? '提交后由 10 quote 抵扣' : '未使用'}}</text></view>
+          <view class="o-kv-line"><text class="o-k">优惠券抵扣</text><text class="o-v num">{{couponDiscountPreviewText}}</text></view>
           <view class="o-kv-line"><text class="o-k">运费</text><text class="o-v num">¥0.00</text></view>
           <view class="o-kv-line o-kv-total"><text>预估金额</text><text class="o-total-money num" data-testid="confirm-estimated-pay">{{estimatedPayText}}</text></view>
-          <view class="o-hint" style="margin-top:8px">预估金额按商品单价 × 数量计算，不含会员折扣与券抵扣；实际优惠与实付以提交后服务端 quote 快照为准。</view>
+          <view class="o-hint" style="margin-top:8px">券列表来自真实 10 接口（仅未使用券）；预估金额不含会员折扣，实际门槛、会员折扣与实付以提交后服务端 10 quote 快照为准。</view>
         </view>
 
         <view class="o-time-tip">提交后 30 分钟内未支付将自动取消并释放库存</view>
@@ -99,6 +102,23 @@
       </button>
     </view>
   </block>
+
+  <view wx:if="{{couponPickerOpen}}" class="o-mask" data-testid="confirm-coupon-sheet" bindtap="closeCouponPicker">
+    <view class="o-sheet" bindtap="noopConfirm">
+      <view class="o-sheet-head"><text class="o-sheet-title">选择优惠券</text><text class="o-sheet-close" bindtap="closeCouponPicker">关闭</text></view>
+      <view class="o-sheet-desc" style="margin-bottom:8px">仅展示本人未使用且未过期券，一单限选一张；门槛按商品原价判定。</view>
+      <view wx:if="{{couponsLoading}}" class="o-muted-line" style="padding:18px 0;text-align:center">正在查询可用券…</view>
+      <view wx:if="{{couponsError}}" class="o-error-box">{{couponsError}}</view>
+      <scroll-view scroll-y class="o-sheet-scroll">
+        <button class="o-card {{!selectedCouponId ? 'is-active' : ''}}" style="width:100%;text-align:left" data-id="0" data-testid="confirm-coupon-none" bindtap="onSelectCoupon">不使用优惠券</button>
+        <view wx:if="{{!couponsLoading && !couponOptions.length}}" class="o-muted-line" style="padding:18px 0;text-align:center" data-testid="confirm-coupon-empty">暂无未使用券，可去领券中心领取</view>
+        <button wx:for="{{couponOptions}}" wx:key="id" class="o-card" style="width:100%;text-align:left;border:1px solid {{selectedCouponId === item.id ? '#0071e3' : '#ececf1'}}" data-id="{{item.id}}" data-testid="confirm-coupon-option-{{item.id}}" bindtap="onSelectCoupon">
+          <view style="display:flex;justify-content:space-between;gap:8px"><text style="font-size:15px;font-weight:600">{{item.name}}</text><text class="num" style="color:#c8102e;font-weight:600">{{item.amountText}}</text></view>
+          <view class="o-muted-line">{{item.stateHint}} · {{item.validText}}</view>
+        </button>
+      </scroll-view>
+    </view>
+  </view>
 
   <!-- 06 条款门禁：版本未更新同意时拦截下单并引导（Q-05 / 403 TERMS_NOT_ACCEPTED） -->
   <view wx:if="{{termsModalVisible}}" class="dec-terms-mask" data-testid="terms-update-modal" data-order-gate="1">

@@ -1,4 +1,6 @@
 import { fetchMpDecoPage, fetchMpNav, fetchMpShop, fetchMpTheme } from '../../api/decoration';
+import { closePopupAd, fetchPopupAd, type AdItem } from '../../api/marketing';
+import { resolveAdJumpUrl } from '../../utils/marketing';
 import { MpApiError } from '../../api/request';
 import { getStatusBarHeight } from '../../utils/userFormat';
 import {
@@ -42,6 +44,8 @@ Page({
       blocks: [] as ReturnType<typeof buildBlockViewModels>,
     navItems: [] as NavItemView[],
     _couponBusy: false,
+    popupAd: null as AdItem | null,
+    popupVisible: false,
     ...initialTermsModalData(),
   },
     requestedPageKey: 'home',
@@ -59,6 +63,7 @@ Page({
         void this.loadPage(true);
       }
       void this.checkTerms(false);
+      void this.checkPopupAd();
     },
 
     onPullDownRefresh() {
@@ -180,7 +185,7 @@ Page({
       executeLinkAction(resolveLinkAction(String(ds.navType || ''), ds.navTarget as string | number));
     },
 
-    async onCouponTap(e: { currentTarget?: { dataset?: Record<string, any> } }) {
+    async onCouponTap(_e: { currentTarget?: { dataset?: Record<string, any> } }) {
       if (this.data._couponBusy) return;
       this.setData({ _couponBusy: true });
       try {
@@ -194,11 +199,37 @@ Page({
           wx.showToast({ title: '请先同意最新条款后再领券', icon: 'none' } as Parameters<typeof wx.showToast>[0]);
           return;
         }
-        const cid = e?.currentTarget?.dataset?.couponId;
-        wx.showToast({ title: `券模板 #${cid} 领券接口由 10 营销提供（本期未联通）`, icon: 'none' } as Parameters<typeof wx.showToast>[0]);
+        wx.navigateTo({ url: '/pages/coupons/center' });
       } finally {
         this.setData({ _couponBusy: false });
       }
+    },
+
+    async checkPopupAd(): Promise<void> {
+      if (!getAccessToken() || this.data.popupVisible) return;
+      try {
+        const res = await fetchPopupAd();
+        if (res.ad) this.setData({ popupAd: res.ad, popupVisible: true });
+      } catch { /* 弹窗为非阻断能力，请求失败不打扰首页浏览 */ }
+    },
+
+    onClosePopupAd() {
+      const ad = this.data.popupAd;
+      this.setData({ popupVisible: false });
+      if (ad) void closePopupAd(ad.id).catch(() => {});
+    },
+
+    onPopupImageTap() {
+      const ad = this.data.popupAd;
+      if (!ad) return;
+      const url = resolveAdJumpUrl(ad);
+      this.setData({ popupVisible: false });
+      void closePopupAd(ad.id).catch(() => {});
+      if (!url) {
+        wx.showToast({ title: '广告跳转目标不可用', icon: 'none' } as Parameters<typeof wx.showToast>[0]);
+        return;
+      }
+      wx.navigateTo({ url, fail: () => wx.reLaunch({ url }) } as Parameters<typeof wx.navigateTo>[0]);
     },
 
     onTermsToggleDoc(e: Parameters<typeof onTermsModalToggleDoc>[1]) {

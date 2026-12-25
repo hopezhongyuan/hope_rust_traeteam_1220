@@ -113,7 +113,19 @@ Page({
   },
 
   onCouponTap() {
-    wx.showToast({ title: '优惠券属 10 营销模块，本期未开放', icon: 'none' });
+    wx.navigateTo({ url: '/pages/coupons/mine' });
+  },
+
+  onMemberCenterTap() {
+    wx.navigateTo({ url: '/pages/member/center' });
+  },
+
+  onPointsMallTap() {
+    wx.navigateTo({ url: '/pages/points/mall' });
+  },
+
+  onCommunityTap() {
+    wx.navigateTo({ url: '/pages/community/index' });
   },
 
   onToggleSettings() {

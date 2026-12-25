@@ -1,0 +1,114 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue';
+import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
+import InventoryPager from '../components/InventoryPager.vue';
+import InventoryTableState from '../components/InventoryTableState.vue';
+import { marketingApi, type ExchangeOrderItem } from '../api/marketing';
+import { navigate, route } from '../router';
+import { formatFullTime, formatShortTime } from '../utils/format';
+import { formatMoney, formatPoints, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, parseNonNegativeInt } from '../utils/marketing';
+
+const filters = reactive({
+  status: String(route.query.status || ''),
+  userId: String(route.query.user_id || ''),
+  goodsId: String(route.query.goods_id || ''),
+});
+const page = ref(Math.max(1, Number(route.query.page) || 1));
+const pageSize = ref([10, 20, 50].includes(Number(route.query.page_size)) ? Number(route.query.page_size) : 20);
+const items = ref<ExchangeOrderItem[]>([]);
+const total = ref(0);
+const loading = ref(true);
+const loadError = ref('');
+const detailItem = ref<ExchangeOrderItem | null>(null);
+
+const hasFilters = computed(() => Boolean(filters.status || filters.userId || filters.goodsId));
+const tableMode = computed<'loading' | 'error' | 'empty' | 'success'>(() => {
+  if (loading.value && !items.value.length) return 'loading';
+  if (!items.value.length && loadError.value) return 'error';
+  if (!items.value.length) return 'empty';
+  return 'success';
+});
+
+onMounted(() => void loadList());
+
+async function loadList() {
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const uid = filters.userId.trim() ? parseNonNegativeInt(filters.userId.trim()) : undefined;
+    const gid = filters.goodsId.trim() ? parseNonNegativeInt(filters.goodsId.trim()) : undefined;
+    if (filters.userId.trim() && uid === null) { loadError.value = '用户 ID 须为正整数'; loading.value = false; return; }
+    if (filters.goodsId.trim() && gid === null) { loadError.value = '兑换商品 ID 须为正整数'; loading.value = false; return; }
+    const res = await marketingApi.exchanges({ status: filters.status, user_id: uid || undefined, goods_id: gid || undefined, page: page.value, page_size: pageSize.value });
+    items.value = res.items;
+    total.value = res.total;
+    navigate('/admin/marketing/exchanges', { status: filters.status, user_id: filters.userId.trim(), goods_id: filters.goodsId.trim(), page: page.value, page_size: pageSize.value }, { replace: true });
+  } catch (err) {
+    loadError.value = marketingErrorMessage(err, '兑换记录加载失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+function applyFilters() { page.value = 1; void loadList(); }
+function resetFilters() { Object.assign(filters, { status: '', userId: '', goodsId: '' }); applyFilters(); }
+function changePage(p: number, size: number) { page.value = p; pageSize.value = size; void loadList(); }
+</script>
+
+<template>
+  <section class="page" data-testid="marketing-exchanges-page">
+    <div class="page-head"><div><h2 class="page-title">兑换记录</h2><p class="page-sub">兑换提交即 completed 终态，不可撤销；库存、积分或发券任一步失败整单回滚，不写入 failed 单。</p></div></div>
+    <MarketingSubNav />
+    <div class="card" style="margin-top:16px">
+      <div class="card-body mkt-filter-bar">
+        <select v-model="filters.status" class="select" style="width:140px" data-testid="exchange-status-filter"><option value="">全部状态</option><option value="completed">已完成</option><option value="failed">失败</option></select>
+        <input v-model="filters.userId" class="input num" style="width:160px" placeholder="用户 ID" data-testid="exchange-user-filter" @keyup.enter="applyFilters" />
+        <input v-model="filters.goodsId" class="input num" style="width:170px" placeholder="兑换商品 ID" @keyup.enter="applyFilters" />
+        <button type="button" class="btn btn-primary" @click="applyFilters">查询</button>
+        <button type="button" class="btn btn-secondary" @click="resetFilters">重置</button>
+      </div>
+      <div v-if="loadError && items.length" class="mkt-warn-box">刷新失败：{{ loadError }} <button class="btn-link" @click="loadList">重试</button></div>
+      <div class="tbl-wrap">
+        <table class="tbl" data-testid="exchanges-table">
+          <thead><tr><th>兑换单号</th><th>用户</th><th>兑换内容</th><th>积分</th><th>券 / 实例</th><th>状态</th><th>时间</th><th class="th-right">详情</th></tr></thead>
+          <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="8" :message="loadError" :has-filters="hasFilters" empty-text="暂无兑换记录" @retry="loadList" @reset="resetFilters" />
+          <tbody v-else>
+            <tr v-for="item in items" :key="item.id" :data-exchange-no="item.exchange_no">
+              <td class="num"><b>{{ item.exchange_no }}</b></td>
+              <td>{{ item.nickname || '—' }}<div class="hint num">{{ item.user_no || `#${item.user_id}` }}</div></td>
+              <td>{{ item.goods_name }}<div class="hint">{{ item.goods_type === 'coupon' ? '优惠券' : '实物' }} · #{{ item.goods_id }}</div></td>
+              <td class="num">{{ formatPoints(item.points) }}</td>
+              <td>{{ item.coupon ? `${item.coupon.name}（#${item.coupon.instance_id}）` : '—' }}</td>
+              <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
+              <td class="num muted">{{ formatShortTime(item.created_at) }}</td>
+              <td class="td-right"><button type="button" class="btn-link" :data-testid="`exchange-detail-${item.id}`" @click="detailItem = item">查看详情</button></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <InventoryPager :total="total" :page="page" :page-size="pageSize" :loading="loading" @change="changePage" />
+    </div>
+
+    <div v-if="detailItem" class="modal-mask" data-testid="exchange-detail-modal" @click.self="detailItem = null">
+      <div class="dialog">
+        <div class="dialog-head"><div><div class="dialog-title">兑换单详情</div><div class="dialog-sub num">{{ detailItem.exchange_no }}</div></div><button type="button" class="dialog-close" @click="detailItem = null">×</button></div>
+        <div class="dialog-body">
+          <div class="mkt-kv"><span>用户</span><span>{{ detailItem.nickname }}（{{ detailItem.user_no || detailItem.user_id }}）</span></div>
+          <div class="mkt-kv"><span>兑换内容</span><span>{{ detailItem.goods_name }}（{{ detailItem.goods_type }}）</span></div>
+          <div class="mkt-kv"><span>消耗积分</span><b class="num">{{ formatPoints(detailItem.points) }} 分</b></div>
+          <div class="mkt-kv"><span>状态</span><span class="chip" :class="marketingStatusChipClass(detailItem.status)">{{ marketingStatusLabel(detailItem.status) }}</span></div>
+          <div class="mkt-kv"><span>幂等键</span><span class="num" style="font-size:12px">{{ detailItem.idempotency_key }}</span></div>
+          <div class="mkt-kv"><span>提交时间</span><span class="num">{{ formatFullTime(detailItem.created_at) }}</span></div>
+          <template v-if="detailItem.coupon">
+            <div class="mkt-divider"></div>
+            <div class="mkt-kv"><span>券实例</span><span>#{{ detailItem.coupon.instance_id }} · {{ detailItem.coupon.name }}</span></div>
+            <div class="mkt-kv"><span>面额 / 门槛</span><span class="num">{{ formatMoney(detailItem.coupon.amount) }} / 满 {{ formatMoney(detailItem.coupon.threshold) }}</span></div>
+            <div class="mkt-kv"><span>有效期至</span><span class="num">{{ formatFullTime(detailItem.coupon.valid_to) }}</span></div>
+          </template>
+          <div class="mkt-note-bar">兑换单不可撤销；本详情展示列表接口返回的完整快照，后台无单独详情接口。</div>
+        </div>
+        <div class="dialog-foot"><button type="button" class="btn btn-secondary" @click="detailItem = null">关闭</button></div>
+      </div>
+    </div>
+  </section>
+</template>

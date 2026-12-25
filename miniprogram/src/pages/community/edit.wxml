@@ -1,0 +1,45 @@
+<view class="page-root" data-testid="community-edit-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav"><view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view><text>{{resubmitId ? '修改重发主题' : '发布主题'}}</text><view class="u-nav-right" style="color:#0071e3;font-weight:500" bindtap="onSubmit" data-testid="edit-nav-submit">发布</view></view>
+  <view wx:if="{{loading}}" class="mk-body mk-pad" data-state="loading"><view class="skeleton" style="height:320px;border-radius:16px"></view></view>
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error"><view class="state-title">无法打开发布页</view><view class="state-desc">{{loadError}}</view><view class="state-actions"><button class="btn-pill" bindtap="onRetry">重试</button></view></view>
+  <scroll-view wx:else scroll-y class="mk-body">
+    <view class="mk-pad">
+      <view wx:if="{{resubmitId}}" class="mk-warn">本次提交会生成一条新的待审核记录（resubmit_of = {{resubmitId}}）；原已拒绝记录与原拒绝理由会保留，不会自动通过。</view>
+      <view class="mk-card" style="margin-top:12px">
+        <view class="mk-field"><text class="mk-label">标题 *（不超过 60 字）</text><input class="mk-input" value="{{title}}" maxlength="60" placeholder="给主题起一个清晰的标题" data-testid="topic-title-input" bindinput="onTitleInput" /></view>
+        <view class="mk-field"><text class="mk-label">正文 *（不超过 5000 字）</text><textarea class="mk-textarea" style="min-height:170px" value="{{content}}" maxlength="5000" placeholder="分享穿搭、材质或使用感受…" data-testid="topic-content-input" bindinput="onContentInput"></textarea></view>
+        <view class="mk-field" style="margin-bottom:4px">
+          <view class="mk-sec-head"><text class="mk-label" style="margin-bottom:0">图片（选填，05 素材 asset_id）</text><button class="mk-btn mk-btn-sm mk-btn-light" bindtap="openPicker" data-testid="open-asset-picker-btn">选择图片（{{selected.length}}/9）</button></view>
+          <view wx:if="{{!selected.length}}" class="mk-muted" style="margin-top:8px">暂未选择图片</view>
+          <view style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+            <button wx:for="{{selected}}" wx:key="asset_id" class="mk-chip" data-id="{{item.asset_id}}" bindtap="onRemoveSelected" data-testid="remove-asset-{{item.asset_id}}">素材 #{{item.asset_id}} ×</button>
+          </view>
+          <view class="mk-tiny" style="margin-top:10px">提交后业务表仅保存 asset_ids，由服务端 05 校验存在性并回填权威 URL。05 当前未提供 C 端本地上传或全库浏览接口，选图器提供已公开页面/店铺的 05 素材及指定素材 ID，不伪造本地上传结果。</view>
+        </view>
+      </view>
+      <view wx:if="{{submitError}}" class="mk-error" data-testid="topic-submit-error">{{submitError}}</view>
+      <button class="mk-btn mk-btn-wide" style="margin-top:16px" disabled="{{submitting}}" bindtap="onSubmit" data-testid="topic-submit-btn">{{submitting ? '提交审核中…' : resubmitId ? '重新提交审核' : '提交审核'}}</button>
+      <view class="mk-tiny" style="margin-top:10px">发布后一律进入待审核；敏感词命中转人工复核，不会自动拒绝。审核通过前仅你本人可见。</view>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{pickerOpen}}" class="mk-sheet-mask" bindtap="closePicker" data-testid="mp-asset-picker">
+    <view class="mk-sheet" bindtap="noop">
+      <view class="mk-sheet-head"><text class="mk-sheet-title">选择 05 素材（{{selected.length}}/9）</text><text class="mk-sheet-close" bindtap="closePicker">完成</text></view>
+      <view class="mk-muted">点选公开素材可添加或取消；仅保存素材 ID，图片最多 9 张且不重复。</view>
+      <scroll-view scroll-y class="mk-sheet-scroll">
+        <view wx:if="{{!candidates.length}}" class="mk-muted" style="padding:20px 0;text-align:center">当前公开页面暂无可提取素材，可在下方按素材 ID 添加</view>
+        <view class="mk-pick-grid">
+          <view wx:for="{{candidates}}" wx:key="asset_id" class="mk-pick-item" data-id="{{item.asset_id}}" bindtap="onToggleCandidate" data-testid="asset-candidate-{{item.asset_id}}">
+            <image wx:if="{{item.url}}" src="{{item.url}}" mode="aspectFill" /><view wx:else style="height:88px;background:#f5f5f7;text-align:center;line-height:88px;font-size:12px">#{{item.asset_id}}</view>
+            <view class="mk-tiny" style="padding:4px 6px;background:#fff">#{{item.asset_id}}</view>
+          </view>
+        </view>
+        <view style="display:flex;gap:8px;margin-top:14px"><input class="mk-input num" style="flex:1" type="number" value="{{assetIdInput}}" placeholder="输入已知 05 素材 ID" data-testid="asset-id-input" bindinput="onAssetIdInput" /><button class="mk-btn mk-btn-sm" bindtap="onAddAssetId" data-testid="add-asset-id-btn">添加</button></view>
+      </scroll-view>
+      <view wx:if="{{pickerError}}" class="mk-error" data-testid="asset-picker-error">{{pickerError}}</view>
+      <button class="mk-btn mk-btn-wide" style="margin-top:14px" bindtap="closePicker" data-testid="close-asset-picker-btn">完成选择</button>
+    </view>
+  </view>
+</view>

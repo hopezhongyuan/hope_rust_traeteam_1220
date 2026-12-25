@@ -41,6 +41,7 @@ export interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   body?: unknown;
   query?: Record<string, string | number | boolean | null | undefined>;
+
   skipForbiddenRedirect?: boolean;
   skipAuthRedirect?: boolean;
   requiredPermission?: string;
@@ -101,6 +102,12 @@ export function inferRequiredPermission(method: string, path: string): string | 
   if (path.startsWith('/admin/terms')) {
     if (m === 'GET' || path.endsWith('/consents')) return 'decoration:read';
     return 'shop:manage';
+  }
+  if (path.startsWith('/admin/marketing')) {
+    if (m === 'GET') return 'marketing:read';
+    if (path.includes('/community/')) return 'marketing:community';
+    if (path.startsWith('/admin/marketing/coupons') || path.startsWith('/admin/marketing/coupon-grants')) return 'marketing:coupon';
+    return 'marketing:config';
   }
   return undefined;
 }

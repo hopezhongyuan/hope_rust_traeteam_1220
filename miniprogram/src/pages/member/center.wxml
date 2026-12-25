@@ -1,0 +1,67 @@
+<view class="page-root" data-testid="member-center-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>会员中心</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="mk-body mk-pad" data-state="loading" data-testid="member-center-loading">
+    <view class="skeleton" style="height:210px;border-radius:22px"></view>
+    <view class="skeleton" style="height:120px;border-radius:16px;margin-top:14px"></view>
+  </view>
+  <view wx:elif="{{unauthorized || loadError}}" class="state-block" data-state="error" data-testid="member-center-error">
+    <view class="state-title">{{unauthorized ? '请先登录' : '会员中心加载失败'}}</view>
+    <view class="state-desc">{{unauthorized ? '登录后可查看等级、成长值与积分账户。' : loadError}}</view>
+    <view class="state-actions">
+      <button wx:if="{{unauthorized}}" class="btn-pill" bindtap="goLogin" data-testid="member-center-retry">去登录</button>
+      <button wx:else class="btn-pill" bindtap="onRetry" data-testid="member-center-retry">重新加载</button>
+    </view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="mk-body" data-state="success">
+    <view class="mk-hero" data-testid="member-card">
+      <view class="mk-hero-row"><text class="mk-hero-level">{{levelName}}</text><text class="mk-hero-discount">{{discountLabel}}</text></view>
+      <view class="mk-hero-value num" data-testid="member-growth-value">{{growthText}}<text style="font-size:12px;font-weight:400;margin-left:6px;color:rgba(255,255,255,.7)">成长值</text></view>
+      <view class="mk-progress"><view class="mk-progress-bar" style="width: {{progressPercent}}%"></view></view>
+      <view class="mk-hero-sub" data-testid="member-next-hint">{{nextText}} · 累计实付 1 元 = 1 成长值</view>
+    </view>
+
+    <view class="mk-card" data-testid="member-points-card" bindtap="goPointsDetail">
+      <view class="mk-sec-head"><text class="mk-muted">可用积分（长期有效 · 仅用于兑换，不抵现）</text><text class="mk-link">积分明细 ›</text></view>
+      <view class="mk-balance num" data-testid="member-points-value">{{pointsText}}<text style="font-size:12px;color:#8e8e93;font-weight:400;margin-left:4px">分</text></view>
+    </view>
+
+    <view class="mk-card">
+      <view class="mk-entry-row" bindtap="goMall" data-testid="member-mall-entry">
+        <view class="mk-entry-ico"><image src="/assets/icons/bag.svg" mode="aspectFit" /></view>
+        <view class="mk-entry-main"><view class="mk-entry-title">积分商城</view><view class="mk-entry-sub">兑换优惠券与精选实物 · 兑换后不可撤销</view></view>
+        <text class="mk-link">›</text>
+      </view>
+      <view class="mk-entry-row" bindtap="goCouponCenter" data-testid="member-coupon-center-entry">
+        <view class="mk-entry-ico"><image src="/assets/icons/tag.svg" mode="aspectFit" /></view>
+        <view class="mk-entry-main"><view class="mk-entry-title">领券中心</view><view class="mk-entry-sub">领取满减券与无门槛券 · 一单一张</view></view>
+        <text class="mk-link">›</text>
+      </view>
+      <view class="mk-entry-row" bindtap="goMyCoupons" data-testid="member-my-coupons-entry">
+        <view class="mk-entry-ico"><image src="/assets/icons/doc.svg" mode="aspectFit" /></view>
+        <view class="mk-entry-main"><view class="mk-entry-title">我的券</view><view class="mk-entry-sub">查看未使用、已使用与已过期优惠券</view></view>
+        <text class="mk-link">›</text>
+      </view>
+      <view class="mk-entry-row mk-entry-row-last" bindtap="goCommunity" data-testid="member-community-entry">
+        <view class="mk-entry-ico"><image src="/assets/icons/chat.svg" mode="aspectFit" /></view>
+        <view class="mk-entry-main"><view class="mk-entry-title">社区</view><view class="mk-entry-sub">穿搭分享与真实交流 · 内容先审后发</view></view>
+        <text class="mk-link">›</text>
+      </view>
+    </view>
+
+    <view class="mk-card">
+      <view class="mk-sec-head"><text class="mk-card-title">成长值记录</text><text class="mk-link" bindtap="goGrowth" data-testid="growth-all-link">全部明细 ›</text></view>
+      <view wx:if="{{!rows.length}}" class="mk-muted" style="padding:18px 0;text-align:center">暂无成长值记录，消费支付后自动累计</view>
+      <view wx:for="{{rows}}" wx:key="id" class="mk-ledger-row">
+        <view style="min-width:0;flex:1"><view style="font-size:13px;font-weight:500">{{item.title}}</view><view class="mk-tiny num">{{item.subText}}</view></view>
+        <view style="text-align:right"><view class="{{item.isPlus ? 'mk-amount-plus' : 'mk-amount-minus'}} num">{{item.changeText}}</view><view class="mk-tiny num">{{item.balanceText}}</view></view>
+      </view>
+      <view class="mk-tiny" style="margin-top:10px">退款会按规则扣回成长值并重新计算等级（可能降级）；不参与会员折扣商品按商品页标记执行。</view>
+    </view>
+  </scroll-view>
+</view>

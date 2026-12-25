@@ -77,7 +77,8 @@ describe('06 小程序装修与条款纯逻辑', () => {
     expect(resolveLinkAction('product', 21)).toEqual({ kind: 'navigateTo', url: '/pages/product/detail?id=21' });
     expect(resolveLinkAction('category', 4)).toEqual({ kind: 'navigateTo', url: '/pages/product/list?category_id=4' });
     expect(resolveLinkAction('category', null).url).toBe('/pages/category/index');
-    expect(resolveLinkAction('community', null).kind).toBe('toast');
+    expect(resolveLinkAction('community', null)).toEqual({ kind: 'navigateTo', url: '/pages/community/index' });
+    expect(resolveLinkAction('coupon', null)).toEqual({ kind: 'navigateTo', url: '/pages/coupons/center' });
     expect(resolveLinkAction('path', 'https://evil.com').kind).toBe('toast');
   });
 
