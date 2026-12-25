@@ -48,6 +48,10 @@
           <text class="mprice-lg num">{{summary.priceRangeText}}</text>
           <text class="tag">{{summary.priceTag}}</text>
         </view>
+        <view wx:if="{{distBanner}}" class="d04-banner {{distBannerKind === 'error' ? 'is-error' : distBannerKind === 'success' ? 'is-ok' : ''}}" style="margin:10px 0" data-testid="product-dist-banner">
+          <text style="flex:1">{{distBanner}}</text>
+          <text class="d04-banner-close" bindtap="onDismissDistBanner">关闭</text>
+        </view>
         <view class="mname">{{product.name}}</view>
         <view class="mmeta">
           <text class="num">{{summary.stockLabel}}</text>

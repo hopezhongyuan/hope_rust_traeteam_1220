@@ -83,6 +83,10 @@ export function inferRequiredPermission(method: string, path: string): string | 
     return 'order:refund';
   }
   if (path.startsWith('/admin/orders')) return 'order:read';
+  if (path.startsWith('/admin/distribution/rules')) return m === 'GET' ? 'distribution:read' : 'distribution:config';
+  if (path.startsWith('/admin/distribution/withdrawals/')) return m === 'GET' ? 'distribution:read' : 'distribution:withdraw';
+  if (path.startsWith('/admin/distribution/distributors/') && m !== 'GET') return 'distribution:manage';
+  if (path.startsWith('/admin/distribution')) return 'distribution:read';
   return undefined;
 }
 

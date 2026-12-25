@@ -26,6 +26,12 @@ import OrderListView from './views/OrderListView.vue';
 import OrderDetailView from './views/OrderDetailView.vue';
 import AfterSaleListView from './views/AfterSaleListView.vue';
 import AfterSaleDetailView from './views/AfterSaleDetailView.vue';
+import DistributionRulesView from './views/DistributionRulesView.vue';
+import DistributionDistributorsView from './views/DistributionDistributorsView.vue';
+import DistributionDetailView from './views/DistributionDetailView.vue';
+import DistributionCommissionsView from './views/DistributionCommissionsView.vue';
+import DistributionWithdrawalsView from './views/DistributionWithdrawalsView.vue';
+import DistributionStatesView from './views/DistributionStatesView.vue';
 import ChangePasswordModal from './components/settings/ChangePasswordModal.vue';
 import { navigate, route } from './router';
 import { clearSessionLocal, openChangePassword, session } from './stores/session';
@@ -87,6 +93,9 @@ const viewKey = computed(() => {
   if (route.path.startsWith('/admin/order') || route.path.startsWith('/admin/after-sale')) {
     return `${route.path}|${route.query.id || ''}|${session.roleKey}`;
   }
+  if (route.path.startsWith('/admin/distribution')) {
+    return `${route.path}|${route.query.id || route.query.code || ''}|${route.query.tab || ''}|${session.roleKey}`;
+  }
   return `${route.path}|${session.roleKey}`;
 });
 
@@ -102,9 +111,13 @@ function requiredOrderPermission(path: string): string | null {
   return null;
 }
 
+function requiredDistributionPermission(path: string): string | null {
+  return path === '/admin/distribution' || path.startsWith('/admin/distribution/') ? 'distribution:read' : null;
+}
+
 const routeDeniedPermission = computed(() => {
   if (!session.isAuthenticated || session.mustChangePassword) return null;
-  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path);
+  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path) || requiredDistributionPermission(route.path);
   if (!perm || route.path === '/admin/403') return null;
   return session.hasPermission(perm) ? null : perm;
 });
@@ -120,7 +133,9 @@ watch(
           ? `当前角色缺少 ${denied} 权限，无法访问用户管理页面。`
           : route.path.startsWith('/admin/order') || route.path.startsWith('/admin/after-sale')
             ? `当前角色缺少 ${denied} 权限，无法访问订单与售后页面。`
-            : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
+            : route.path.startsWith('/admin/distribution')
+              ? `当前角色缺少 ${denied} 权限，无法访问分销管理页面。`
+              : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
         from: route.fullKey,
       }, { replace: true });
     }
@@ -153,6 +168,12 @@ const activeView = computed(() => {
   if (route.path === '/admin/order/detail') return OrderDetailView;
   if (route.path === '/admin/after-sale') return AfterSaleListView;
   if (route.path === '/admin/after-sale/detail') return AfterSaleDetailView;
+  if (route.path === '/admin/distribution/rules') return DistributionRulesView;
+  if (route.path === '/admin/distribution') return DistributionDistributorsView;
+  if (route.path === '/admin/distribution/detail') return DistributionDetailView;
+  if (route.path === '/admin/distribution/commissions') return DistributionCommissionsView;
+  if (route.path === '/admin/distribution/withdrawals') return DistributionWithdrawalsView;
+  if (route.path === '/admin/distribution/states') return DistributionStatesView;
   return ProductListView;
 });
 
@@ -168,7 +189,13 @@ const inOrder = computed(() =>
   (route.path === '/admin/403' && (route.query.perm?.startsWith('order:') || route.query.from?.startsWith('/admin/order') || route.query.from?.startsWith('/admin/after-sale'))),
 );
 
+const inDist = computed(() =>
+  route.path.startsWith('/admin/distribution') ||
+  (route.path === '/admin/403' && (route.query.perm?.startsWith('distribution:') || route.query.from?.startsWith('/admin/distribution'))),
+);
+
 const sectionLabel = computed(() => {
+  if (inDist.value) return '分销';
   if (inOrder.value) return '订单';
   if (inUser.value) return '用户';
   if (inInventory.value) return '库存';
@@ -201,6 +228,12 @@ const crumb = computed(() => {
   if (route.path === '/admin/order/detail') return '订单详情';
   if (route.path === '/admin/after-sale') return '售后列表';
   if (route.path === '/admin/after-sale/detail') return '售后详情';
+  if (route.path === '/admin/distribution/rules') return '佣金配置';
+  if (route.path === '/admin/distribution') return '分销员';
+  if (route.path === '/admin/distribution/detail') return '分销员详情';
+  if (route.path === '/admin/distribution/commissions') return route.query.tab === 'settlements' ? '结算记录' : '佣金流水';
+  if (route.path === '/admin/distribution/withdrawals') return '提现审核';
+  if (route.path === '/admin/distribution/states') return '异常与冲突处理';
   return '商品列表';
 });
 
@@ -351,11 +384,29 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
         </button>
       </template>
 
+      <template v-if="session.canDistRead">
+        <div class="nav-label">分销（04）</div>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/distribution/rules' }" data-testid="nav-dist-rules" @click="navigate('/admin/distribution/rules')">
+          <Icon name="tag" :size="15" />佣金配置
+        </button>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/distribution' || route.path === '/admin/distribution/detail' }" data-testid="nav-distributors" @click="navigate('/admin/distribution')">
+          <Icon name="user" :size="15" />分销员
+        </button>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/distribution/commissions' }" data-testid="nav-dist-commissions" @click="navigate('/admin/distribution/commissions')">
+          <Icon name="wallet" :size="15" />佣金与结算
+        </button>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/distribution/withdrawals' }" data-testid="nav-dist-withdrawals" @click="navigate('/admin/distribution/withdrawals')">
+          <Icon name="doc" :size="15" />提现审核
+        </button>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/distribution/states' }" data-testid="nav-dist-states" @click="navigate('/admin/distribution/states')">
+          <Icon name="shield" :size="15" />异常与冲突处理
+        </button>
+      </template>
+
       <div class="nav-label">经营（其他模块）</div>
       <button class="nav-item nav-pending" @click="pendingModule('工作台', '06')">
         <Icon name="home" :size="15" />工作台<span class="nav-tail">06</span>
       </button>
-      <button class="nav-item nav-pending" @click="pendingModule('分销', '04')"><Icon name="user" :size="15" />分销<span class="nav-tail">04</span></button>
 
       <div class="side-foot">
         <div class="side-profile" style="display:flex;align-items:center;gap:8px">
@@ -380,7 +431,8 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
       <header class="admin-top">
         <div class="crumb"><span>{{ sectionLabel }}</span><span class="sep">/</span><b>{{ crumb }}</b></div>
         <div class="top-right">
-          <span v-if="inOrder" class="chip chip-blue">03 订单 · 手机号脱敏</span>
+          <span v-if="inDist" class="chip chip-blue">04 分销 · 两级关系 · 自购不计佣</span>
+          <span v-else-if="inOrder" class="chip chip-blue">03 订单 · 手机号脱敏</span>
           <span v-else-if="inUser" class="chip chip-blue">手机号默认脱敏</span>
           <span v-else-if="inInventory" class="chip chip-green">单仓 · 默认仓</span>
           <span v-else-if="inSettings" class="chip chip-blue">09 设置 · 真实会话</span>

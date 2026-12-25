@@ -1,0 +1,63 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <button class="mback" aria-label="返回" bindtap="onBack"><image class="u-back-ico" src="/assets/icons/back.svg" mode="aspectFit" /></button>
+    <text>申请提现</text>
+    <view class="d04-nav-right" bindtap="goRecords">记录</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="page-body" data-state="loading" data-testid="withdraw-apply-loading">
+    <view class="skeleton" style="margin:14px;height:110px;border-radius:16px"></view>
+    <view class="skeleton" style="margin:10px 14px;height:170px;border-radius:16px"></view>
+  </view>
+
+  <view wx:elif="{{notDistributor}}" class="state-block" data-state="not_distributor" data-testid="withdraw-apply-not-distributor">
+    <view class="state-title">你还不是分销员</view>
+    <view class="state-desc">开通分销员并产生已入账佣金后可申请提现。</view>
+    <view class="state-actions"><button class="btn-pill" bindtap="goCenter">返回分销中心</button></view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error" data-testid="withdraw-apply-error">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">可提现信息加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions"><button class="btn-pill" bindtap="loadSummary" data-testid="withdraw-apply-retry">重新加载</button></view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="d04-body" data-state="success" data-testid="withdraw-apply-body">
+    <view class="d04-card" style="background:linear-gradient(145deg,#1d1d1f,#3a3a3e);color:#fff;border:none">
+      <view style="font-size:12px;color:rgba(255,255,255,.7)">可提现金额</view>
+      <view class="num" style="font-size:34px;font-weight:600;margin-top:6px;color:#fff" data-testid="withdraw-apply-available">{{withdrawableText}}</view>
+      <view style="font-size:11px;color:rgba(255,255,255,.62);margin-top:8px">当前冻结 {{frozenText}} · 可提现 = 已入账 − 冻结 − 已提现</view>
+    </view>
+
+    <view wx:if="{{hasPending}}" class="d04-warn" data-testid="withdraw-apply-has-pending">你已有一笔待审核提现，同一分销员同一时间仅一笔在审。可前往「记录」查看进度。</view>
+
+    <view class="d04-card">
+      <view class="d04-field-label">提现金额（元，最低 ¥1.00）</view>
+      <view class="d04-amount-input-wrap {{amountError ? 'is-error' : ''}}">
+        <text class="d04-yen">¥</text>
+        <input class="d04-amount-input num" type="digit" value="{{amount}}" bindinput="onAmountInput" placeholder="0.00" data-testid="withdraw-amount-input" />
+      </view>
+      <view wx:if="{{amountError}}" class="d04-field-error" data-testid="withdraw-amount-error">{{amountError}}</view>
+      <view class="d04-quick-row">
+        <button class="d04-quick-btn" data-kind="100" bindtap="onQuickAmount" data-testid="withdraw-quick-100">¥100</button>
+        <button class="d04-quick-btn" data-kind="200" bindtap="onQuickAmount" data-testid="withdraw-quick-200">¥200</button>
+        <button class="d04-quick-btn" data-kind="all" bindtap="onQuickAmount" data-testid="withdraw-quick-all">全部提现</button>
+      </view>
+      <view class="d04-info-row"><text>到账方式</text><text style="font-weight:500">微信零钱 · 财务人工打款</text></view>
+      <view class="d04-info-row"><text>手续费</text><text class="num">¥0.00</text></view>
+    </view>
+
+    <view wx:if="{{serverError}}" class="d04-err-box" data-testid="withdraw-apply-server-error">
+      <view>{{serverError}}</view>
+      <view wx:if="{{serverCode}}" class="num" style="font-size:11px;margin-top:4px;opacity:.85">{{serverCode}}</view>
+      <button wx:if="{{serverCode === 'WITHDRAW_PENDING'}}" class="d04-link-btn" bindtap="goRecords">查看提现记录</button>
+    </view>
+
+    <view style="padding:4px 14px 30px">
+      <button class="d04-submit-btn {{submitting ? 'is-disabled' : ''}}" disabled="{{submitting}}" bindtap="onSubmit" data-testid="withdraw-apply-submit">{{submitting ? '提交中…' : '提交提现申请'}}</button>
+      <view class="d04-note" style="padding:10px 4px 0">最低提现 ¥1.00；同一时间仅一笔在审，审核期金额冻结，拒绝后立即解冻；打款失败退回待打款由财务人工重打，不自动重试。1–3 个工作日到账。</view>
+    </view>
+  </scroll-view>
+</view>

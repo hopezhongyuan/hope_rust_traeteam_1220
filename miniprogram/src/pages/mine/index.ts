@@ -108,6 +108,10 @@ Page({
     wx.navigateTo({ url: '/pages/address/list' });
   },
 
+  onDistributionTap() {
+    wx.navigateTo({ url: '/pages/distribution/center' });
+  },
+
   onCouponTap() {
     wx.showToast({ title: '优惠券属 10 营销模块，本期未开放', icon: 'none' });
   },

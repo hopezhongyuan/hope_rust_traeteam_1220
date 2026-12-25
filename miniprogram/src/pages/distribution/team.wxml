@@ -1,0 +1,77 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <button class="mback" aria-label="返回" bindtap="onBack"><image class="u-back-ico" src="/assets/icons/back.svg" mode="aspectFit" /></button>
+    <text>我的团队</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="page-body" data-state="loading" data-testid="dist-team-loading">
+    <view class="skeleton" style="margin:14px;height:92px;border-radius:14px"></view>
+    <view class="skeleton" style="margin:12px 14px;height:200px;border-radius:14px"></view>
+  </view>
+
+  <view wx:elif="{{notDistributor}}" class="state-block" data-state="not_distributor" data-testid="dist-team-not-distributor">
+    <view class="state-title">开通后查看我的团队</view>
+    <view class="state-desc">你还不是分销员。生成专属推广链接即成为分销员，好友绑定后会出现在这里。</view>
+    <view class="state-actions">
+      <button class="btn-pill" bindtap="goCenter" data-testid="dist-team-go-center">前往分销中心开通</button>
+      <button class="btn-text" bindtap="onBack">返回</button>
+    </view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error" data-testid="dist-team-error">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">团队信息加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions"><button class="btn-pill" bindtap="onRetry" data-testid="dist-team-retry">重新加载</button></view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="d04-body" data-state="success" data-testid="dist-team-body">
+    <view class="d04-card">
+      <view class="d04-card-head"><text class="d04-card-title">我的上级</text><text class="d04-tag d04-tag-gray">单上级 · 永久</text></view>
+      <view wx:if="{{hasParent}}" class="d04-person-row" data-testid="dist-team-parent">
+        <view class="d04-avatar">{{parentInitial}}</view>
+        <view style="flex:1">
+          <view class="d04-person-name">{{parentName}}</view>
+          <view class="d04-person-sub num">{{parentBoundAt}} 绑定 · {{parentCode}}</view>
+        </view>
+        <text class="d04-tag d04-tag-blue">一级上级</text>
+      </view>
+      <view wx:else class="d04-empty-mini" data-testid="dist-team-no-parent">你当前没有上级（顶层或未通过推广链接绑定）。</view>
+    </view>
+
+    <view class="d04-seg-wrap">
+      <view class="d04-seg">
+        <button class="d04-seg-btn {{activeTab === 'direct' ? 'is-active' : ''}}" data-tab="direct" bindtap="onSwitchTab" data-testid="dist-team-tab-direct">直接下级 · {{directCount}}</button>
+        <button class="d04-seg-btn {{activeTab === 'second' ? 'is-active' : ''}}" data-tab="second" bindtap="onSwitchTab" data-testid="dist-team-tab-second">二级下级 · {{secondCount}}</button>
+      </view>
+    </view>
+
+    <view class="d04-card" style="margin-top:10px">
+      <block wx:if="{{activeTab === 'direct'}}">
+        <view wx:if="{{!directList.length}}" class="d04-empty-mini" data-testid="dist-team-direct-empty">暂无直接下级，分享商品链接给好友即可建立关系。</view>
+        <view wx:for="{{directList}}" wx:key="userId" class="d04-person-row" data-testid="dist-team-direct-row">
+          <view class="d04-avatar">{{item.initial}}</view>
+          <view style="flex:1;min-width:0">
+            <view class="d04-person-name">{{item.name}}</view>
+            <view class="d04-person-sub num">{{item.timeText}} · {{item.isDistributor ? '已开通分销员' : '普通买家'}}</view>
+          </view>
+          <view style="text-align:right"><view class="num" style="font-size:13px;font-weight:600">{{item.commissionText}}</view><view class="d04-person-sub">累计佣金</view></view>
+        </view>
+      </block>
+      <block wx:else>
+        <view wx:if="{{!secondList.length}}" class="d04-empty-mini" data-testid="dist-team-second-empty">暂无二级下级（即直接下级的下级）。</view>
+        <view wx:for="{{secondList}}" wx:key="userId" class="d04-person-row" data-testid="dist-team-second-row">
+          <view class="d04-avatar">{{item.initial}}</view>
+          <view style="flex:1;min-width:0">
+            <view class="d04-person-name">{{item.name}}</view>
+            <view class="d04-person-sub num">{{item.timeText}}</view>
+          </view>
+          <view style="text-align:right"><view class="num" style="font-size:13px;font-weight:600">{{item.commissionText}}</view><view class="d04-person-sub">累计佣金</view></view>
+        </view>
+      </block>
+    </view>
+
+    <view class="d04-note">仅两级：你只能看到直接下级与其下级，关系不自动换绑；右侧金额为该下级作为受益人的累计佣金。</view>
+  </scroll-view>
+</view>

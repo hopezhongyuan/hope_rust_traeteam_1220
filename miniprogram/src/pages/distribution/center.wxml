@@ -1,0 +1,108 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <text>分销中心</text>
+    <view class="d04-nav-right" bindtap="goWithdrawals">记录</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="page-body" data-state="loading" data-testid="dist-center-loading">
+    <view class="skeleton" style="margin:14px;height:178px;border-radius:18px"></view>
+    <view class="skeleton" style="margin:10px 14px;height:76px;border-radius:14px"></view>
+    <view class="skeleton" style="margin:10px 14px;height:160px;border-radius:14px"></view>
+  </view>
+
+  <view wx:elif="{{showFullError}}" class="state-block" data-state="error" data-testid="dist-center-error">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">分销中心加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions">
+      <button class="btn-pill" bindtap="onRetry" data-testid="dist-center-retry">重新加载</button>
+      <button class="btn-text" bindtap="goBack">返回上一页</button>
+    </view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="d04-body" bindscrolltolower="onRetry" data-state="success" data-testid="dist-center-body">
+    <view wx:if="{{bindNotice}}" class="d04-banner {{bindNoticeKind === 'error' ? 'is-error' : bindNoticeKind === 'success' ? 'is-ok' : ''}}" data-testid="dist-center-bind-notice">
+      <text style="flex:1">{{bindNotice}}</text>
+      <text class="d04-banner-close" bindtap="onDismissNotice">知道了</text>
+    </view>
+
+    <view wx:if="{{isDisabled}}" class="d04-warn" data-testid="dist-center-disabled-banner">你的分销员身份已被停用：新订单不再计佣、推广链接暂停新绑定；历史待结算仍按 T+7 入账，提现记录可正常查看。</view>
+
+    <!-- 非分销员：成为分销员入口（按 TECH §14.5 首次生成推广链接开通） -->
+    <view wx:if="{{!isDistributor}}" class="d04-hero d04-hero-light" data-testid="dist-center-onboarding">
+      <view class="d04-hero-label">成为分销员，分享好物赚佣金</view>
+      <view class="d04-onboard-title">仅两级分销 · 关系永久 · 自购不计佣</view>
+      <view class="d04-onboard-desc">首次生成专属推广链接即开通分销员并分配推广码；好友通过链接首次进入即绑定为你的下级。订单完成 T+7 入账 02 余额。</view>
+      <view wx:if="{{parentName}}" class="d04-onboard-parent">你已归属上级：{{parentName}}（{{parentCode}}），普通买家下单可为上级贡献佣金。</view>
+      <button class="d04-primary-btn" bindtap="goShare" data-testid="dist-center-become-btn">选择商品，成为分销员</button>
+    </view>
+
+    <view wx:else class="d04-hero" data-testid="dist-center-hero">
+      <view class="d04-hero-top">
+        <text class="d04-hero-label">可提现（元）</text>
+        <text class="d04-code-tag num">{{distCode}}</text>
+      </view>
+      <view class="d04-hero-value num" data-testid="dist-center-withdrawable">{{withdrawableText}}</view>
+      <view class="d04-hero-row">
+        <text>待结算 {{pendingText}}</text>
+        <text>累计 {{totalText}}</text>
+      </view>
+      <view class="d04-hero-sub num">已入账 {{settledText}} · 冻结 {{frozenText}} · 已提现 {{withdrawnText}}</view>
+    </view>
+
+    <view class="d04-team-card" bindtap="onTeamCardTap" data-testid="dist-center-team-card">
+      <view class="d04-team-col"><view class="d04-team-num num">{{directCount}}</view><view class="d04-team-label">直接下级</view></view>
+      <view class="d04-team-col"><view class="d04-team-num num">{{secondCount}}</view><view class="d04-team-label">二级下级</view></view>
+      <view class="d04-team-col"><view class="d04-team-num num">{{teamCount}}</view><view class="d04-team-label">团队人数</view></view>
+      <image class="d04-chev" src="/assets/icons/chev.svg" mode="aspectFit" />
+    </view>
+
+    <view class="d04-menu">
+      <view class="d04-menu-row" bindtap="goTeam" data-testid="dist-center-menu-team">
+        <image class="d04-menu-ico" src="/assets/icons/user.svg" mode="aspectFit" />
+        <text>我的团队</text>
+        <text class="d04-menu-tail">{{isDistributor ? '查看上下级' : '开通后查看'}}</text>
+        <image class="d04-chev" src="/assets/icons/chev.svg" mode="aspectFit" />
+      </view>
+      <view class="d04-menu-row" bindtap="goCommissions" data-testid="dist-center-menu-commissions">
+        <image class="d04-menu-ico" src="/assets/icons/doc.svg" mode="aspectFit" />
+        <text>佣金明细</text>
+        <text class="d04-menu-tail">待结算 {{pendingText}}</text>
+        <image class="d04-chev" src="/assets/icons/chev.svg" mode="aspectFit" />
+      </view>
+      <view class="d04-menu-row" bindtap="goWithdrawApply" data-testid="dist-center-menu-withdraw-apply">
+        <image class="d04-menu-ico" src="/assets/icons/wallet.svg" mode="aspectFit" />
+        <text>申请提现</text>
+        <text class="d04-menu-tail">可提现 {{withdrawableText}}</text>
+        <image class="d04-chev" src="/assets/icons/chev.svg" mode="aspectFit" />
+      </view>
+      <view class="d04-menu-row" bindtap="goShare" data-testid="dist-center-menu-share">
+        <image class="d04-menu-ico" src="/assets/icons/tag.svg" mode="aspectFit" />
+        <text>推广链接与分享</text>
+        <text class="d04-menu-tail">带 dist 参数</text>
+        <image class="d04-chev" src="/assets/icons/chev.svg" mode="aspectFit" />
+      </view>
+    </view>
+
+    <view class="d04-card" data-testid="dist-center-recent-card">
+      <view class="d04-card-head">
+        <text class="d04-card-title">最近佣金</text>
+        <text class="d04-link" bindtap="goCommissions" data-testid="dist-center-all-commissions">全部</text>
+      </view>
+      <view wx:if="{{!recent.length}}" class="d04-empty-mini" data-testid="dist-center-recent-empty">暂无佣金流水。好友经你的链接下单后，一级佣金会出现在这里。</view>
+      <view wx:for="{{recent}}" wx:key="id" class="d04-comm-row" data-testid="dist-center-recent-row">
+        <view style="flex:1;min-width:0">
+          <view class="d04-comm-title">{{item.title}}</view>
+          <view class="d04-comm-sub num">{{item.meta}}</view>
+        </view>
+        <view style="text-align:right;flex-shrink:0">
+          <view class="d04-comm-amt num {{item.amountClass}}">{{item.amountText}}</view>
+          <view class="d04-tag {{item.tagClass}}" style="margin-top:4px">{{item.statusLabel}}</view>
+        </view>
+      </view>
+    </view>
+
+    <view class="d04-note">佣金在订单完成 T+7 后入账余额；买家本人为分销员时自购不计佣；提现最低 ¥1.00，人工审核打款，不做自动转账。</view>
+  </scroll-view>
+</view>

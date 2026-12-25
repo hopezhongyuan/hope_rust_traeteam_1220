@@ -38,6 +38,15 @@ const HASH_ALIASES: Record<string, string> = {
   aftersale: '/admin/after-sale',
   'after-sale': '/admin/after-sale',
   'aftersale-detail': '/admin/after-sale/detail',
+  drules: '/admin/distribution/rules',
+  dists: '/admin/distribution',
+  dist: '/admin/distribution',
+  ddist: '/admin/distribution',
+  ddetail: '/admin/distribution/detail',
+  'dist-detail': '/admin/distribution/detail',
+  dledger: '/admin/distribution/commissions',
+  dwd: '/admin/distribution/withdrawals',
+  dstates: '/admin/distribution/states',
 };
 
 const PATH_TO_SHORT: Record<string, string> = {
@@ -62,6 +71,12 @@ const PATH_TO_SHORT: Record<string, string> = {
   '/admin/order/detail': 'order-detail',
   '/admin/after-sale': 'aftersale',
   '/admin/after-sale/detail': 'aftersale-detail',
+  '/admin/distribution/rules': 'drules',
+  '/admin/distribution': 'dists',
+  '/admin/distribution/detail': 'ddetail',
+  '/admin/distribution/commissions': 'dledger',
+  '/admin/distribution/withdrawals': 'dwd',
+  '/admin/distribution/states': 'dstates',
 };
 
 export interface RouteState {

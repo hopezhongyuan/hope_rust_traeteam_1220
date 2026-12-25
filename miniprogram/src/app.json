@@ -15,7 +15,13 @@
     "pages/order/cancel",
     "pages/after-sale/apply",
     "pages/after-sale/progress",
-    "pages/address/list"
+    "pages/address/list",
+    "pages/distribution/center",
+    "pages/distribution/team",
+    "pages/distribution/commissions",
+    "pages/distribution/withdraw-apply",
+    "pages/distribution/withdrawals",
+    "pages/distribution/share"
   ],
   "window": {
     "navigationStyle": "custom",

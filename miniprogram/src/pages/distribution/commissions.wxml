@@ -1,0 +1,77 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <button class="mback" aria-label="返回" bindtap="onBack"><image class="u-back-ico" src="/assets/icons/back.svg" mode="aspectFit" /></button>
+    <text>佣金明细</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="page-body" data-state="loading" data-testid="dist-comm-loading">
+    <view class="skeleton" style="margin:12px 14px;height:34px;border-radius:999px"></view>
+    <view class="skeleton" style="margin:12px 14px;height:88px;border-radius:14px"></view>
+    <view class="skeleton" style="margin:10px 14px;height:88px;border-radius:14px"></view>
+    <view class="skeleton" style="margin:10px 14px;height:88px;border-radius:14px"></view>
+  </view>
+
+  <view wx:elif="{{notDistributor}}" class="state-block" data-state="not_distributor" data-testid="dist-comm-not-distributor">
+    <view class="state-title">开通后查看佣金明细</view>
+    <view class="state-desc">你还不是分销员，暂不会产生佣金流水。生成专属推广链接即可开通。</view>
+    <view class="state-actions"><button class="btn-pill" bindtap="goCenter" data-testid="dist-comm-go-center">返回分销中心</button></view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error" data-testid="dist-comm-error">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">佣金明细加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions"><button class="btn-pill" bindtap="onRetry" data-testid="dist-comm-retry">重新加载</button></view>
+  </view>
+
+  <block wx:else>
+    <view style="padding:12px 14px 4px;background:#f5f5f7;flex-shrink:0">
+      <view class="d04-chips">
+        <button class="d04-chip {{activeStatus === '' ? 'is-active' : ''}}" data-status="" bindtap="onSelectStatus" data-testid="dist-comm-filter-all">全部</button>
+        <button class="d04-chip {{activeStatus === 'pending' ? 'is-active' : ''}}" data-status="pending" bindtap="onSelectStatus" data-testid="dist-comm-filter-pending">待结算</button>
+        <button class="d04-chip {{activeStatus === 'settled' ? 'is-active' : ''}}" data-status="settled" bindtap="onSelectStatus" data-testid="dist-comm-filter-settled">已入账</button>
+        <button class="d04-chip {{activeStatus === 'reversed' ? 'is-active' : ''}}" data-status="reversed" bindtap="onSelectStatus" data-testid="dist-comm-filter-reversed">已回冲</button>
+      </view>
+      <view class="d04-chips" style="padding-top:8px">
+        <button class="d04-chip-sm {{level === 0 ? 'is-active' : ''}}" data-level="0" bindtap="onSelectLevel">全部层级</button>
+        <button class="d04-chip-sm {{level === 1 ? 'is-active' : ''}}" data-level="1" bindtap="onSelectLevel">一级</button>
+        <button class="d04-chip-sm {{level === 2 ? 'is-active' : ''}}" data-level="2" bindtap="onSelectLevel">二级</button>
+        <text style="margin-left:auto;font-size:11px;color:#8e8e93">共 {{total}} 条</text>
+      </view>
+    </view>
+
+    <scroll-view scroll-y class="d04-body" bindscrolltolower="onLoadMore" data-state="success" data-testid="dist-comm-body">
+      <view wx:if="{{!rows.length}}" class="d04-card" data-state="empty" data-testid="dist-comm-empty">
+        <view class="d04-empty-state">
+          <view class="d04-empty-title">当前状态下暂无佣金明细</view>
+          <view class="d04-empty-sub">自购订单不计佣，未配置比例的商品也不产生流水。可切换状态或清除筛选。</view>
+          <button wx:if="{{activeStatus || level}}" class="btn-pill-outline btn-pill" style="margin-top:14px;min-height:36px;font-size:12px" bindtap="resetFilters" data-testid="dist-comm-clear-filters" data-reset="1">清除筛选</button>
+        </view>
+      </view>
+
+      <view wx:else class="d04-card" data-testid="dist-comm-list">
+        <view wx:for="{{rows}}" wx:key="id" class="d04-comm-detail-row" data-testid="dist-comm-row">
+          <view style="flex:1;min-width:0">
+            <view class="d04-comm-title">{{item.orderText}}</view>
+            <view class="d04-comm-sub num">{{item.metaText}}</view>
+            <view class="d04-comm-note">{{item.noteText}}</view>
+          </view>
+          <view style="text-align:right;flex-shrink:0">
+            <view class="d04-comm-amt num {{item.amountClass}}">{{item.amountText}}</view>
+            <view class="d04-tag {{item.tagClass}}" style="margin-top:5px">{{item.statusLabel}}</view>
+          </view>
+        </view>
+      </view>
+
+      <view wx:if="{{rows.length}}" style="padding:12px 16px 28px;text-align:center">
+        <view wx:if="{{loadingMore}}" style="font-size:12px;color:#8e8e93">正在加载…</view>
+        <button wx:elif="{{loadMoreError}}" class="d04-more-err" bindtap="onLoadMore" data-testid="dist-comm-more-error">加载失败，点击重试 · {{loadMoreError}}</button>
+        <button wx:elif="{{hasMore}}" class="d04-more-btn" bindtap="onLoadMore" data-testid="dist-comm-load-more">加载更多</button>
+        <view wx:else style="font-size:12px;color:#8e8e93">没有更多了</view>
+      </view>
+
+      <view class="d04-note" style="padding-bottom:24px">退款按比例回冲；「已回冲」栏同时包含待抵扣记录，入账后退款余额不足部分从后续佣金优先抵扣，不写负余额。</view>
+    </scroll-view>
+  </block>
+</view>

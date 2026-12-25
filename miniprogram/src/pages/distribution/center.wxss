@@ -1,0 +1,2 @@
+.d04-hero-light { background: linear-gradient(150deg, #eef4fd, #ffffff) !important; color: #1d1d1f !important; }
+.d04-hero-light .d04-hero-label { color: #0071e3 !important; }

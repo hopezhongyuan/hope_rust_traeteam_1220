@@ -1,0 +1,103 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <button class="mback" aria-label="返回" bindtap="onBack"><image class="u-back-ico" src="/assets/icons/back.svg" mode="aspectFit" /></button>
+    <text>分享商品</text>
+  </view>
+
+  <view wx:if="{{loading}}" class="page-body" data-state="loading" data-testid="dist-share-loading">
+    <view class="skeleton" style="margin:14px;height:76px;border-radius:14px"></view>
+    <view class="skeleton" style="margin:12px 14px;height:120px;border-radius:14px"></view>
+    <view class="skeleton" style="margin:12px 14px;height:140px;border-radius:14px"></view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error" data-testid="dist-share-error">
+    <view class="state-title">推广商品加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions">
+      <button class="btn-pill" bindtap="onRetryInit" data-testid="dist-share-retry">重新加载</button>
+      <button class="btn-text" bindtap="goCenter">返回分销中心</button>
+    </view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="d04-body" data-state="success" data-testid="dist-share-body">
+    <!-- 选择要分享的商品 -->
+    <view class="d04-card">
+      <view class="d04-card-title" style="margin-bottom:8px">选择分享商品</view>
+      <view style="display:flex;gap:8px;margin-bottom:10px">
+        <input class="d04-search-input" value="{{keyword}}" bindinput="onKeywordInput" placeholder="搜索商品名称" data-testid="share-product-keyword" />
+        <button class="d04-search-btn" bindtap="onSearchProducts" data-testid="share-product-search">搜索</button>
+      </view>
+      <scroll-view scroll-x class="d04-prod-scroll">
+        <view style="display:flex;gap:8px">
+          <button wx:for="{{products}}" wx:key="id" class="d04-prod-chip {{productId === item.id ? 'is-active' : ''}}" data-id="{{item.id}}" bindtap="onSelectProduct" data-testid="share-product-chip">
+            <view style="font-size:12px;font-weight:500">{{item.name}}</view>
+            <view class="num" style="font-size:11px;color:#0071e3;margin-top:3px">{{item.priceText}}</view>
+          </button>
+        </view>
+      </scroll-view>
+      <view wx:if="{{!products.length}}" class="d04-empty-mini">未找到匹配的在售商品，可换个关键词重试。</view>
+    </view>
+
+    <!-- 商品与佣金比例 -->
+    <view class="d04-card" data-testid="dist-share-product-card">
+      <view style="display:flex;gap:12px;align-items:center">
+        <image wx:if="{{productImage}}" src="{{productImage}}" mode="aspectFill" style="width:58px;height:58px;border-radius:12px;background:#f5f5f7;flex-shrink:0" />
+        <view style="flex:1;min-width:0">
+          <view style="font-size:15px;font-weight:600">{{productName}}</view>
+          <view class="num" style="font-size:13px;color:#0071e3;margin-top:5px">{{productPriceText}}</view>
+          <view class="num" style="font-size:11px;color:#6e6e73;margin-top:5px">一级佣金 {{l1RateText}} · 二级佣金 {{l2RateText}}</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 未开通：显式点击成为分销员 -->
+    <view wx:if="{{!hasShare}}" class="d04-card" data-testid="dist-share-generate-card">
+      <view class="d04-card-title">开通并生成专属链接</view>
+      <view class="d04-note" style="margin:10px 0 12px;padding:0">按当前后端口径：首次生成推广链接时自动成为启用分销员并分配推广码；好友首次经你的链接进入即绑定为你的下级，自购不计佣。</view>
+      <view wx:if="{{shareError}}" class="d04-err-box" style="margin:0 0 12px" data-testid="dist-share-error-inline">{{shareError}}</view>
+      <button class="d04-submit-btn {{generating ? 'is-disabled' : ''}}" disabled="{{generating}}" bindtap="generateShare" data-testid="dist-share-generate-btn">{{generating ? '生成中…' : isDistributor ? '生成该商品推广链接' : '成为分销员并生成链接'}}</button>
+    </view>
+
+    <block wx:else>
+      <view class="d04-card" data-testid="dist-share-link-card">
+        <view class="d04-card-head">
+          <text class="d04-card-title">你的专属推广链接</text>
+          <text class="d04-tag {{adapter === 'mock' ? 'd04-tag-amber' : 'd04-tag-blue'}}">适配器：{{adapter}}</text>
+        </view>
+        <view class="d04-link-box num" data-testid="share-link-text">{{link}}</view>
+        <view class="d04-person-sub num d04-share-sub">推广码：{{distCode}} · 短链路径：{{shortPath}}</view>
+        <view class="d04-warn" style="margin:12px 0 0" data-testid="share-adapter-note">{{adapterNote}}</view>
+
+        <view class="d04-share-btns">
+          <button class="d04-submit-btn" bindtap="onCopyLink" data-testid="share-copy-link-btn">复制链接</button>
+          <button class="d04-ghost-btn" bindtap="onPreviewShareCard" data-testid="share-preview-card-btn">分享卡片预览（mock）</button>
+        </view>
+        <button class="d04-copy-path-btn" bindtap="onCopyMiniPath" data-testid="share-copy-path-btn">复制小程序页面路径</button>
+        <view class="d04-person-sub num d04-share-sub" style="word-break:break-all">小程序路径：{{miniPath}}</view>
+      </view>
+
+      <view class="d04-card" data-testid="dist-share-qr-note">
+        <view class="d04-card-title">海报与二维码说明</view>
+        <view class="d04-note" style="margin-top:8px;padding:0">海报与二维码由 05 素材模块生成，04 只生成带 dist 参数的链接，不伪造二维码图片或微信服务端接口结果。好友经链接首次进入绑定后永久单上级，不自动换绑；自购不计佣。</view>
+      </view>
+    </block>
+
+  </scroll-view>
+
+  <!-- mock 分享卡片弹层 -->
+  <view wx:if="{{sharePanelVisible}}" class="d04-mask" data-testid="share-mock-panel">
+    <view class="d04-share-sheet">
+      <view style="display:flex;justify-content:space-between;align-items:center">
+        <text style="font-size:15px;font-weight:600">模拟微信分享卡片（mock）</text>
+        <button class="d04-link" bindtap="onCloseSharePanel" data-testid="share-panel-close">关闭</button>
+      </view>
+      <view class="d04-share-card-preview">
+        <view style="font-size:13px;font-weight:600" data-testid="share-card-title">{{title}}</view>
+        <view class="d04-person-sub" style="margin-top:8px">小程序路径：{{miniPath}}</view>
+        <view class="d04-person-sub num" style="margin-top:4px">推广码：{{distCode}} · AppID：{{appIdText}}</view>
+      </view>
+      <view class="d04-warn">仅为参数预览，未调用微信转发接口或打开微信会话；微信开发者工具、真机转发与 dist 实际透传均未联调。</view>
+    </view>
+  </view>
+</view>

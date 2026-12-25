@@ -79,6 +79,10 @@
             <image class="u-pmenu-ico" src="/assets/icons/doc.svg" mode="aspectFit" /><text>收货地址</text>
             <view class="tail u-pmenu-tail"><text>02+</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
           </view>
+          <view class="pmenu-item u-pmenu-item" bindtap="onDistributionTap" data-testid="mine-distribution-entry">
+            <image class="u-pmenu-ico" src="/assets/icons/wallet.svg" mode="aspectFit" /><text>分销中心</text>
+            <view class="tail u-pmenu-tail"><text>推广赚佣</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+          </view>
           <view class="pmenu-item u-pmenu-item" bindtap="onCouponTap">
             <image class="u-pmenu-ico" src="/assets/icons/tag.svg" mode="aspectFit" /><text>优惠券</text>
             <view class="tail u-pmenu-tail"><text>10</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>

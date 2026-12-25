@@ -1,0 +1,76 @@
+<view class="page-root">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <button class="mback" aria-label="返回" bindtap="onBack"><image class="u-back-ico" src="/assets/icons/back.svg" mode="aspectFit" /></button>
+    <text>提现记录</text>
+    <view class="d04-nav-right" bindtap="goApply" data-testid="withdrawals-top-apply">去提现</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="page-body" data-state="loading" data-testid="withdrawals-loading">
+    <view class="skeleton" style="margin:14px;height:76px;border-radius:14px"></view>
+    <view class="skeleton" style="margin:12px 14px;height:112px;border-radius:14px"></view>
+    <view class="skeleton" style="margin:10px 14px;height:112px;border-radius:14px"></view>
+  </view>
+
+  <view wx:elif="{{notDistributor}}" class="state-block" data-state="not_distributor" data-testid="withdrawals-not-distributor">
+    <view class="state-title">暂无提现记录</view>
+    <view class="state-desc">你还不是分销员，开通后可申请提现并在此查看记录。</view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error" data-testid="withdrawals-error">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">提现记录加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions"><button class="btn-pill" bindtap="onRetry" data-testid="withdrawals-retry">重新加载</button></view>
+  </view>
+
+  <block wx:else>
+    <view style="background:#f5f5f7;padding-top:12px;flex-shrink:0">
+      <view class="d04-balance-strip">
+        <view><view style="font-size:11px;color:#8e8e93">可提现</view><view class="num" style="font-size:17px;font-weight:600;margin-top:3px" data-testid="withdrawals-withdrawable">{{withdrawableText}}</view></view>
+        <view><view style="font-size:11px;color:#8e8e93">冻结中</view><view class="num" style="font-size:17px;font-weight:600;margin-top:3px">{{frozenText}}</view></view>
+        <button class="btn-pill" style="min-height:34px;font-size:12px;padding:0 16px" bindtap="goApply" data-testid="withdrawals-apply-btn">申请提现</button>
+      </view>
+      <view class="d04-chips" style="overflow-x:auto">
+        <button class="d04-chip {{activeStatus === '' ? 'is-active' : ''}}" data-status="" bindtap="onSelectStatus" data-testid="withdrawals-filter-all">全部</button>
+        <button class="d04-chip {{activeStatus === 'pending' ? 'is-active' : ''}}" data-status="pending" bindtap="onSelectStatus" data-testid="withdrawals-filter-pending">待审核</button>
+        <button class="d04-chip {{activeStatus === 'approved' ? 'is-active' : ''}}" data-status="approved" bindtap="onSelectStatus" data-testid="withdrawals-filter-approved">待打款</button>
+        <button class="d04-chip {{activeStatus === 'completed' ? 'is-active' : ''}}" data-status="completed" bindtap="onSelectStatus" data-testid="withdrawals-filter-completed">已完成</button>
+        <button class="d04-chip {{activeStatus === 'rejected' ? 'is-active' : ''}}" data-status="rejected" bindtap="onSelectStatus" data-testid="withdrawals-filter-rejected">已拒绝</button>
+      </view>
+    </view>
+
+    <scroll-view scroll-y class="d04-body" bindscrolltolower="onLoadMore" data-state="success" data-testid="withdrawals-body">
+      <view wx:if="{{createdNo}}" class="d04-ok-box" data-testid="withdrawals-created-banner">提现申请已提交（{{createdNo}}），金额已冻结，请等待审核。</view>
+
+      <view wx:if="{{!rows.length}}" class="d04-card" data-state="empty" data-testid="withdrawals-empty">
+        <view class="d04-empty-state">
+          <view class="d04-empty-title">暂无提现记录</view>
+          <view class="d04-empty-sub">满足最低 1 元可提现条件后，可在申请页提交提现。</view>
+          <button class="btn-pill" style="margin-top:14px;min-height:36px;font-size:12px" bindtap="goApply">去申请提现</button>
+        </view>
+      </view>
+
+      <view wx:else class="d04-card" data-testid="withdrawals-list">
+        <view wx:for="{{rows}}" wx:key="id" class="d04-wd-card" data-testid="withdrawal-row">
+          <view class="d04-wd-top">
+            <text class="d04-wd-amt num">{{item.amountText}}</text>
+            <text class="d04-tag {{item.tagClass}}">{{item.statusLabel}}</text>
+          </view>
+          <view class="d04-person-sub num" style="margin-top:6px">{{item.withdrawNo}} · {{item.timeText}} 申请</view>
+          <view class="d04-wd-hint">{{item.hintText}}</view>
+          <view wx:if="{{item.payoutRefText}}" class="d04-person-sub num" style="margin-top:4px">{{item.payoutRefText}}</view>
+        </view>
+      </view>
+
+      <view wx:if="{{rows.length}}" style="padding:12px 16px 20px;text-align:center">
+        <view wx:if="{{loadingMore}}" style="font-size:12px;color:#8e8e93">正在加载…</view>
+        <button wx:elif="{{loadMoreError}}" class="d04-more-err" bindtap="onLoadMore" data-testid="withdrawals-more-error">加载失败，点击重试 · {{loadMoreError}}</button>
+        <button wx:elif="{{hasMore}}" class="d04-more-btn" bindtap="onLoadMore" data-testid="withdrawals-load-more">加载更多</button>
+        <view wx:else style="font-size:12px;color:#8e8e93">共 {{total}} 条 · 没有更多了</view>
+      </view>
+
+      <view class="d04-note" style="padding-bottom:24px">打款失败会退回待打款并记录原因，由财务人工重新处理，不自动重试；拒绝后冻结金额立即解冻回到可提现。</view>
+    </scroll-view>
+  </block>
+</view>

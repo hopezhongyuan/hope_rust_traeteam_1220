@@ -1,4 +1,7 @@
 import { MpApiError, fetchMpCategories, fetchMpProductDetail } from '../../api/request';
+import { bindDistribution } from '../../api/distribution';
+import { getAccessToken } from '../../utils/session';
+import { bindNoticeFromResponse, distMpErrorMessage, extractDistFromQuery } from '../../utils/distribution';
 import type { MpCategoryNode, MpProductDetail } from '../../types';
 import { findCategoryPath } from '../../utils/format';
 import {
@@ -38,14 +41,19 @@ Page({
     chosenSummary: '',
     hasChosenSpec: false,
     swiperIndex: 0,
+    distBanner: '',
+    distBannerKind: 'info',
   },
 
   autoOpenSheet: false,
   presetValueIds: [] as number[],
   categoryTree: [] as MpCategoryNode[],
+  distBoundThisPage: false,
 
   onLoad(query: Record<string, string | undefined>) {
     const id = Number(query.id || 0);
+    const dist = extractDistFromQuery(query || {});
+    if (dist) void this.handleDistParam(dist);
     this.autoOpenSheet = query.sheet === '1';
     this.presetValueIds = query.valueIds
       ? query.valueIds
@@ -197,8 +205,33 @@ Page({
     wx.navigateTo({ url: `/pages/order/confirm?id=${product.id}&sku_id=${sku.id}&qty=1` });
   },
 
+  async handleDistParam(dist: string) {
+    if (!getAccessToken()) {
+      try { wx.setStorageSync('hope.mp.pending_dist', dist); } catch { /* ignore */ }
+      this.setData({ distBanner: `已识别推广码 ${dist}，登录后进入分销中心将自动校验归属绑定`, distBannerKind: 'info' });
+      return;
+    }
+    try {
+      const res = await bindDistribution(dist);
+      this.distBoundThisPage = true;
+      const n = bindNoticeFromResponse(res);
+      try { wx.removeStorageSync('hope.mp.pending_dist'); } catch { /* ignore */ }
+      this.setData({ distBanner: n.text, distBannerKind: n.kind });
+    } catch (err) {
+      this.setData({ distBanner: distMpErrorMessage(err), distBannerKind: 'error' });
+    }
+  },
+
+  onDismissDistBanner() {
+    this.setData({ distBanner: '' });
+  },
+
   onShareTap() {
-    wx.showToast({ title: '可通过右上角胶囊菜单转发商品', icon: 'none' });
+    if (!getAccessToken()) {
+      wx.showToast({ title: '请先登录后生成专属推广链接', icon: 'none' });
+      return;
+    }
+    wx.navigateTo({ url: `/pages/distribution/share?product_id=${this.data.productId}` });
   },
 
   onStubService(e: WechatMiniprogram.CustomEvent<{ type: string }>) {

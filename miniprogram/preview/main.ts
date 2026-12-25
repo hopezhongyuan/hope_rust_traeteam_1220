@@ -7,6 +7,12 @@ import setupWxss from '../src/pages/profile/setup.wxss?raw';
 import mineWxss from '../src/pages/mine/index.wxss?raw';
 import pointsLedgerWxss from '../src/pages/points/ledger.wxss?raw';
 import balanceLedgerWxss from '../src/pages/balance/ledger.wxss?raw';
+import distCenterWxss from '../src/pages/distribution/center.wxss?raw';
+import distTeamWxss from '../src/pages/distribution/team.wxss?raw';
+import distCommissionsWxss from '../src/pages/distribution/commissions.wxss?raw';
+import distWithdrawApplyWxss from '../src/pages/distribution/withdraw-apply.wxss?raw';
+import distWithdrawalsWxss from '../src/pages/distribution/withdrawals.wxss?raw';
+import distShareWxss from '../src/pages/distribution/share.wxss?raw';
 import { parseWxml, renderWxmlToFragment, type WNode } from './wxml';
 
 const ROUTES = {
@@ -26,6 +32,12 @@ const ROUTES = {
   asApply: 'pages/after-sale/apply',
   asProgress: 'pages/after-sale/progress',
   addressList: 'pages/address/list',
+  distCenter: 'pages/distribution/center',
+  distTeam: 'pages/distribution/team',
+  distCommissions: 'pages/distribution/commissions',
+  distWithdrawApply: 'pages/distribution/withdraw-apply',
+  distWithdrawals: 'pages/distribution/withdrawals',
+  distShare: 'pages/distribution/share',
 } as const;
 
 const rawModules = import.meta.glob('../src/pages/**/*.wxml', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
@@ -47,7 +59,7 @@ let importingRoute = '';
   stack.map((entry) => ({ route: entry.route, options: entry.query, data: entry.instance.data }));
 
 // 预览层故障注入（仅作用于预览 wx.request 适配器，不改产品代码）
-let faultMode: 'none' | 'next_fail' | 'page2_fail' | 'detail_fail' | 'offline' | 'me_fail' | 'ledger_p2_fail' | 'orders_fail' | 'order_detail_fail' = 'none';
+let faultMode: 'none' | 'next_fail' | 'page2_fail' | 'detail_fail' | 'offline' | 'me_fail' | 'ledger_p2_fail' | 'orders_fail' | 'order_detail_fail' | 'dist_center_fail' | 'dist_team_fail' | 'dist_commissions_fail' | 'dist_commissions_p2_fail' | 'dist_withdrawals_fail' | 'dist_share_fail' = 'none';
 let fixtureSoldOut = false;
 let lastWrittenHash = '';
 
@@ -173,6 +185,13 @@ const wxShim = {
       const top = stack[stack.length - 1].instance;
       if (typeof top.onShow === 'function') top.onShow();
     }
+  },
+  setClipboardData(options: { data: string; success?: () => void; fail?: () => void }) {
+    (window as any).__lastClipboardData = options.data;
+    try {
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(options.data).catch(() => {});
+    } catch { /* ignore */ }
+    setTimeout(() => options.success?.(), 10);
   },
   getStorageSync(key: string) {
     return safeStorageGet(key);
@@ -320,7 +339,13 @@ const wxShim = {
       (faultMode === 'me_fail' && u.pathname === '/mp/me') ||
       (faultMode === 'ledger_p2_fail' && isLedgerPath && (params.get('page') === '2' || finalSearch === '2')) ||
       (faultMode === 'orders_fail' && method === 'GET' && u.pathname === '/mp/orders') ||
-      (faultMode === 'order_detail_fail' && method === 'GET' && /^\/mp\/orders\/[^/]+$/.test(u.pathname));
+      (faultMode === 'order_detail_fail' && method === 'GET' && /^\/mp\/orders\/[^/]+$/.test(u.pathname)) ||
+      (faultMode === 'dist_center_fail' && u.pathname === '/mp/distribution/center') ||
+      (faultMode === 'dist_team_fail' && u.pathname === '/mp/distribution/team') ||
+      (faultMode === 'dist_commissions_fail' && u.pathname === '/mp/distribution/commissions' && params.get('page') !== '2') ||
+      (faultMode === 'dist_commissions_p2_fail' && u.pathname === '/mp/distribution/commissions' && params.get('page') === '2') ||
+      (faultMode === 'dist_withdrawals_fail' && u.pathname === '/mp/distribution/withdrawals' && method === 'GET') ||
+      (faultMode === 'dist_share_fail' && u.pathname === '/mp/distribution/share');
 
     if (shouldFail) {
       setTimeout(() => {
@@ -533,6 +558,12 @@ function updateFaultBadge() {
     ledger_p2_fail: '流水第 2 页加载失败',
     orders_fail: '订单列表 /mp/orders 请求注入失败',
     order_detail_fail: '订单详情 /mp/orders/{id} 请求注入失败',
+    dist_center_fail: '/mp/distribution/center 请求注入失败',
+    dist_team_fail: '/mp/distribution/team 请求注入失败',
+    dist_commissions_fail: '/mp/distribution/commissions 首页请求注入失败',
+    dist_commissions_p2_fail: '/mp/distribution/commissions 第 2 页注入失败',
+    dist_withdrawals_fail: '/mp/distribution/withdrawals GET 请求注入失败',
+    dist_share_fail: '/mp/distribution/share 请求注入失败',
   };
   el.textContent = labels[faultMode];
   el.className = faultMode === 'none' ? 'badge ok' : 'badge warn';
@@ -593,6 +624,17 @@ async function parseInitialDeepLink() {
     }
     delete query.fixture;
     openRoute(ROUTES.detail, { ...query, id });
+  } else if (['d1', 'd2', 'd3', 'd4', 'd5', 'd6', 'dist1', 'dist2', 'dist3', 'dist4', 'dist5', 'dist6'].includes(shortKey)) {
+    const dMap: Record<string, string> = {
+      '1': ROUTES.distCenter,
+      '2': ROUTES.distTeam,
+      '3': ROUTES.distCommissions,
+      '4': ROUTES.distWithdrawApply,
+      '5': ROUTES.distWithdrawals,
+      '6': ROUTES.distShare,
+    };
+    const num = shortKey.replace(/^dist/, '').replace(/^d/, '');
+    openRoute(dMap[num] || ROUTES.distCenter, query);
   } else if (['o1', 'o2', 'o3', 'o4', 'o5', 'o6', 'o7', 'o8'].includes(shortKey)) {
     const oMap: Record<string, string> = {
       o1: ROUTES.confirmOrder,
@@ -646,7 +688,7 @@ body { margin:0; background:#ececef; color:#1d1d1f; font-family:-apple-system,Bl
 
 async function bootstrap() {
   const style = document.createElement('style');
-  style.textContent = `${appWxss}\n${catWxss}\n${listWxss}\n${detailWxss}\n${loginWxss}\n${setupWxss}\n${mineWxss}\n${pointsLedgerWxss}\n${balanceLedgerWxss}\n${HOST_CSS}`;
+  style.textContent = `${appWxss}\n${catWxss}\n${listWxss}\n${detailWxss}\n${loginWxss}\n${setupWxss}\n${mineWxss}\n${pointsLedgerWxss}\n${balanceLedgerWxss}\n${distCenterWxss}\n${distTeamWxss}\n${distCommissionsWxss}\n${distWithdrawApplyWxss}\n${distWithdrawalsWxss}\n${distShareWxss}\n${HOST_CSS}`;
   document.head.appendChild(style);
 
   document.getElementById('app')!.innerHTML = `
@@ -695,9 +737,24 @@ async function bootstrap() {
             <option value="ledger_p2_fail">流水第 2 页加载失败</option>
             <option value="orders_fail">订单列表 /mp/orders 请求失败</option>
             <option value="order_detail_fail">订单详情 /mp/orders/{id} 请求失败</option>
+            <option value="dist_center_fail">04 分销中心加载失败</option>
+            <option value="dist_team_fail">04 团队页加载失败</option>
+            <option value="dist_commissions_fail">04 佣金明细首页加载失败</option>
+            <option value="dist_commissions_p2_fail">04 佣金明细第 2 页加载失败</option>
+            <option value="dist_withdrawals_fail">04 提现记录加载失败</option>
+            <option value="dist_share_fail">04 推广分享参数加载失败</option>
           </select>
           <span id="fault-badge" class="badge ok" style="margin-top:0">网络正常（直连真实 /mp/*）</span>
           <span id="backend-badge" class="badge ok" style="margin-top:0">连接后端中…</span>
+        </div>
+        <div class="mp-btn-row">
+          <span style="font-size:12px;font-weight:600;color:#1d1d1f">04 分销（真实接口 · 分享 mock 适配）：</span>
+          <button class="mp-btn" id="nav-d1">D1 分销中心</button>
+          <button class="mp-btn" id="nav-d2">D2 我的团队</button>
+          <button class="mp-btn" id="nav-d3">D3 佣金明细</button>
+          <button class="mp-btn" id="nav-d4">D4 提现申请</button>
+          <button class="mp-btn" id="nav-d5">D5 提现记录</button>
+          <button class="mp-btn" id="nav-d6">D6 分享商品</button>
         </div>
         <div class="mp-btn-row">
           <span style="font-size:12px;font-weight:600;color:#1d1d1f">03 订单（无购物车 · 立即购买 · mock 支付）：</span>
@@ -717,7 +774,7 @@ async function bootstrap() {
         <div id="mp-screen"></div>
         <div id="mp-toast"></div>
       </div>
-      <div class="mp-cap">深链：#m1–#m4（商品） · #u1–#u5（用户） · #o1–#o8（确认订单/支付结果/订单列表/详情/取消/售后申请/售后进度/地址簿） · #/pages/... 完整路由</div>
+      <div class="mp-cap">深链：#m1–#m4（01 商品） · #u1–#u5（02 用户） · #o1–#o8（03 订单） · #d1–#d6（04 分销中心/团队/佣金明细/提现申请/提现记录/分享商品，可带 ?dist=推广码） · #/pages/... 完整路由</div>
     </div>
   `;
 
@@ -764,6 +821,18 @@ async function bootstrap() {
   await import('../src/pages/after-sale/progress');
   importingRoute = ROUTES.addressList;
   await import('../src/pages/address/list');
+  importingRoute = ROUTES.distCenter;
+  await import('../src/pages/distribution/center');
+  importingRoute = ROUTES.distTeam;
+  await import('../src/pages/distribution/team');
+  importingRoute = ROUTES.distCommissions;
+  await import('../src/pages/distribution/commissions');
+  importingRoute = ROUTES.distWithdrawApply;
+  await import('../src/pages/distribution/withdraw-apply');
+  importingRoute = ROUTES.distWithdrawals;
+  await import('../src/pages/distribution/withdrawals');
+  importingRoute = ROUTES.distShare;
+  await import('../src/pages/distribution/share');
 
   document.getElementById('nav-m1')?.addEventListener('click', () => {
     fixtureSoldOut = false;
@@ -803,6 +872,12 @@ async function bootstrap() {
   });
   document.getElementById('nav-o3')?.addEventListener('click', () => openRoute(ROUTES.orderList, {}));
   document.getElementById('nav-o8')?.addEventListener('click', () => openRoute(ROUTES.addressList, {}));
+  document.getElementById('nav-d1')?.addEventListener('click', () => openRoute(ROUTES.distCenter, {}));
+  document.getElementById('nav-d2')?.addEventListener('click', () => openRoute(ROUTES.distTeam, {}));
+  document.getElementById('nav-d3')?.addEventListener('click', () => openRoute(ROUTES.distCommissions, {}));
+  document.getElementById('nav-d4')?.addEventListener('click', () => openRoute(ROUTES.distWithdrawApply, {}));
+  document.getElementById('nav-d5')?.addEventListener('click', () => openRoute(ROUTES.distWithdrawals, {}));
+  document.getElementById('nav-d6')?.addEventListener('click', () => openRoute(ROUTES.distShare, {}));
   document.getElementById('clear-mp-session-btn')?.addEventListener('click', () => {
     try {
       window.localStorage.removeItem('hope.mp.token');

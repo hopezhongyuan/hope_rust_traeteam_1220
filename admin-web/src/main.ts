@@ -7,6 +7,7 @@ import './styles/asset.css';
 import './styles/settings.css';
 import './styles/user.css';
 import './styles/order.css';
+import './styles/distribution.css';
 
 restoreSession().finally(() => {
   createApp(App).mount('#app');
