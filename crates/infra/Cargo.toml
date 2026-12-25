@@ -23,6 +23,4 @@ rand.workspace = true
 hex.workspace = true
 aes-gcm.workspace = true
 rsa.workspace = true
-
-[dev-dependencies]
 tokio.workspace = true

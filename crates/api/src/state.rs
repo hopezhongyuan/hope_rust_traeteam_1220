@@ -2,7 +2,8 @@ use std::sync::Arc;
 
 use shop_domain::asset::OssGateway;
 use shop_domain::product::{Clock, OperationLogGateway};
-use shop_infra::asset::AssetService;
+use shop_infra::asset::{AssetService, SqlAssetGateway};
+use shop_infra::decoration::DecorationService;
 use shop_infra::distribution::{
     distribution_service_from_env, DistributionCommissionGateway, DistributionService,
     SqlDistributorResolver,
@@ -23,6 +24,7 @@ pub struct AppState {
     pub users: Arc<UserService>,
     pub order: Arc<OrderService>,
     pub distribution: Arc<DistributionService>,
+    pub decoration: Arc<DecorationService>,
     /// 服务间内部接口静态凭证（环境变量 SERVICE_API_TOKEN 注入），不走后台用户会话。
     pub service_token: Option<String>,
 }
@@ -48,6 +50,12 @@ impl AppState {
             clock.clone(),
             users.clone(),
         ));
+        let decoration = Arc::new(DecorationService::from_parts(
+            pool.clone(),
+            Arc::new(SqlAssetGateway::new(assets.clone())),
+            operation_log.clone(),
+            clock.clone(),
+        ));
         let order = Arc::new(order_service_with(
             pool.clone(),
             operation_log,
@@ -64,6 +72,7 @@ impl AppState {
             users,
             order,
             distribution,
+            decoration,
             service_token: service_token_from_env(),
         }
     }
@@ -90,6 +99,12 @@ impl AppState {
             clock.clone(),
             users.clone(),
         ));
+        let decoration = Arc::new(DecorationService::from_parts(
+            pool.clone(),
+            Arc::new(SqlAssetGateway::new(assets.clone())),
+            operation_log.clone(),
+            clock.clone(),
+        ));
         let order = Arc::new(order_service_with(
             pool.clone(),
             operation_log,
@@ -106,6 +121,7 @@ impl AppState {
             users,
             order,
             distribution,
+            decoration,
             service_token: service_token_from_env(),
         }
     }
@@ -130,6 +146,12 @@ impl AppState {
     /// 测试或显式装配时替换分销服务（注入固定时钟、测试替身与告警替身）。
     pub fn with_distribution_service(mut self, distribution: Arc<DistributionService>) -> Self {
         self.distribution = distribution;
+        self
+    }
+
+    /// 测试或显式装配时替换装修服务（注入缓存与优惠券网关替身）。
+    pub fn with_decoration_service(mut self, decoration: Arc<DecorationService>) -> Self {
+        self.decoration = decoration;
         self
     }
 }

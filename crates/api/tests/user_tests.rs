@@ -2394,8 +2394,8 @@ async fn user_agreements_required_and_profile_version_idempotent() {
             }),
         )
         .await;
-        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-        assert_eq!(body["code"], "AGREEMENT_REQUIRED");
+        assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+        assert_eq!(body["code"], "TERMS_NOT_ACCEPTED");
         assert_eq!(body["field"], field);
     }
     assert_eq!(user_count(&env).await, 0);

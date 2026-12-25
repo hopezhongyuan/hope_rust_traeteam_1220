@@ -2,6 +2,7 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 
 use crate::asset::{admin as asset_admin, internal as asset_internal};
+use crate::decoration::{admin as deco_admin, internal as deco_internal, mp as deco_mp};
 use crate::distribution::{admin as dist_admin, internal as dist_internal, mp as dist_mp};
 use crate::inventory::{admin as inventory_admin, internal as inventory_internal};
 use crate::order::{admin as order_admin, mp as order_mp, notify as order_notify};
@@ -401,6 +402,67 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/internal/commission/reversal",
             post(dist_internal::reversal),
+        )
+        // 06 装修：后台管理（09 真实会话与权限码）
+        .route(
+            "/admin/pages",
+            get(deco_admin::list_pages).post(deco_admin::create_page),
+        )
+        .route(
+            "/admin/pages/{id}",
+            get(deco_admin::get_page)
+                .patch(deco_admin::update_page)
+                .delete(deco_admin::delete_page),
+        )
+        .route("/admin/pages/{id}/preview", get(deco_admin::preview_page))
+        .route("/admin/pages/{id}/publish", post(deco_admin::publish_page))
+        .route("/admin/pages/{id}/offline", post(deco_admin::offline_page))
+        .route(
+            "/admin/pages/{id}/rollback",
+            post(deco_admin::rollback_page),
+        )
+        .route("/admin/pages/{id}/versions", get(deco_admin::list_versions))
+        .route(
+            "/admin/nav",
+            get(deco_admin::get_nav)
+                .put(deco_admin::save_nav)
+                .patch(deco_admin::save_nav)
+                .post(deco_admin::save_nav),
+        )
+        .route("/admin/nav/publish", post(deco_admin::publish_nav))
+        .route(
+            "/admin/theme",
+            get(deco_admin::get_theme)
+                .post(deco_admin::save_theme)
+                .put(deco_admin::save_theme)
+                .patch(deco_admin::save_theme),
+        )
+        .route(
+            "/admin/shop",
+            get(deco_admin::get_shop)
+                .patch(deco_admin::update_shop)
+                .put(deco_admin::update_shop),
+        )
+        .route(
+            "/admin/terms",
+            get(deco_admin::list_terms).post(deco_admin::publish_terms),
+        )
+        .route("/admin/terms/consents", get(deco_admin::list_consents))
+        // 06 装修：小程序取数与条款同意
+        .route("/api/page/{id}", get(deco_mp::get_page))
+        .route("/api/nav", get(deco_mp::get_nav))
+        .route("/api/theme", get(deco_mp::get_theme))
+        .route("/api/shop", get(deco_mp::get_shop))
+        .route("/api/terms/current", get(deco_mp::get_terms_current))
+        .route("/api/terms/consent", post(deco_mp::submit_consent))
+        // 06 装修：内部契约（x-service-token）
+        .route(
+            "/internal/decoration/pages/{id}",
+            get(deco_internal::get_published_page),
+        )
+        .route(
+            "/internal/decoration/terms/status/{user_id}",
+            get(deco_internal::get_terms_status),
         )
         .with_state(state)
 }
