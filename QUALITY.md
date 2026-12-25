@@ -1121,3 +1121,151 @@ F-01 回归测试：
 
 - **备注**：本轮未重跑全量 e2e / UI 探针 / 全量 `cargo test --workspace`（首轮结果保留于 04.4/04.1；`e2e/dist04-verify.mjs` 仅有 1 处只读权限矩阵待审核提现夹具补强，未改业务断言）；D-04-03 与 `center` 为后端 + 已存在前端提示的定向验证，未做后台页面回归（首轮 UI 探针 15/15 保留）。未测项与首轮一致（04.7）。**结论：D-04-01 关闭、D-04-02 关闭、D-04-03 关闭；O-04-02 已修正；O-04-01（绑定≠开通口径）仍待产品确认（不阻断）。04 分销员模块独立验收通过（无阻断项）。**
 - **证据路径（定向复验）**：`/home/trae/qa04dist-evidence/`：`probe_reverify.mjs`、`run_reverify.sh`、`reverify_report.json`、`logs/reverify_probe.console`（7/7 通过）、`logs/r2-evidence.txt`、`logs/r2-shop-api.log`（本轮 ERROR/ck=0）、`logs/r2-cargo-test-distribution.log`（61/61）、`logs/r2-cargo-test-unit.log`（5+2）、`logs/r2-reset.log`、`logs/r2-seed-admin.log`、`logs/r2-start.log`、`logs/r2-seed-demo.log`、`logs/r2-seed-assets.log`、`logs/r2-cargo-build.log`、`logs/r2-harness-build.log`、`screens/r2-mp-center-bound-parent.png`；首轮证据归档 `logs/round1/`。
+
+# 06 店铺装修模块独立验收（2026-12-25）
+
+## 06.0 结论（先写）
+
+- **06 店铺装修模块（后端 + 前端）独立验收结论：通过（无高危阻断项）；发现 1 项中危缺陷 D-06-01（建议发布前修复）与 5 项观察项，均不阻断本次验收结论。** 验收对象 `main = f05e1de`（后端 `6cf48f3` + 前端 `f05e1de`；本仓库快照仅含单一合并提交 `f05e1de`，`6cf48f3` 不在本仓库对象库，内容以 `main = f05e1de` 为准），规格 `docs/product/product-06-requirements.md` v0.3 与设计稿、TECH.md §15。全程按本机全新隔离库独立实测（全新库、迁移/应用账号分离、独立构建 `shop-api`、admin-web 1440×960 + 小程序 375×812 预览、自写 OSS/10 营销/RESP 替身、自写探针），不采信开发自检结论；未改产品代码、迁移与冻结文档，未发布，未触碰 1224/1221，仅原位更新本文件。
+- 规格 §8：**正常 18/18 通过；异常 21/21 通过**（逐条见 06.2）。
+- 独立探针结果：后端探针 **72/76**（4 失败 = D-06-01×3 + O-06-01×1）；条款/权限/缓存探针 **41/42**（1 失败 = O-06-02）；D-06-01 最小复现 **0/2**（缺陷复现）；UI 探针 **42/42**；补充 E-14 探针 **2/2**。失败项全部对应 D-06-01 或观察项，无其它未解释失败。
+- 独立复跑：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` **405/405 通过**（隔离库 `hope_qa06_test`）；`npm run lint` / `typecheck` / `build` 通过，`npm test` **105/105 通过**；`npm run test:e2e` **129/129 PASS**（既有 113 项零回退 + 06 的 16 项；`fontViolations=0`；`consoleErrors=6` 均为刻意触发的 409/403/404 业务响应）。
+- **D-06-01（中危，不阻断，建议发布前修复）**：回滚到引用旧素材的历史版本时未重新登记 05 素材引用——`rollback_page` 计算 `old_refs` 时误并入目标版本区块（[service.rs](crates/infra/src/decoration/service.rs#L1211-L1219)），使「仅存在于目标版本」的素材被视为已登记（`added=∅`）。实测：v1(素材 X)→v2(无 X)→回滚 v1 得 v3 后，线上 v3 引用 X 但 05 `ref_count=0`、`asset_reference` 0 行，05 `DELETE /admin/assets/{X}` 返回 **200 已软删**（应 409 `ASSET_IN_USE`），线上页面继续引用已删除素材；且回滚到引用已软删素材 Y 的版本返回 **200**（应 409 `ASSET_DELETED`）。详见 06.6。
+- 观察项（不阻断）：O-06-01 店铺 `PATCH logo_url:''` 不释放 `logo_asset_id`/05 引用（UI 仅「更换 Logo」无清除入口）；O-06-02 `/api/page/*` 缓存快照内嵌 `theme` 在主题保存后最长 120s 陈旧（小程序以 `/api/theme` 实时取色，UI 实测即时换色，DEC-THM-04 满足）；O-06-03 主题页原生取色器计算字号 13.3333px（无可见文本）；O-06-04 跨模块 01 商品/分类状态变化依赖缓存 TTL 120s（TECH §15.4#7 已声明）；O-06-05 已知取舍核对（条款无服务端草稿、券区块因 10 未实现隐藏、派生色示例值、字号阶梯）——结论见 06.5。
+- **未测**：真实微信开发者工具/真机、真实 OSS、真实 10 营销（券启用态渲染）、真实 Redis 服务（以自写 RESP 替身验证真实 `RedisCache` 协议路径）、高并发压测/长稳/生产部署与发布。
+
+## 06.1 独立环境与可复现性
+
+| 项 | 实测 |
+| --- | --- |
+| 数据库 | 全新隔离库 `hope_qa06`（PostgreSQL 17.12，数据目录 `/tmp/qa06-pgdata`，端口 55438）；迁移账号 `qa06_migrator` 与应用账号 `qa06_app` 分离：应用账号仅 DML（`has_schema_privilege('qa06_app','public','CREATE')=f`，`CREATE TABLE` 被拒；`TRUNCATE terms_consent` 权限不足被拒）；另建 `hope_qa06_migtest` 做 06 迁移回退、`hope_qa06_test` 供 `cargo test --workspace` |
+| 迁移 | `migrate` 成功，`_sqlx_migrations` 10 条均 `success=true`（含 `20261225190000 create decoration module`）；06 表 8、触发器 3、内置首页 1（v1）；临时库 `20261225190000` down（表 0/触发器 0）→ up（表 8/触发器 3 恢复）（`logs/04-migrate-up.txt`、`logs/05-migrate-reversible.txt`、`logs/06-role-separation.txt`） |
+| 种子超管 | 按 [e2e/README.md](e2e/README.md) 脚本复现 `13800000001/AdminPass1`；`POST /admin/auth/login` 200 |
+| 后端 | 独立构建 `cargo build --bin shop-api --bin migrate`（目标目录 `/home/trae/qa06-target`，rustc 1.96.0 / gcc-14）；`shop-api` 绑定 `127.0.0.1:8080`：`DATABASE_URL` 为应用账号、`APP_ENV=development`、`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=http` + `MARKETING_API_BASE=http://127.0.0.1:19020`（自写 10 桩）、`COMMISSION_ADAPTER=mock`、`DISTRIBUTION_WECHAT_ADAPTER=mock`、`SERVICE_API_TOKEN=qa06-service-token`、`OSS_*` 指向自写本地 OSS 替身（19000）、`REDIS_URL=redis://127.0.0.1:19079/0` 指向自写 RESP 替身（走真实 `RedisCache` 协议路径） |
+| 前端 | `npm ci`；admin-web Vite `127.0.0.1:5173`、小程序预览 `127.0.0.1:5174`；Chrome headless `/opt/google/chrome/chrome`，后台 1440×960，小程序 `#preview-phone` 375×812（WXML/WXSS 浏览器预览，**非微信开发者工具/真机**） |
+| 前置数据 | `node e2e/seed-demo.mjs` 写入 31 商品与分类（注意：演示商品初始库存为 0，下单门禁探针按 03 e2e 同口径新建专用商品 `initial_stock=20`）；自写 `seed_assets.mjs` 经真实 05 上传流程写入 8 张 800×800 PNG |
+
+证据：`/home/trae/qa06-evidence/`：`reset_env.sh`、`reset_seed.sh`、`stop_services.sh`、`start_services.sh`、`run_all_probes.sh`、`seed_admin.py`、`seed_assets.mjs`、`oss_stub.mjs`、`marketing_stub.mjs`、`resp_stub.mjs`、`probe_common.mjs`、`probe_backend.mjs`、`probe_terms_perm_cache.mjs`、`probe_ui.mjs`、`probe_extra.mjs`、`defect_06_01.mjs`、`logs/30-reset.log`、`logs/31-seed-admin.log`、`logs/32-start.log`、`logs/33-seed-demo.log`、`logs/34-seed-assets.log`、`logs/13-shop-api.log`、`logs/10-oss-stub.log`、`logs/11-marketing-stub.log`、`logs/12-resp-stub.log`、`logs/14-vite-admin.log`、`logs/15-vite-mp.log`。
+
+## 06.2 §8 验收断言逐条结果
+
+独立后端探针：`probe_backend.mjs`（`backend_report.json`、`logs/40-probe-backend.console`）；条款/权限/缓存探针：`probe_terms_perm_cache.mjs`（`terms_perm_cache_report.json`、`logs/41-probe-terms-perm-cache.console`）；补充：`probe_extra.mjs`（`extra_report.json`）；UI：`probe_ui.mjs`（`ui_report.json`）。
+
+### 06.2.1 正常路径（18 条）
+
+| ID | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| DEC-N-01 | 通过 | `N-01-DRAFT-CREATE-NOT-EXPOSED`：新建「双十二活动页-…」200 默认 `draft`，列表可见，`GET /api/page/{id}` 404 `PAGE_NOT_PUBLISHED` 且响应不含 `blocks`；UI 新建后进入编辑器 |
+| DEC-N-02 | 通过 | `N-02-PUBLISH-V1-RENDER`：轮播 3 图 + 商品 6 个发布 v1，`/api/page/{id}` 200 顺序一致（3 图 + 6 商品 ID 同序） |
+| DEC-N-03 | 通过 | `N-03-PUBLISH-V2-KEEP-V1`：修改后再发布 v2，线上 v2 新内容，版本列表保留 v1、v2 |
+| DEC-N-04 | 通过 | `N-04-ROLLBACK-V2-TO-V4`：v1–v3 后回滚 v2 → 生成 v4 立即生效，线上公告为 v2 快照，v1–v4 均保留、`is_current`=v4 |
+| DEC-N-05 | 通过 | `N-05-KEEP-LAST-5`：连续发布 6 次返回 v1..v6；版本列表与 DB 仅留 v2..v6（5 条，min=2） |
+| DEC-N-06 | 通过 | `N-06-NAV-PUBLISH-4-TABS` + `UI-A4`：4 tab 发布后 `/api/nav` `fallback=false` 4 项，文案/图标 URL 一致；MP `mp-tabbar` 4 项 |
+| DEC-N-07 | 通过 | `N-07-THEME-SAVE-DERIVE-IMMEDIATE` + `UI-A5` + `UI-MP-HOME-RENDER-THEME-NAV`：`#c8102e` 规范化 `#C8102E`，派生浅/深色生成，`/api/theme` 立即生效；MP 价格与选中态计算色即时为 `rgb(200,16,46)` / `rgb(15,118,110)`（`#0F766E`），无需重发页面 |
+| DEC-N-08 | 通过 | `N-08-SHOP-UPDATE-IMMEDIATE` + `UI-A6` + `UI-MP-SHOP-IMMEDIATE-CALL`：简介/电话保存后 `/api/shop` 即时更新；MP 店铺页展示新简介/电话，拨号传入最新电话 |
+| DEC-N-09 | 通过 | `N-09-RELOGIN-PENDING-NO-AUTO-CONSENT` + `E-18` + `UI-MP-VERSION-UPDATE-MODAL-RECONSENT`：协议发布 v2 后老用户登录 `terms_required=true`、`pending_terms=["agreement"]` 且不自动写 v2；弹窗勾选同意后记录版本 v2、`source=version_update`、含 IP 与时间，待同意清零 |
+| DEC-N-10 | 通过 | `N-10-REORDER-PREVIEW-SAVED-ONLINE` + `UI-A2-BLOCKS-ADD-REORDER-DELETE`：顺序变更后预览/保存/线上/`page_block.sort` 一致（0,1,2） |
+| DEC-N-11 | 通过 | `N-11-DELETE-BLOCK-CONTINUOUS`：5 区块删除第 3 个 → 剩 4 个，`sort` 0..3 连续、其它区块文本不变；UI 二次确认弹层含「仅从当前草稿移除」 |
+| DEC-N-12 | 通过 | `N-12-DRAFT-REF-COUNT-AND-DELETE-409`、`N-12-SWAP-ASSET-REF-COUNT`、`ASSET-UNION-DRAFT-AND-PUBLISHED`、`ASSET-DRAFT-ONLY-REMOVE-RELEASES`：草稿引用 +1、更换素材引用转移且 URL 回填权威 URL、05 删除 409 `ASSET_IN_USE`；草稿移除但线上仍引用计数保持 1；发布不含该素材版本后归零可删 |
+| DEC-N-13 | 通过 | `N-13-FIRST-LOGIN-AUTO-CONSENT-LOGIN-SOURCE` + `UI-MP-LOGIN-UNCHECKED-403-GUIDE-THEN-LOGIN`：首次登录勾选后按当前版本各写 1 条（协议+隐私），`source=login`、IP 取 `x-forwarded-for`，`terms_required` 不置位 |
+| DEC-N-14 | 通过 | `N-14-DIRECT-PUBLISH-LATEST-DRAFT` + `UI-A2-DIRECT-PUBLISH-V1`：自动保存后未手动非自动保存即发布，生成 v2 且线上为最新草稿，`has_unpublished=false` |
+| DEC-N-15 | 通过 | `N-15-AUTOSAVE-DRAFT-ONLINE-UNCHANGED` + `UI-A2-AUTOSAVE-2S-RELOAD`：自动保存后详情草稿更新、线上仍旧版本；UI 2 秒自动保存后重进编辑器保留修改 |
+| DEC-N-16 | 通过 | `SETUP-HOME-SEED` + `E-20-HOME-*` + `UI-A1`：首页内置唯一（`is_home/builtin=true`，占 1 名额），删除/下线入口禁用且接口 400 `HOME_PAGE_PROTECTED` |
+| DEC-N-17 | 通过 | `N-17-SEPARATE-DOC-CONSENT`、`N-17-CONSENT-PRIVACY-CLEARS`：只同意协议新版本时 `agreement.accepted=true`、`privacy.accepted=false`、`pending=["privacy"]`、`terms_required=true`；再同意隐私后清零；另一用户首次登录自动同意当前两份 |
+| DEC-N-18 | 通过 | `N-18-12-MONTH-OLD-CONSENT-QUERYABLE`：夹具（用户 V 对协议 v1 同意，`agreed_at`=12 个月前、IP `10.0.0.8`）按日期筛选仍可查（total=1，含文档/版本/时间/IP/用户）；永久保留触发器另见 `CONSENT-APPEND-ONLY-DB-TRIGGERS` |
+
+### 06.2.2 异常与边界（21 条）
+
+| ID | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| DEC-E-01 | 通过 | `E-01-DRAFT-NOT-LEAKED` + `UI-MP-DRAFT-404-AND-EMPTY-200`：草稿页 MP 404 `PAGE_NOT_PUBLISHED`，响应与页面均不含草稿机密内容 |
+| DEC-E-02 | 通过 | `E-02-OFFLINE-404-VERSIONS-KEPT`：已发布下线 200 `offline` → MP 404，版本记录保留（1 条）；重复下线 409 `PAGE_NOT_PUBLISHED`；重新发布生成 v2 可访问 |
+| DEC-E-03 | 通过 | `E-03-ROLLBACK-NOT-FOUND`：仅 v1–v3 时回滚 v9 → 404 `VERSION_NOT_FOUND`，线上仍 v3 原内容 |
+| DEC-E-04 | 通过 | `E-04-ROLLBACK-CURRENT-400`：回滚当前 v3 → 400 `VERSION_IS_CURRENT`，版本数仍 3 不新增 |
+| DEC-E-05 | 通过 | `E-05-E-06-NAV-COUNT-INVALID` + `UI-A4`：1 个 tab 保存 400 `NAV_COUNT_INVALID`，UI 展示同错误码 |
+| DEC-E-06 | 通过 | `E-05-E-06-NAV-COUNT-INVALID` + `UI-A4`：6 个 tab 400 `NAV_COUNT_INVALID`；UI 第 6 个弹 M6（含错误码）且不插入（仍 5 行） |
+| DEC-E-07 | 通过 | `E-07-ICON-REQUIRED` + `UI-A4`：缺图标保存草稿允许、发布 400 `ICON_REQUIRED` 且 `/api/nav` 仍回退默认（未生效） |
+| DEC-E-08 | 通过 | `E-08-COLOR-INVALID-KEEP-OLD` + `UI-A5`：`#GGGGGG` 与 `#FFF` 400 `COLOR_INVALID`，原主色不变；UI 展示错误 |
+| DEC-E-09 | 通过 | `E-09-LOGIN-UNCHECKED-403` + `UI-MP-LOGIN-UNCHECKED-403-GUIDE-THEN-LOGIN`：未勾选协议/隐私分别 403 `TERMS_NOT_ACCEPTED`（`field=agreed_terms/agreed_privacy`、`details.missing`），不建会话/不落用户（用户数 0→0），UI 展示 403 引导面板而非禁用页且不写本地 token |
+| DEC-E-10 | 通过 | `E-10-TERMS-EMPTY-400` + `UI-A7`：空/空白内容（含显式 `version_no=v2`）400 `TERMS_EMPTY` 不生成版本；非法 `doc_type` 400；UI 弹层展示 `TERMS_EMPTY` |
+| DEC-E-11 | 通过 | `E-11-PUBLISH-FORBIDDEN-403-LOG` + `PERM-WRITE-MATRIX` + `UI-PERM-READER-DISABLED-HINTS`：无 `decoration:publish` 调发布 403 `FORBIDDEN`，页面仍 `draft`，`operation_log` 写 `module=decoration/action=page.publish/result=0/error_code=FORBIDDEN`；UI 发布按钮禁用并显示权限提示 |
+| DEC-E-12 | 通过 | `E-12-SHOP-FORBIDDEN-403-LOG` + `PERM-WRITE-MATRIX` + `UI-PERM-READER`：无 `shop:manage` 改店铺 403、信息不变、写失败日志；UI 保存按钮禁用且提示 `shop:manage` |
+| DEC-E-13 | 通过 | `E-13-BLOCK-LIMIT-20`：20 区块保存 200；第 21 个 400 `BLOCK_LIMIT` 且草稿仍 20 个 |
+| DEC-E-14 | 通过 | `E-14-OFFSALE-PRODUCT-SKIPPED-ORDER-KEPT`（`probe_extra.mjs`）：4 商品含 1 下架发布后 MP 只渲染 3 个上架且顺序保持；恢复上架清缓存回源后重新渲染 4 个 |
+| DEC-E-15 | 通过 | `E-15-COUPON-HIDDEN-OTHERS-OK` + `UI-MP-HOME-RENDER-THEME-NAV`：券区块（10 未联通过滤为空）整块隐藏，其余区块正常；仅券区块页面 200 `blocks=[]/empty=true/degraded=true` |
+| DEC-E-16 | 通过 | `E-16-PUBLISH-LOCK-CONTENTION-409`、`E-16-CONCURRENT-TWO-ACCOUNTS` + `UI-A2-CONFLICT-409-RECOVER`：持咨询锁时发布 409 `PUBLISH_CONFLICT`；两账号同时发布同一页面实测 `A=200(v4)`、`B=409/PUBLISH_CONFLICT`，版本号无重复；UI 冲突弹层含 `PUBLISH_CONFLICT`，同步最新状态后重试成功 |
+| DEC-E-17 | 通过 | `E-17-RICHTEXT-SANITIZED`、`E-17-DRAFT-STORED-SANITIZED` + `UI-MP-HOME`：含 `<script>`/`onclick`/`onerror`/`javascript:` 的富文本入库与渲染均被清洗（保留 `<strong>` 与正文），MP 无脚本节点且未执行 |
+| DEC-E-18 | 通过 | `E-18-CONSENT-IDEMPOTENT-3X`：同一用户同一版本连续上报 3 次均 200，第 2/3 次 `idempotent=true` 且 ID 相同，DB 仅 1 条 |
+| DEC-E-19 | 通过 | `E-19-PAGE-LIMIT-20`：补足至 20 页（含首页）后新建第 21 页 400 `PAGE_LIMIT`，总数仍 20；清理后名额恢复 |
+| DEC-E-20 | 通过 | `E-20-HOME-DELETE-400`、`E-20-HOME-OFFLINE-400`、`E-20-HOME-STAYS-ONLINE`：首页删除/下线均 400 `HOME_PAGE_PROTECTED`，`/api/page/home` 仍 200 |
+| DEC-E-21 | 通过 | `E-21-AUTOSAVE-FAIL-ONLINE-UNCHANGED-RETRY` + `UI-A2-AUTOSAVE-OFFLINE-RETAIN-RETRY`：UI 拦截 PATCH 断网后顶部提示「草稿未保存」、本地修改保留、线上版本不变；恢复后重试保存成功且线上仍不变 |
+
+## 06.3 必测要点核对（任务清单）
+
+| 要点 | 结果 | 证据 |
+| --- | --- | --- |
+| 草稿/发布/回滚版本链：草稿绝不外泄（小程序只取已发布）、回滚生成新版本并生效、并发发布 409、幂等键重放 | 通过（回滚素材引用见 D-06-01） | `E-01`/`DRAFT-SAVE-NOT-ONLINE`/`N-02..N-05`/`HAS-UNPUBLISHED-CLEARED`/`PUBLISH-IDEMPOTENCY-*`/`ROLLBACK-IDEMPOTENCY-KEY-REPLAY`/`E-16-*`/`UI-A2-*`；草稿/下线 MP 404 无泄露；回滚 v2→v4 生效；并发 409 且版本唯一；同键重放返回原版本 `idempotent=true`（含 `Idempotency-Key` 头）；无修改重复发布幂等 |
+| 素材引用：装修引用后 05 删除仍 409 且计数正确，解除引用后可删 | 部分失败（D-06-01 回滚路径） | 草稿引用 +1/线上∪草稿保护/发布移除后归零可删/更换素材引用转移/导航图标与店铺 Logo 引用保护与释放均通过（`N-12-*`、`ASSET-*`、`NAV-ICON-*`、`SHOP-LOGO-REF/REPLACE`）；**回滚重新引用旧素材时引用未登记、05 可删（D-06-01）** |
+| 条款：登录未勾选 403 `TERMS_NOT_ACCEPTED`、版本更新需重同意且幂等、同意记录永久保留与筛选、下单门禁 | 通过 | `E-09`/`N-13`/`N-09`/`N-17`/`E-18`/`CONSENT-OLD-VERSION-REJECTED`/`CONSENT-OBJECT-LEVEL-OWN-USER-ONLY`/`N-18`/`CONSENT-FILTERS-AND-PAGINATION`/`CONSENT-RESPONSE-MASKED-PHONE`/`CONSENT-APPEND-ONLY-DB-TRIGGERS`/`TERMS-IMMUTABLE-AFTER-PUBLISH`/`ORDER-GATE-403-BROWSE-OK`/`ORDER-GATE-CLEARED-AFTER-CONSENT`/`INTERNAL-TERMS-STATUS-*`；DB 触发器拒绝 UPDATE/DELETE/TRUNCATE（含超管）；筛选覆盖 doc_type/version_no/version_id/user（用户号/脱敏手机号/ID）/from-to/分页；浏览不受限、下单 403 且同意后解除 |
+| 缓存：Redis 不可达降级、发布后失效、脏缓存回源 | 通过 | `CACHE-PAGE-HIT-AND-TTL`（120s）、`CACHE-CONFIG-KEYS-TTL`（300s）、`CACHE-THEME-INVALIDATE`、`CACHE-PUBLISH-INVALIDATES-PAGE-AND-NAV`、`CACHE-NAV-SHOP-TERMS-INVALIDATE`、`CACHE-DIRTY-FALLBACK-DB`（非法 JSON 回源并覆盖）、`CACHE-REDIS-UNREACHABLE-DEGRADE`（停 RESP 后 6 读 + 1 写全 200 直读 DB）、`CACHE-REDIS-RESTART-RESUMES`；均走真实 `RedisCache` RESP 协议路径 |
+| 导航与链接合法性、失效目标隐藏、空装修 200 降级、内置首页保护 | 通过 | `NAV-LINK-VALIDATION`（外链/`javascript:`/`//`/站内 path/草稿页/不存在/下架商品等 9 类 400 `LINK_INVALID`）、`LINK-DRAFT-TARGET-REJECT-AT-PUBLISH`、`NAV-INVALID-TARGET-HIDE-AND-FALLBACK`（下线隐藏 1 个 → 不足 2 回退默认 4 项 `fallback=true`）、`NAV-CATEGORY-DISABLED-HIDDEN`、`EMPTY-AFTER-DEGRADE-200`、`EMPTY-PAGE-PUBLISH-200`、`SETUP-HOME-EMPTY-DEGRADE`、`E-20-*` |
+| 权限矩阵 `decoration:read/edit/publish`、`shop:manage`，后台/C 端/内部令牌隔离，对象级越权 | 通过 | `PERM-READ-MATRIX`（9 读接口 × reader 200 / noPerm 403）、`PERM-WRITE-MATRIX`（22 项写矩阵）、`FORBIDDEN-FAILED-OPLOG-COVERAGE`（6 类失败日志）、`TOKEN-ISOLATION-ADMIN-MP`（无令牌/伪造头/C 端访问后台/后台访问 C 端与同意接口均 401）、`INTERNAL-PAGE-CONTRACT-ISOLATED`、`INTERNAL-TERMS-STATUS-AUTH-AND-PENDING`、`CONSENT-OBJECT-LEVEL-OWN-USER-ONLY`（伪造 `user_id` 仍记本人） |
+| 前端：后台 9 页面关键交互与 403/409、断网草稿保留、字号阶梯/emoji/横向溢出；小程序首页渲染、条款阅读与重同意、门禁引导 | 通过（O-06-03 取色器字号） | UI 探针 42/42（见 06.4）；后台 9 页面 + 403 页 + 小程序 7 类场景；16 张截图；字号违规 0（除原生取色器无文本控件，O-06-03）、emoji 0、横向溢出 0、pageerror 0 |
+| 已知取舍：条款无服务端草稿、券区块因 10 未实现隐藏——是否偏离需求 | 见 06.5 | 条款无服务端草稿与 §6.3 状态表字面部分偏离、与 §11.1 接口一致（前端本地暂存并明确标注）；券区块隐藏符合 E-15/BR-BLK-05 降级口径，启用态渲染未测（依赖 10） |
+| 独立复跑 `npm run test:e2e` 与 `cargo test --workspace` | 通过 | e2e **129/129 PASS**（`logs/25-e2e-verify.log`、`logs/25b-e2e-results.json`）；cargo test **405/405**（`logs/20-cargo-test.log`）；fmt/clippy 通过；npm lint/typecheck/test(105)/build 通过 |
+
+## 06.4 前端验收（独立复跑 + 独立 UI 探针）
+
+- **`npm run test:e2e` 独立复核：129/129 PASS**（`ALL E2E PASSED: 129 checks`；既有 113 项零回退 + 06 新增 16 项；`fontViolations=0`；`consoleErrors=6` 均为用例刻意触发的 409/403/404）。环境：`E2E_SERVICE_TOKEN=qa06-service-token`、`E2E_DATABASE_URL` 指向隔离库、`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=http` 指向自写 10 桩、自写 OSS 替身。结果：`logs/25-e2e-verify.log`、`logs/25b-e2e-results.json`。
+- **独立 UI 探针：42/42 PASS**（`probe_ui.mjs`、`ui_report.json`、`logs/42-probe-ui.console`、`screens/` 16 张）：
+  - 后台 1440×960：A1 列表（内置首页标记与删除/下线禁用、新建草稿跳编辑器、草稿 MP 404）；A2 编辑器（七类区块中的公告/轮播/商品新增、05 选图 2 张、01 选品 3 个、上移排序结构=画布、删除区块二次确认、2 秒自动保存重进保留、断网 PATCH 中止提示「草稿未保存」且线上不变+重试成功、直接发布 v1、保存草稿不改线上、预览未发布/线上快照切换、发布 v2、外部推进后本地发布 409 `PUBLISH_CONFLICT` 弹层→同步重试成功、版本历史 5 版内回滚到 v1 立即生效）；A3 预览（未发布徽标、草稿/线上模式、返回编辑）；A4 导航（1 tab `NAV_COUNT_INVALID`、第 6 个 M6 拦截不插入、缺图标 `ICON_REQUIRED`、超 6 字截断 warnings、草稿不生效、发布后 MP 4 tab）；A5 主题（对比度警告、`#GGGGGG` `COLOR_INVALID` 保留原值、`#0F766E` 保存与派生色一致）；A6 店铺（营业时间倒序前端拦截不落库、保存成功且 MP 即时更新）；A7 条款（本地草稿标注「本地草稿未发布」、空内容 `TERMS_EMPTY`、发布成功「需重新同意」、历史版本列表、切换隐私）；A8 同意记录（隐私筛选全为隐私、无结果空态、重置恢复、导出按钮禁用「后续提供」）；A9 异常态（5 类真实接口探测 `COLOR_INVALID`/`TERMS_EMPTY`/`HOME_PAGE_PROTECTED`/`VERSION_NOT_FOUND`/`PAGE_NOT_PUBLISHED`）；权限 UI（只读账号发布/新增/店铺/条款/主题/导航按钮禁用并显示权限码提示，同意记录可读；无 `decoration:read` 进 403 页且侧栏无装修菜单、403 页展示缺失权限码）。
+  - 小程序 375×812 预览（`#preview-phone` 实测 375×812）：首页渲染顺序 `banner/notice/category/goods/richtext`（券区块隐藏）、轮播 2 图、商品 3 个、富文本正文展示且无脚本执行、4 tab 底栏、主色 `#0F766E` 应用于价格与选中态；草稿页 404 `PAGE_NOT_PUBLISHED` 无草稿泄露；空装修已发布页 200 空态；店铺页新简介/电话与拨号参数；登录页未勾选按钮禁用、篡改请求触发真实 403 `TERMS_NOT_ACCEPTED` 展示引导面板且不误判禁用/不写 token、勾选后登录成功写 `source=login` 记录；发布新协议后已登录首页弹更新弹窗（未勾选提交禁用、可稍后、勾选同意写 `version_update` 并清零）；条款页切换隐私、待同意标识、页面内同意后 `已同意`；确认订单页提交触发门禁弹窗（`data-order-gate=1`）并同意解除。
+  - 视觉与运行：后台 9 页面 + 403 页、小程序 7 页面字号阶梯（34/28/22/17/15/13/12/11/9.5/9）违规 0（仅主题页原生 `input[type=color]` 无可见文本控件计算字号 13.3333px，记 O-06-03）、emoji 0、横向溢出 0、`pageerror=0`；console error 12 条均为刻意触发的 400/403/404/409 或探针主动断网 `net::ERR_FAILED`。
+- 模拟与真机区分：小程序为 375 浏览器 WXML/WXSS/TS 预览（`wxShim`），登录/手机号来自 `WECHAT_ADAPTER=mock`，**非微信开发者工具/真机**。
+
+## 06.5 已知取舍与需求一致性结论
+
+1. **条款无服务端草稿（前端本地暂存）**：需求 §6.3 状态表列有「条款草稿（协议/隐私各自）→ 发布」，§1.1 范围含「条款 富文本编辑、版本发布」；但 §11.1 接口边界只定义 `POST /admin/terms` 发布与 `GET /admin/terms/consents`，无草稿保存/查询接口。实现按 §11.1 不建服务端草稿（`terms_version.status` 预留 `draft` 未使用），前端编辑内容暂存 `localStorage` 并明确标注「本地草稿未发布」，发布直接生成 `current` 并将旧版转 `history`，发布后内容不可修改（DB 触发器验证）。**结论：与 §11.1 接口边界一致，与 §6.3 状态表字面部分偏离（无服务端草稿态与跨端草稿共享）；属 TECH §15.4#4 已声明取舍，不阻断验收，建议产品确认并回写 §6.3 或后续补草稿接口。**
+2. **券区块因 10 未实现而隐藏**：需求 DEC-BLK-06/BR-BLK-05/E-15 要求只引用已启用券模板、停用整块隐藏；10 营销未实现，`CouponGateway` 默认返回空集，故小程序渲染时券区块整块隐藏（实测含券页 `degraded=true`、仅券页 200 空态），后台编辑器/预览保留券模板 ID 引用编辑，领券点击明确提示 10 未联通（不伪造成功）。**结论：符合 E-15 降级口径与「未联通不伪造」原则，不属于 06 偏离；但「启用券正常展示」链路**未测**（依赖 10 实现），10 上线后需联调。**
+3. **派生色示例值**：需求示例 `#0071E3 → 浅 #4A9BEC / 深 #0057B0`；实现按已确认 Q-04「亮度 ±8% 保色相」以 HSL 亮度 ±0.08 计算，默认派生 `#0D85FF / #005DBA`（TECH §15.4#2 已声明）。实测默认色与 `#C8102E` 派生均与公式一致、浅深不同且保色相。**结论：遵循已确认公式，仅冻结文档示例值不一致，建议同步示例。**
+4. **字号阶梯**：需求 §9 列 `13.5/12.5/11.5/10.5`，实现沿用全站既有阶梯 `34/28/22/17/15/13/12/11/9.5/9`（TECH §15.6#10 已声明）；独立 UI 探针按全站阶梯审计违规 0（除 O-06-03）。**结论：口径取舍已声明，不阻断。**
+5. **同意记录导出（DEC-TRM-06，P1）**：需求注明「导出能力后续单独提供」；UI 导出按钮禁用并标注「后续提供」，不属缺陷。
+
+## 06.6 缺陷与观察项
+
+| 编号 | 级别 | 是否阻断 | 摘要 |
+| --- | --- | --- | --- |
+| D-06-01 | 中 | 否（建议发布前修复） | 回滚到引用旧素材的版本时未重新登记 05 素材引用：`rollback_page` 的 `old_refs` 误包含目标版本区块，导致目标版本独有的素材不被 `sync_references` 重新登记；05 `ref_count` 少计、可删除仍被线上引用的素材（应 409 `ASSET_IN_USE`）；回滚到引用已软删素材的版本未拒绝（应 409 `ASSET_DELETED`） |
+| O-06-01 | 观察（低） | 否 | `PATCH /admin/shop {logo_url:""}` 仅清空 `logo_url`，保留 `logo_asset_id` 与 05 引用（删除仍 409）；UI 仅提供「更换 Logo」无清除入口 |
+| O-06-02 | 观察（低） | 否 | `/api/page/*` 缓存响应内嵌 `theme` 在主题保存后最长 120s 陈旧（实测保存 `#C8102E` 后缓存页面仍 `#0071E3`）；小程序渲染以 `/api/theme` 实时取色，UI 实测即时换色，DEC-THM-04 满足 |
+| O-06-03 | 观察（低） | 否 | 主题页原生 `<input type="color" class="dec-color-picker">` 未显式设置字号，计算字号 13.3333px 不在字号阶梯内（无可见文本） |
+| O-06-04 | 观察（低） | 否 | 跨模块 01 商品下架/分类停用不做主动缓存失效，依赖页面缓存 TTL 120s（TECH §15.4#7 已声明）；实测下架跳过即时、恢复上架后未清缓存仍隐藏、清缓存回源后恢复 |
+| O-06-05 | 观察 | 否 | 已知取舍核对：条款无服务端草稿（与 §6.3 字面偏离、与 §11.1 一致）、券区块隐藏（符合 E-15，启用态未测）、派生色示例值、字号阶梯、导出禁用——详见 06.5 |
+
+**D-06-01（中危，不阻断，建议发布前修复）回滚素材引用同步缺失**
+- 位置：[service.rs](crates/infra/src/decoration/service.rs#L1211-L1219)（`rollback_page`：`let old_refs = merge_refs(merge_refs(old_draft, old_published), target_blocks); let new_refs = collect_block_asset_refs(&target_blocks);`；`old_refs` 并入 `target_blocks` 使 `sync_references` 的 `added = new_set - old_set` 对「目标版本独有素材」为空，既不重新登记引用也不校验素材状态）。
+- 复现（`defect_06_01.mjs`、`logs/defect-06-01.txt`）：
+  1. 上传素材 X（ref 0）；建页放轮播 X → 发布 v1（X ref=1）→ 草稿清空 → 发布 v2（X ref=0）→ `POST /admin/pages/{id}/rollback {version_no:1}` 返回 200 生成 v3，`/api/page/{id}` v3 轮播仍引用 X；但 05 `GET /admin/assets/X` `ref_count=0`、`asset_reference` 0 行；`DELETE /admin/assets/X` 返回 **200 `{"deleted":true}`**（期望 409 `ASSET_IN_USE`）；删除后线上 v3 仍引用已软删素材 X（05 status=deleted）。
+  2. 素材 Y：发布 v1(Y) → v2(无 Y，Y ref=0) → 05 删除 Y 200 → 回滚 v1 返回 **200** 生成 v3（期望 409 `ASSET_DELETED`），线上 v3 引用已软删素材 Y。
+- 期望：按 TECH §15.3「发布/回滚/删除页面/移除区块/更换 Logo 时同步解除（与登记）」与 05 引用保护：回滚后目标版本独有素材应重新登记引用（`ref_count` +1、05 删除 409 `ASSET_IN_USE`）；目标版本引用已软删素材时回滚应被拒绝（409 `ASSET_DELETED`）且线上不变。
+- 影响与建议：回滚后 05 引用计数少计，05 可删除仍被线上页面使用的素材，导致线上页面图片失效（软删可经 05 恢复，非资金/权限/数据丢失问题，故定中危）；且回滚可把已删除素材带回线上。建议 `rollback_page` 的 `old_refs` 改为 `draft ∪ 当前线上`（不含 `target_blocks`），`new_refs = target_blocks`，并补充回归用例：回滚重新引用旧素材 `ref_count` 恢复且 05 删除 409；回滚到引用已软删素材版本 409 `ASSET_DELETED` 且线上不变；回滚到引用已停用/下架商品或分类的处理口径一并确认。证据：`probe_backend.mjs`（`D-06-01-ROLLBACK-ASSET-REFS-RESYNC`、`D-06-01-ROLLBACK-TO-VERSION-WITH-DELETED-ASSET`、`D-06-01-ROLLBACK-REF-CLEANUP-RELEASES`）、`defect_06_01.mjs`、`logs/defect-06-01.txt`、`backend_report.json`、`defect_06_01_report.json`。
+
+**观察项（不阻断，摘要见上表）**：O-06-01 店铺 Logo 仅传 `logo_url:""` 不释放素材引用；O-06-02 页面快照内嵌主题最长 120s 陈旧（UI 用 `/api/theme` 不受影响）；O-06-03 主题页取色器字号；O-06-04 跨模块状态依赖缓存 TTL；O-06-05 已知取舍见 06.5。
+
+## 06.7 未测项、范围外与证据路径
+
+- **未测（不得记为已联调）**：
+  - 真实微信平台/微信开发者工具/真机小程序：**未测**；本次为 `WECHAT_ADAPTER=mock` 与 375 浏览器 WXML/WXSS 预览。
+  - 真实 OSS：**未测**；本次为自写本地 OSS PostObject 替身（19000）。
+  - 真实 10 营销服务与优惠券启用态渲染：**未测**；本次 `MARKETING_ADAPTER=http` 指向自写无状态 10 桩，`CouponGateway` 默认空集使券区块整体隐藏（E-15 降级已测，启用态依赖 10 实现）；`cargo test` 中 FakeCoupon 用例独立复跑通过但不等同真实联调。
+  - 真实 Redis 服务：**未测**；本次以自写 RESP 替身（19079）验证真实 `RedisCache` 协议路径的命中/TTL/失效/脏缓存/不可达降级。
+  - 高并发压测、长稳、真实发布/生产部署：按要求未做；并发发布仅做 2 账号竞争 + 咨询锁占用确定性 409。
+  - 条款同意记录导出（P1，需求注明后续单独提供）：未实现、未测（UI 禁用标注）。
+  - 浏览器兼容矩阵（仅 Chrome headless）、微信真机字号/安全区适配：未测。
+- **按要求未做**：未改产品代码、迁移、`docs/product/` 冻结文档；未触碰 1224/1221 仓库；未发布；仅原位更新本文件（新增 06 小节）。
+- **证据目录**：`/home/trae/qa06-evidence/`
+  - 环境与复现：`reset_env.sh`、`reset_seed.sh`、`stop_services.sh`、`start_services.sh`、`run_all_probes.sh`、`seed_admin.py`、`seed_assets.mjs`、`oss_stub.mjs`、`marketing_stub.mjs`、`resp_stub.mjs`、`logs/00-*`、`logs/30-reset.log`、`logs/31-seed-admin.log`、`logs/32-start.log`、`logs/33-seed-demo.log`、`logs/34-seed-assets.log`、`logs/04-migrate-up.txt`、`logs/05-migrate-reversible.txt`、`logs/06-role-separation.txt`、`logs/13-shop-api.log`、`logs/14-vite-admin.log`、`logs/15-vite-mp.log`
+  - 独立探针：`probe_common.mjs`、`probe_backend.mjs`、`logs/40-probe-backend.console`、`backend_report.json`（76 项：72 通过 / 4 失败 = D-06-01×3 + O-06-01）；`probe_terms_perm_cache.mjs`、`logs/41-probe-terms-perm-cache.console`、`terms_perm_cache_report.json`（42 项：41 通过 / 1 观察 O-06-02）；`probe_extra.mjs`、`logs/43-probe-extra.console`、`extra_report.json`（E-14 2/2）；`defect_06_01.mjs`、`logs/40b-defect-06-01.console`、`defect_06_01_report.json`、`logs/defect-06-01.txt`
+  - 前端独立探针：`probe_ui.mjs`、`logs/42-probe-ui.console`、`ui_report.json`（42/42 + 视觉/运行审计）、`screens/` 16 张（`06-admin-pages/editor/preview/nav/theme/shop/terms/consents/states/403.png`、`06-mp-home/shop/login/reconsent/terms/order-gate.png`）
+  - 套件独立复跑：`logs/20-cargo-test.log`（`cargo test --workspace` 405/405）、`logs/26-cargo-fmt.log`、`logs/27-cargo-clippy.log`、`logs/21-npm-lint.log`、`logs/22-npm-typecheck.log`、`logs/23-npm-test.log`（105/105）、`logs/24-npm-build.log`、`logs/25-e2e-verify.log`、`logs/25b-e2e-results.json`（129/129，`fontViolations=[]`）
+- **阻断项清单**：**无高危阻断项**。D-06-01（中危）建议发布前修复并补回归；O-06-01..05 为观察项不阻断。**结论：06 店铺装修模块独立验收通过（无阻断项；D-06-01 中危建议修复；未测项与边界见上）。**
