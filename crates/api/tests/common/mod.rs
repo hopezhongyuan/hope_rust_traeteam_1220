@@ -14,9 +14,13 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use shop_api::{build_router, AppState};
 use shop_domain::asset::{OssError, OssGateway, OssObjectHead, OssUploadTicket};
+use shop_domain::distribution::DistributionAlertGateway;
 use shop_domain::order::*;
 use shop_domain::product::*;
 use shop_infra::asset::{AssetService, SqlAssetGateway};
+use shop_infra::distribution::{
+    DistributionService, DistributionServiceDeps, MockDistributionShareGateway, UserBalanceGateway,
+};
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
 use shop_infra::order::{
     inventory_contract_gateway, MockWechatPayGateway, OrderService, OrderServiceDeps,
@@ -689,6 +693,26 @@ impl OrderAlertGateway for FakeOrderAlert {
     }
 }
 
+#[derive(Default)]
+pub struct FakeDistributionAlert {
+    pub failures: Mutex<Vec<(String, i64, String)>>,
+}
+
+impl FakeDistributionAlert {
+    pub fn failures(&self) -> Vec<(String, i64, String)> {
+        self.failures.lock().unwrap().clone()
+    }
+}
+
+impl DistributionAlertGateway for FakeDistributionAlert {
+    fn settlement_failed(&self, order_no: &str, ledger_id: i64, error: &str) {
+        self.failures
+            .lock()
+            .unwrap()
+            .push((order_no.to_string(), ledger_id, error.to_string()));
+    }
+}
+
 pub struct TestEnv {
     pub router: Router,
     pub service: Arc<ProductService>,
@@ -701,6 +725,9 @@ pub struct TestEnv {
     pub operation_log: Arc<FakeOperationLog>,
     pub users: Arc<UserService>,
     pub order: Arc<OrderService>,
+    pub distribution: Arc<DistributionService>,
+    pub distribution_alert: Arc<FakeDistributionAlert>,
+    pub distribution_share: Arc<MockDistributionShareGateway>,
     pub payment_gateway: Arc<MockWechatPayGateway>,
     pub marketing: Arc<FakeMarketing>,
     pub commission: Arc<FakeCommission>,
@@ -853,6 +880,16 @@ impl TestEnv {
             distributor: distributor.clone(),
             alert: order_alert.clone(),
         }));
+        let distribution_alert = Arc::new(FakeDistributionAlert::default());
+        let distribution_share = Arc::new(MockDistributionShareGateway::new());
+        let distribution = Arc::new(DistributionService::new(DistributionServiceDeps {
+            pool: pool.clone(),
+            operation_log: Arc::new(SqlOperationLogGateway::new(pool.clone())),
+            clock: clock.clone(),
+            balance: Arc::new(UserBalanceGateway::new(users.clone())),
+            share: distribution_share.clone(),
+            alert: distribution_alert.clone(),
+        }));
         let router = build_router(
             AppState::new_with_services(
                 service.clone(),
@@ -861,7 +898,8 @@ impl TestEnv {
             )
             .with_service_token(Some(SERVICE_TOKEN.to_string()))
             .with_user_service(users.clone())
-            .with_order_service(order.clone()),
+            .with_order_service(order.clone())
+            .with_distribution_service(distribution.clone()),
         );
         Some(Self {
             router,
@@ -875,6 +913,9 @@ impl TestEnv {
             operation_log,
             users,
             order,
+            distribution,
+            distribution_alert,
+            distribution_share,
             payment_gateway,
             marketing,
             commission,

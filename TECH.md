@@ -24,10 +24,10 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 ### 2.1 分层与依赖方向
 
-- `shop-domain`：01 商品、05 素材、08 库存、09 设置、02 用户与 03 订单模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `WechatGateway` / `OrderInventoryGateway` / `PaymentGateway` / `MarketingGateway` / `CommissionGateway` / `DistributorResolver` / `OrderAlertGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
-- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问；`user` 模块实现 02 登录/换绑/资料/流水/后台/内部记账/归档与微信适配层；`order` 模块实现 03 地址簿、下单/支付/退款/售后/发货/取消、定时任务与支付/10/04 适配层。
+- `shop-domain`：01 商品、05 素材、08 库存、09 设置、02 用户、03 订单与 04 分销员模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `WechatGateway` / `OrderInventoryGateway` / `PaymentGateway` / `MarketingGateway` / `CommissionGateway` / `DistributorResolver` / `OrderAlertGateway` / `DistributionShareGateway` / `DistributionAlertGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
+- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问；`user` 模块实现 02 登录/换绑/资料/流水/后台/内部记账/归档与微信适配层；`order` 模块实现 03 地址簿、下单/支付/退款/售后/发货/取消、定时任务与支付/10/04 适配层；`distribution` 模块实现 04 佣金规则、分销员与关系、佣金快照/流水/回冲/结算、提现与微信分享参数适配。
 - `shop-api`：依赖 `shop-domain` 与 `shop-infra`；提供 HTTP 路由、后台 `Principal` 与 C 端 `MpUser` / 服务凭证鉴权适配、错误映射与二进制入口。
-- 04、06、07、10 模块仍为占位文件，未实现；05 素材、08 库存、09 设置、02 用户与 03 订单模块已实现（见 §10、§9、§11、§12、§13）。
+- 06、07、10 模块仍为占位文件，未实现；05 素材、08 库存、09 设置、02 用户、03 订单与 04 分销员模块已实现（见 §10、§9、§11、§12、§13、§14）。
 
 ## 3. 01 商品模块实现
 
@@ -720,3 +720,114 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 自检命令（2026-12-25 D-03-01 修复后复验）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`MIGRATION_DATABASE_URL=... cargo run --bin migrate`、`cargo test --workspace` 全部通过：全量 290 项（PostgreSQL 集成 263 项含 03 的 58 项；单元测试 27 项：domain 18 + infra 9，其中 03 新增 domain 5 + infra 2）。本地 PostgreSQL 17.12 另验证 `20261225150000` 全量 up → down（12 张表与触发器清零）→ up（12 张表 + 2 触发器恢复）、`20261225160000` up → down → up（三个发号序列创建/删除/重建，回退同步 `order_doc_seq`）与 `20261225170000` up → down → up（含历史重复 `cancelled_order_paid` 异常去重后建唯一索引）成功。
 - e2e（2026-12-25 D-03-01 修复后复验）：在本地 PostgreSQL 17.12 + 种子超管 + 演示数据 + 本地 OSS 替身 + 无状态 10 营销 HTTP 模拟下启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` 95 项全部通过（既有 76 项 + 03 订单前端 19 项，`artifacts/e2e-results.json` `passed=95, failed=0`）。
 - **03 前端自检（04 多端前端工程师，2026-12-25）**：`npm run lint`、`npm run typecheck`、`npm run test`（13 文件 **77 项**全过，较基线 62 项新增 15 项：后台订单工具 6 + 小程序订单/分摊/地址工具 7 + WXML 预览多插值回归 2）、`npm run build` 全部通过。`npm run test:e2e` **95 项全部通过**（既有 **76 项无回退** + `e2e/order03-verify.mjs` 新增 **19 项**，`artifacts/e2e-results.json` `passed=95, failed=0, fontViolations=[]`）。本地验证环境：独立 PostgreSQL 17 实例（端口 55432）+ 真实迁移 + 真实 09 超管/子账号 Bearer 会话与 02 C 端会话 + `WECHAT_ADAPTER=mock` + `WECHAT_PAY_ADAPTER=mock`（mock 预支付参数 + 本地预览回调桥经真实 `/mp/payments/wechat/notify` 验签入账）+ `MARKETING_ADAPTER=http` 指向本地无状态 10 模拟 HTTP 服务（覆盖券抵扣 888888 与 `COUPON_UNAVAILABLE` 999999；亦验证后端内置 `MARKETING_ADAPTER=mock` 下无券下单支付链路）+ `COMMISSION_ADAPTER=mock` + 本地 OSS PostObject 兼容替身（02 头像直传回归通过）。**模拟与真机区分**：以上为浏览器 1440 实渲染与 375 WXML/WXSS/TS 模拟预览结果；微信开发者工具、真机小程序、真实微信支付商户平台与真实 10/04 外部服务均未验证（未联调）。
+
+## 14. 04 分销员模块实现
+
+### 14.1 数据表与迁移
+
+- 正向：[migrations/20261225180000_create_distribution_module.up.sql](migrations/20261225180000_create_distribution_module.up.sql)
+- 回退：[migrations/20261225180000_create_distribution_module.down.sql](migrations/20261225180000_create_distribution_module.down.sql)
+- 独立时间戳 `20261225180000`，未修改既有迁移。本地 PostgreSQL 17.12 验证：全新库 `cargo run --bin migrate` 记录 `20261225180000 create distribution module` 成功；`20261225180000` down → up 成功（11 张表、2 个序列、5 个触发器与 2 个函数可逆）；集成测试 `dist_migration_down_then_up_reversible` 覆盖 down → up。
+
+表（11 张 + 2 个序列）：
+
+| 表 | 说明 |
+| --- | --- |
+| `distributor` | 分销员：`user_id` 唯一（`uk_distributor_user`）、`dist_code` 唯一（`uk_distributor_code`，`D` + 6 位序列）、状态 `active/disabled`、`total_commission/settled_commission/withdrawn_amount/frozen_amount`（分，非负 CHECK）、`bound_at` 与时间；`idx_distributor_status/bound` |
+| `distributor_relation` | 两级关系：`user_id` 主键 + `uk_relation_user`（单上级、下级唯一）、`parent_id → distributor(id)`、`depth IN (1,2)`（`ck_relation_depth`）、`source IN ('link','admin')`、`bound_at`；触发器 `trg_relation_no_self` 拒绝自绑（父分销员 `user_id` 等于下级 `user_id`）；`idx_relation_parent` |
+| `product_commission_rule` | 商品级比例：`product_id` 主键、`level1_bps/level2_bps`（0–10000，`ck_rule_sum` 两级合计 ≤ 10000）、`updated_by/updated_at` |
+| `commission_snapshot`（实现补充） | 订单佣金快照与零佣金幂等记录：`order_no` 唯一（`uk_commission_snapshot_order`）、`idempotency_key` 唯一、买家/实付/上级/商品/`self_purchase` 与两级 `bps/amount`；保证「未配置/自购/停用」零佣金订单重复回调也不重算 |
+| `commission_ledger` | 佣金流水：`order_no/order_item_id`、`distributor_id/user_id`、`level IN (1,2)`、`base_amount/rate_bps/amount`、`status IN (pending,settled,reversed,offset)`、`reversed_amount/pending_offset/offset_amount`、`settlement_id`、`idempotency_key` 唯一 `commission:{order_no}:{level}`、`uk_commission_order_level (order_no, level)`、`settled_at`；CHECK 约束回冲+待抵扣不超原佣金、`offset` 必有待抵扣、`reversed` 必有回冲金额、`settled` 必有结算时间；索引 `distributor/user/order/status/offset` |
+| `commission_reversal`（实现补充） | 退款回冲事件幂等表：`idempotency_key` 唯一（`refund:{refund_no}` 或请求键）、`order_no/refund_no/after_sale_no`、`refund_amount/pay_amount`、`l1/l2_reversed`、`l1/l2_debited`、`refunded_at`；`idx_commission_reversal_order` |
+| `commission_offset`（实现补充） | 待抵扣抵扣明细：`from_ledger_id/to_ledger_id`、`amount`，`uk_commission_offset (from_ledger_id, to_ledger_id)`，用于对账与审计 |
+| `settlement` | 结算批次：`distributor_id`、`period`（Asia/Shanghai `YYYY-MM-DD`）、`amount`、`status='settled'`、`settled_at`；`uk_settlement_period (distributor_id, period)` 幂等 |
+| `withdraw_order` | 提现单：`withdraw_no` 唯一（`WD` + 日期 + 4 位序列，`ck_withdraw_no`）、`distributor_id/user_id/amount`、`status IN (pending,approved,completed,rejected)`、`reject_reason/fail_reason/reviewed_by/reviewed_at/paid_at/payout_ref/payout_note`；`ck_withdraw_min` 金额 ≥ 100 分；部分唯一索引 `uk_withdraw_pending (distributor_id) WHERE status='pending'`；`completed` 必填 `paid_at/payout_ref`、`rejected` 必填拒绝原因 |
+| `withdraw_log` | 提现日志只追加：`withdraw_id/action(submit/approve/reject/payout_success/payout_fail)/operator/operator_id/detail/created_at`；触发器拒绝 UPDATE/DELETE/TRUNCATE |
+| `bind_log` | 绑定日志只追加：`user_id/parent_id/action(bind/unbind)/source(link/admin)/operator/operator_id/detail/created_at`；触发器拒绝 UPDATE/DELETE/TRUNCATE |
+
+- 序列：`withdraw_no_seq`（提现单号）、`dist_code_seq`（推广码）。
+- 跨模块引用（`user`、`product`、`orders`）均为逻辑关联不建外键，避免破坏 01/02/03 既有迁移回退测试。
+- 实现补充列/表（`commission_snapshot`、`commission_reversal`、`commission_offset`、`commission_ledger.pending_offset/offset_amount/settlement_id`、`withdraw_order.user_id/reviewed_at/reject_reason/payout_note`、`bind_log.operator_id/detail`）已记录于此，未修改冻结文档。
+
+### 14.2 接口清单
+
+内部契约（`x-service-token` 服务凭证 `ServiceAuth`；后台/C 端令牌一律 401）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/internal/commission/snapshot` | 03 支付成功调用：请求 `CommissionSnapshotRequest {idempotency_key, order_no, user_id(买家), pay_amount, distributor_id(买家上级分销员 ID), product_id?}`；04 按商品规则与两级关系计算并返回 `{l1_bps,l1_amount,l2_bps,l2_amount}`；`product_id` 缺省时按 03 `orders/order_item` 查询（当前单 SKU）；幂等键 `snapshot:{order_no}` + `commission_snapshot.order_no` 唯一，重复/并发只生成一次流水；零佣金不生成流水但仍落快照保证后续配置变更不回溯 |
+| POST | `/internal/commission/reversal` | 03 退款完成调用：请求 `CommissionReversalRequest {idempotency_key, order_no, after_sale_no?, refund_no, refund_amount, pay_amount, refunded_at}`；返回 `{ok:true}`；事件幂等键 `refund:{refund_no}`（或请求键）；重复推送不重复回冲 |
+
+后台接口（09 真实会话 + 权限码 `distribution:read/config/manage/withdraw`，超管旁路；无权限 403 `FORBIDDEN` 且写接口落失败操作日志 `operation_log`；所有写操作成功经 `SqlOperationLogGateway` 落 `operation_log`，module=`distribution`）：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/admin/distribution/rules` | `distribution:read` | 商品佣金规则列表：`keyword`（商品名/SPU/SKU）、`category_id`、`configured`（true/false/all）、`page`、`page_size`；未配置商品按 0 展示 |
+| PUT / PATCH | `/admin/distribution/rules/{product_id}` | `distribution:config` | 保存两级比例（万分比整数，0–10000，合计 ≤ 10000，超限 409 `RATE_SUM_EXCEEDS` 不保存）；写前后值操作日志；只影响后续订单 |
+| POST | `/admin/distribution/rules/batch-by-category`（别名 `/batch`） | `distribution:config` | 按分类批量设置（一级分类含未删除子分类下全部未删除商品），需 `confirm=true`（否则 400 `CONFIRM_REQUIRED`）；返回 `updated_count`，只写 1 条批量操作日志（含前后值摘要） |
+| GET | `/admin/distribution/distributors` | `distribution:read` | 分销员列表：`keyword`（昵称/手机号脱敏/用户号/ID/推广码）、`status`、`team_size`（none/1-10/11+）、分页；含上级、直属/二级/团队人数、佣金与可提现汇总 |
+| GET | `/admin/distribution/distributors/{id或dist_code}` | `distribution:read` | 详情：资料、上级、直属下级、团队人数、佣金汇总（累计/已入账/待结算/已回冲/待抵扣/已提现/冻结/可提现）、最近 20 条流水/提现/结算与绑定日志；停用后历史仍可读 |
+| POST | `/admin/distribution/distributors/{id}/enable` / `/disable` | `distribution:manage` | 启用 / 停用（可带 `{reason?,note?}`）；重复操作幂等不重复写日志；停用只停新佣金，不阻止历史待结算 T+7 入账与历史读取 |
+| POST | `/admin/distribution/distributors/{id}/unbind` | `distribution:manage` | 解绑该分销员与上级的关系（删除关系、写 `bind_log` `unbind`/`source=admin` 与操作日志）；历史佣金/待结算保留，新订单不再归属原上级 |
+| GET | `/admin/distribution/commissions` | `distribution:read` | 佣金流水：`status`、`level`、`keyword`（订单号/分销员昵称/手机号脱敏/推广码/ID）、`order_no`、`distributor_id`、`from/to`、分页；附汇总（待结算/已入账/已回冲/待抵扣） |
+| GET | `/admin/distribution/settlements` | `distribution:read` | 结算批次：`distributor_id`、`period`、`from/to`、分页 |
+| GET | `/admin/distribution/withdrawals` | `distribution:read` | 提现审核列表：`status`、`keyword`（提现单号/昵称/脱敏手机号/用户号/推广码/ID）、`from/to`、分页 |
+| POST | `/admin/distribution/withdrawals/{id或withdraw_no}/approve` | `distribution:withdraw` | 待审核 → 待打款（`approved`），记录审核人/时间与 `withdraw_log`；重复审核幂等 |
+| POST | `/admin/distribution/withdrawals/{id或withdraw_no}/reject` | `distribution:withdraw` | 待审核 → 已拒绝，`reason` 必填，解冻 `frozen_amount`；重复拒绝幂等 |
+| POST | `/admin/distribution/withdrawals/{id或withdraw_no}/payout` | `distribution:withdraw` | 待打款 → 已完成，`payout_ref` 必填、`note?`；扣减 `frozen_amount` 并增加 `withdrawn_amount`（不自动转账）；重复/并发点击幂等只扣一次、只写 1 条打款日志 |
+| POST | `/admin/distribution/withdrawals/{id或withdraw_no}/payout-fail` | `distribution:withdraw` | 待打款记录打款失败：`reason` 必填，状态保持 `approved`、写 `fail_reason` 与 `withdraw_log`，不自动重试；相同原因重复触发幂等仅保留 1 条失败记录 |
+
+小程序 C 端（02 真实用户令牌 `MpUser`；后台令牌 401；逐对象仅返回/操作本人数据）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/mp/distribution/bind` | 请求 `{dist}`（推广码，去空白转大写校验 4–16 位字母数字）；首次访问建立关系 1 条 + `bind_log` 1 条；已绑定不换绑（同上级 `already_bound` / 其他上级 `already_bound_to_other`，不新增日志）；自绑 409 `SELF_BIND`、循环 409 `CYCLE_BINDING`、超过两级 409 `DEPTH_EXCEEDED`、停用上级 409 `DISTRIBUTOR_DISABLED`、不存在 404 `DISTRIBUTOR_NOT_FOUND` |
+| GET | `/mp/distribution/center` | 分销中心：累计/已入账/待结算/已回冲/已提现/冻结/可提现、直属/二级/团队人数、上级、最近 5 条佣金；非分销员返回 `is_distributor=false` 与零值 |
+| GET | `/mp/distribution/team` | 我的团队：上级、直属下级、二级下级与人数；非分销员 404 `NOT_A_DISTRIBUTOR` |
+| GET | `/mp/distribution/commissions` | 佣金明细：`status`（pending/settled/reversed/offset；`reversed` 同时包含待抵扣 `offset`）、`level`、分页（默认 20 最大 50），仅本人流水 |
+| GET / POST | `/mp/distribution/withdrawals` | 提现记录（`status?`、分页、附可提现/冻结）/ 申请提现 `{amount}`（整数分，最低 100，≤ 可提现；有在审 409 `WITHDRAW_PENDING`，超可提现 409 `WITHDRAW_EXCEEDS`，低于最低 400 `WITHDRAW_BELOW_MIN`）；提交即冻结并写 `withdraw_log` 与 C 端操作日志 |
+| GET | `/mp/distribution/share?product_id=` | 生成带 `dist` 参数的分享参数：`{dist_code, product_id, spu_code, product_name, title, path:"/p/{spu_code或id}", query:"dist={code}", link, app_id?, adapter, l1_bps, l2_bps}`；用户首次生成推广链接时自动成为启用分销员（生成推广码）；停用分销员 409 `DISTRIBUTOR_DISABLED` |
+
+### 14.3 状态机、幂等与并发口径
+
+- **绑定与关系**：`distributor_relation.user_id` 为下级用户 ID、`parent_id` 为上级 `distributor.id`；`depth` 为下级在上游树中的层级（上级无关系 → 1；上级 depth=1 → 2；上级 depth=2 再绑 → 409 `DEPTH_EXCEEDED`）。`mp_bind` 在事务内以 `pg_advisory_xact_lock('dist_bind:{user_id}')` 串行化同一用户并发绑定，并沿当前用户上级链检测循环（A→B→C 时 C 绑 A 返回 409 `CYCLE_BINDING`，关系不变）。解绑删除关系行、写 `bind_log`（保留全部历史日志与流水）。
+- **分销员身份口径**：仅「绑定关系」不自动创建 `distributor` 记录；用户首次生成推广链接（`GET /mp/distribution/share`）或后台/夹具创建时成为启用分销员并分配 `dist_code`。这样普通买家经分享链接绑定后仍可获得上级佣金，而分销员本人下单触发自购不计佣（详见 §14.5 第 1 条）。
+- **佣金快照（支付成功）**：03 传入 `distributor_id`（买家直接上级分销员 ID）；04 先判自购（买家存在 `distributor` 记录，无论启用/停用 → 两级均 0 且不生成流水）；否则一级受益人为 `distributor_id` 对应分销员、二级受益人为该分销员关系中的上级分销员；受益人须为 `active` 且对应商品规则比例 > 0；`amount = floor(pay_amount × bps / 10000)`；`amount=0` 不生成流水。流水幂等键 `commission:{order_no}:{level}`（唯一约束兜底），并额外以 `commission_snapshot(order_no)` 唯一 + 事务内 `ON CONFLICT DO NOTHING` 保证并发快照只生效一次；`distributor.total_commission` 同事务累加。
+- **退款回冲（退款完成）**：事件表 `commission_reversal(idempotency_key)` 唯一；同键同负载重放直接成功、不同负载 409 `IDEMPOTENCY_CONFLICT`。累计退款额 = 该订单此前回冲事件 `refund_amount` 之和 + 本次（不超过快照 `base_amount`）；每个层级累计目标 = `min(amount, floor(amount × 累计退款 ÷ base_amount))`，本次增量 = 目标 − 已确认（`reversed_amount + pending_offset`），保证部分退款按比例向下取整、多次累计不超原佣金、最终全额退款差额补足。待结算流水：直接增加 `reversed_amount`（全额则 `reversed`，部分保持 `pending`，剩余部分 T+7 仍可入账），并扣减 `total_commission`；已入账/已回冲/待抵扣流水：在 04 事务内调用 02 同事务 `internal_balance_debit_up_to_on` 最多扣减 `min(当前余额, 增量)`，实际扣减计入 `reversed_amount`，不足部分计入 `pending_offset` 并置 `offset`；扣减成功且无待抵扣置 `reversed`；同时 `total_commission` 与 `settled_commission` 各减本次增量。全程不写负余额（02 `ck_balance_non_negative` 兜底）。
+- **T+7 结算**：每日 02:00（Asia/Shanghai，`shop-api` 启动后循环至下一次 02:00 执行）运行 `run_settlement(now)`；资格为流水 `pending` 且 03 `orders.completed_at` 所在上海自然日 ≤ `上海今日 − 7 天`（例：12-01 完成 → 12-08 02:00 入账），重复执行/并发因 `status='pending'` 行锁与 `settlement(distributor_id, period)` 唯一而幂等。结算顺序：锁流水行 → 先抵扣该分销员更早的 `offset` 流水（FIFO，写 `commission_offset`，待抵扣清零转 `reversed`）→ 剩余 `credited = amount − reversed_amount − 本次抵扣` 调 02 `internal_balance_credit_on` 入账（幂等键 `commission:{order_no}:{level}`）→ 写/累加 `settlement` 批次 → 流水置 `settled`、记 `settled_at/offset_amount/settlement_id` → `distributor.settled_commission += credited`。单笔失败重试 3 次并调用告警适配层，失败保持 `pending` 待下次任务重试。停用/解绑不阻止已产生待结算流水结算。
+- **提现**：申请在事务内锁 `distributor` 行，先校验最低 100 分（400 `WITHDRAW_BELOW_MIN`），再查在审（409 `WITHDRAW_PENDING`），再校验 ≤ 可提现（409 `WITHDRAW_EXCEEDS`），条件更新 `frozen_amount += amount` 并插入 `pending` 提现单（`uk_withdraw_pending` 兜底）；审核通过 → `approved`（金额继续冻结）；拒绝 → `rejected` 并解冻；打款成功 → `completed`、`frozen_amount -= amount`、`withdrawn_amount += amount`；打款失败 → 保持 `approved` 并记录 `fail_reason`，不自动重试。可提现 = `max(0, settled_commission − frozen_amount − withdrawn_amount)`。同一分销员同时仅 `pending` 一笔（与 §5.7 部分唯一索引一致），`approved` 不阻塞新申请但冻结金额会占用可提现。
+- **状态机**：流水 `pending → settled`（T+7）/ `pending → reversed`（退款作废或部分后退完）/ `settled|reversed|offset → offset`（余额不足）/ `offset → reversed`（后续佣金抵扣完）；提现 `pending → approved → completed`、`pending → rejected`、`approved → approved`（打款失败）；分销员 `active ↔ disabled`。
+- **权限与审计**：后台接口逐接口校验 09 §5.4 既有四个权限码，不新增权限码；写接口无权限 403 `FORBIDDEN` 并直接写 `operation_log`（`result=0,error_code=FORBIDDEN`，含 IP/UA/request_id）。成功写操作经 `SqlOperationLogGateway` 落 `operation_log`（module=`distribution`，含操作人/角色快照、对象与前后值）；C 端提现申请另写 `operation_log`（`actor_id=NULL`、`actor_role='C端用户'`、脱敏昵称）。`withdraw_log`/`bind_log` 由数据库触发器拒绝改删。
+
+### 14.4 微信侧与外部适配边界（均未真实联调）
+
+- **04 微信分享参数适配层**：契约 `shop_domain::distribution::DistributionShareGateway`（`adapter_name` / `normalize_dist` / `build_product_share`）。
+  - `RealDistributionShareGateway`（`DISTRIBUTION_WECHAT_ADAPTER=real`，默认）：按 `SHARE_LINK_BASE`（默认 `https://hopemall.cn`）生成 `/p/{spu_code或product_id}?dist={dist_code}` 路径、查询串、链接与标题，`app_id` 取 `WECHAT_APP_ID`/`MINIPROGRAM_APP_ID`（可选）。**不调用微信服务端接口**（二维码/海报归 05）。
+  - `MockDistributionShareGateway`（`DISTRIBUTION_WECHAT_ADAPTER=mock`，仅 `APP_ENV` 非 production/prod 生效）：返回 `https://mock.hopemall.local/p/...` 与 `adapter='mock'`，用于测试与本地验证。
+  - **未联调边界**：本环境没有微信小程序运行时/真机/开发者工具，`onShareAppMessage` 分享卡片渲染、`dist` 参数经微信转发实际透传、`wx.login` 会话（由 02 的 `WECHAT_ADAPTER` 负责）均未真实联调；后端只保证推广码规范化、分享路径/查询串/链接生成与绑定校验，**不得视为已与微信平台联调**。
+- **02 余额同事务扩展（实现补充）**：为满足「余额不足扣至 0 并生成待抵扣」与跨表原子性，在 02 `UserService` 增加同连接事务方法 `internal_balance_credit_on` 与 `internal_balance_debit_up_to_on`（在 04 的业务事务连接上执行，不自行提交；后者扣减 `min(余额, 请求额)`、余额为 0 不写流水、同幂等键幂等返回）。未新增 `balance_ledger.biz_type`（仍为 `commission`/`commission_reversal`），02 既有 HTTP 内部接口、表结构与 02 文档口径不变。
+- **03 订单接线**：`order_service_with` 在 `AppState` 默认装配中使用进程内 `DistributionCommissionGateway`（调用 04 `snapshot_commission`/`reversal_commission`）与 `SqlDistributorResolver`（按 `distributor_relation.parent_id` 返回买家上级分销员 ID）；`CommissionSnapshotRequest` 增加可选 `product_id`（`#[serde(default)]`，03 不传时 04 查 `orders/order_item`）。原 `order_service_from_env`（HTTP/mock 佣金 + `NoDistributorResolver`）保留供显式环境变量装配；03 既有测试注入替身不受影响。
+- **跨模块读取**：04 T+7 结算读取 03 `orders.completed_at`（逻辑关联、无外键，不修改 03 表），因 03 内部契约只定义支付快照与退款回冲，未定义订单完成事件。
+
+### 14.5 实现口径、歧义与取舍
+
+1. **绑定关系与分销员身份（关键取舍，待负责人确认）**：冻结文档同时写「分销员 = 已绑定成功、可推广并获得佣金的小程序用户」「首次绑定 → 启用」与「买家本人是分销员时自购两级均不计佣」。若「首次经带参链接进入即绑定」就自动创建分销员，则所有经链接绑定的买家都会成为分销员，其任何购买都命中自购 → 上级永远无法获得佣金，与 D-N-01/N-02 直接矛盾。实现取舍：`POST /mp/distribution/bind` 只建立 `distributor_relation` 与 `bind_log`（普通买家保持非分销员，上级可正常获得佣金）；用户首次调用 `GET /mp/distribution/share` 生成推广链接时自动成为启用分销员并分配推广码（也可由后台/测试夹具预置）。自购判定为「买家存在 `distributor` 记录（启用或停用）」。该口径满足 D-N-01/02/03/06 与 E-02/15/14，如产品意图是其他成为分销员方式（如申请审核），仅需替换 `mp_share` 自动开通与 `self_purchase` 判定入口。
+2. **自购与停用范围**：自购按买家本人是否为分销员判定，买家为分销员时两级均 0 且不生成任何流水；停用分销员不再作为新佣金受益人（该级比例与金额返回 0、不生成流水），但不影响其他仍启用的上级层级（如一级停用、二级仍启用时二级按规则计算），停用前已产生的待结算流水照常 T+7 入账。
+3. **T+7 时点**：按完成日（Asia/Shanghai 自然日）+ 7 天的 02:00 任务入账（与 D-BR-CMS-09「12-01 完成，12-08 02:00 入账」一致），而非精确 7×24 小时；任务由 `shop-api` 启动后循环至下一次上海 02:00 执行，测试通过 `run_settlement(now)` 注入时间。
+4. **部分退款与待抵扣记账**：`reversed_amount` 记已确认回冲中已实际收回部分（余额扣减 + 后续佣金抵扣），`pending_offset` 记尚未收回的待抵扣；累计退款目标按 `floor(amount × 累计退款 ÷ base_amount)` 计算，本次增量 = 目标 − (`reversed_amount + pending_offset`)，因此多次退款累计不超过原佣金且最后差额补足（E-17）；入账前部分退款保留 `pending` 并回冲相应金额，T+7 只入账剩余净额；全额退款在入账前置 `reversed` 作废。
+5. **幂等键分层**：流水幂等键按文档 `commission:{order_no}:{level}`；快照幂等 `snapshot:{order_no}` + `commission_snapshot.order_no` 唯一；退款事件幂等 `refund:{refund_no}`（03 `CommissionReversalRequest.idempotency_key`）；02 入账幂等 `commission:{order_no}:{level}`，回冲扣款幂等 `commission_reversal:{order_no}:{level}:{refund_no}`；同键不同负载返回 409 `IDEMPOTENCY_CONFLICT`。
+6. **提现打款「余额」口径**：02 冻结文档规定 `balance_ledger.biz_type` 仅 `commission`/`commission_reversal`，且 02 不充值、不提现；因此 04 打款成功不调用 02 扣款，只更新 04 自身 `distributor.frozen_amount -= amount`、`withdrawn_amount += amount`（即「余额 = 已入账 − 已提现」与冻结各减 amount，可提现仍为 `已入账 − 冻结 − 已提现`）。若后续要求 02 余额账户同步扣减，需要 02 扩展提现扣款内部契约与 biz_type。
+7. **重复提现申请语义冲突**：D-BR-WD-02 写「重复提交返回原单」，而 E-05 要求已有待审再申请返回 409 `WITHDRAW_PENDING`、E-06 并发两笔 5000 仅一笔成功另一笔 409。实现优先验收断言：同一分销员存在 `pending` 时新申请一律 409 `WITHDRAW_PENDING`（并发由 `distributor` 行锁 + `uk_withdraw_pending` 兜底），不返回原单。
+8. **解绑语义**：解绑对象为分销员本人与其上级的关系（删除 `distributor_relation` 行）；该分销员的下级关系保留（其下级订单仍归该分销员一级），但该分销员不再归属原上级，因此原上级不再获得新的二级佣金；解绑前已产生流水与待结算照常结算；绑定日志永久保留。
+9. **分销员冗余统计**：`total_commission` 为累计净佣金（快照 +amount，退款回冲 −增量，含待抵扣义务）；`settled_commission` 为已入账净额（T+7 入账 +实入金额，入账后退款 −增量义务）；`withdrawn_amount` 累计已打款；`frozen_amount` 当前冻结（提交 +，拒绝/打款成功 −）。可提现按 `max(0, settled − frozen − withdrawn)` 计算；极端场景（在审/待打款期间发生退款导致 `settled < frozen`）不阻断已审批提现打款，可提现钳制为 0，后续佣金优先抵扣待抵扣，已在 TECH 记录未额外冻结提现单。
+10. **商品规则归属**：快照请求缺省 `product_id` 时取 03 订单首条明细 `spu_id`；03 当前仅单 SKU 下单，未来多商品订单需按明细拆分/加权口径另行确认。
+11. **错误码**：比例超限 409 `RATE_SUM_EXCEEDS`；批量未确认 400 `CONFIRM_REQUIRED`；绑定自绑/循环/超两级/上级停用 409 `SELF_BIND`/`CYCLE_BINDING`/`DEPTH_EXCEEDED`/`DISTRIBUTOR_DISABLED`；不存在 404 `DISTRIBUTOR_NOT_FOUND`/`RELATION_NOT_FOUND`/`PRODUCT_NOT_FOUND`/`CATEGORY_NOT_FOUND`/`WITHDRAW_NOT_FOUND`/`NOT_A_DISTRIBUTOR`；提现 400 `WITHDRAW_BELOW_MIN`（低于 100 分）、409 `WITHDRAW_PENDING`/`WITHDRAW_EXCEEDS`/`WITHDRAW_NOT_PENDING`/`WITHDRAW_NOT_APPROVED`/`WITHDRAW_ALREADY_COMPLETED`；必填校验 400 `VALIDATION_ERROR`（`reason`/`payout_ref`/`amount`/`dist` 等）；无权限 403 `FORBIDDEN`；服务凭证缺失/错误 401 `UNAUTHORIZED`。
+12. **未覆盖/未做**：04 前端页面（PC 后台 P1–P5、小程序 M1–M6）不在本次后端任务范围；微信真机/开发者工具分享与 `dist` 透传未联调；无导出、对账文件、自动打款/转账、三级及以上分销、自动换绑、跨店分销；结算失败告警当前仅落 tracing（测试用 Fake 断言），未接入站内消息/外部告警通道；`settlement` 仅记录成功批次，失败不落表仅重试 3 次并告警。
+
+### 14.6 测试与自检结果
+
+- 新增集成测试：`crates/api/tests/distribution_tests.rs` **56 项**，逐条覆盖 §8 正常 17 条（D-N-01..D-N-17）与异常 20 条（D-E-01..D-E-20），并补充：快照重放/4 并发幂等（`dist_e_12_*`）、退款事件 3 次重放幂等（`dist_e_13_*`）、多次部分退款累计与差额补足（`dist_e_17_*`）、入账前部分/全额退款、待抵扣由后续佣金抵扣、结算日边界与同日重复执行（`dist_n_16_*`）、结算失败重试 3 次与告警（`dist_settlement_retry_three_times_and_alert_on_failure`）、提现并发两笔 5000 仅一笔成功（`dist_e_06_*`）、并发重复打款仅扣一次（`dist_e_16_*`）、连续 3 次打款失败仅 1 条失败原因（`dist_e_20_*`）、权限矩阵与令牌隔离（`dist_permission_matrix_and_token_isolation`）、03 进程内契约网关与分销员解析（`dist_03_contract_inprocess_gateway_and_resolver`）、内部接口服务凭证校验、数据库约束（`ck_rule_sum`/`uk_relation_user`/`ck_relation_depth`/`uk_commission_key`/`ck_withdraw_min`/`uk_withdraw_pending`/自绑触发器/日志只追加触发器）与迁移 down→up 可逆（`dist_migration_down_then_up_reversible`）。
+- 新增单元测试：domain 5 项（比例范围与合计、佣金向下取整、累计回冲与差额补足、提现最低/超额与可提现、T+7 上海自然日与 02:00 计算）；infra 2 项（推广码规范化、real/mock 分享参数路径与链接）。单元测试合计 domain 23 + infra 11 = 34。
+- 自检命令（2026-12-25）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全部通过：全量 **353 项**（PostgreSQL 集成 319 项含 04 的 56 项；单元 34 项：domain 23 + infra 11）。本地 PostgreSQL 17.12 验证全新库 `cargo run --bin migrate` 记录 9 个迁移（含 `20261225180000 create distribution module`），`20261225180000` down → up 成功（表 0 → 11、触发器 5 个恢复）。
+- e2e（2026-12-25）：本地 PostgreSQL 17.12 + 种子超管 + 演示数据 + 本地 OSS 替身 + 无状态 10 营销 HTTP 模拟 + `WECHAT_ADAPTER=mock` + `WECHAT_PAY_ADAPTER=mock` + `DISTRIBUTION_WECHAT_ADAPTER=mock` 启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` **95 项**全部通过（既有 95 项无回退；04 前端页面不在本次后端任务范围，未新增 04 页面 e2e）。**模拟与真机区分**：微信小程序分享、微信支付、真实 10/04 外部服务均未真实联调。
+- 实现提交与 CI：待推送 `main` 后以最终提交哈希为准（见本轮交付报告）。

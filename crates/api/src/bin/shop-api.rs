@@ -7,7 +7,6 @@ use shop_domain::product::{Clock, InventoryGateway, OperationLogGateway};
 use shop_infra::asset::{AssetService, SqlAssetGateway};
 use shop_infra::db::{create_pool, DbConfig};
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
-use shop_infra::order::order_service_from_env;
 use shop_infra::oss::RealOssGateway;
 use shop_infra::product::{ProductService, SystemClock, UnconnectedNotificationGateway};
 use shop_infra::settings::SqlOperationLogGateway;
@@ -56,18 +55,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         operation_log.clone(),
         clock.clone(),
     ));
-    let order_service = Arc::new(order_service_from_env(
-        service.pool(),
-        operation_log,
-        clock,
-        inventory_service.clone(),
-    ));
     let state = AppState::new_with_services(
         service.clone(),
         inventory_service.clone(),
         asset_service.clone(),
-    )
-    .with_order_service(order_service.clone());
+    );
+    let order_service = state.order.clone();
+    let distribution_service = state.distribution.clone();
 
     let scheduler_service = service.clone();
     tokio::spawn(async move {
@@ -121,6 +115,24 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .await
             {
                 tracing::error!(error = %err, "order scheduler tick failed");
+            }
+        }
+    });
+
+    // 04 分销佣金 T+7 结算：每日 02:00（Asia/Shanghai）执行一次，重复执行不重复入账。
+    tokio::spawn(async move {
+        loop {
+            let now = chrono::Utc::now();
+            let next = shop_domain::distribution::next_shanghai_0200(now);
+            let wait = (next - now)
+                .to_std()
+                .unwrap_or_else(|_| Duration::from_secs(60));
+            tokio::time::sleep(wait).await;
+            if let Err(err) = distribution_service
+                .run_settlement(chrono::Utc::now())
+                .await
+            {
+                tracing::error!(error = %err, "distribution settlement tick failed");
             }
         }
     });

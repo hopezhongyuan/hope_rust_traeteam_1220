@@ -24,7 +24,29 @@ pub use gateways::{
 pub use service::{OrderService, OrderServiceDeps};
 pub use wechat_pay::{payment_gateway_from_env, MockWechatPayGateway, RealWechatPayGateway};
 
-/// 生产/默认装配：08 走同库进程内真实 InventoryService；支付/10/04 走环境变量可配置适配层。
+/// 显式装配：03 内部佣金与分销员解析使用注入的真实实现（04 已实现后默认走进程内契约）。
+pub fn order_service_with(
+    pool: PgPool,
+    operation_log: Arc<dyn OperationLogGateway>,
+    clock: Arc<dyn Clock>,
+    inventory_service: Arc<InventoryService>,
+    commission: Arc<dyn shop_domain::order::CommissionGateway>,
+    distributor: Arc<dyn shop_domain::order::DistributorResolver>,
+) -> OrderService {
+    OrderService::new(OrderServiceDeps {
+        pool,
+        operation_log,
+        clock,
+        inventory: inventory_contract_gateway(inventory_service),
+        payment: payment_gateway_from_env(),
+        marketing: marketing_gateway_from_env(),
+        commission,
+        distributor,
+        alert: Arc::new(TracingOrderAlertGateway),
+    })
+}
+
+/// 环境变量装配：08 走同库进程内真实 InventoryService；支付/10/04 走环境变量可配置适配层。
 pub fn order_service_from_env(
     pool: PgPool,
     operation_log: Arc<dyn OperationLogGateway>,

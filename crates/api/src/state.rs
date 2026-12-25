@@ -1,12 +1,17 @@
 use std::sync::Arc;
 
 use shop_domain::asset::OssGateway;
+use shop_domain::product::{Clock, OperationLogGateway};
 use shop_infra::asset::AssetService;
+use shop_infra::distribution::{
+    distribution_service_from_env, DistributionCommissionGateway, DistributionService,
+    SqlDistributorResolver,
+};
 use shop_infra::inventory::InventoryService;
-use shop_infra::order::{order_service_from_env, OrderService};
+use shop_infra::order::{order_service_with, OrderService};
 use shop_infra::oss::RealOssGateway;
-use shop_infra::product::{ProductService, SystemClock, TracingOperationLogGateway};
-use shop_infra::settings::SettingsService;
+use shop_infra::product::{ProductService, SystemClock};
+use shop_infra::settings::SqlOperationLogGateway;
 use shop_infra::user::{wechat_gateway_from_env, UserService};
 
 #[derive(Clone)]
@@ -14,29 +19,42 @@ pub struct AppState {
     pub service: Arc<ProductService>,
     pub inventory: Arc<InventoryService>,
     pub assets: Arc<AssetService>,
-    pub settings: Arc<SettingsService>,
+    pub settings: Arc<shop_infra::settings::SettingsService>,
     pub users: Arc<UserService>,
     pub order: Arc<OrderService>,
+    pub distribution: Arc<DistributionService>,
     /// 服务间内部接口静态凭证（环境变量 SERVICE_API_TOKEN 注入），不走后台用户会话。
     pub service_token: Option<String>,
 }
 
 impl AppState {
     pub fn new(service: Arc<ProductService>) -> Self {
+        let pool = service.pool().clone();
         let inventory = Arc::new(service.inventory_service());
         let oss: Arc<dyn OssGateway> = Arc::new(RealOssGateway::from_env());
         let assets = Arc::new(service.asset_service(oss.clone()));
-        let settings = Arc::new(SettingsService::new(service.pool().clone()));
+        let settings = Arc::new(shop_infra::settings::SettingsService::new(pool.clone()));
         let users = Arc::new(UserService::new(
-            service.pool().clone(),
+            pool.clone(),
             oss,
             wechat_gateway_from_env(),
         ));
-        let order = Arc::new(order_service_from_env(
-            service.pool().clone(),
-            Arc::new(TracingOperationLogGateway),
-            Arc::new(SystemClock),
+        let operation_log: Arc<dyn OperationLogGateway> =
+            Arc::new(SqlOperationLogGateway::new(pool.clone()));
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let distribution = Arc::new(distribution_service_from_env(
+            pool.clone(),
+            operation_log.clone(),
+            clock.clone(),
+            users.clone(),
+        ));
+        let order = Arc::new(order_service_with(
+            pool.clone(),
+            operation_log,
+            clock,
             inventory.clone(),
+            Arc::new(DistributionCommissionGateway::new(distribution.clone())),
+            Arc::new(SqlDistributorResolver::new(pool)),
         ));
         Self {
             service,
@@ -45,6 +63,7 @@ impl AppState {
             settings,
             users,
             order,
+            distribution,
             service_token: service_token_from_env(),
         }
     }
@@ -54,18 +73,30 @@ impl AppState {
         inventory: Arc<InventoryService>,
         assets: Arc<AssetService>,
     ) -> Self {
-        let settings = Arc::new(SettingsService::new(service.pool().clone()));
+        let pool = service.pool().clone();
+        let settings = Arc::new(shop_infra::settings::SettingsService::new(pool.clone()));
         let oss: Arc<dyn OssGateway> = Arc::new(RealOssGateway::from_env());
         let users = Arc::new(UserService::new(
-            service.pool().clone(),
+            pool.clone(),
             oss,
             wechat_gateway_from_env(),
         ));
-        let order = Arc::new(order_service_from_env(
-            service.pool().clone(),
-            Arc::new(TracingOperationLogGateway),
-            Arc::new(SystemClock),
+        let operation_log: Arc<dyn OperationLogGateway> =
+            Arc::new(SqlOperationLogGateway::new(pool.clone()));
+        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let distribution = Arc::new(distribution_service_from_env(
+            pool.clone(),
+            operation_log.clone(),
+            clock.clone(),
+            users.clone(),
+        ));
+        let order = Arc::new(order_service_with(
+            pool.clone(),
+            operation_log,
+            clock,
             inventory.clone(),
+            Arc::new(DistributionCommissionGateway::new(distribution.clone())),
+            Arc::new(SqlDistributorResolver::new(pool)),
         ));
         Self {
             service,
@@ -74,6 +105,7 @@ impl AppState {
             settings,
             users,
             order,
+            distribution,
             service_token: service_token_from_env(),
         }
     }
@@ -92,6 +124,12 @@ impl AppState {
     /// 测试或显式装配时替换订单服务（注入支付/营销/佣金测试替身与固定时钟）。
     pub fn with_order_service(mut self, order: Arc<OrderService>) -> Self {
         self.order = order;
+        self
+    }
+
+    /// 测试或显式装配时替换分销服务（注入固定时钟、测试替身与告警替身）。
+    pub fn with_distribution_service(mut self, distribution: Arc<DistributionService>) -> Self {
+        self.distribution = distribution;
         self
     }
 }

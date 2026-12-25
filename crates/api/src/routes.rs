@@ -2,6 +2,7 @@ use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 
 use crate::asset::{admin as asset_admin, internal as asset_internal};
+use crate::distribution::{admin as dist_admin, internal as dist_internal, mp as dist_mp};
 use crate::inventory::{admin as inventory_admin, internal as inventory_internal};
 use crate::order::{admin as order_admin, mp as order_mp, notify as order_notify};
 use crate::product::{admin, mp};
@@ -319,6 +320,87 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/admin/after-sales/{id}/confirm-return",
             post(order_admin::confirm_return),
+        )
+        // 04 分销员：后台佣金配置、分销员、佣金流水、提现审核
+        .route("/admin/distribution/rules", get(dist_admin::list_rules))
+        .route(
+            "/admin/distribution/rules/{product_id}",
+            put(dist_admin::save_rule).patch(dist_admin::save_rule),
+        )
+        .route(
+            "/admin/distribution/rules/batch-by-category",
+            post(dist_admin::batch_rules),
+        )
+        .route(
+            "/admin/distribution/rules/batch",
+            post(dist_admin::batch_rules),
+        )
+        .route(
+            "/admin/distribution/distributors",
+            get(dist_admin::list_distributors),
+        )
+        .route(
+            "/admin/distribution/distributors/{id}",
+            get(dist_admin::get_distributor),
+        )
+        .route(
+            "/admin/distribution/distributors/{id}/enable",
+            post(dist_admin::enable_distributor),
+        )
+        .route(
+            "/admin/distribution/distributors/{id}/disable",
+            post(dist_admin::disable_distributor),
+        )
+        .route(
+            "/admin/distribution/distributors/{id}/unbind",
+            post(dist_admin::unbind_distributor),
+        )
+        .route(
+            "/admin/distribution/commissions",
+            get(dist_admin::list_commissions),
+        )
+        .route(
+            "/admin/distribution/settlements",
+            get(dist_admin::list_settlements),
+        )
+        .route(
+            "/admin/distribution/withdrawals",
+            get(dist_admin::list_withdrawals),
+        )
+        .route(
+            "/admin/distribution/withdrawals/{id}/approve",
+            post(dist_admin::approve_withdraw),
+        )
+        .route(
+            "/admin/distribution/withdrawals/{id}/reject",
+            post(dist_admin::reject_withdraw),
+        )
+        .route(
+            "/admin/distribution/withdrawals/{id}/payout",
+            post(dist_admin::payout_withdraw),
+        )
+        .route(
+            "/admin/distribution/withdrawals/{id}/payout-fail",
+            post(dist_admin::payout_fail_withdraw),
+        )
+        // 04 分销员：小程序绑定、分销中心、团队、明细、提现、分享
+        .route("/mp/distribution/bind", post(dist_mp::bind))
+        .route("/mp/distribution/center", get(dist_mp::center))
+        .route("/mp/distribution/team", get(dist_mp::team))
+        .route("/mp/distribution/commissions", get(dist_mp::commissions))
+        .route(
+            "/mp/distribution/withdrawals",
+            get(dist_mp::list_withdrawals).post(dist_mp::apply_withdraw),
+        )
+        .route("/mp/distribution/share", get(dist_mp::share))
+        // 04 内部佣金契约（03 调用）
+        .route(
+            "/internal/commission/snapshot",
+            post(dist_internal::snapshot),
+        )
+        .route(
+            "/internal/commission/reversal",
+            post(dist_internal::reversal),
         )
         .with_state(state)
 }

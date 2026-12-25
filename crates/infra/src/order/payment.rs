@@ -707,6 +707,7 @@ impl OrderService {
             user_id: order.user_id,
             pay_amount: order.pay_amount,
             distributor_id: order.distributor_id,
+            product_id: None,
         };
         let mut snapshot: Option<CommissionSnapshot> = None;
         let mut last_snapshot_err: Option<AppError> = None;
