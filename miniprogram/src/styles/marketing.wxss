@@ -20,7 +20,7 @@
 .mk-entry-row { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid #f3f3f6; }
 .mk-entry-row-last { border-bottom: none; }
 .mk-entry-ico { width: 36px; height: 36px; border-radius: 11px; background: #f2f6fc; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
-.mk-entry-ico image { width: 19px; height: 19px; }
+.mk-entry-ico image, .mk-entry-ico-img { width: 19px; height: 19px; display: block; }
 .mk-entry-main { flex: 1; min-width: 0; }
 .mk-entry-title { font-size: 13px; font-weight: 500; }
 .mk-entry-sub { font-size: 11px; color: #8e8e93; margin-top: 3px; }
@@ -76,7 +76,7 @@
 .mk-author { display: flex; align-items: center; gap: 8px; font-size: 12px; color: #6e6e73; }
 .mk-avatar { width: 30px; height: 30px; border-radius: 50%; background: #eef4fd; }
 .mk-topic-imgs { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
-.mk-topic-imgs image { width: 100%; height: 100px; border-radius: 10px; background: #f5f5f7; }
+.mk-topic-imgs image, .mk-topic-imgs-img { width: 100%; height: 100px; border-radius: 10px; background: #f5f5f7; display: block; }
 .mk-detail-body { font-size: 15px; line-height: 1.75; white-space: pre-wrap; word-break: break-word; margin-top: 14px; color: #1d1d1f; }
 
 .mk-field { margin-bottom: 14px; }
@@ -93,7 +93,7 @@
 .mk-pick-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 10px; }
 .mk-pick-item { position: relative; border-radius: 10px; overflow: hidden; border: 2px solid transparent; }
 .mk-pick-item.is-on { border-color: #0071e3; }
-.mk-pick-item image { width: 100%; height: 88px; }
+.mk-pick-item image, .mk-pick-item-img { width: 100%; height: 88px; display: block; }
 
 /* 首页真实弹窗 */
 .mk-ad-mask { position: absolute; inset: 0; z-index: 65; background: rgba(20,20,22,.52); display: flex; align-items: center; justify-content: center; padding: 28px; }

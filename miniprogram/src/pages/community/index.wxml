@@ -26,7 +26,7 @@
         <view class="mk-author"><image wx:if="{{item.author.avatar_url}}" class="mk-avatar" src="{{item.author.avatar_url}}" mode="aspectFill" /><text>{{item.author.nickname}}</text><text class="mk-tiny num">{{item.timeText}}</text><text wx:if="{{item.status !== 'approved'}}" class="mk-badge {{item.statusClass}}" data-testid="topic-status-{{item.id}}">{{item.statusLabel}}</text></view>
         <view class="mk-topic-title">{{item.title}}</view>
         <view class="mk-topic-text" style="color:#5b5b60">{{item.summary}}</view>
-        <view wx:if="{{item.images.length}}" class="mk-topic-imgs"><image wx:for="{{item.images}}" wx:for-item="img" wx:key="asset_id" src="{{img.url}}" mode="aspectFill" /></view>
+        <view wx:if="{{item.images.length}}" class="mk-topic-imgs"><image wx:for="{{item.images}}" wx:for-item="img" wx:key="asset_id" class="mk-topic-imgs-img" src="{{img.url}}" mode="aspectFill" /></view>
         <view wx:if="{{item.reject_reason}}" class="mk-error" data-testid="topic-reject-reason-{{item.id}}">拒绝理由：{{item.reject_reason}}</view>
         <view wx:if="{{item.status === 'pending'}}" class="mk-warn">审核中，仅你本人可见；通过后才会公开。</view>
         <view class="mk-sec-head" style="margin:10px 0 0"><text class="mk-tiny">评论 {{item.comment_count}} · 先审后发</text><button wx:if="{{item.status === 'rejected' && item.is_own}}" class="mk-btn mk-btn-sm mk-btn-light" data-id="{{item.id}}" catchtap="onResubmit" data-testid="topic-resubmit-btn-{{item.id}}">修改重发</button></view>
