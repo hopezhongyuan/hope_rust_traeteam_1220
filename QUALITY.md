@@ -1285,3 +1285,164 @@ F-01 回归测试：
 
 - **备注**：代码修复与首轮建议一致（`old_refs = 草稿 ∪ 当前线上`，不再并入 `target_blocks`，见 [service.rs](crates/infra/src/decoration/service.rs#L1211-L1219)）；TECH §15.7 已记录失效引用口径（回滚不重跑商品/分类业务校验，仅 05 素材做存在性/未软删校验并在失败时拒绝回滚）。O-06-01..05 观察项按 `PROJECT.md` 口径保留不改代码（不阻断）。本轮未重跑全量 e2e / UI 探针 / 全量 `cargo test`；首轮结果保留于 06.4 与 `logs/25-e2e-verify.log`、`logs/20-cargo-test.log`。未改产品代码、迁移与冻结文档，未触碰 1224/1221，未发布，仅更新本文件。**结论：D-06-01 关闭；06 店铺装修模块独立验收通过（无阻断项）。**
 - **证据路径（定向复验）**：`/home/trae/qa06-evidence/`：`defect_06_01.mjs`（按复验更新）、`defect_06_01_reverify_report.json`（3/3 通过）、`logs/51-defect-06-01-reverify.console`、`logs/defect-06-01-reverify.txt`、`logs/50-cargo-build-adb81de.log`、`logs/52-cargo-fmt-adb81de.log`、`logs/53-regression-tests.log`（45 项含 2 条回归，各自 1 passed）。
+
+---
+
+# 10 营销模块独立验收（首轮 2026-12-25 main `061c39e`；定向复验 2026-12-25 main `fa3ff25`）
+
+## 10.0 结论（先写）
+
+- **10 营销模块（后端 `b370177` + 前端 `061c39e`，`main = 061c39e`；复验对象 `main = fa3ff25`）独立验收结论：通过（无阻断项）。** 首轮在 `main = 061c39e` 发现 1 项高危阻断缺陷 D-10-01 与 1 项观察项 O-10-01；开发于 `main = fa3ff25` 修复（迁移 `20261225210000` 放宽 `ck_coupon_instance_used` 允许 `expired` 保留 `used_order_no/used_at`；社区配图/选图器改类选择器）后，本轮按原复现路径**定向复验 13/13 通过**，D-10-01 与 O-10-01 均已关闭（详见 10.7）。首轮与复验均在本机全新隔离库独立实测（全新库、迁移/应用账号分离、独立构建 `shop-api`/`migrate`、`MARKETING_ADAPTER=internal` 走进程内真实 10 网关、自写 OSS 替身与自写探针），不采信开发自检结论；未改产品代码、迁移与冻结文档，未发布，未触碰 1224/1221，仅原位更新本文件。规格 `docs/product/product-10-requirements.md` v0.4 与设计稿、TECH.md §16。`b370177` 不在本仓库对象库，首轮内容以 `main = 061c39e` 为准。
+- 规格 §8 断言：**正常 16/16 通过；异常与边界 23/23 通过**（逐条见 10.2）。§10 已确认口径 **Q-04（及 §1.4 / MKT-BR-CPN-06 / TECH §16.4#5）首轮实测失败 → D-10-01**（已使用券退款时已过期，`internal_refund` 置 `expired` 未清空使用字段，违反原 `ck_coupon_instance_used` 返回 500 并整笔回滚，真实 03 售后重试 3 次失败告警、订单退款成功但 10 侧积分/成长值未扣回、无 `marketing_refund`）；**`main = fa3ff25` 修复后定向复验通过**（10.7 `RV-D1-1..4`、`RV-D2`、`RV-D03-1..3`）：200、`coupon_returned=false`、券 `expired` 且保留 `used_order_no/used_at`、积分/成长值扣回、`marketing_refund` 落库、同单号重放幂等；迁移 `20261225210000` up→down→up 可逆。
+- 独立探针结果：首轮后端探针 **143/143 通过**（`probe_backend.mjs`）；补充探针 **8/9 通过**（唯一失败 = D-10-01 最小复现 `X-EXPIRED-NO-RETURN`）；UI 探针 **40/40 通过**（字号违规 0、emoji 0、横向溢出 0（O-10-01 图片标签选择器除外）、pageerror 0；console error 4 条均为刻意触发的 409 或探针注入 503）；D-10-01 真实 03 链路最小复现 1/1 命中。**定向复验（`main = fa3ff25`）`reverify_10.mjs` 13/13 通过**：`RV-D1-1..4`（过期券全额退款/落库/重放/超额）、`RV-D2`（过期券分两笔部分退款 30+60）、`RV-REG`（未过期退款仍退券）、`RV-D03-1..3`（真实 03 售后全链路 + 重放 + 超额）、`RV-O1..O3`（375 预览详情/列表配图 101×100、选图器缩略图 104×88，均容器内不越界）、`RV-PAGEERR`；迁移 `20261225210000` up→down→up 可逆（`logs/43-migration-210000-reversible.txt`）；回归用例 `mkt_refund_expired_coupon_d10_01` 单独运行 `1 passed`（11 filtered）。
+- 首轮独立复跑（`main = 061c39e`）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` **424/424 通过**（19 个测试目标，隔离库 `hope_qa10_test`）；`npm run lint`、`npm run typecheck`、`npm run build` 通过，`npm test` **117/117 通过**；`npm run test:e2e` **150/150 PASS**（既有 129 项零回退 + 10 营销 21 项；`fontViolations=[]`；console errors 6 条均为用例刻意触发的 409/403/404）。
+- 观察项 O-10-01（低，预览限定）：小程序社区带图主题在 375 预览中图片按 800×800 原始尺寸渲染并被画布裁切——WXSS 使用标签选择器 `.mk-topic-imgs image` / `.mk-pick-item image`，预览把 `<image>` 映射为 `<img>` 后不命中；**`main = fa3ff25` 已改类选择器（`.mk-topic-imgs-img` / `.mk-pick-item-img` / `.mk-entry-ico-img`）并经 10.7 `RV-O1..O3` 复验关闭**（101×100 / 104×88、容器内不越界；真机仍未测）。（注：`PROJECT.md` 中另有编号同名的 O-10-01 `per_user_limit` 需求口径决策项，与本观察项为不同事项。）
+- **未测**：真实微信开发者工具/真机、真实微信支付商户平台、真实 OSS、真实 Redis（未启动，连接拒绝降级路径）、外部独立部署的 10 HTTP 服务、压测/长稳/生产部署与发布、06 装修优惠券区块启用态端到端 UI（启用态过滤由 cargo test `mkt_decoration_gateway_auth_and_migration_reversible` 覆盖）。
+- 本轮定向复验（`main = fa3ff25`）仅按原复现路径复验 D-10-01、O-10-01 与迁移可逆，未重跑全量 e2e / UI 探针 / 全量 `cargo test --workspace`（按 CTO 要求）；首轮全量结果见 10.1–10.6。
+
+## 10.1 独立环境与可复现性
+
+| 项 | 实测 |
+| --- | --- |
+| 数据库 | 全新隔离库 `hope_qa10`（PostgreSQL 17.12，数据目录 `/tmp/qa10-pgdata`，端口 55441）；迁移账号 `qa10_migrator` 与应用账号 `qa10_app` 分离：`has_schema_privilege('qa10_app','public','CREATE')=f`，应用账号 `CREATE TABLE` 被拒（permission denied），`TRUNCATE audit_log` 被拒，`operation_log` 回收 UPDATE/DELETE/TRUNCATE；另建 `hope_qa10_migtest`（10 迁移 down/up 可逆）与 `hope_qa10_test`（`cargo test --workspace`） |
+| 迁移 | 独立构建 `migrate` + 独立 `MIGRATION_DATABASE_URL` 执行：`_sqlx_migrations` **11 条全部成功**（含 `20261225200000`）；10 营销 18 张表 + 4 触发器 + 种子 4 等级 / `point_rule.ratio_tenths=10`；`hope_qa10_migtest` 上 `20261225200000` down（18 张表 → 0，`"user"`/`orders` 保留）→ up（18 张表、4 等级、1 规则、`member_level` 自增下一值 101）成功（`logs/15-migration-reversible.txt`） |
+| 后端 | 独立构建 `cargo build --bin shop-api --bin migrate`（目标目录 `/home/trae/qa10-target`，rustc 1.96.0 / gcc-14）；`shop-api` 绑定 `127.0.0.1:8080`：`DATABASE_URL` 为应用账号、`APP_ENV=development`、`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、**`MARKETING_ADAPTER=internal`（进程内真实 10 网关）**、`COMMISSION_ADAPTER=mock`、`DISTRIBUTION_WECHAT_ADAPTER=mock`、`SERVICE_API_TOKEN=qa10-service-token`、`OSS_*` 指向自写本地 OSS 替身（19030） |
+| 前端 | `npm ci`（230 包）；admin-web Vite `127.0.0.1:5173`、小程序预览 `127.0.0.1:5174`；Chrome headless `/opt/google/chrome/chrome`，后台 1440×960，小程序 `#preview-phone` 375×812（WXML/WXSS/浏览器 TS 预览，`<image>` 映射 `<img>`，**非微信开发者工具/真机**） |
+| 前置数据 | `seed_admin.py` 写入超管 `13800000001/AdminPass1`（真实登录 200）；`node e2e/seed-demo.mjs` 写入 31 商品与分类；自写 `seed_assets.mjs` 经真实 05 上传流程写入 8 张 800×800 PNG |
+
+## 10.2 §8 验收断言逐条结果
+
+独立后端探针：`probe_backend.mjs` → `backend_report.json`、`logs/30-probe-backend.console`（143 项，143 通过）；补充探针：`probe_extra.mjs` → `extra_report.json`、`logs/32-probe-extra.console`（9 项，首轮 8 通过，唯一失败 = D-10-01）；UI 探针：`probe_ui.mjs` → `ui_report.json`、`logs/31-probe-ui.console`（40 项，40 通过）；**定向复验：`reverify_10.mjs` → `reverify_10_report.json`、`logs/44-reverify-10.console`（13 项，13 通过）**。注：§10 Q-04 过期原券退款首轮失败（D-10-01），`main = fa3ff25` 修复后已通过 10.7 复验（`RV-D1-*`、`RV-D2`、`RV-D03-*`）。
+
+### 10.2.1 正常路径（16 条）
+
+| ID | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| MKT-N-01 | 通过 | `QP-N01`：金卡夹具（`growth_account.level_id=3,balance=2000`）quote 100 元 + 满 100 减 10 → 会员折扣 1000 / 券 1000 / 实付 8000；`QP-Q02` 门槛按原价；`CH-19` 真实 03 下单金卡 9 折（10000−1000=9000）；e2e `MKT-N-01/06/N-02`（真实 10 网关券链路） |
+| MKT-N-02 | 通过 | `CH-04`：真实支付回调后 `marketing_order` `pay_amount=9000, points_awarded=90, growth_awarded=90` 且 03 `orders.point_awarded=90`；`point_ledger` 幂等键 `point:{order_no}` 1 条；`X-NOTIFY-REPLAY2` 100 元返 100 分 |
+| MKT-N-03 | 通过 | `EX-N03`+`EX-N03-2`：积分 500 兑换 300 分券 → 扣 300 剩 200、库存 5→4、兑换单 completed、券入我的券、`coupon_grant channel=exchange/operator=system`、`point_ledger exchange\|EX…`；e2e `MKT-N-03/E-04/E-23` |
+| MKT-N-04 | 通过 | `EX-N04`：积分 500 兑换 200 分实物 → 扣 200 剩 300、库存 5→4、兑换单 completed、`goods_type=goods` |
+| MKT-N-05 | 通过 | `CM-N05`：后台通过后列表与详情公开、`reject_reason=NULL`、`audit_log approve\|pending\|approved`（含 operator_id）；e2e `MKT-N-05/N-12` |
+| MKT-N-06 | 通过 | `CH-01/CH-02/CH-05`：真实 03 下单 100 元用 10 元券实付 9000、`marketing_quote` 幂等键 `quote:{order_no}`、支付核销 `coupon_instance.used` 且 `used_order_no=订单号`；重复用券 `CH-07` 409；e2e |
+| MKT-N-07 | 通过 | `CH-10`（退款退券：`unused`、清空 `used_order_no/used_at`、`valid_to` 与领券时一致）、`CH-16`（真实 03 售后全额退款后券退回未使用且有效期不变）；`X-RETURN-REUSE` 退回后可再次使用；e2e `MKT-N-07/E-13` |
+| MKT-N-08 | 通过 | `CP-12`：领取后 7 天券 `valid_to−valid_from=7d`；第 7 天末（`valid_to=now+1min`）quote 200 实付 800；第 8 天（`valid_to=now−1s`）409 `COUPON_EXPIRED`；e2e 7 天边界 |
+| MKT-N-09 | 通过 | `AD-N09`+`UI-MP-ADS`+e2e：更高优先未到时段/失效目标被跳过，展示时段内有效最高优先广告；`ad_display(user_id,display_date=北京时间当日,ad_id)` 占用；关闭后当天重进不弹 |
+| MKT-N-10 | 通过 | `CH-17`：真实 03 支付 480 元→成长值 480（普通会员），再支付 30 元→510 升级银卡会员，流水 2 条（`balance_after 480→510`、`level_before 普通会员→level_after 银卡会员`），`"user".level_value=2/level_name=银卡会员`，下一级金卡 `points_needed=1490`；e2e |
+| MKT-N-11 | 通过 | `QP-N11`：参与 100 元 + 不参与 50 元，金卡 → 折扣 1000、实付 14000；`CH-19`：真实 03 下单标记不参与商品原价 10000，参与商品 9 折实付 9000 |
+| MKT-N-12 | 通过 | `CM-N12`：评论 pending 时他人/主题作者不可见，后台通过后主题详情公开展示；e2e `MKT-N-05/N-12` |
+| MKT-N-13 | 通过 | `QP-N13`：金卡 5 元→4.5 元用 10 元券 → 实付 1 分、`coupon_discount=449`、不找零；`X-ONE-CENT-REAL`：真实 03 下单 5 元商品用 10 元券实付 1 分并可支付成功（不生成 0 元单） |
+| MKT-N-14 | 通过 | `EX-N14`：积分 100 兑换 100 分 → 扣至 0 成功 |
+| MKT-N-15 | 通过 | `CH-18`：支付 2000 元成长值 2000（金卡）→ 退款 200 元 → 成长值 1800 降为银卡，退款流水 `source=refund, change_value=-200, balance_after=1800, level_before 金卡会员, level_after 银卡会员, order_no`；e2e |
+| MKT-N-16 | 通过 | `CM-N16`+`X-RAW-RESUBMIT`：拒绝后修改重提与原样重提均生成新 pending（`resubmit_of=旧 ID`、不自动通过、命中词仍记录），旧记录保持 rejected 且理由保留，审核日志 `resubmit\|rejected\|pending`；e2e |
+
+### 10.2.2 异常与边界（23 条）
+
+| ID | 结果 | 独立证据（实测要点） |
+| --- | --- | --- |
+| MKT-E-01 | 通过 | `QP-E01`：多张券 409 `COUPON_STACK_FORBIDDEN`，`details.kept_coupon_instance_id` 保留首张、`rejected_coupon_instance_ids=[第二张]` |
+| MKT-E-02 | 通过 | `QP-E02`：过期券 quote 409 `COUPON_EXPIRED` 且惰性落库 `expired`；`QP-NOTSTART` 未到生效 409 `COUPON_NOT_STARTED` |
+| MKT-E-03 | 通过 | `CH-07`：已用券再次下单 409 `COUPON_USED`、不建单不锁库（库存不变）；e2e 03 `BUY-07/E-21` |
+| MKT-E-04 | 通过 | `EX-E04`：积分 100 兑换 300 分 409 `POINTS_INSUFFICIENT`，不生成兑换单/积分流水，库存与余额不变；e2e |
+| MKT-E-05 | 通过 | `EX-E05`：库存 1 两人并发 → 1 成功 1 个 409 `EXCHANGE_STOCK_INSUFFICIENT`，库存 0，仅扣一份积分与 1 单 |
+| MKT-E-06 | 通过 | `EX-E06`：积分 300 并发两次兑换 300 → 1 成功 1 个 409 `POINTS_INSUFFICIENT`，余额 0 不为负、库存只扣 1、1 单 |
+| MKT-E-07 | 通过 | `CH-08` + `X-NOTIFY-REPLAY` + `X-NOTIFY-REPLAY2`：真实通知同 `transaction_id` 重放 3 次均 200，支付记录/成长流水/积分流水/`marketing_order` 各 1 条；`internal paid` 重放 `idempotent=true`，不同实付 409 `IDEMPOTENCY_CONFLICT` |
+| MKT-E-08 | 通过 | `CH-09/11/12/13`：实付 90 元返 90 分/成长 90；退 30 元扣 30，退余 60 元补足至 90；累计不超过原值；`X-DEBIT-TO-ZERO` 已消费积分仅余 50 时退全额实扣 50、余额 0 不为负、`marketing_order.points_reversed=50` |
+| MKT-E-09 | 通过 | `CM-E09`：拒绝空/空白/超 200 字/缺失理由均 400；`UI-COMMUNITY` 空理由本地拦截并提示；e2e |
+| MKT-E-10 | 通过 | `CM-E10`：待审主题他人列表 0 条、详情 404 `TOPIC_NOT_FOUND`；作者详情/我的主题/作者列表可见（含命中词）；e2e |
+| MKT-E-11 | 通过 | `CP-15`：仅有 `marketing:read+config` 账号发券 403 `FORBIDDEN`，实例数不变，`operation_log module=marketing/actor_id/action=coupon.grant/result=0/error_code=FORBIDDEN` 落库；e2e `MKT-E-11` |
+| MKT-E-12 | 通过 | `QP-E12`：门槛 100 商品 99 → 409 `COUPON_THRESHOLD`（`details.threshold=10000,item_amount=9900`）；e2e 03 下单页真实选券门槛不足 409 不建单不锁库 |
+| MKT-E-13 | 通过 | `CH-12`：同退款单号重放 `idempotent=true` 且 `coupon_returned=true` 与首次一致，券不重复退回；`CH-16`：全额退款后新退款单号 409 `REFUND_EXCEEDS_PAID` 不再退券；e2e |
+| MKT-E-14 | 通过 | `AD-E14`+`UI-MP-ADS`+e2e：关闭后 `closed_at` 保留首次时间、当天再次拉取 `ad=null`、重进首页不弹 |
+| MKT-E-15 | 通过 | `AD-E15`+`X-AD-CAT-DISABLED`+e2e：目标商品下架/失效 ID/分类停用均跳过该广告；全失效 `ad=null` 且不写 `ad_display` 不占名额 |
+| MKT-E-16 | 通过 | `LV-02`：重复阈值 409 `LEVEL_THRESHOLD_DUPLICATE`；`LV-03` 重名 409 `LEVEL_NAME_DUPLICATE`；`UI-LV` 弹层提示并保留表单；e2e |
+| MKT-E-17 | 通过 | `LV-04`：折扣率 11000 400 `VALIDATION_ERROR`；`UI-LV` 110% 本地字段错误拦截；e2e |
+| MKT-E-18 | 通过 | `CM-E18`：已通过主题隐藏后他人/作者列表与详情均不可见（404）、我的主题不含 hidden、不可评论 404、`audit_log hide\|approved\|hidden`；`UI-COMMUNITY` 已通过列表可隐藏；e2e |
+| MKT-E-19 | 通过 | `CM-N16`/`CM-RESUB-INVALID`/`X-RAW-RESUBMIT`：已拒绝主题原样或修改重提均生成新 pending（不自动通过），旧记录 rejected + 理由保留，非法重提 409 `TOPIC_NOT_REJECTED`；e2e |
+| MKT-E-20 | 通过 | `CP-06`：总量 1、12 人并发领券仅 1 成功 11 个 409，`issued_qty=1` 实例 1 发放记录 1；`CP-07` 领完后 `sold_out/remaining=0` 继续领 409 `COUPON_SOLD_OUT`；`CP-08` 同人 10 并发限领 1 仅 1 成功 9 个 409 `COUPON_LIMIT_EXCEEDED`、`coupon_claim_counter=1`；`CP-09` 限领 2 顺序第 3 次 409；e2e |
+| MKT-E-21 | 通过 | `CP-13`：同一张券两订单并发核销（`internal paid` 并发）1 成功 1 个 409 `COUPON_USED`，券绑定胜单 `used_order_no`，败单 `marketing_order`/成长流水/积分流水均 0 条；`CP-14` 败单重试仍 409 无半成品 |
+| MKT-E-22 | 通过 | `QP-E22`：折后 1 分用 10 元券 → 实付 1 分、券抵扣 0（不找零）；`X-ONE-CENT-REAL`：折后 5 元用 10 元券实付 1 分真实下单/支付成功，无 0 元支付单 |
+| MKT-E-23 | 通过 | `EX-E23`：撤销已完成兑换 409 `EXCHANGE_FINAL`，积分/库存/兑换单不变；不存在/他人兑换单 404 `EXCHANGE_NOT_FOUND`；e2e |
+
+## 10.3 重点必测核对（任务清单）
+
+| 要点 | 结果 | 证据 |
+| --- | --- | --- |
+| 03→10 真实网关全链路：真实 10 网关（`MARKETING_ADAPTER=internal`）quote、支付核销、全额/部分退款退券与积分扣回（含 Q-04 过期原券退款），幂等键与订单号一致 | 通过 | `CH-01..CH-16`：`marketing_quote.idempotency_key=quote:{order_no}`、`marketing_order=paid:{order_no}`、`marketing_refund=refund:{refund_no}`；真实 mock 支付回调走 `/mp/payments/wechat/notify` 验签入账；部分退款两次按比例扣回与全额补足（`CH-09/11/12/13`）、全额售后退款退券（`CH-16`）、真实 03 金卡折扣/不参与折扣/成长升级/退款降级（`CH-17..CH-19`）；`X-NOTIFY-REPLAY*` 同 transaction_id 重放 3 次；复验 `RV-D1-1..4`/`RV-D2`/`RV-D03-1..3`（过期券全额/部分退款、重放幂等、真实 03 售后）；e2e 真实 10 券下单→支付→退款全链路 |
+| 券并发：超发、同人并发领取、同券并发核销由数据库约束兜底 | 通过 | 条件更新与唯一约束由 DDL 兜底：`MIG-07/08`（`uk_coupon_use` 为 `(used_order_no) WHERE used_order_no IS NOT NULL` 部分唯一）、`MIG-09`（`ad_display` 主键）、`MIG-10`（`ck_coupon_issued_range` 等 7 项 CHECK）；`CP-06`（并发超发）、`CP-08`（同人并发）、`CP-13/14`（同券并发核销）、`X-EX-COUPON-CONC`（同人并发兑换限领券）；数据库计数复核 `issued_qty/claimed_qty/used_order_no` |
+| 积分：兑换扣减与失败回滚、并发兑换、规则变更影响 | 通过 | `EX-N03/N04/N14`；整单回滚 `EX-E04`、`EX-RB1`（券发完 409 `COUPON_SOLD_OUT`）、`EX-RB2`（模板停用 409 `COUPON_TEMPLATE_UNAVAILABLE`）、`EX-RB3`（达限领 409 `COUPON_LIMIT_EXCEEDED`）库存/发放量/积分/兑换单均回滚；并发 `EX-E05`/`EX-E06`/`X-EX-COUPON-CONC`；规则变更 `EX-RULE`（0.5→50、2.0→200、0→0 不写流水，历史订单不变）；`X-DEBIT-TO-ZERO` 退款扣至 0；兑换幂等/跨用户冲突 `EX-IDEM` |
+| 会员等级：升级、退款降级、成长值流水口径 | 通过 | `CH-17` 480→510 升银卡、`CH-18` 2000→1800 降银卡、`CH-06/11/13` 成长值随支付/退款变动；流水字段 `source/order_no/change_value/balance_after/level_before/level_after/idempotency_key` 与 `GET /api/member/growth-ledger` 分页（`MISC-03`）；`growth_ledger` 只追加（`MIG-06/06b`：TRUNCATE/UPDATE/DELETE 均被触发器拒绝且数据不变）；`uk_growth_idem` 幂等；`MC-01/02` 会员中心；`LV-01..12` 等级 CRUD/唯一约束/操作日志；等级停用回退最低启用等级（`QP-LVDIS`） |
+| 弹窗广告：时段、优先级、自然日一次、失效目标、启停 | 通过 | `AD-01..05`、`AD-N09`、`AD-E14`、`AD-DAY`（8 并发仅 1 次返回、`ad_display` 1 行；昨日记录不阻塞今日）、`AD-E15`、`AD-404`、`X-AD-CAT-DISABLED`（分类停用跳过）；素材引用 `AD-02/03/05`（+1、05 删除 409 `ASSET_IN_USE`、更换素材引用转移）；`UI-MP-ADS` 真实 375 弹窗展示/关闭/重进不弹 |
+| 社区：先审后发、拒绝重提、评论审核、命中词、权限四态 | 通过 | `CM-01..CM-OPLOG`、`CM-STATE`、`CM-404`、`CM-C1/C2`、`CM-E09/E10/E18`、`CM-N05/N12/N16`、`X-RAW-RESUBMIT`；四态：pending 仅作者、approved 公开、rejected 仅作者（含理由）、hidden 所有人不可见；命中词 `["违禁词","加微信"]` 不自动拒绝并高亮；审核日志只追加（`MIG-06/06b`）；评论先审后发、拒绝需理由、隐藏后不可见；`UI-COMMUNITY`/`UI-MP-COMMUNITY` |
+| 权限矩阵 `marketing:read/config/coupon/community`、后台/C 端/内部令牌隔离、对象级越权 | 通过 | `PERM-01`（11 读接口 reader 200 / 无权限 403）、`PERM-02`（无令牌/伪造头/C 令牌/内部令牌 401）、`PERM-03`（11 类写操作权限矩阵，交叉与只读 403）、`PERM-04`（失败操作日志含 `coupon.grant/level.create/ad.create/community.approve` 等）、`PERM-05`（14 类成功写日志，前后值完整）、`PERM-06`（9 个 C 端接口对无/后台/内部/伪造令牌 401）、`PERM-07`（内部 quote/paid/refund 仅认 `x-service-token`）；对象级：`QP-IDOR`（他人券 404）、`QP-USER`/`CH-15`（用户/归属不一致）、`EX-IDEM`/`EX-E23`（他人兑换单 404）、`CM-E10`/`CM-N16`（他人待审/重提 404）、`CP-15`、`UI-PERM`（只读隐藏操作按钮、无读进 403 页） |
+| 前端：后台 8 入口关键交互与 403/409、空/加载/失败重试；小程序会员中心、积分兑换、领券与用券、弹窗、社区；字号阶梯/emoji/横向溢出 | 通过（O-10-01 预览图片除外） | 后台：`UI-ADMIN-ENTRIES` 8 入口 + 边界页 1440×960 渲染与 `VIS-admin-*` 9 页视觉审计；交互 `UI-LV`（新增/编辑/409/400）、`UI-PT`、`UI-GOODS`（新建/下架/空态/刷新失败保留重试/首屏失败重试/加载骨架）、`UI-EX-DETAIL`/`UI-EX-EMPTY`、`UI-CPN`（0 元拦截/发放空校验/成功/重复 409/启停）、`UI-GRANTS`、`UI-ADS`（非法跳转/创建/启停）、`UI-COMMUNITY`（命中高亮/空理由/拒绝/隐藏）、`UI-PERM`（只读/403）；小程序：`UI-MP-ADS`、`UI-MP-MEMBER`（成功/错误重试/加载骨架）、`UI-MP-MALL`（余额/差额禁用/兑换成功页/记录/故障重试）、`UI-MP-COUPONS`（已抢完禁用/领取/已达限领/我的券分栏与空态）、`UI-MP-COMMUNITY`（待审仅自己/发主题含敏感词/命中文案/被拒理由/重提/通过后评论待审/故障重试）；`VIS-mp-*` 字号阶梯与 emoji 0、pageerror 0；O-10-01 见 10.5 |
+| 未实现项（黑名单、等级限领、独立限时活动、券作废、敏感词配置）不得出现伪造入口 | 通过 | `UNIMPL-01`：11 条猜测路由全 404（`/admin/marketing/blacklist`、`/sensitive-words`、`/activities`、`/coupons/{id}/void`、`/api/coupons/{id}/void`、`/api/community/reports`、`/like` 等），无黑名单/敏感词/活动/举报表，券模板无等级限领字段；`CP-16` 管理端/C 端作废路由 404；`UI-UNOPENED`：9 个后台页无黑名单/作废/限时活动/敏感词配置等按钮，仅边界页 6 行「未开放」说明（黑名单、按会员等级限制领券、独立限时活动玩法、券作废入口、敏感词后台配置、广告曝光/点击统计） |
+| 独立复跑 `npm run test:e2e` 与 `cargo test --workspace` | 通过 | e2e **150/150 PASS**（`logs/26-e2e-verify.log`、`logs/26b-e2e-results.json`；既有 129 项零回退 + 10 新增 21 项）；`cargo test --workspace` **424/424**（`logs/21-cargo-test.log`；含 `marketing_tests` 11 项 + `shop-domain::marketing` 6 项）；`cargo fmt`/`clippy` 通过；npm lint/typecheck/build 通过、`npm test` **117/117** |
+
+## 10.4 前端验收（独立复跑 + 独立 UI 探针）
+
+- **`npm run test:e2e` 独立复核：150/150 PASS**（`ALL E2E PASSED: 150 checks`；既有 129 项零回退 + 10 营销 21 项；`fontViolations=[]`；`consoleErrors=6` 均为用例刻意触发的 409/403/404）。环境：`E2E_SERVICE_TOKEN=qa10-service-token`、`E2E_DATABASE_URL` 指向全新隔离库 `hope_qa10`、后端 `MARKETING_ADAPTER=internal`（进程内真实 10 网关）、`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、自写 OSS 替身。结果：`logs/26-e2e-verify.log`、`logs/26b-e2e-results.json`。
+- **独立 UI 探针：40/40 PASS**（`probe_ui.mjs`、`ui_report.json`、`logs/31-probe-ui.console`、`screens/` 26 张）：
+  - 后台 1440×960：真实登录表单登录；8 入口 + 边界说明全部渲染、`body.scrollWidth=1440`、子导航存在、9 页视觉审计（字号阶梯全为站内阶梯 34/28/22/17/15/13/12/11/9.5/9，emoji 0，横向溢出 0）；等级新增（88%→8.8 折）/重复阈值 409 弹层保留/110% 本地拦截/编辑 77%→7.7 折；积分规则 0.5 保存回显、1.25 本地拦截且保存禁用、恢复 1.0；兑换商品新建/下架、筛选空态与重置、刷新失败保留 19 行原列表并重试恢复、首屏失败态重试、真实加载骨架（`table-loading`）；兑换记录详情弹层、空筛选态；优惠券面额 0 拦截、发放空输入拦截、成功 1 张、重复发放 409 `COUPON_LIMIT_EXCEEDED` 提示、停用/启用；发放与领取渠道筛选与定向发放弹层（未选模板禁用）；广告非法跳转拦截、新建回填 05 图片、启停；社区命中词标黄/详情 `mark` 与侧栏、拒绝空理由本地拦截、填写后已拒绝且审核日志留痕、已通过主题隐藏；只读角色隐藏新增/编辑/启停/发放/审核并显示「只读」；无 `marketing:read` 进入 403 页展示缺失权限码。
+  - 小程序 375×812 预览（`#preview-phone` 实测 375×812）：首页弹窗跳过失效高优先、展示有效主广告标题/05 图片、关闭后重进不弹；会员中心（普通会员/500 分/下一级银卡/4 入口）、故障注入错误态→重试恢复、真实加载骨架、成长值流水分页可达；积分商城显示 500 分、高价商品禁用并提示「还差 500 分」、兑换 300 分券成功页展示消耗 300/剩余 200/券有效期与「去我的券」、兑换记录出现、故障注入重试恢复；领券中心已抢完券禁用、领取成功提示、按钮转「已达限领」禁用、我的券未使用 4 张含「去使用」、已过期分栏空态；社区列表展示已通过主题与本人待审/被拒（他人不可见待审）、发主题选 05 素材落待审并提示「命中敏感词『加微信』，已转人工复核」且不可评论、被拒理由可见并修改重提生成新 pending、通过后可评论并提示「评论已提交（待审核）」、故障注入重试恢复；全部页面字号阶梯违规 0、emoji 0、pageerror 0、横向溢出 0（O-10-01 图片标签选择器除外，见 10.5）。
+- 模拟与真机区分：小程序为 375 浏览器 WXML/WXSS/TS 预览（`<image>` 映射 `<img>`，`wxShim`），登录与支付为 mock 适配器/本地协议回调，**非微信开发者工具/真机**。
+
+## 10.5 缺陷与观察项
+
+| 编号 | 级别 | 是否阻断 | 摘要 |
+| --- | --- | --- | --- |
+| D-10-01 | 高 | 首轮阻断；**已关闭（10.7 复验）** | 已使用券在退款时已过期：`internal_refund` 过期分支 `UPDATE coupon_instance SET status='expired'` 未清空 `used_order_no/used_at`，违反原 CHECK `ck_coupon_instance_used` → 10 refund 500 `INTERNAL_ERROR` 且整笔回滚；真实 03 订单退款成功但 10 侧积分/成长值未扣回、无 `marketing_refund`；违反 Q-04 / MKT-BR-CPN-06 / TECH §16.4#5。**修复（`main = fa3ff25`）：新增迁移 `20261225210000` 放宽约束允许 `expired` 保留使用字段；复验 13/13 通过后关闭** |
+| O-10-01 | 观察（低） | 否（**已关闭 10.7 复验**） | 小程序 375 预览中 `<image>` 被映射为 `<img>`，WXSS 标签选择器 `.mk-topic-imgs image` / `.mk-pick-item image` 不命中导致社区配图按 800×800 原始尺寸渲染并被画布裁切；**`main = fa3ff25` 已增类选择器 `.mk-topic-imgs-img` / `.mk-pick-item-img` / `.mk-entry-ico-img`，375 预览复验按容器缩放（101×100、104×88）不越界**（真机仍未测） |
+
+**D-10-01（高，阻断）过期原券退款导致 10 refund 500、退款副作用全丢失**
+- 位置：[contract.rs](crates/infra/src/marketing/contract.rs#L815-L843)（`internal_refund` 退券分支：先 `UPDATE coupon_instance SET status = 'expired', updated_at = $4 WHERE ... status='used' AND used_order_no=$3 AND valid_to < $4`，未清空 `used_order_no/used_at`）；约束定义 [20261225200000_create_marketing_module.up.sql](migrations/20261225200000_create_marketing_module.up.sql#L123-L126)：`ck_coupon_instance_used CHECK ((status='used' AND used_order_no IS NOT NULL AND used_at IS NOT NULL) OR (status<>'used' AND used_order_no IS NULL AND used_at IS NULL))`。
+- 复现（`probe_extra.mjs` → `X-EXPIRED-NO-RETURN`；`defect_10_01.mjs` → `defect_10_01_report.json`、`logs/33-defect-10-01.console`）：
+  1. 直接契约：用户领 10 元券 → quote+paid 10 元商品实付 9000 → 将券 `valid_from=now-8d, valid_to=now-1h`（模拟领取后 7 天券在退款前已过期，或固定日期券到期后发起退款）→ `POST /internal/marketing/refund` → **500 `{"code":"INTERNAL_ERROR","message":"数据库操作失败"}`**；shop-api 日志 `new row for relation "coupon_instance" violates check constraint "ck_coupon_instance_used"`；券状态仍 `used`、`used_order_no=QXEXPCUP-…`；积分/成长值/退款记录均未变化（事务回滚）。（`probe_extra.mjs` 该项在 3 个 tag 上均稳定复现。）
+  2. 真实 03 链路（`defect_10_01.mjs`，`orders` 商品 100 元、10 元券实付 9000、支付成功积分 90/成长值 90、发货+确认收货、SQL 置券过期、申请全额退款售后、后台同意）：`POST /admin/after-sales/{id}/approve` **200**、售后 `completed`、`refund` 表 1 条 `success`、订单 `refunded`/`refunded_amount=9000`；但日志连续 3 次 `marketing database error … ck_coupon_instance_used` + 告警 `kind=marketing_refund_failed`；最终 `coupon_instance=used|HP2026122500000049|used_at=true`、会员中心 `growth_value=90, points_balance=90`（未扣回）、`marketing_order.refunded_amount=0/points_reversed=0/growth_reversed=0`、`marketing_refund` 0 条；后续重复调用同 refund_no/new refund_no 仍永久 500（券状态不变，无法自愈，只能人工修数）。
+- 期望（Q-04 / §1.4 / MKT-BR-CPN-06 / TECH §16.4#5）：退款仍应成功 200，积分按比例扣回、成长值扣回、`marketing_refund` 落库且 `coupon_returned=false`；过期原券不可再使用并落库 `expired`。现状为 10 refund 500 且真实 03 下 10 侧副作用全部丢失（积分/成长值未扣回 = 权益泄漏；无退款营销记录 = 对账缺口；告警 3 次）。
+- 影响与建议：仅命中「使用券的订单在退款时原券已过期」子集（固定日期券到期、领取后 N 天券第 N+1 天后退款），但退款为关键交易路径且失败时 03 静默继续，导致 10 账实不一致且无法自动补偿，故定为高危并阻断发布。建议在过期分支同步清空 `used_order_no/used_at`（`SET status='expired', used_order_no=NULL, used_at=NULL, updated_at=$4`，满足 `ck_coupon_instance_used` 与 `uk_coupon_use` 部分唯一）或调整约束口径；补充回归用例：过期券退款 200、`coupon_returned=false`、券状态 `expired`、积分/成长值正常扣回、`marketing_refund` 1 条、重放幂等；修复后按 `probe_extra.mjs`（`X-EXPIRED-NO-RETURN`）与 `defect_10_01.mjs` 原路径定向复验。
+- 证据：`extra_report.json`（`X-EXPIRED-NO-RETURN`）、`logs/32-probe-extra.console`、`defect_10_01_report.json`、`logs/33-defect-10-01.console`、`logs/13-shop-api.log`（第 499–508 行 `ck_coupon_instance_used` / `marketing_refund_failed`）。
+
+- **修复与复验关闭（`main = fa3ff25`）**：新增独立迁移 [20261225210000_relax_coupon_instance_expired_used_check.up.sql](migrations/20261225210000_relax_coupon_instance_expired_used_check.up.sql) / [down.sql](migrations/20261225210000_relax_coupon_instance_expired_used_check.down.sql)，将 `ck_coupon_instance_used` 放宽为「used 必有使用字段；`expired` 允许保留使用字段（未使用即过期时仍为空）；unused/voided 必须为空」，`internal_refund` 过期分支无需改 SQL 即可落 `expired` 并保留 `used_order_no/used_at` 审计痕迹；down 先清理 `expired` 行使用字段再恢复旧约束（可逆）。复验 13/13 通过（`RV-D1-1..4`、`RV-D2`、`RV-REG`、`RV-D03-1..3`），详见 10.7。**D-10-01 关闭。**
+
+**O-10-01（观察，低）预览中 `<image>` 标签选择器不命中导致社区图片超尺寸**
+- 位置：[marketing.wxss](miniprogram/src/styles/marketing.wxss#L79)（`.mk-topic-imgs image { width: 100%; height: 100px; … }`）、[marketing.wxss](miniprogram/src/styles/marketing.wxss#L96)（`.mk-pick-item image { width: 100%; height: 88px; }`）；预览映射 [wxml.ts](miniprogram/preview/wxml.ts#L182)（`image: 'img'` + `data-wxml-tag="image"`）。
+- 实测（`chk_img2.mjs`、`screens/10-mp-community-img-preview.png`、`ui_report.json` observations）：375 预览社区详情带图主题时 `#mp-screen` 内 `<img data-wxml-tag="image" data-testid="detail-topic-image">` 计算尺寸 `800×800`、`right=1143`（相对画布 830），`.mk-topic-imgs` 网格宽 315 但高 800、`scrollWidth=800`、`overflow=visible`；`#mp-screen` 因 `overflow:hidden` 整体 `scrollWidth` 仍 375，视觉上图片右/下被裁切、布局被撑高。会员中心入口图标 `.mk-entry-ico image` 同类选择器但图标天然尺寸小未触发溢出；素材选择器缩略图 `.mk-pick-item image` 同类风险（未单独截图）。真机小程序 WXSS 支持标签选择器，预计正常（**未真机验证**）。建议改类选择器（如 `class="mk-topic-img"`）或预览兼容 `img[data-wxml-tag="image"]`。**修复（`main = fa3ff25`）：WXML 增类 `mk-topic-imgs-img` / `mk-pick-item-img`（会员入口 `mk-entry-ico-img` 一并补充），WXSS 同时保留原标签选择器与新增类选择器；375 预览复验社区详情/列表配图 101×100、选图器缩略图 104×88，均容器内不越界（`RV-O1..O3`、`screens/10-mp-community-fixed-*.png`），O-10-01 关闭（真机仍未测）。**
+
+## 10.6 未测项、范围外与证据路径
+
+- **未测（不得记为已联调）**：
+  - 真实微信平台/微信开发者工具/真机小程序：**未测**；本次为 `WECHAT_ADAPTER=mock` 与 375 浏览器 WXML/WXSS 预览。
+  - 真实微信支付商户平台：**未测**；本次为 `WECHAT_PAY_ADAPTER=mock` 预支付签名参数 + 本地协议有效回调经真实 `/mp/payments/wechat/notify` 验签入账。
+  - 真实 OSS：**未测**；本次为自写本地 OSS PostObject 替身（19030）。
+  - 真实 Redis：**未测**；本次未启动 Redis（`REDIS_URL=127.0.0.1:19039` 连接拒绝，服务降级直读 DB）。
+  - 外部独立部署的 10 营销 HTTP 服务：**未测**；本次 `MARKETING_ADAPTER=internal` 走进程内真实 10 网关（`HttpMarketingGateway` 仅由既有 order 测试/e2e 桩路径间接覆盖）。
+  - 06 装修优惠券区块启用态端到端 UI：**未测**（10 启用态过滤由 cargo test `mkt_decoration_gateway_auth_and_migration_reversible` 覆盖；本次未做 06 页面+10 券联合浏览器验收）。
+  - 高并发压测/长稳/生产部署与发布：按要求未做；并发验证为 2–12 路 HTTP 并发 + 数据库计数/约束复核。
+  - 浏览器兼容矩阵（仅 Chrome headless）、真机字号/安全区适配：未测。
+  - 本轮定向复验（`main = fa3ff25`）未重跑全量 e2e / 全量 `cargo test --workspace` / 全量 UI 探针（按 CTO 要求）；仅复验 D-10-01、O-10-01 与迁移可逆，并单独运行 D-10-01 回归用例 `mkt_refund_expired_coupon_d10_01`（1 passed）。
+- **按要求未做**：未改产品代码、迁移、`docs/product/` 冻结文档；未触碰 1224/1221 仓库；未发布；仅原位更新本文件（新增 10 小节）。test 与探针期间创建的临时数据位于本机隔离环境（PG 数据目录 `/tmp/qa10-pgdata`），未写入仓库。
+- **证据目录**：`/home/trae/qa10-evidence/`
+  - 环境与复现：`reset_env.sh`、`start_services.sh`、`stop_services.sh`、`seed_admin.py`、`seed_assets.mjs`、`oss_stub.mjs`、`logs/01-initdb.log`、`logs/02-pg.log`、`logs/10-cargo-build.log`、`logs/11-npm-ci.log`、`logs/12-migrate-hope_qa10.log`、`logs/12-migrate-hope_qa10_migtest.log`、`logs/12-migrate-hope_qa10_test.log`、`logs/13-grant.log`、`logs/13-shop-api.log`、`logs/14-migrate-summary.txt`、`logs/14-vite-admin.log`、`logs/15-migration-reversible.txt`、`logs/15-vite-mp.log`、`logs/16-seed-admin.log`、`logs/17-seed-assets.json`、`logs/18-start-services.log`、`logs/19-seed-demo.log`、`logs/20-seed-assets.log`
+  - 独立探针：`probe_backend.mjs`、`logs/30-probe-backend.console`、`backend_report.json`（143/143）；`probe_extra.mjs`、`logs/32-probe-extra.console`、`extra_report.json`（8/9，唯一失败 = D-10-01）；`probe_ui.mjs`、`logs/31-probe-ui.console`、`ui_report.json`（40/40，observations: O-10-01）、`screens/` 26 张（`10-admin-*.png` 16 张 + `10-mp-*.png` 10 张，含 `10-mp-community-img-preview.png`）；`defect_10_01.mjs`、`logs/33-defect-10-01.console`、`defect_10_01_report.json`；`chk_img.mjs`、`chk_img2.mjs`
+  - 套件独立复跑（首轮）：`logs/21-cargo-test.log`（`cargo test --workspace` 424/424）、`logs/22-npm-lint.log`、`logs/23-npm-typecheck.log`、`logs/24-npm-test.log`（117/117）、`logs/25-npm-build.log`、`logs/26-e2e-verify.log`、`logs/26b-e2e-results.json`（150/150，`fontViolations=[]`）、`logs/27-cargo-fmt.log`、`logs/28-cargo-clippy.log`
+  - 定向复验（`main = fa3ff25`）：`reverify_10.mjs`、`reverify_10_report.json`（13/13）、`logs/44-reverify-10.console`、`logs/43-migration-210000-reversible.txt`（`20261225210000` up→down→up）、`logs/42-migrate-hope_qa10-fa3ff25.log`、`logs/42-migrate-hope_qa10_migtest-fa3ff25.log`、`logs/42-migrate-hope_qa10_test-fa3ff25.log`、`logs/40-cargo-build-fa3ff25.log`、`logs/45-d10-01-regression-test.log`（`mkt_refund_expired_coupon_d10_01` 1 passed）、`screens/10-mp-community-fixed-detail.png`、`screens/10-mp-community-fixed-list.png`、`screens/10-mp-community-fixed-picker.png`
+- **阻断项清单**：**无**。首轮 D-10-01（高）已由 `main = fa3ff25` 修复并经 10.7 定向复验 13/13 通过关闭；O-10-01（观察）已修复关闭。**结论：10 营销模块独立验收通过（无阻断项；未测项见上，本轮未重跑全量套件）。** §8 39 条断言、重点路径、权限与令牌隔离、前端交互与视觉审计、未实现项核对、首轮 e2e 150 项与 cargo test 424 项均通过。
+
+## 10.7 D-10-01 / O-10-01 定向复验（2026-12-25，main `fa3ff25`）
+
+- **范围**：仅按首轮原复现路径定向复验 D-10-01（含迁移 `20261225210000` 可逆）与 O-10-01，不重跑全量 e2e / UI 探针 / 全量 `cargo test --workspace`（按 CTO 要求）；首轮全量结果与证据保留于 10.1–10.6。复验对象 `main = fa3ff25`（`git log` 单一提交 `fa3ff25 fix(marketing): 修复 D-10-01 过期券退款撞约束导致整笔回滚并补回归`）。重新 `cargo build --bin shop-api --bin migrate`（`/home/trae/qa10-target`，`logs/40-cargo-build-fa3ff25.log`）；全新隔离库 `hope_qa10` + `hope_qa10_migtest` + `hope_qa10_test`（PostgreSQL 17.12 重新初始化，端口 55441，迁移/应用账号分离，12 条迁移成功，含 `20261225210000 relax coupon instance expired used check`）、种子超管、`seed-demo` 31 商品、8 张 05 素材、自写 OSS 替身、`shop-api`（`MARKETING_ADAPTER=internal`）+ admin-web + 小程序预览。
+- **结论：定向复验 13/13 通过；D-10-01 关闭；O-10-01 关闭；10 营销模块独立验收结论更新为通过（无阻断项）。** 探针：`reverify_10.mjs`，结果 `reverify_10_report.json`、`logs/44-reverify-10.console`；迁移：`logs/43-migration-210000-reversible.txt`；回归用例：`logs/45-d10-01-regression-test.log`。
+
+| 复验项 | 结果 | 独立实测证据（main `fa3ff25`） |
+| --- | --- | --- |
+| 1. D-10-01 直接契约（过期已核销券全额退款） | 通过 | `RV-D1-1`：用户领 10 元券 → quote+paid 100 元实付 9000（返 90 分/成长 90）→ SQL 置券过期（`valid_from=now-8d, valid_to=now-1h`）→ `POST /internal/marketing/refund` 全额 9000 返回 **200**，`{"idempotent":false,"growth_reversed":90,"points_reversed":90,"coupon_returned":false}`；券 `expired` 且 `used_order_no=QXRVD1-…`、`used_at` 保留。`RV-D1-2`：会员中心积分 0/成长值 0（已扣回）；`marketing_order` `9000\|90\|90`；`marketing_refund` 1 条 `refund_no\|refund:{refund_no}\|9000\|90\|90\|false`；成长流水 `growth_refund:{refund_no}` 1 条、积分流水 `point_refund:{refund_no}` 1 条。`RV-D1-3`：同退款单号重放 **200 `idempotent=true`**、首次结果一致、不重复扣回、`marketing_refund` 仍 1 条、余额 0/0、券仍 `expired` 保留使用痕迹。`RV-D1-4`：同单新退款单号超额 1 分 → 409 `REFUND_EXCEEDS_PAID`，券状态与使用痕迹不变、退款记录仍 1 条 |
+| 2. D-10-01 过期后分两笔部分退款 + 重放 | 通过 | `RV-D2`：实付 9000、过期后先退 3000 → 200、`points_reversed=30/growth_reversed=30/coupon_returned=false`，券 `expired\|used_order_no` 保留，余额 60/60；再退 6000 → 200、`60/60/false`，余额 0/0；首笔重放 → 200 `idempotent=true`、`30/30`；`marketing_order 9000\|90\|90`；`marketing_refund` 2 条 `coupon_returned=false,false` |
+| 3. 回归：未过期原券退款仍退券并清空使用字段 | 通过 | `RV-REG`：未过期券订单全额退款 → 200 `coupon_returned=true`；券 `unused\|NULL\|used_at 为空\|valid_to 不变`；退回后再次 quote 该券 200、实付 9000 |
+| 4. D-10-01 真实 03→10 售后全链路（原 defect_10_01 路径） | 通过 | `RV-D03-1`：商品 100 元 + 10 元券实付 9000 → 真实支付回调 200 → 发货/确认收货 → SQL 置券过期 → `refund_only` 全额售后 → 后台同意 **200**、售后 `completed`、`refund` 1 条 `success`、订单 `refunded/refunded_amount=9000`；券 `expired\|HP2026122500000001\|used_at 与过期前一致`。`RV-D03-2`：会员中心积分 0/成长值 0；`marketing_order 9000\|90\|90\|coupon_instance_id`；`marketing_refund AS20261225000001\|refund:AS20261225000001\|9000\|90\|90\|false` 1 条。`RV-D03-3`：真实退款单号重放 200 `idempotent=true`、不重复扣回；新退款单号超额 409 `REFUND_EXCEEDS_PAID`，券仍 `expired` 保留 `used_order_no`；服务日志无 `ck_coupon_instance_used` / `marketing_refund_failed` |
+| 5. 迁移 `20261225210000` up→down→up 可逆 | 通过 | `logs/43-migration-210000-reversible.txt`（`hope_qa10_migtest`）：migrate 记录 `20261225200000` + `20261225210000` 均 `success=true`；up 态插入 `expired+used` 与 `expired+null` 两行均成功；执行 `down.sql` 后两行 `used_order_no=NULL/used_at 为空`，旧约束拒绝 `expired+used`（`violates check constraint "ck_coupon_instance_used"`，`OLD_CONSTRAINT_RESTORED=true`）；再执行 `up.sql` 后 `expired+used` 可重新写入（`after_up_used_ok=expired\|ORD-MIG-REUP`，`NEW_CONSTRAINT_APPLIED=true`），18 张营销表仍在 |
+| 6. O-10-01 社区 800×800 配图（375 预览） | 通过 | `RV-O1` 详情：素材自然尺寸 `[800,800]`，渲染 `w=101,h=100,radius=10px`，网格 `315×100`、`scrollWidth=315`、`inside=true`（`class=mk-topic-imgs-img`）；`RV-O2` 列表：同尺寸在容器内、`#mp-screen scrollWidth=375` 无横向溢出。截图 `screens/10-mp-community-fixed-detail.png`、`10-mp-community-fixed-list.png` |
+| 7. O-10-01 发布选图器 800×800 缩略图（375 预览） | 通过 | `RV-O3`：首页 banner 发布引用 800×800 素材后选图器候选 1 项，缩略图自然尺寸 `[800,800]`、渲染 `w=104,h=88`、在卡片/弹层/画布内不越界（`class=mk-pick-item-img`）；`RV-PAGEERR` 无未捕获页面异常。截图 `screens/10-mp-community-fixed-picker.png` |
+| 8. 新增回归用例单独运行 | 通过 | `cargo test -p shop-api --test marketing_tests mkt_refund_expired_coupon_d10_01 -- --exact` → `test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 11 filtered out`（`logs/45-d10-01-regression-test.log`） |
+
+- **备注**：D-10-01 修复采用迁移 `20261225210000` 放宽 `ck_coupon_instance_used`（`expired` 允许保留使用字段；未使用即过期仍须为空），`internal_refund` 过期分支 SQL 未改即可成功置 `expired` 并保留 `used_order_no/used_at`，与首轮建议的「清楚/保留口径」等价且更利于审计追溯；TECH §16.1/§16.3/§16.4#5 已同步记录。O-10-01 修复在 WXML 增类 + WXSS 双选择器（保留原标签选择器兼容真机）。本轮未重跑全量 e2e / UI 探针 / 全量 `cargo test`（按 CTO 要求）；首轮结果保留于 10.4 与 `logs/26-e2e-verify.log`、`logs/21-cargo-test.log`。未改产品代码、迁移与冻结文档，未触碰 1224/1221，未发布，仅更新本文件。**结论：D-10-01、O-10-01 关闭；10 营销模块独立验收通过（无阻断项）。**
+- **证据路径（定向复验）**：`/home/trae/qa10-evidence/`：`reverify_10.mjs`、`reverify_10_report.json`（13/13 通过）、`logs/44-reverify-10.console`、`logs/43-migration-210000-reversible.txt`、`logs/45-d10-01-regression-test.log`、`logs/40-cargo-build-fa3ff25.log`、`logs/42-migrate-hope_qa10-fa3ff25.log`、`logs/42-migrate-hope_qa10_migtest-fa3ff25.log`、`logs/13-shop-api.log`、`screens/10-mp-community-fixed-detail.png`、`screens/10-mp-community-fixed-list.png`、`screens/10-mp-community-fixed-picker.png`。
