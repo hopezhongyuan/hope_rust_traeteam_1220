@@ -1,0 +1,57 @@
+<view class="page-root" data-testid="community-detail-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav"><view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view><text>主题详情</text></view>
+  <view wx:if="{{loading}}" class="mk-body mk-pad" data-state="loading"><view class="skeleton" style="height:280px;border-radius:16px"></view></view>
+  <view wx:elif="{{unauthorized || loadError}}" class="state-block" data-state="error" data-testid="community-detail-error">
+    <view class="state-title">{{unauthorized ? '请先登录' : notFound ? '主题不可见' : '加载失败'}}</view><view class="state-desc">{{loadError}}</view>
+    <view class="state-actions"><button wx:if="{{unauthorized}}" class="btn-pill" bindtap="goLogin">去登录</button><button wx:else class="btn-pill" bindtap="onRetry">重新加载</button></view>
+  </view>
+
+  <block wx:else>
+    <scroll-view scroll-y class="mk-body">
+      <view class="mk-pad">
+        <view wx:if="{{topic.status !== 'approved'}}" class="mk-warn" data-testid="detail-audit-status">
+          当前状态：{{topic.statusLabel}}。{{topic.status === 'pending' ? '待审内容仅作者本人可见，通过后公开展示。' : topic.status === 'rejected' ? '已拒绝内容不公开，可修改后重新提交。' : '内容不可公开访问。'}}
+        </view>
+        <view wx:if="{{topic.hit_words.length}}" class="mk-warn" data-testid="detail-author-hit">命中敏感词「{{topic.hitWordsText}}」，已转人工复核，不会自动拒绝。</view>
+        <view wx:if="{{topic.reject_reason}}" class="mk-error" data-testid="detail-reject-reason">拒绝理由：{{topic.reject_reason}}</view>
+        <view wx:if="{{notice}}" class="mk-notice" data-testid="detail-comment-notice">{{notice}}</view>
+
+        <view class="mk-topic" data-testid="detail-topic-card">
+          <view class="mk-author"><image wx:if="{{topic.author.avatar_url}}" class="mk-avatar" src="{{topic.author.avatar_url}}" mode="aspectFill" /><text>{{topic.author.nickname}}</text><text class="mk-tiny num">{{topic.timeText}}</text><text wx:if="{{topic.status !== 'approved'}}" class="mk-badge {{topic.statusClass}}">{{topic.statusLabel}}</text></view>
+          <view class="mk-topic-title">{{topic.title}}</view>
+          <view class="mk-detail-body" data-testid="detail-topic-content">{{topic.content}}</view>
+          <view wx:if="{{topic.images.length}}" class="mk-topic-imgs"><image wx:for="{{topic.images}}" wx:for-item="img" wx:key="asset_id" src="{{img.url}}" mode="aspectFill" data-testid="detail-topic-image" /></view>
+          <button wx:if="{{topic.status === 'rejected' && topic.is_own}}" class="mk-btn mk-btn-wide" style="margin-top:14px" bindtap="onResubmit" data-testid="detail-resubmit-btn">修改并重新提交审核</button>
+        </view>
+
+        <view class="mk-card" style="margin-bottom:18px">
+          <view class="mk-sec-head"><text class="mk-card-title">评论 {{comments.length}}</text><text class="mk-tiny">仅展示已通过及本人待审/拒绝评论</text></view>
+          <view wx:if="{{!comments.length}}" class="mk-muted" style="padding:18px 0;text-align:center">暂无评论</view>
+          <view wx:for="{{comments}}" wx:key="id" class="mk-ledger-row" data-comment-id="{{item.id}}" data-testid="detail-comment-{{item.id}}">
+            <view style="flex:1;min-width:0">
+              <view style="display:flex;align-items:center;gap:8px"><text style="font-size:13px;font-weight:500">{{item.author.nickname}}</text><text wx:if="{{item.status !== 'approved'}}" class="mk-badge {{item.statusClass}}">{{item.statusLabel}}</text><text class="mk-tiny num">{{item.timeText}}</text></view>
+              <view style="font-size:13px;margin-top:6px">{{item.content}}</view>
+              <view wx:if="{{item.reject_reason}}" class="mk-tiny" style="color:#c8102e;margin-top:4px">拒绝理由：{{item.reject_reason}}</view>
+            </view>
+          </view>
+          <view class="mk-tiny" style="margin-top:10px">评论先审后发，请文明发言。社区不做点赞、关注、私信。</view>
+        </view>
+      </view>
+    </scroll-view>
+    <view style="padding:10px 14px 18px;background:#fff;border-top:1px solid #eeeef2">
+      <button class="mk-btn mk-btn-wide {{topic.canComment ? '' : 'mk-btn-light'}}" disabled="{{!topic.canComment}}" bindtap="openCommentSheet" data-testid="detail-open-comment-btn">{{topic.canComment ? '发表评论' : '审核通过后可评论'}}</button>
+    </view>
+  </block>
+
+  <view wx:if="{{commentSheetOpen}}" class="mk-sheet-mask" bindtap="closeCommentSheet" data-testid="comment-input-modal">
+    <view class="mk-sheet" bindtap="noop">
+      <view class="mk-sheet-head"><text class="mk-sheet-title">发表评论</text><text class="mk-sheet-close" bindtap="closeCommentSheet">取消</text></view>
+      <view class="mk-muted">回复主题：{{topic.title}}</view>
+      <view class="mk-field" style="margin-top:12px"><textarea class="mk-textarea" value="{{commentDraft}}" maxlength="200" placeholder="说点什么…（1–200 字）" data-testid="comment-content-input" bindinput="onCommentInput"></textarea><view class="mk-tiny" style="text-align:right">{{commentCount}} / 200 · 提交后需审核</view></view>
+      <view wx:if="{{commentError}}" class="mk-error" data-testid="comment-submit-error">{{commentError}}</view>
+      <button class="mk-btn mk-btn-wide" disabled="{{submittingComment}}" bindtap="submitComment" data-testid="comment-submit-btn">{{submittingComment ? '提交中…' : '提交评论'}}</button>
+      <view class="mk-tiny" style="margin-top:10px">评论提交后进入待审，通过后其他用户可见；本人可在主题下查看待审与拒绝状态。</view>
+    </view>
+  </view>
+</view>

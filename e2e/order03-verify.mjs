@@ -2,7 +2,7 @@
  * 03 订单与售后前端端到端补充用例（由 e2e/verify.mjs 在既有 76 项通过后调用）。
  * 全部连接真实 shop-api（09 真实后台会话 + 02 C 端会话 + WECHAT_PAY_ADAPTER=mock 微信支付适配）：
  * - 支付使用后端 MockWechatPayGateway 预支付参数 + 协议有效的本地模拟回调，经真实 /mp/payments/wechat/notify 验签入账，非真实微信支付；
- * - 10 营销在本地用无状态 HTTP 模拟适配（验证真实 HttpMarketingGateway 调用、quote 券抵扣与 COUPON_UNAVAILABLE 409 映射）；
+ * - 10 营销使用后端真实 internal 进程内网关与 /api/* 券实例接口，验证领券、选券、quote 抵扣与 409 映射；
  * - 不修改 crates / migrations，不伪造后台订单状态，不直接写数据库。
  */
 import { postMockNotify } from './mock-wechat-notify.mjs';
@@ -396,8 +396,18 @@ export async function runOrder03E2e(ctx) {
     await mp.waitForSelector('[data-testid="confirm-selected-address"]');
     assert((await mp.textContent('[data-testid="confirm-selected-address"]')).includes('文三路 90 号'), '地址选择后必须回填确认订单');
 
-    // 优惠券 quote（本地 10 HTTP 模拟桩：券实例 888888 减 10 元）+ 防重幂等
-    await mp.fill('[data-testid="confirm-coupon-input"]', '888888');
+    // 10 真实优惠券：后台建券 → C 端领券中心契约领取 → 确认订单从本人未使用券选择 → 10 quote 抵扣
+    const tpl10 = await adminApi('/admin/marketing/coupons', 'POST', {
+      name: `O3E2E满减券${String(Date.now()).slice(-6)}`, type: 'no_threshold', amount: 1000, threshold: 0,
+      valid_type: 'relative', valid_days: 7, total_qty: 10, per_user_limit: 1, status: 'enabled',
+    });
+    assert(tpl10.status === 200 && tpl10.body.id, `03 创建真实券模板失败：${JSON.stringify(tpl10)}`);
+    const claim10 = await mpApi(buyUser.token, 'POST', `/api/coupons/${tpl10.body.id}/claim`);
+    assert(claim10.status === 200 && claim10.body.instance?.id, `03 真实领券失败：${JSON.stringify(claim10)}`);
+    await mp.click('[data-testid="confirm-coupon-select-btn"]');
+    await mp.waitForSelector(`[data-testid="confirm-coupon-option-${claim10.body.instance.id}"]`, { timeout: 10000 });
+    await mp.click(`[data-testid="confirm-coupon-option-${claim10.body.instance.id}"]`);
+    assert((await mp.textContent('[data-testid="confirm-selected-coupon"]')).includes('减 ¥10.00'), '选择真实券后确认页应展示所选券');
     await mp.click('[data-testid="confirm-qty-plus"]'); // qty=2，原价 ¥198，券减 ¥10 -> 实付 ¥188
     const beforeOrderCount = (await adminApi(`/admin/orders?phone=13866668888`)).body.total;
     await mp.click('[data-testid="confirm-submit-btn"]');
@@ -417,17 +427,18 @@ export async function runOrder03E2e(ctx) {
     await shootPhone(mp, '03-mp-pay-result-m2.png');
     pass('[03] M1/M2 立即购买不经购物车、无地址引导新增回填、券 quote 抵扣快照、连点幂等防重与后端 mock 支付成功');
 
-    // 已使用券 999999 -> 409 COUPON_UNAVAILABLE 不建单不锁库
+    // 同一真实券再次核销 -> 10 quote 返回 409 COUPON_USED，不建单不锁库
     const stockBeforeCouponFail = await skuStock(productId, skuMain.id);
     await mp.goto('about:blank');
-    await mp.goto(`${MP_PREVIEW}/#/pages/order/confirm?id=${productId}&sku_id=${skuMain.id}&qty=1`, { waitUntil: 'networkidle' });
+    await mp.goto(`${MP_PREVIEW}/#/pages/order/confirm?id=${productId}&sku_id=${skuMain.id}&qty=1&coupon_instance_id=${paidOrder.coupon_instance_id}`, { waitUntil: 'networkidle' });
     await mp.waitForSelector('[data-testid="confirm-selected-address"]');
-    await mp.fill('[data-testid="confirm-coupon-input"]', '999999');
+    await mp.waitForFunction((id) => document.querySelector('[data-testid="confirm-selected-coupon"]')?.textContent?.includes(String(id)), paidOrder.coupon_instance_id);
     await mp.click('[data-testid="confirm-submit-btn"]');
     await mp.waitForSelector('[data-testid="confirm-submit-error"]');
-    assert((await mp.textContent('[data-testid="confirm-submit-error"]')).includes('优惠券'), '券不可用应展示服务端错误原因');
+    const reusedCouponErr = await mp.textContent('[data-testid="confirm-submit-error"]');
+    assert(reusedCouponErr.includes('优惠券') && reusedCouponErr.includes('409'), `已用券应提示 409：${reusedCouponErr}`);
     assert(await skuStock(productId, skuMain.id) === stockBeforeCouponFail, 'quote 失败不得锁库');
-    pass('[03] BUY-07/E-21 已用券返回 409 COUPON_UNAVAILABLE 时前端如实提示且不创建订单、不锁库存');
+    pass('[03] BUY-07/E-21 已使用真实券再次下单返回 409 COUPON_USED，前端如实提示且不创建订单、不锁库存');
 
     // 库存不足：低库存 SKU 可用 1 购买 2 -> 409 INSUFFICIENT_STOCK，可用库存仍 1
     const lowOrdersBefore = (await adminApi('/admin/orders?keyword=&page=1&page_size=1')).body.total;

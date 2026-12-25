@@ -1,0 +1,191 @@
+import { ApiClientError } from '../api/client';
+import { centsToYuanInput, yuanToCents } from './format';
+
+export const MARKETING_STATUS_LABEL: Record<string, string> = {
+  enabled: '启用',
+  disabled: '停用',
+  active: '进行中',
+  upcoming: '未开始',
+  ended: '已结束',
+  completed: '已完成',
+  failed: '失败',
+  unused: '未使用',
+  used: '已使用',
+  expired: '已过期',
+  voided: '已作废',
+  pending: '待审核',
+  approved: '已通过',
+  rejected: '已拒绝',
+  hidden: '已隐藏',
+};
+
+export function marketingStatusLabel(status: string | null | undefined): string {
+  return status ? MARKETING_STATUS_LABEL[status] || status : '—';
+}
+
+export function marketingStatusChipClass(status: string | null | undefined): string {
+  switch (status) {
+    case 'enabled':
+    case 'active':
+    case 'completed':
+    case 'approved':
+      return 'chip-green';
+    case 'pending':
+    case 'upcoming':
+      return 'chip-amber';
+    case 'rejected':
+    case 'failed':
+      return 'chip-red';
+    case 'disabled':
+    case 'hidden':
+    case 'expired':
+      return 'chip-gray';
+    case 'unused':
+      return 'chip-blue';
+    case 'used':
+      return 'chip-gray';
+    default:
+      return 'chip-blue';
+  }
+}
+
+export function discountRateLabel(bps: number): string {
+  if (bps >= 10000) return '无折扣';
+  if (bps <= 0) return '0 折';
+  const zhe = bps / 1000;
+  return `${Number.isInteger(zhe) ? zhe.toFixed(0) : zhe.toFixed(1)} 折`;
+}
+
+export function formatPoints(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return '0';
+  return Math.trunc(value).toLocaleString('en-US');
+}
+
+export function formatMoney(cents: number | null | undefined): string {
+  const value = Number(cents || 0);
+  const neg = value < 0;
+  const abs = Math.abs(Math.trunc(value));
+  return `${neg ? '-' : ''}¥${Math.floor(abs / 100).toLocaleString('en-US')}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+export function channelLabel(channel: string): string {
+  return ({ claim: '领券中心', grant: '定向发放', exchange: '积分兑换' } as Record<string, string>)[channel] || channel || '—';
+}
+
+export function couponValidityText(item: { valid_type: string; valid_from?: string | null; valid_to?: string | null; valid_days?: number | null }, formatTime: (iso?: string | null) => string): string {
+  if (item.valid_type === 'relative') return `领取后 ${item.valid_days ?? 0} 天`;
+  return `${formatTime(item.valid_from)} 至 ${formatTime(item.valid_to)}`;
+}
+
+export function percentInputToBps(raw: string): { bps: number | null; error: string } {
+  const value = String(raw).trim();
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(value)) return { bps: null, error: '折扣率需为 0–100 的数值，最多两位小数' };
+  const bps = Math.round(Number(value) * 100);
+  if (bps < 0 || bps > 10000) return { bps: null, error: '折扣率必须在 0–100% 之间' };
+  return { bps, error: '' };
+}
+
+export function parseNonNegativeInt(raw: string): number | null {
+  if (!/^\d+$/.test(String(raw).trim())) return null;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) && n >= 0 ? n : null;
+}
+
+export function parsePositiveInt(raw: string): number | null {
+  const n = parseNonNegativeInt(raw);
+  return n !== null && n > 0 ? n : null;
+}
+
+export function nonNegativeYuanToCents(raw: string): number | null {
+  const value = String(raw).trim();
+  if (value === '0' || value === '0.0' || value === '0.00') return 0;
+  return yuanToCents(value);
+}
+
+export function nonNegativeCentsInput(cents: number | null | undefined): string {
+  return centsToYuanInput(cents ?? 0);
+}
+
+export function parseUserIds(raw: string): { ids: number[]; error: string } {
+  const parts = raw.split(/[\s,，、;；]+/).filter(Boolean);
+  if (!parts.length) return { ids: [], error: '请输入至少一个用户 ID' };
+  const ids = new Set<number>();
+  for (const part of parts) {
+    if (!/^\d+$/.test(part) || Number(part) <= 0) return { ids: [], error: `用户 ID「${part}」无效，须为正整数` };
+    ids.add(Number(part));
+  }
+  return { ids: [...ids], error: '' };
+}
+
+export function validateJumpTarget(type: string, target: string): string {
+  const value = target.trim();
+  if (type === 'product' || type === 'category') {
+    return /^[1-9]\d*$/.test(value) ? '' : '跳转目标需为正整数 ID';
+  }
+  if (type === 'page') {
+    return value === 'home' || /^[1-9]\d*$/.test(value) ? '' : '微页面目标需为 home 或正整数页面 ID';
+  }
+  return '请选择跳转类型';
+}
+
+export function highlightSegments(text: string, hitWords: string[]): Array<{ text: string; hit: boolean }> {
+  const words = [...new Set((hitWords || []).map((w) => String(w || '')).filter(Boolean))].sort((a, b) => b.length - a.length);
+  if (!text || !words.length) return [{ text: text || '', hit: false }];
+  const escaped = words.map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+  const re = new RegExp(`(${escaped.join('|')})`, 'g');
+  const out: Array<{ text: string; hit: boolean }> = [];
+  let last = 0;
+  for (const match of text.matchAll(re)) {
+    const idx = match.index ?? 0;
+    if (idx > last) out.push({ text: text.slice(last, idx), hit: false });
+    out.push({ text: match[0], hit: true });
+    last = idx + match[0].length;
+  }
+  if (last < text.length) out.push({ text: text.slice(last), hit: false });
+  return out.length ? out : [{ text, hit: false }];
+}
+
+const ERROR_TEXT: Record<string, string> = {
+  FORBIDDEN: '当前角色缺少操作权限（403 FORBIDDEN），本次操作已写入失败日志。',
+  LEVEL_THRESHOLD_DUPLICATE: '成长值阈值已存在（409 LEVEL_THRESHOLD_DUPLICATE），请换一个唯一阈值。',
+  LEVEL_NAME_DUPLICATE: '等级名称已存在（409 LEVEL_NAME_DUPLICATE），请修改名称。',
+  TOTAL_QTY_BELOW_ISSUED: '发放总量不能小于已发放数量（409 TOTAL_QTY_BELOW_ISSUED）。',
+  COUPON_OFF_SHELF: '优惠券已停用，不可领取或发放（409 COUPON_OFF_SHELF）。',
+  COUPON_EXPIRED: '优惠券已过期（409 COUPON_EXPIRED）。',
+  COUPON_LIMIT_EXCEEDED: '已达到每人限领上限（409 COUPON_LIMIT_EXCEEDED）。',
+  COUPON_SOLD_OUT: '优惠券发放量已领完（409 COUPON_SOLD_OUT）。',
+  COMMUNITY_STATUS_INVALID: '当前状态不支持该审核动作（409 COMMUNITY_STATUS_INVALID），列表已刷新请重试。',
+  EXCHANGE_GOODS_UNAVAILABLE: '兑换商品已下架或不可用（409 EXCHANGE_GOODS_UNAVAILABLE）。',
+  ASSET_IN_USE: '素材正在被引用，不能删除（409 ASSET_IN_USE）。',
+};
+
+export function marketingErrorMessage(err: unknown, fallback = '操作失败，请稍后重试'): string {
+  const e = err as { code?: string; status?: number; message?: string; field?: string | null } | null;
+  const code = e?.code || '';
+  if (ERROR_TEXT[code]) return ERROR_TEXT[code];
+  if (err instanceof ApiClientError || (e && typeof e.message === 'string')) {
+    const prefix = e?.status ? `HTTP ${e.status}${code ? ` · ${code}` : ''}：` : '';
+    return `${prefix}${e?.message || fallback}${e?.field ? `（字段 ${e.field}）` : ''}`;
+  }
+  return fallback;
+}
+
+export const MARKETING_STATES_GUIDE = [
+  { key: 'COUPON_STACK_FORBIDDEN', badge: '409', chip: 'chip-amber', title: '券叠加禁止', desc: '一单仅可用一张券；内部 quote 传多张不同券返回 409，订单页仅从本人未使用券单选。' },
+  { key: 'COUPON_EXPIRED / COUPON_USED', badge: '409', chip: 'chip-amber', title: '过期与已用券', desc: '服务端 quote 惰性过期并校验状态，返回 COUPON_EXPIRED / COUPON_USED；退款仅退未过期原券。' },
+  { key: 'POINTS_INSUFFICIENT', badge: '409', chip: 'chip-amber', title: '积分不足与库存并发', desc: '积分扣减与库存条件更新同事务，失败整单回滚，不生成半成品兑换单。' },
+  { key: 'LEVEL_THRESHOLD_DUPLICATE', badge: '409', chip: 'chip-amber', title: '等级阈值唯一', desc: '重复阈值返回 409 LEVEL_THRESHOLD_DUPLICATE；折扣率限 0–100%，超出返回 400 字段错误。' },
+  { key: 'EXCHANGE_FINAL', badge: '409', chip: 'chip-amber', title: '兑换不可撤销', desc: '兑换提交即 completed 终态，不提供撤销入口；cancel 契约固定返回 409 EXCHANGE_FINAL。' },
+  { key: 'REJECT_REASON', badge: '400', chip: 'chip-red', title: '拒绝必须填写理由', desc: '主题与评论拒绝理由必填 1–200 字；敏感词命中转人工复核，不自动拒绝。' },
+  { key: 'FORBIDDEN', badge: '403', chip: 'chip-red', title: '权限逐接口校验', desc: 'marketing:read 只读；等级/积分/兑换品/广告需 marketing:config，券操作需 marketing:coupon，审核需 marketing:community。' },
+  { key: 'LOADING / EMPTY', badge: '四态', chip: 'chip-blue', title: '加载、空态、失败保留', desc: '首屏骨架不跳动；无结果展示空态与清除筛选；刷新失败保留已有列表并提供重试。' },
+] as const;
+
+export const UNOPENED_MARKETING_ITEMS = [
+  { name: '黑名单', reason: '文档与 TECH §16.4 未实现黑名单能力，本端不提供入口。' },
+  { name: '按会员等级限制领券', reason: '券模板无等级限制字段，领券中心与发放页只按每人限领 per_user_limit 展示与校验。' },
+  { name: '独立限时活动玩法', reason: '仅支持券固定起止有效期与广告展示时段，不提供拼团/秒杀/限时活动独立配置入口。' },
+  { name: '券作废入口', reason: '后端保留 voided 状态枚举但无作废接口，本端不提供作废按钮。' },
+  { name: '敏感词后台配置', reason: '词库为服务端内置最小集，后台只展示服务端返回的 hit_words 与人工审核入口，不提供词库维护。' },
+  { name: '广告曝光/点击统计', reason: '07 统计未实现且本期明确范围外，仅展示服务端可用的券发放/核销统计。' },
+] as const;

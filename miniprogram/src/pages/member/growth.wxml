@@ -1,0 +1,17 @@
+<view class="page-root" data-testid="growth-ledger-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav"><view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view><text>成长值明细</text></view>
+  <view wx:if="{{loading}}" class="mk-body mk-pad" data-state="loading"><view class="skeleton" style="height:110px;border-radius:16px"></view><view class="skeleton" style="height:220px;border-radius:16px;margin-top:12px"></view></view>
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error" data-testid="growth-error"><view class="state-title">加载失败</view><view class="state-desc">{{loadError}}</view><view class="state-actions"><button class="btn-pill" bindtap="onRetry">重新加载</button></view></view>
+  <scroll-view wx:else scroll-y class="mk-body" bindscrolltolower="onLoadMore" data-state="success">
+    <view class="mk-hero"><view class="mk-hero-level">{{levelName}}</view><view class="mk-hero-value num">{{growthText}}<text style="font-size:12px;margin-left:6px;color:rgba(255,255,255,.7)">当前成长值</text></view><view class="mk-hero-sub">按累计实付 1 元 = 1 点；退款扣回后按当前累计值重算等级</view></view>
+    <view class="mk-card">
+      <view wx:if="{{!rows.length}}" class="state-block" style="padding:30px 10px"><view class="state-title">暂无成长值流水</view><view class="state-desc">支付成功后自动按实付金额累计成长值。</view></view>
+      <view wx:for="{{rows}}" wx:key="id" class="mk-ledger-row">
+        <view style="flex:1;min-width:0"><view style="font-size:13px;font-weight:500">{{item.title}}</view><view class="mk-tiny num">{{item.subText}}</view><view wx:if="{{item.levelText}}" class="mk-badge mk-badge-amber" style="margin-top:5px">{{item.levelText}}</view></view>
+        <view style="text-align:right;flex:0 0 auto"><view class="{{item.isPlus ? 'mk-amount-plus' : 'mk-amount-minus'}} num">{{item.changeText}}</view><view class="mk-tiny num">{{item.balanceText}}</view></view>
+      </view>
+      <view wx:if="{{loadingMore}}" class="mk-muted" style="text-align:center;padding:12px">加载中…</view>
+    </view>
+  </scroll-view>
+</view>

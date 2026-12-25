@@ -64,6 +64,28 @@ const HASH_ALIASES: Record<string, string> = {
   'dec-terms': '/admin/decoration/terms',
   'dec-consents': '/admin/decoration/consents',
   'dec-states': '/admin/decoration/states',
+  levels: '/admin/marketing/levels',
+  'level-edit': '/admin/marketing/levels',
+  points: '/admin/marketing/points',
+  goods: '/admin/marketing/exchange-goods',
+  exorders: '/admin/marketing/exchanges',
+  coupons: '/admin/marketing/coupons',
+  'coupon-new': '/admin/marketing/coupons',
+  issue: '/admin/marketing/coupon-grants',
+  popup: '/admin/marketing/ads',
+  'ad-edit': '/admin/marketing/ads',
+  audit: '/admin/marketing/community',
+  'audit-detail': '/admin/marketing/community/detail',
+  'mkt-states': '/admin/marketing/states',
+  'mk-levels': '/admin/marketing/levels',
+  'mk-points': '/admin/marketing/points',
+  'mk-goods': '/admin/marketing/exchange-goods',
+  'mk-exorders': '/admin/marketing/exchanges',
+  'mk-coupons': '/admin/marketing/coupons',
+  'mk-issue': '/admin/marketing/coupon-grants',
+  'mk-popup': '/admin/marketing/ads',
+  'mk-audit': '/admin/marketing/community',
+  'mk-audit-detail': '/admin/marketing/community/detail',
 };
 
 const PATH_TO_SHORT: Record<string, string> = {
@@ -103,6 +125,16 @@ const PATH_TO_SHORT: Record<string, string> = {
   '/admin/decoration/terms': 'dec-terms',
   '/admin/decoration/consents': 'dec-consents',
   '/admin/decoration/states': 'dec-states',
+  '/admin/marketing/levels': 'mk-levels',
+  '/admin/marketing/points': 'mk-points',
+  '/admin/marketing/exchange-goods': 'mk-goods',
+  '/admin/marketing/exchanges': 'mk-exorders',
+  '/admin/marketing/coupons': 'mk-coupons',
+  '/admin/marketing/coupon-grants': 'mk-issue',
+  '/admin/marketing/ads': 'mk-popup',
+  '/admin/marketing/community': 'mk-audit',
+  '/admin/marketing/community/detail': 'mk-audit-detail',
+  '/admin/marketing/states': 'mkt-states',
 };
 
 export interface RouteState {
@@ -122,6 +154,8 @@ function parseLocation(hash: string): { path: string; query: Record<string, stri
   const mapped = cleanHead.startsWith('/admin/') ? cleanHead : HASH_ALIASES[head] || '/admin/product';
   if (head === 'schedule' || cleanHead === '/schedule') query.openSchedule = query.openSchedule || '1';
   if (head === 'catmodal') query.openModal = 'create';
+  if (head === 'level-edit' || head === 'ad-edit') query.editId = query.editId || query.id || '';
+  if (head === 'coupon-new') query.open = query.open || 'create';
   if (head === 'asset-list') query.view = query.view || 'list';
   if (head === 'picker-single') query.picker = query.picker || 'single';
   if (head === 'picker-multi') {

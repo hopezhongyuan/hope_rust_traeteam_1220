@@ -71,6 +71,18 @@
         </view>
 
         <view class="pmenu u-pmenu">
+          <view class="pmenu-item u-pmenu-item" bindtap="onMemberCenterTap" data-testid="mine-member-center-entry">
+            <image class="u-pmenu-ico" src="/assets/icons/user.svg" mode="aspectFit" /><text>会员中心</text>
+            <view class="tail u-pmenu-tail"><text>等级与成长值</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+          </view>
+          <view class="pmenu-item u-pmenu-item" bindtap="onPointsMallTap" data-testid="mine-points-mall-entry">
+            <image class="u-pmenu-ico" src="/assets/icons/bag.svg" mode="aspectFit" /><text>积分商城</text>
+            <view class="tail u-pmenu-tail"><text>积分兑换</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+          </view>
+          <view class="pmenu-item u-pmenu-item" bindtap="onCommunityTap" data-testid="mine-community-entry">
+            <image class="u-pmenu-ico" src="/assets/icons/chat.svg" mode="aspectFit" /><text>社区</text>
+            <view class="tail u-pmenu-tail"><text>先审后发</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+          </view>
           <view class="pmenu-item u-pmenu-item" bindtap="onOrderTap" data-testid="mine-order-entry">
             <image class="u-pmenu-ico" src="/assets/icons/bag.svg" mode="aspectFit" /><text>我的订单</text>
             <view class="tail u-pmenu-tail"><text>03</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
@@ -83,7 +95,7 @@
             <image class="u-pmenu-ico" src="/assets/icons/wallet.svg" mode="aspectFit" /><text>分销中心</text>
             <view class="tail u-pmenu-tail"><text>推广赚佣</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
           </view>
-          <view class="pmenu-item u-pmenu-item" bindtap="onCouponTap">
+          <view class="pmenu-item u-pmenu-item" bindtap="onCouponTap" data-testid="mine-coupon-entry">
             <image class="u-pmenu-ico" src="/assets/icons/tag.svg" mode="aspectFit" /><text>优惠券</text>
             <view class="tail u-pmenu-tail"><text>10</text><image class="u-pmenu-chev" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
           </view>

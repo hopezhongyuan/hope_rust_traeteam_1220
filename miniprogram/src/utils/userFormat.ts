@@ -81,7 +81,9 @@ export function validateAvatarMeta(filename: string, sizeBytes: number): AvatarM
 export function pointBizLabel(bizType: string, remark?: string | null): string {
   const map: Record<string, string> = {
     payment_rebate: '支付返还',
+    order_award: '支付返积分',
     refund_reversal: '退款扣回',
+    exchange: '积分兑换',
     exchange_deduct: '积分兑换',
     shopping_reward: '购物奖励',
   };

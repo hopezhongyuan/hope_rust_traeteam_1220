@@ -1,0 +1,31 @@
+<view class="page-root" data-testid="exchange-records-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav"><view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view><text>兑换记录</text></view>
+  <view class="mk-chips"><button class="mk-chip {{status === '' ? 'is-on' : ''}}" data-status="" bindtap="onFilter">全部</button><button class="mk-chip {{status === 'completed' ? 'is-on' : ''}}" data-status="completed" bindtap="onFilter">已完成</button></view>
+  <view wx:if="{{loading}}" class="mk-body mk-pad" data-state="loading"><view class="skeleton" style="height:220px;border-radius:16px"></view></view>
+  <view wx:elif="{{loadError}}" class="state-block" data-state="error" data-testid="exchange-records-error"><view class="state-title">加载失败</view><view class="state-desc">{{loadError}}</view><view class="state-actions"><button class="btn-pill" bindtap="onRetry">重试</button></view></view>
+  <scroll-view wx:else scroll-y class="mk-body" bindscrolltolower="onLoadMore" data-state="success">
+    <view class="mk-pad">
+      <view wx:if="{{!rows.length}}" class="state-block" style="min-height:300px" data-state="empty" data-testid="exchange-records-empty"><view class="state-title">暂无兑换记录</view><view class="state-desc">去积分商城兑换心仪商品或优惠券。</view><view class="state-actions"><button class="btn-pill" bindtap="goMall">去积分商城</button></view></view>
+      <view wx:for="{{rows}}" wx:key="id" class="mk-card" style="margin-top:10px" data-no="{{item.exchange_no}}" data-testid="exchange-order-row" bindtap="onDetail">
+        <view class="mk-sec-head" style="margin-bottom:8px"><text class="mk-tiny num">{{item.exchange_no}}</text><text class="mk-tiny num">{{item.timeText}}</text></view>
+        <view style="display:flex;align-items:center;gap:12px"><view style="flex:1;min-width:0"><view style="font-size:15px;font-weight:600">{{item.goods_name}}</view><view class="mk-tiny" style="margin-top:4px">{{item.descText}}</view></view><view style="text-align:right"><view class="num" style="font-weight:600;font-size:15px">−{{item.pointsText}} 分</view><view class="mk-badge mk-badge-green" style="margin-top:5px">{{item.statusLabel}}</view></view></view>
+      </view>
+      <view class="mk-tiny" style="text-align:center;margin-top:14px">兑换提交即完成，不可撤销；积分与库存失败均整单回滚，不保留失败半成品单。</view>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{detail || detailError}}" class="mk-sheet-mask" bindtap="closeDetail" data-testid="exchange-detail-sheet">
+    <view class="mk-sheet" bindtap="noop">
+      <view class="mk-sheet-head"><text class="mk-sheet-title">兑换单详情</text><text class="mk-sheet-close" bindtap="closeDetail">关闭</text></view>
+      <view wx:if="{{detailError}}" class="mk-error">{{detailError}}</view>
+      <block wx:if="{{detail}}">
+        <view class="mk-muted num">{{detail.exchange_no}} · {{detail.timeText}}</view>
+        <view style="font-size:17px;font-weight:600;margin-top:10px">{{detail.goods_name}}</view>
+        <view class="mk-muted" style="margin-top:6px">消耗 {{detail.pointsText}} 积分 · 状态 {{detail.statusLabel}}</view>
+        <view wx:if="{{detail.coupon}}" class="mk-notice">券实例 #{{detail.coupon.instance_id}} · 面额 ¥{{detail.coupon.amount}} · 有效期至 {{detail.coupon.valid_to}}</view>
+        <view class="mk-btn-line"><button class="mk-btn mk-btn-light" bindtap="closeDetail">关闭</button><button wx:if="{{detail.coupon}}" class="mk-btn" bindtap="goMyCoupons">去我的券</button></view>
+      </block>
+    </view>
+  </view>
+</view>

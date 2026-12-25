@@ -1,0 +1,45 @@
+<view class="page-root" data-testid="coupon-center-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <text>领券中心</text>
+    <view class="u-nav-right" bindtap="goMine" data-testid="coupon-center-mine-link">我的券</view>
+  </view>
+  <view wx:if="{{loading}}" class="mk-body mk-pad" data-state="loading"><view class="skeleton" style="height:120px;border-radius:16px;margin-top:8px"></view><view class="skeleton" style="height:120px;border-radius:16px;margin-top:12px"></view></view>
+  <view wx:elif="{{loadError && !items.length}}" class="state-block" data-state="error" data-testid="coupon-center-error">
+    <view class="state-title">{{unauthorized ? '请先登录' : '领券中心加载失败'}}</view><view class="state-desc">{{loadError}}</view>
+    <view class="state-actions"><button wx:if="{{unauthorized}}" class="btn-pill" bindtap="goLogin">去登录</button><button wx:else class="btn-pill" bindtap="onRetry" data-testid="coupon-center-retry">重新加载</button></view>
+  </view>
+  <scroll-view wx:else scroll-y class="mk-body" data-state="success">
+    <view class="mk-pad">
+      <view wx:if="{{actionNotice}}" class="mk-notice" data-testid="coupon-claim-success">{{actionNotice}}</view>
+      <view wx:if="{{actionError}}" class="mk-error" data-testid="coupon-claim-error">{{actionError}}</view>
+      <view wx:if="{{!items.length}}" class="state-block" style="min-height:360px" data-state="empty" data-testid="coupon-center-empty"><view class="state-title">暂无可用券</view><view class="state-desc">当前没有可领取的优惠券，已领取的券请在「我的券」查看。</view><view class="state-actions"><button class="btn-pill btn-pill-outline" bindtap="goMine">查看我的券</button></view></view>
+      <view wx:for="{{items}}" wx:key="template_id" class="mk-coupon" data-template-id="{{item.template_id}}" data-testid="center-coupon-{{item.template_id}}">
+        <view class="mk-coupon-left"><text class="mk-coupon-amt num">{{item.amountText}}</text><text class="mk-coupon-cond">{{item.conditionText}}</text></view>
+        <view class="mk-coupon-main">
+          <view class="mk-coupon-name">{{item.name}}</view>
+          <view class="mk-coupon-meta">{{item.validityText}}<br />{{item.limitText}}</view>
+          <view class="mk-coupon-foot"><text class="mk-tiny">{{item.type === 'no_threshold' ? '无门槛券' : '满减券'}}</text><button class="mk-btn mk-btn-sm {{item.claimable ? 'mk-btn-blue' : 'mk-btn-light'}}" disabled="{{!item.claimable || claimingId === item.template_id}}" data-id="{{item.template_id}}" data-testid="claim-btn-{{item.template_id}}" bindtap="onClaim">{{claimingId === item.template_id ? '领取中…' : item.buttonText}}</button></view>
+        </view>
+      </view>
+      <view class="mk-notice">券与会员折扣可叠加，一单仅可使用一张、不与其他券叠加；门槛按商品原价判定，优惠在会员折扣后扣减。</view>
+      <view class="mk-tiny" style="margin-top:10px">本期不开放按会员等级限领；每人限领按 per_user_limit 执行。领完或达限领后按钮置灰，已领取的券不受影响。</view>
+    </view>
+  </scroll-view>
+
+  <view wx:if="{{termsModalVisible}}" class="dec-terms-mask" data-testid="terms-update-modal">
+    <view class="dec-terms-sheet">
+      <view class="dec-terms-title" data-testid="terms-modal-title">{{termsModalTitle}}</view>
+      <view class="dec-terms-desc">{{termsModalDesc}}</view>
+      <view class="dec-terms-summary">{{termsModalSummary}}</view>
+      <view wx:for="{{termsModalDocs}}" wx:for-item="d" wx:key="docType" class="dec-terms-doc-row" data-doc-type="{{d.docType}}" bindtap="onTermsToggleDoc" data-testid="terms-modal-doc-{{d.docType}}">
+        <view class="dec-terms-checkbox {{d.checked ? 'is-on' : ''}}"><image wx:if="{{d.checked}}" class="dec-terms-tick" src="/assets/icons/check-white.svg" mode="aspectFit" /></view>
+        <view style="flex:1">我已阅读并同意《{{d.title}}》（{{d.versionNo}}）</view>
+      </view>
+      <view wx:if="{{termsModalError}}" class="o-error-box">{{termsModalError}}</view>
+      <button class="btn-pill" style="width:100%;margin-top:12px;background:#0071e3;color:#fff" disabled="{{!termsModalCanSubmit || termsModalSubmitting}}" bindtap="onTermsSubmit" data-testid="terms-modal-submit">{{termsModalSubmitting ? '提交中…' : '同意并继续'}}</button>
+      <button class="u-btn-text" bindtap="onTermsCloseModal" data-testid="terms-modal-later">稍后再说</button>
+    </view>
+  </view>
+</view>
