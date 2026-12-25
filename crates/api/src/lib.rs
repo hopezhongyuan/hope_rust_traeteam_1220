@@ -6,6 +6,7 @@ pub mod decoration;
 pub mod distribution;
 pub mod error;
 pub mod inventory;
+pub mod marketing;
 pub mod order;
 pub mod product;
 pub mod routes;

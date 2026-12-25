@@ -1,0 +1,544 @@
+//! 10 营销后台接口（09 真实会话 + 权限码 marketing:read / config / coupon / community）。
+
+use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
+use axum::Json;
+use shop_domain::marketing::*;
+
+use crate::auth::{request_meta, Principal};
+use crate::error::ApiError;
+use crate::state::AppState;
+
+fn actor_from_principal(principal: &Principal) -> AdminMarketingActor {
+    AdminMarketingActor {
+        operator_id: principal.operator_id,
+        operator_name: principal.operator_name.clone(),
+        role_name: principal.role_name.clone(),
+        is_super: principal.is_super_admin(),
+        can_read: principal.has_permission(PERM_MARKETING_READ),
+        can_config: principal.has_permission(PERM_MARKETING_CONFIG),
+        can_coupon: principal.has_permission(PERM_MARKETING_COUPON),
+        can_community: principal.has_permission(PERM_MARKETING_COMMUNITY),
+    }
+}
+
+// ---------------- 会员等级与积分规则 ----------------
+
+pub async fn list_levels(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+) -> Result<Json<MemberLevelListResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state.marketing.admin_list_levels(&actor, &meta).await?,
+    ))
+}
+
+pub async fn create_level(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Json(req): Json<MemberLevelRequest>,
+) -> Result<Json<MemberLevelItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_create_level(&actor, &meta, req)
+            .await?,
+    ))
+}
+
+pub async fn update_level(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<MemberLevelRequest>,
+) -> Result<Json<MemberLevelItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_update_level(&actor, &meta, id, req)
+            .await?,
+    ))
+}
+
+pub async fn get_point_rule(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+) -> Result<Json<PointRuleView>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state.marketing.admin_get_point_rule(&actor, &meta).await?,
+    ))
+}
+
+pub async fn update_point_rule(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Json(req): Json<UpdatePointRuleRequest>,
+) -> Result<Json<PointRuleView>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_update_point_rule(&actor, &meta, req)
+            .await?,
+    ))
+}
+
+// ---------------- 兑换商品与兑换记录 ----------------
+
+pub async fn list_exchange_goods(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Query(query): Query<ExchangeGoodsQuery>,
+) -> Result<Json<ExchangeGoodsListResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_list_exchange_goods(&actor, &meta, query)
+            .await?,
+    ))
+}
+
+pub async fn create_exchange_goods(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Json(req): Json<CreateExchangeGoodsRequest>,
+) -> Result<Json<ExchangeGoodsItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_create_exchange_goods(&actor, &meta, req)
+            .await?,
+    ))
+}
+
+pub async fn update_exchange_goods(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<UpdateExchangeGoodsRequest>,
+) -> Result<Json<ExchangeGoodsItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_update_exchange_goods(&actor, &meta, id, req)
+            .await?,
+    ))
+}
+
+pub async fn list_exchanges(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Query(query): Query<AdminExchangeOrderQuery>,
+) -> Result<Json<ExchangeOrderListResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_list_exchanges(&actor, &meta, query)
+            .await?,
+    ))
+}
+
+// ---------------- 优惠券模板、发放与记录 ----------------
+
+pub async fn list_coupons(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Query(query): Query<CouponTemplateQuery>,
+) -> Result<Json<CouponTemplateListResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_list_coupons(&actor, &meta, query)
+            .await?,
+    ))
+}
+
+pub async fn get_coupon(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<CouponTemplateItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state.marketing.admin_get_coupon(&actor, &meta, id).await?,
+    ))
+}
+
+pub async fn create_coupon(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Json(req): Json<CreateCouponTemplateRequest>,
+) -> Result<Json<CouponTemplateItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_create_coupon(&actor, &meta, req)
+            .await?,
+    ))
+}
+
+pub async fn update_coupon(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<UpdateCouponTemplateRequest>,
+) -> Result<Json<CouponTemplateItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_update_coupon(&actor, &meta, id, req)
+            .await?,
+    ))
+}
+
+pub async fn enable_coupon(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<CouponTemplateItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_set_coupon_status(&actor, &meta, id, true)
+            .await?,
+    ))
+}
+
+pub async fn disable_coupon(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<CouponTemplateItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_set_coupon_status(&actor, &meta, id, false)
+            .await?,
+    ))
+}
+
+pub async fn grant_coupon(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<GrantCouponRequest>,
+) -> Result<Json<GrantCouponResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_grant_coupon(&actor, &meta, id, req)
+            .await?,
+    ))
+}
+
+pub async fn list_coupon_grants(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Query(query): Query<AdminCouponGrantQuery>,
+) -> Result<Json<AdminCouponGrantListResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_list_coupon_grants(&actor, &meta, query)
+            .await?,
+    ))
+}
+
+// ---------------- 弹窗广告 ----------------
+
+pub async fn list_ads(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Query(query): Query<AdQuery>,
+) -> Result<Json<AdListResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state.marketing.admin_list_ads(&actor, &meta, query).await?,
+    ))
+}
+
+pub async fn create_ad(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Json(req): Json<CreateAdRequest>,
+) -> Result<Json<AdItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state.marketing.admin_create_ad(&actor, &meta, req).await?,
+    ))
+}
+
+pub async fn update_ad(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<UpdateAdRequest>,
+) -> Result<Json<AdItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_update_ad(&actor, &meta, id, req)
+            .await?,
+    ))
+}
+
+pub async fn enable_ad(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<AdItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_set_ad_status(&actor, &meta, id, true)
+            .await?,
+    ))
+}
+
+pub async fn disable_ad(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<AdItem>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_set_ad_status(&actor, &meta, id, false)
+            .await?,
+    ))
+}
+
+// ---------------- 社区审核 ----------------
+
+pub async fn list_community_items(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Query(query): Query<AdminCommunityQuery>,
+) -> Result<Json<AdminCommunityListResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_list_community(&actor, &meta, query)
+            .await?,
+    ))
+}
+
+pub async fn get_community_topic(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<AdminTopicDetail>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state.marketing.admin_get_topic(&actor, &meta, id).await?,
+    ))
+}
+
+pub async fn get_community_comment(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<AdminCommentDetail>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state.marketing.admin_get_comment(&actor, &meta, id).await?,
+    ))
+}
+
+pub async fn approve_topic(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<AdminCommunityItem>, ApiError> {
+    review(
+        &state,
+        &principal,
+        &headers,
+        AUDIT_TARGET_TOPIC,
+        id,
+        "approve",
+        None,
+    )
+    .await
+}
+
+pub async fn reject_topic(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<RejectCommunityRequest>,
+) -> Result<Json<AdminCommunityItem>, ApiError> {
+    review(
+        &state,
+        &principal,
+        &headers,
+        AUDIT_TARGET_TOPIC,
+        id,
+        "reject",
+        req.reason.as_deref(),
+    )
+    .await
+}
+
+pub async fn hide_topic(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<AdminCommunityItem>, ApiError> {
+    review(
+        &state,
+        &principal,
+        &headers,
+        AUDIT_TARGET_TOPIC,
+        id,
+        "hide",
+        None,
+    )
+    .await
+}
+
+pub async fn approve_comment(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<AdminCommunityItem>, ApiError> {
+    review(
+        &state,
+        &principal,
+        &headers,
+        AUDIT_TARGET_COMMENT,
+        id,
+        "approve",
+        None,
+    )
+    .await
+}
+
+pub async fn reject_comment(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    Json(req): Json<RejectCommunityRequest>,
+) -> Result<Json<AdminCommunityItem>, ApiError> {
+    review(
+        &state,
+        &principal,
+        &headers,
+        AUDIT_TARGET_COMMENT,
+        id,
+        "reject",
+        req.reason.as_deref(),
+    )
+    .await
+}
+
+pub async fn hide_comment(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<AdminCommunityItem>, ApiError> {
+    review(
+        &state,
+        &principal,
+        &headers,
+        AUDIT_TARGET_COMMENT,
+        id,
+        "hide",
+        None,
+    )
+    .await
+}
+
+async fn review(
+    state: &AppState,
+    principal: &Principal,
+    headers: &HeaderMap,
+    target_type: &str,
+    id: i64,
+    action: &str,
+    reason: Option<&str>,
+) -> Result<Json<AdminCommunityItem>, ApiError> {
+    let actor = actor_from_principal(principal);
+    let meta = request_meta(headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_review_community(&actor, &meta, target_type, id, action, reason)
+            .await?,
+    ))
+}

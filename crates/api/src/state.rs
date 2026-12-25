@@ -9,7 +9,8 @@ use shop_infra::distribution::{
     SqlDistributorResolver,
 };
 use shop_infra::inventory::InventoryService;
-use shop_infra::order::{order_service_with, OrderService};
+use shop_infra::marketing::{MarketingCouponGateway, MarketingService, MarketingServiceDeps};
+use shop_infra::order::{marketing_gateway_with_service, order_service_with, OrderService};
 use shop_infra::oss::RealOssGateway;
 use shop_infra::product::{ProductService, SystemClock};
 use shop_infra::settings::SqlOperationLogGateway;
@@ -25,6 +26,7 @@ pub struct AppState {
     pub order: Arc<OrderService>,
     pub distribution: Arc<DistributionService>,
     pub decoration: Arc<DecorationService>,
+    pub marketing: Arc<MarketingService>,
     /// 服务间内部接口静态凭证（环境变量 SERVICE_API_TOKEN 注入），不走后台用户会话。
     pub service_token: Option<String>,
 }
@@ -35,46 +37,7 @@ impl AppState {
         let inventory = Arc::new(service.inventory_service());
         let oss: Arc<dyn OssGateway> = Arc::new(RealOssGateway::from_env());
         let assets = Arc::new(service.asset_service(oss.clone()));
-        let settings = Arc::new(shop_infra::settings::SettingsService::new(pool.clone()));
-        let users = Arc::new(UserService::new(
-            pool.clone(),
-            oss,
-            wechat_gateway_from_env(),
-        ));
-        let operation_log: Arc<dyn OperationLogGateway> =
-            Arc::new(SqlOperationLogGateway::new(pool.clone()));
-        let clock: Arc<dyn Clock> = Arc::new(SystemClock);
-        let distribution = Arc::new(distribution_service_from_env(
-            pool.clone(),
-            operation_log.clone(),
-            clock.clone(),
-            users.clone(),
-        ));
-        let decoration = Arc::new(DecorationService::from_parts(
-            pool.clone(),
-            Arc::new(SqlAssetGateway::new(assets.clone())),
-            operation_log.clone(),
-            clock.clone(),
-        ));
-        let order = Arc::new(order_service_with(
-            pool.clone(),
-            operation_log,
-            clock,
-            inventory.clone(),
-            Arc::new(DistributionCommissionGateway::new(distribution.clone())),
-            Arc::new(SqlDistributorResolver::new(pool)),
-        ));
-        Self {
-            service,
-            inventory,
-            assets,
-            settings,
-            users,
-            order,
-            distribution,
-            decoration,
-            service_token: service_token_from_env(),
-        }
+        Self::assemble(service, inventory, assets, pool, oss)
     }
 
     pub fn new_with_services(
@@ -83,8 +46,18 @@ impl AppState {
         assets: Arc<AssetService>,
     ) -> Self {
         let pool = service.pool().clone();
-        let settings = Arc::new(shop_infra::settings::SettingsService::new(pool.clone()));
         let oss: Arc<dyn OssGateway> = Arc::new(RealOssGateway::from_env());
+        Self::assemble(service, inventory, assets, pool, oss)
+    }
+
+    fn assemble(
+        service: Arc<ProductService>,
+        inventory: Arc<InventoryService>,
+        assets: Arc<AssetService>,
+        pool: sqlx::PgPool,
+        oss: Arc<dyn OssGateway>,
+    ) -> Self {
+        let settings = Arc::new(shop_infra::settings::SettingsService::new(pool.clone()));
         let users = Arc::new(UserService::new(
             pool.clone(),
             oss,
@@ -93,15 +66,24 @@ impl AppState {
         let operation_log: Arc<dyn OperationLogGateway> =
             Arc::new(SqlOperationLogGateway::new(pool.clone()));
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let sql_assets = Arc::new(SqlAssetGateway::new(assets.clone()));
         let distribution = Arc::new(distribution_service_from_env(
             pool.clone(),
             operation_log.clone(),
             clock.clone(),
             users.clone(),
         ));
-        let decoration = Arc::new(DecorationService::from_parts(
+        let marketing = Arc::new(MarketingService::new(MarketingServiceDeps {
+            pool: pool.clone(),
+            assets: sql_assets.clone(),
+            users: users.clone(),
+            operation_log: operation_log.clone(),
+            clock: clock.clone(),
+        }));
+        let decoration = Arc::new(DecorationService::from_parts_with_coupons(
             pool.clone(),
-            Arc::new(SqlAssetGateway::new(assets.clone())),
+            sql_assets,
+            Arc::new(MarketingCouponGateway::new(marketing.clone())),
             operation_log.clone(),
             clock.clone(),
         ));
@@ -112,6 +94,7 @@ impl AppState {
             inventory.clone(),
             Arc::new(DistributionCommissionGateway::new(distribution.clone())),
             Arc::new(SqlDistributorResolver::new(pool)),
+            marketing_gateway_with_service(marketing.clone()),
         ));
         Self {
             service,
@@ -122,6 +105,7 @@ impl AppState {
             order,
             distribution,
             decoration,
+            marketing,
             service_token: service_token_from_env(),
         }
     }
@@ -152,6 +136,12 @@ impl AppState {
     /// 测试或显式装配时替换装修服务（注入缓存与优惠券网关替身）。
     pub fn with_decoration_service(mut self, decoration: Arc<DecorationService>) -> Self {
         self.decoration = decoration;
+        self
+    }
+
+    /// 测试或显式装配时替换营销服务（注入可控时钟与素材测试替身）。
+    pub fn with_marketing_service(mut self, marketing: Arc<MarketingService>) -> Self {
+        self.marketing = marketing;
         self
     }
 }

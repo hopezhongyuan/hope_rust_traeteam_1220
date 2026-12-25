@@ -6,6 +6,7 @@ pub mod db;
 pub mod decoration;
 pub mod distribution;
 pub mod inventory;
+pub mod marketing;
 pub mod order;
 pub mod oss;
 pub mod product;

@@ -1,0 +1,21 @@
+-- 回退 10 营销模块：按依赖逆序删除表、序列与触发器函数。
+DROP TABLE IF EXISTS marketing_refund CASCADE;
+DROP TABLE IF EXISTS marketing_order CASCADE;
+DROP TABLE IF EXISTS marketing_quote CASCADE;
+DROP TABLE IF EXISTS audit_log CASCADE;
+DROP TABLE IF EXISTS community_comment CASCADE;
+DROP TABLE IF EXISTS community_topic CASCADE;
+DROP TABLE IF EXISTS ad_display CASCADE;
+DROP TABLE IF EXISTS ad_config CASCADE;
+DROP TABLE IF EXISTS exchange_order CASCADE;
+DROP SEQUENCE IF EXISTS exchange_no_seq;
+DROP TABLE IF EXISTS exchange_goods CASCADE;
+DROP TABLE IF EXISTS coupon_grant CASCADE;
+DROP TABLE IF EXISTS coupon_claim_counter CASCADE;
+DROP TABLE IF EXISTS coupon_instance CASCADE;
+DROP TABLE IF EXISTS coupon_template CASCADE;
+DROP TABLE IF EXISTS point_rule CASCADE;
+DROP TABLE IF EXISTS growth_ledger CASCADE;
+DROP TABLE IF EXISTS growth_account CASCADE;
+DROP TABLE IF EXISTS member_level CASCADE;
+DROP FUNCTION IF EXISTS marketing_log_append_only();

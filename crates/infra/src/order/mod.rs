@@ -18,13 +18,13 @@ use crate::inventory::InventoryService;
 
 pub use gateways::{
     commission_gateway_from_env, inventory_contract_gateway, marketing_gateway_from_env,
-    InventoryContractGateway, MockCommissionGateway, MockMarketingGateway, NoDistributorResolver,
-    TracingOrderAlertGateway,
+    marketing_gateway_with_service, InventoryContractGateway, MockCommissionGateway,
+    MockMarketingGateway, NoDistributorResolver, TracingOrderAlertGateway,
 };
 pub use service::{OrderService, OrderServiceDeps};
 pub use wechat_pay::{payment_gateway_from_env, MockWechatPayGateway, RealWechatPayGateway};
 
-/// 显式装配：03 内部佣金与分销员解析使用注入的真实实现（04 已实现后默认走进程内契约）。
+/// 显式装配：03 内部佣金、10 营销与分销员解析使用注入的真实实现（04/10 已实现后默认走进程内契约）。
 pub fn order_service_with(
     pool: PgPool,
     operation_log: Arc<dyn OperationLogGateway>,
@@ -32,6 +32,7 @@ pub fn order_service_with(
     inventory_service: Arc<InventoryService>,
     commission: Arc<dyn shop_domain::order::CommissionGateway>,
     distributor: Arc<dyn shop_domain::order::DistributorResolver>,
+    marketing: Arc<dyn shop_domain::order::MarketingGateway>,
 ) -> OrderService {
     OrderService::new(OrderServiceDeps {
         pool,
@@ -39,7 +40,7 @@ pub fn order_service_with(
         clock,
         inventory: inventory_contract_gateway(inventory_service),
         payment: payment_gateway_from_env(),
-        marketing: marketing_gateway_from_env(),
+        marketing,
         commission,
         distributor,
         alert: Arc::new(TracingOrderAlertGateway),

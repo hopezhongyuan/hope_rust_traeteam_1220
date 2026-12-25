@@ -25,6 +25,7 @@ use shop_infra::distribution::{
     DistributionService, DistributionServiceDeps, MockDistributionShareGateway, UserBalanceGateway,
 };
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
+use shop_infra::marketing::{MarketingService, MarketingServiceDeps};
 use shop_infra::order::{
     inventory_contract_gateway, MockWechatPayGateway, OrderService, OrderServiceDeps,
 };
@@ -762,6 +763,29 @@ impl CouponGateway for FakeCoupon {
     }
 }
 
+/// 可手动推进的测试时钟：用于 10 营销有效期 / 自然日切换边界测试。
+pub struct MutableClock {
+    now: Mutex<DateTime<Utc>>,
+}
+
+impl MutableClock {
+    pub fn new(now: DateTime<Utc>) -> Self {
+        Self {
+            now: Mutex::new(now),
+        }
+    }
+
+    pub fn set(&self, now: DateTime<Utc>) {
+        *self.now.lock().unwrap() = now;
+    }
+}
+
+impl Clock for MutableClock {
+    fn now(&self) -> DateTime<Utc> {
+        *self.now.lock().unwrap()
+    }
+}
+
 pub struct TestEnv {
     pub router: Router,
     pub service: Arc<ProductService>,
@@ -781,6 +805,8 @@ pub struct TestEnv {
     pub distribution_share: Arc<MockDistributionShareGateway>,
     pub payment_gateway: Arc<MockWechatPayGateway>,
     pub marketing: Arc<FakeMarketing>,
+    pub marketing_service: Arc<MarketingService>,
+    pub marketing_clock: Arc<MutableClock>,
     pub commission: Arc<FakeCommission>,
     pub distributor: Arc<FakeDistributor>,
     pub order_alert: Arc<FakeOrderAlert>,
@@ -949,6 +975,14 @@ impl TestEnv {
             clock: clock.clone(),
             cache: Arc::new(NoopCache),
         }));
+        let marketing_clock = Arc::new(MutableClock::new(fixed_now()));
+        let marketing_service = Arc::new(MarketingService::new(MarketingServiceDeps {
+            pool: pool.clone(),
+            assets: assets.clone(),
+            users: users.clone(),
+            operation_log: Arc::new(SqlOperationLogGateway::new(pool.clone())),
+            clock: marketing_clock.clone(),
+        }));
         let router = build_router(
             AppState::new_with_services(
                 service.clone(),
@@ -959,7 +993,8 @@ impl TestEnv {
             .with_user_service(users.clone())
             .with_order_service(order.clone())
             .with_distribution_service(distribution.clone())
-            .with_decoration_service(decoration.clone()),
+            .with_decoration_service(decoration.clone())
+            .with_marketing_service(marketing_service.clone()),
         );
         Some(Self {
             router,
@@ -980,6 +1015,8 @@ impl TestEnv {
             distribution_share,
             payment_gateway,
             marketing,
+            marketing_service,
+            marketing_clock,
             commission,
             distributor,
             order_alert,
@@ -1012,8 +1049,33 @@ impl TestEnv {
         .with_user_service(self.users.clone())
         .with_order_service(self.order.clone())
         .with_distribution_service(self.distribution.clone())
-        .with_decoration_service(decoration.clone());
+        .with_decoration_service(decoration.clone())
+        .with_marketing_service(self.marketing_service.clone());
         self.decoration = decoration;
+        self.router = build_router(state);
+    }
+
+    /// 重建营销服务依赖（可替换素材网关 / 时钟）并刷新路由。
+    pub fn set_marketing_deps(&mut self, assets: Arc<dyn AssetGateway>, clock: Arc<dyn Clock>) {
+        let marketing_service = Arc::new(MarketingService::new(MarketingServiceDeps {
+            pool: self.pool.clone(),
+            assets,
+            users: self.users.clone(),
+            operation_log: Arc::new(SqlOperationLogGateway::new(self.pool.clone())),
+            clock,
+        }));
+        let state = AppState::new_with_services(
+            self.service.clone(),
+            self.inventory_service.clone(),
+            self.asset_service.clone(),
+        )
+        .with_service_token(Some(SERVICE_TOKEN.to_string()))
+        .with_user_service(self.users.clone())
+        .with_order_service(self.order.clone())
+        .with_distribution_service(self.distribution.clone())
+        .with_decoration_service(self.decoration.clone())
+        .with_marketing_service(marketing_service.clone());
+        self.marketing_service = marketing_service;
         self.router = build_router(state);
     }
 

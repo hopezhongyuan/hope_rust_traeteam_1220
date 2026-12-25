@@ -1782,6 +1782,205 @@ impl UserService {
         Err(idempotency_conflict())
     }
 
+    /// 10 营销的同事务积分增减版本：使用调用方连接，不自行提交/回滚；幂等键重复返回原结果。
+    /// 扣减余额不足返回 409 `INSUFFICIENT_POINTS`，由调用方决定映射与回滚。
+    pub async fn internal_point_change_on(
+        &self,
+        conn: &mut PgConnection,
+        user_id: i64,
+        req: InternalPointChangeRequest,
+    ) -> Result<InternalPointChangeResponse, AppError> {
+        let key = validate_required_idempotency_key(
+            req.idempotency_key.as_deref(),
+            MAX_POINT_IDEMPOTENCY_KEY_CHARS,
+        )?;
+        let biz_type = validate_biz_type(&req.biz_type)?;
+        let biz_id = validate_biz_id(&req.biz_id)?;
+        let remark = validate_remark(req.remark.as_deref())?;
+        if req.change_amount == 0 {
+            return Err(AppError::validation("change_amount", "积分变动值不能为 0"));
+        }
+        let change_i32 = i32::try_from(req.change_amount)
+            .map_err(|_| AppError::validation("change_amount", "积分变动值超出范围"))?;
+        let now = Utc::now();
+        let account = lock_or_create_point_account_conn(conn, user_id).await?;
+        if let Some(existing) = find_point_ledger_by_key(conn, &key).await? {
+            if existing.user_id == user_id
+                && existing.biz_type == biz_type
+                && existing.biz_id == biz_id
+                && existing.change_amount == change_i32
+            {
+                return Ok(InternalPointChangeResponse {
+                    user_id,
+                    idempotent: true,
+                    ledger: existing.into_item(),
+                    account: account.view(),
+                });
+            }
+            return Err(idempotency_conflict());
+        }
+        let new_balance = account.balance as i64 + req.change_amount;
+        if new_balance < 0 {
+            return Err(insufficient_points());
+        }
+        let earned_add = if req.change_amount > 0 {
+            req.change_amount
+        } else {
+            0
+        };
+        let spent_add = if req.change_amount < 0 {
+            -req.change_amount
+        } else {
+            0
+        };
+        let new_earned = account.total_earned as i64 + earned_add;
+        let new_spent = account.total_spent as i64 + spent_add;
+        let new_balance_i32 = i32::try_from(new_balance)
+            .map_err(|_| AppError::validation("change_amount", "积分余额超出范围"))?;
+        let new_earned_i32 = i32::try_from(new_earned)
+            .map_err(|_| AppError::validation("change_amount", "累计获得积分超出范围"))?;
+        let new_spent_i32 = i32::try_from(new_spent)
+            .map_err(|_| AppError::validation("change_amount", "累计消耗积分超出范围"))?;
+        let updated: Option<i32> = sqlx::query_scalar(
+            "UPDATE point_account SET balance = $2, total_earned = $3, total_spent = $4, \
+             version = version + 1, updated_at = $5 WHERE user_id = $1 AND $2 >= 0 RETURNING balance",
+        )
+        .bind(user_id)
+        .bind(new_balance_i32)
+        .bind(new_earned_i32)
+        .bind(new_spent_i32)
+        .bind(now)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        if updated.is_none() {
+            return Err(insufficient_points());
+        }
+        let inserted: Option<PointLedgerRow> = sqlx::query_as(
+            "INSERT INTO point_ledger \
+             (user_id, change_amount, balance_after, biz_type, biz_id, idempotency_key, remark, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8) \
+             ON CONFLICT (idempotency_key) DO NOTHING RETURNING id, user_id, biz_type, \
+             change_amount, balance_after, biz_id, idempotency_key, remark, created_at",
+        )
+        .bind(user_id)
+        .bind(change_i32)
+        .bind(new_balance_i32)
+        .bind(&biz_type)
+        .bind(&biz_id)
+        .bind(&key)
+        .bind(&remark)
+        .bind(now)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        let Some(inserted) = inserted else {
+            return Err(idempotency_conflict());
+        };
+        Ok(InternalPointChangeResponse {
+            user_id,
+            idempotent: false,
+            ledger: inserted.into_item(),
+            account: PointAccountView {
+                balance: new_balance_i32 as i64,
+                total_earned: new_earned_i32 as i64,
+                total_spent: new_spent_i32 as i64,
+            },
+        })
+    }
+
+    /// 10 营销退款扣回积分「扣至 0 为止」同事务版本：实际扣减 min(当前积分余额, max_points)，
+    /// 余额不足不扣为负、不扣减时不写流水；同一幂等键重复返回首次扣减结果。
+    pub async fn internal_point_debit_up_to_on(
+        &self,
+        conn: &mut PgConnection,
+        user_id: i64,
+        max_points: i64,
+        biz_id: &str,
+        idempotency_key: &str,
+        remark: Option<&str>,
+    ) -> Result<InternalPartialDebitOutcome, AppError> {
+        let key = validate_required_idempotency_key(
+            Some(idempotency_key),
+            MAX_POINT_IDEMPOTENCY_KEY_CHARS,
+        )?;
+        let biz_id = validate_biz_id(biz_id)?;
+        let remark = validate_remark(remark)?;
+        if max_points <= 0 {
+            return Err(AppError::validation("points", "扣减积分必须大于 0"));
+        }
+        let now = Utc::now();
+        let account = lock_or_create_point_account_conn(conn, user_id).await?;
+        if let Some(existing) = find_point_ledger_by_key(conn, &key).await? {
+            if existing.user_id == user_id
+                && existing.biz_id == biz_id
+                && existing.change_amount < 0
+            {
+                return Ok(InternalPartialDebitOutcome {
+                    idempotent: true,
+                    debited_cents: -(existing.change_amount as i64),
+                    balance_after_cents: account.balance as i64,
+                    ledger_id: Some(existing.id),
+                });
+            }
+            return Err(idempotency_conflict());
+        }
+        let actual = (account.balance as i64).min(max_points);
+        if actual <= 0 {
+            return Ok(InternalPartialDebitOutcome {
+                idempotent: false,
+                debited_cents: 0,
+                balance_after_cents: account.balance as i64,
+                ledger_id: None,
+            });
+        }
+        let actual_i32 = i32::try_from(actual)
+            .map_err(|_| AppError::validation("points", "扣减积分超出范围"))?;
+        let spent_i32 = i32::try_from(account.total_spent as i64 + actual)
+            .map_err(|_| AppError::validation("points", "累计消耗积分超出范围"))?;
+        let balance_after: Option<i32> = sqlx::query_scalar(
+            "UPDATE point_account SET balance = balance - $2, total_spent = $3, \
+             version = version + 1, updated_at = $4 \
+             WHERE user_id = $1 AND balance >= $2 RETURNING balance",
+        )
+        .bind(user_id)
+        .bind(actual_i32)
+        .bind(spent_i32)
+        .bind(now)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        let Some(balance_after) = balance_after else {
+            return Err(insufficient_points());
+        };
+        let inserted: Option<PointLedgerRow> = sqlx::query_as(
+            "INSERT INTO point_ledger \
+             (user_id, change_amount, balance_after, biz_type, biz_id, idempotency_key, remark, created_at) \
+             VALUES ($1, $2, $3, 'refund_reversal', $4, $5, $6, $7) \
+             ON CONFLICT (idempotency_key) DO NOTHING RETURNING id, user_id, biz_type, \
+             change_amount, balance_after, biz_id, idempotency_key, remark, created_at",
+        )
+        .bind(user_id)
+        .bind(-actual_i32)
+        .bind(balance_after)
+        .bind(&biz_id)
+        .bind(&key)
+        .bind(&remark)
+        .bind(now)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(db_error)?;
+        let Some(inserted) = inserted else {
+            return Err(idempotency_conflict());
+        };
+        Ok(InternalPartialDebitOutcome {
+            idempotent: false,
+            debited_cents: actual,
+            balance_after_cents: balance_after as i64,
+            ledger_id: Some(inserted.id),
+        })
+    }
+
     pub async fn internal_balance_credit(
         &self,
         user_id: i64,
@@ -2452,6 +2651,44 @@ async fn lock_or_create_point_account(
     )
     .bind(user_id)
     .fetch_one(&mut **tx)
+    .await
+    .map_err(db_error)
+}
+
+async fn lock_or_create_point_account_conn(
+    conn: &mut PgConnection,
+    user_id: i64,
+) -> Result<PointAccountRow, AppError> {
+    let existing: Option<PointAccountRow> = sqlx::query_as(
+        "SELECT balance, total_earned, total_spent FROM point_account \
+         WHERE user_id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_optional(&mut *conn)
+    .await
+    .map_err(db_error)?;
+    if let Some(row) = existing {
+        return Ok(row);
+    }
+    let exists: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM \"user\" WHERE id = $1)")
+        .bind(user_id)
+        .fetch_one(&mut *conn)
+        .await
+        .map_err(db_error)?;
+    if !exists {
+        return Err(user_not_found());
+    }
+    sqlx::query("INSERT INTO point_account (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING")
+        .bind(user_id)
+        .execute(&mut *conn)
+        .await
+        .map_err(db_error)?;
+    sqlx::query_as(
+        "SELECT balance, total_earned, total_spent FROM point_account \
+         WHERE user_id = $1 FOR UPDATE",
+    )
+    .bind(user_id)
+    .fetch_one(&mut *conn)
     .await
     .map_err(db_error)
 }
