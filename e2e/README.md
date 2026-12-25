@@ -154,7 +154,7 @@ npm run test:e2e
 `e2e/verify.mjs` 在既有 **76 项**通过后继续执行 `e2e/order03-verify.mjs` 的 **19 项** 03 用例（合计 **95 项**）。其中 02 原「地址占位不跳转」断言在 03 地址簿上线后更新为「点击地址入口进入真实地址页并返回个人中心」，02 用例数不变。
 
 - 后端启动需 `WECHAT_ADAPTER=mock` 与 `WECHAT_PAY_ADAPTER=mock`（仅非生产生效）。支付在浏览器中调后端 `/pay` 获取真实 JSAPI 预支付参数并调用 `wx.requestPayment`（预览 `wxShim` 模拟弹窗结果），随后由本地 Vite 预览中间件 `/__local-mock/wechat-notify`（签名与加密实现见 `e2e/mock-wechat-notify.mjs`）构造符合官方 v3 协议的模拟回调，POST 到真实 `/mp/payments/wechat/notify` 验签入账。**这不是真实微信支付，小程序构建产物不包含该桥。**
-- 为覆盖券抵扣快照与 `COUPON_UNAVAILABLE` 409，建议本地将 `MARKETING_ADAPTER=http` 指向无状态 10 模拟 HTTP 服务（或内置 `MARKETING_ADAPTER=mock` 仅跑无券路径；原 `order_no` 回滚复用导致旧 quote 缓存碰撞的后端风险已于 2026-12-25 修复，发号改为独立序列，口径见 TECH §13.5 第 18 条）。04 佣金本地可用 `COMMISSION_ADAPTER=mock`。
+- 10 营销已实现：默认 `MARKETING_ADAPTER` 缺省（`internal`，进程内真实 10 网关）即可覆盖真实券创建/领取、券抵扣快照与 `COUPON_UNAVAILABLE` 409；`MARKETING_ADAPTER=http` 仅保留兼容外部/无状态 10 模拟 HTTP 服务（该模拟桩只识别固定假券 ID，不适用于真实券用例），`mock` 仅非生产无券路径。原 `order_no` 回滚复用导致旧 quote 缓存碰撞的后端风险已于 2026-12-25 修复，发号改为独立序列，口径见 TECH §13.5 第 18 条。04 佣金本地可用 `COMMISSION_ADAPTER=mock`。
 - 375 预览 03 深链：`#o1` 确认订单、`#o2` 支付结果、`#o3` 订单列表、`#o4` 订单详情、`#o5` 取消订单、`#o6` 售后申请、`#o7` 售后进度、`#o8` 地址簿，也可直接用 `#/pages/order/...` 完整路径。工具栏「模拟支付弹窗结果」可选用户确认支付 / 取消支付 / 调起失败；异常注入新增订单列表与订单详情请求失败。
 
 ## 6. 04 分销员前端补充 e2e（含在 `npm run test:e2e` 内）

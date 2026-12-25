@@ -1295,6 +1295,210 @@ async fn mkt_paid_idempotency_e07_and_refund_e08_n15() {
 }
 
 // =========================================================================
+// D-10-01 回归：已核销券退款时已过期 → 退款成功（不 500）、券 expired 且保留使用痕迹、
+// coupon_returned=false、积分/成长值正常扣回、marketing_refund 落库、重放幂等
+// =========================================================================
+
+#[tokio::test]
+async fn mkt_refund_expired_coupon_d10_01() {
+    if !require_env() {
+        return;
+    }
+    let env = setup_env().await.unwrap();
+    env.marketing_clock.set(utc(2026, 12, 19, 2, 0, 0));
+    let (token, user_id) = mp_login_user(&env, "mkt-d10-01", "13900007305").await;
+
+    // 领取后 1 天有效：2026-12-19 10:00（北京时间）领取并核销，valid_to = 2026-12-20 02:00 UTC
+    let template = create_coupon_ok(
+        &env,
+        json!({
+            "name": "D10-01 过期退券券",
+            "amount": 1000,
+            "threshold": 0,
+            "valid_type": "relative",
+            "valid_days": 1,
+            "total_qty": 10,
+            "per_user_limit": 1
+        }),
+    )
+    .await;
+    let template_id = template["id"].as_i64().unwrap();
+    let (status, claimed) = claim(&env, &token, template_id).await;
+    assert_eq!(status, StatusCode::OK, "{claimed}");
+    let coupon_id = claimed["instance"]["id"].as_i64().unwrap();
+    let coupon_valid_to: DateTime<Utc> =
+        sqlx::query_scalar("SELECT valid_to FROM coupon_instance WHERE id = $1")
+            .bind(coupon_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+
+    // 订单实付 4000 分：成长值 +40、积分 +40，券核销为 used 并绑定订单号
+    let order_no = uniq("MKT-D1001-");
+    let (status, quoted) = quote(&env, quote_body(&order_no, user_id, 5000, Some(coupon_id))).await;
+    assert_eq!(status, StatusCode::OK, "{quoted}");
+    assert_eq!(quoted["pay_amount"], 4000);
+    let (status, paid) = paid_req(&env, &order_no, user_id, 4000).await;
+    assert_eq!(status, StatusCode::OK, "{paid}");
+    assert_eq!(paid["points_awarded"], 40);
+    let (coupon_status, used_order_no, used_at): (String, Option<String>, Option<DateTime<Utc>>) =
+        sqlx::query_as("SELECT status, used_order_no, used_at FROM coupon_instance WHERE id = $1")
+            .bind(coupon_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(coupon_status, "used", "D-10-01 前置：券已核销");
+    assert_eq!(used_order_no.as_deref(), Some(order_no.as_str()));
+    assert!(used_at.is_some());
+    assert_eq!(growth_balance(&env, user_id).await, 40);
+    assert_eq!(point_balance(&env, user_id).await, 40);
+
+    // 推进到券过期后（2026-12-21 10:00 北京时间）发起全额退款：必须 200 成功（修复前撞约束 500 并整笔回滚）
+    env.marketing_clock.set(beijing(2026, 12, 21, 10, 0, 0));
+    let refund_no = uniq("RFD1001-");
+    let (status, refunded) = refund_req(
+        &env,
+        &order_no,
+        &refund_no,
+        user_id,
+        4000,
+        4000,
+        Some(coupon_id),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "D-10-01 过期券退款不得 500: {refunded}"
+    );
+    assert_eq!(refunded["idempotent"], false);
+    assert_eq!(refunded["coupon_returned"], false, "过期券不返还");
+    assert_eq!(refunded["growth_reversed"], 40, "成长值正常扣回");
+    assert_eq!(refunded["points_reversed"], 40, "积分正常扣回");
+
+    // 券落库 expired 且保留 used_order_no/used_at 使用痕迹（审计可追溯）
+    let (coupon_status, used_order_no_after, used_at_after, valid_to_after): (
+        String,
+        Option<String>,
+        Option<DateTime<Utc>>,
+        DateTime<Utc>,
+    ) = sqlx::query_as(
+        "SELECT status, used_order_no, used_at, valid_to FROM coupon_instance WHERE id = $1",
+    )
+    .bind(coupon_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(coupon_status, "expired", "过期券状态为 expired");
+    assert_eq!(
+        used_order_no_after.as_deref(),
+        Some(order_no.as_str()),
+        "保留核销订单号审计痕迹"
+    );
+    assert_eq!(used_at_after, used_at, "保留核销时间审计痕迹");
+    assert_eq!(valid_to_after, coupon_valid_to, "有效期不变");
+
+    // 积分与成长值已正常扣回，流水幂等键与退款单号一致
+    assert_eq!(growth_balance(&env, user_id).await, 0);
+    assert_eq!(point_balance(&env, user_id).await, 0);
+    let (g_change, g_balance_after, g_key): (i32, i32, String) = sqlx::query_as(
+        "SELECT change_value, balance_after, idempotency_key FROM growth_ledger \
+         WHERE user_id = $1 AND source = 'refund'",
+    )
+    .bind(user_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!((g_change, g_balance_after), (-40, 0));
+    assert_eq!(g_key, format!("growth_refund:{refund_no}"));
+    let (p_biz, p_change, p_balance_after, p_key): (String, i32, i32, String) = sqlx::query_as(
+        "SELECT biz_type, change_amount, balance_after, idempotency_key FROM point_ledger \
+         WHERE user_id = $1 AND change_amount < 0",
+    )
+    .bind(user_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (p_biz.as_str(), p_change, p_balance_after),
+        ("refund_reversal", -40, 0)
+    );
+    assert_eq!(p_key, format!("point_refund:{refund_no}"));
+
+    // marketing_refund 落库、marketing_order 累计扣回
+    let (r_amount, r_growth, r_points, r_returned): (i32, i32, i32, bool) = sqlx::query_as(
+        "SELECT amount, growth_reversed, points_reversed, coupon_returned \
+         FROM marketing_refund WHERE refund_no = $1",
+    )
+    .bind(&refund_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (r_amount, r_growth, r_points, r_returned),
+        (4000, 40, 40, false)
+    );
+    let (o_refunded, o_growth, o_points): (i32, i32, i32) = sqlx::query_as(
+        "SELECT refunded_amount, growth_reversed, points_reversed \
+         FROM marketing_order WHERE order_no = $1",
+    )
+    .bind(&order_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!((o_refunded, o_growth, o_points), (4000, 40, 40));
+
+    // 重放同一退款单号：幂等返回首次结果，不再新增流水/退款记录，券状态与使用痕迹不变
+    let (status, replay) = refund_req(
+        &env,
+        &order_no,
+        &refund_no,
+        user_id,
+        4000,
+        4000,
+        Some(coupon_id),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "D-10-01 重放应幂等: {replay}");
+    assert_eq!(replay["idempotent"], true);
+    assert_eq!(replay["coupon_returned"], false);
+    assert_eq!(replay["growth_reversed"], 40);
+    assert_eq!(replay["points_reversed"], 40);
+    let refund_rows: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM marketing_refund WHERE order_no = $1")
+            .bind(&order_no)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    let growth_rows: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM growth_ledger WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    let point_rows: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM point_ledger WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!((refund_rows, growth_rows, point_rows), (1, 2, 2));
+    let (coupon_status, used_order_no_replay): (String, Option<String>) =
+        sqlx::query_as("SELECT status, used_order_no FROM coupon_instance WHERE id = $1")
+            .bind(coupon_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(coupon_status, "expired");
+    assert_eq!(used_order_no_replay.as_deref(), Some(order_no.as_str()));
+    assert_eq!(growth_balance(&env, user_id).await, 0);
+    assert_eq!(point_balance(&env, user_id).await, 0);
+
+    env.marketing_clock.set(utc(2026, 12, 19, 2, 0, 0));
+    env.cleanup().await;
+}
+
+// =========================================================================
 // 积分兑换：N-03 / N-04 / N-14 / E-04 / E-23 与幂等
 // =========================================================================
 
@@ -3558,6 +3762,21 @@ async fn mkt_decoration_gateway_auth_and_migration_reversible() {
             .join("../../migrations/20261225200000_create_marketing_module.up.sql"),
     )
     .unwrap();
+    let down_d1001 =
+        std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../migrations/20261225210000_relax_coupon_instance_expired_used_check.down.sql",
+        ))
+        .unwrap();
+    let up_d1001 =
+        std::fs::read_to_string(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(
+            "../../migrations/20261225210000_relax_coupon_instance_expired_used_check.up.sql",
+        ))
+        .unwrap();
+    // 先回退 D-10-01 约束放宽，再回退 10 建表迁移
+    sqlx::raw_sql(&down_d1001)
+        .execute(&env.pool)
+        .await
+        .expect("apply D-10-01 down migration");
     sqlx::raw_sql(&down_sql)
         .execute(&env.pool)
         .await
@@ -3587,6 +3806,10 @@ async fn mkt_decoration_gateway_auth_and_migration_reversible() {
         .execute(&env.pool)
         .await
         .expect("re-apply marketing up migration");
+    sqlx::raw_sql(&up_d1001)
+        .execute(&env.pool)
+        .await
+        .expect("re-apply D-10-01 up migration");
     let levels: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM member_level")
         .fetch_one(&env.pool)
         .await
