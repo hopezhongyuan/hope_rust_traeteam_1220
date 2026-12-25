@@ -8,6 +8,7 @@ pub enum ErrorKind {
     NotFound,
     Conflict,
     PayloadTooLarge,
+    Gone,
     UnsupportedMediaType,
     TooManyRequests,
     Locked,

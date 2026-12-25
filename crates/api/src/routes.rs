@@ -1,6 +1,7 @@
 use axum::routing::{get, patch, post, put};
 use axum::{Json, Router};
 
+use crate::analytics;
 use crate::asset::{admin as asset_admin, internal as asset_internal};
 use crate::decoration::{admin as deco_admin, internal as deco_internal, mp as deco_mp};
 use crate::distribution::{admin as dist_admin, internal as dist_internal, mp as dist_mp};
@@ -418,6 +419,37 @@ pub fn build_router(state: AppState) -> Router {
         .route("/admin/pages/{id}/preview", get(deco_admin::preview_page))
         .route("/admin/pages/{id}/publish", post(deco_admin::publish_page))
         .route("/admin/pages/{id}/offline", post(deco_admin::offline_page))
+        // 07 数据分析：总览、多维分析、元信息、导出任务、角色数据范围
+        .route("/admin/analytics/overview", get(analytics::overview))
+        .route("/admin/analytics/goods", get(analytics::goods))
+        .route("/admin/analytics/category", get(analytics::category))
+        .route(
+            "/admin/analytics/distributors",
+            get(analytics::distributors),
+        )
+        .route("/admin/analytics/users", get(analytics::users))
+        .route("/admin/analytics/meta", get(analytics::meta))
+        .route(
+            "/admin/analytics/exports",
+            get(analytics::list_exports).post(analytics::create_export),
+        )
+        .route(
+            "/admin/analytics/exports/{id}/retry",
+            post(analytics::retry_export),
+        )
+        .route(
+            "/admin/analytics/exports/{id}/url",
+            get(analytics::export_url),
+        )
+        .route(
+            "/admin/analytics/exports/{id}/download",
+            get(analytics::download_export),
+        )
+        .route("/admin/analytics/scopes", get(analytics::list_scopes))
+        .route(
+            "/admin/analytics/roles/{id}/scope",
+            put(analytics::update_role_scope),
+        )
         .route(
             "/admin/pages/{id}/rollback",
             post(deco_admin::rollback_page),

@@ -9,17 +9,19 @@ use async_trait::async_trait;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use axum::Router;
-use chrono::{DateTime, TimeZone, Utc};
+use chrono::{DateTime, NaiveDate, TimeZone, Utc};
 use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use shop_api::{build_router, AppState};
+use shop_domain::analytics::{AnalyticsAlertGateway, CAL_VERSION, QUERY_TIMEOUT_MS};
 use shop_domain::asset::{OssError, OssGateway, OssObjectHead, OssUploadTicket};
 use shop_domain::decoration::{CouponGateway, DecorationCache};
 use shop_domain::distribution::DistributionAlertGateway;
 use shop_domain::order::*;
 use shop_domain::product::*;
+use shop_infra::analytics::{AnalyticsService, AnalyticsServiceDeps};
 use shop_infra::asset::{AssetService, SqlAssetGateway};
-use shop_infra::cache::NoopCache;
+use shop_infra::cache::{MemoryCache, NoopCache};
 use shop_infra::decoration::{DecorationService, DecorationServiceDeps};
 use shop_infra::distribution::{
     DistributionService, DistributionServiceDeps, MockDistributionShareGateway, UserBalanceGateway,
@@ -763,6 +765,38 @@ impl CouponGateway for FakeCoupon {
     }
 }
 
+#[derive(Default)]
+pub struct FakeAnalyticsAlert {
+    pub batch_failed: Mutex<Vec<(NaiveDate, u32, String)>>,
+    pub reconciliation: Mutex<Vec<(NaiveDate, i64, Value)>>,
+}
+
+impl FakeAnalyticsAlert {
+    pub fn batch_failed_calls(&self) -> Vec<(NaiveDate, u32, String)> {
+        self.batch_failed.lock().unwrap().clone()
+    }
+
+    pub fn reconciliation_calls(&self) -> Vec<(NaiveDate, i64, Value)> {
+        self.reconciliation.lock().unwrap().clone()
+    }
+}
+
+impl AnalyticsAlertGateway for FakeAnalyticsAlert {
+    fn batch_failed(&self, stat_date: NaiveDate, attempts: u32, error: &str) {
+        self.batch_failed
+            .lock()
+            .unwrap()
+            .push((stat_date, attempts, error.to_string()));
+    }
+
+    fn reconciliation_alert(&self, stat_date: NaiveDate, max_diff_bps: i64, detail: &Value) {
+        self.reconciliation
+            .lock()
+            .unwrap()
+            .push((stat_date, max_diff_bps, detail.clone()));
+    }
+}
+
 /// 可手动推进的测试时钟：用于 10 营销有效期 / 自然日切换边界测试。
 pub struct MutableClock {
     now: Mutex<DateTime<Utc>>,
@@ -807,6 +841,10 @@ pub struct TestEnv {
     pub marketing: Arc<FakeMarketing>,
     pub marketing_service: Arc<MarketingService>,
     pub marketing_clock: Arc<MutableClock>,
+    pub analytics: Arc<AnalyticsService>,
+    pub analytics_cache: Arc<MemoryCache>,
+    pub analytics_clock: Arc<MutableClock>,
+    pub analytics_alerts: Arc<FakeAnalyticsAlert>,
     pub commission: Arc<FakeCommission>,
     pub distributor: Arc<FakeDistributor>,
     pub order_alert: Arc<FakeOrderAlert>,
@@ -983,6 +1021,19 @@ impl TestEnv {
             operation_log: Arc::new(SqlOperationLogGateway::new(pool.clone())),
             clock: marketing_clock.clone(),
         }));
+        let analytics_clock = Arc::new(MutableClock::new(fixed_now()));
+        let analytics_cache = Arc::new(MemoryCache::new());
+        let analytics_alerts = Arc::new(FakeAnalyticsAlert::default());
+        let analytics = Arc::new(AnalyticsService::new(AnalyticsServiceDeps {
+            pool: pool.clone(),
+            operation_log: Arc::new(SqlOperationLogGateway::new(pool.clone())),
+            clock: analytics_clock.clone(),
+            cache: analytics_cache.clone(),
+            alert: analytics_alerts.clone(),
+            cal_version: CAL_VERSION.to_string(),
+            query_timeout_ms: QUERY_TIMEOUT_MS,
+            export_signing_secret: "test-analytics-export-secret".to_string(),
+        }));
         let router = build_router(
             AppState::new_with_services(
                 service.clone(),
@@ -994,7 +1045,8 @@ impl TestEnv {
             .with_order_service(order.clone())
             .with_distribution_service(distribution.clone())
             .with_decoration_service(decoration.clone())
-            .with_marketing_service(marketing_service.clone()),
+            .with_marketing_service(marketing_service.clone())
+            .with_analytics_service(analytics.clone()),
         );
         Some(Self {
             router,
@@ -1017,6 +1069,10 @@ impl TestEnv {
             marketing,
             marketing_service,
             marketing_clock,
+            analytics,
+            analytics_cache,
+            analytics_clock,
+            analytics_alerts,
             commission,
             distributor,
             order_alert,
@@ -1050,8 +1106,46 @@ impl TestEnv {
         .with_order_service(self.order.clone())
         .with_distribution_service(self.distribution.clone())
         .with_decoration_service(decoration.clone())
-        .with_marketing_service(self.marketing_service.clone());
+        .with_marketing_service(self.marketing_service.clone())
+        .with_analytics_service(self.analytics.clone());
         self.decoration = decoration;
+        self.router = build_router(state);
+    }
+
+    /// 重建分析服务查询超时（用于 8 秒超时降级断言，可注入 0ms）。
+    pub fn set_analytics_timeout(&mut self, timeout_ms: u64) {
+        self.rebuild_analytics(CAL_VERSION.to_string(), timeout_ms);
+    }
+
+    /// 重建分析服务口径版本（用于口径升级历史数据不重算断言）。
+    pub fn set_analytics_cal_version(&mut self, cal_version: &str) {
+        self.rebuild_analytics(cal_version.to_string(), QUERY_TIMEOUT_MS);
+    }
+
+    fn rebuild_analytics(&mut self, cal_version: String, timeout_ms: u64) {
+        let analytics = Arc::new(AnalyticsService::new(AnalyticsServiceDeps {
+            pool: self.pool.clone(),
+            operation_log: Arc::new(SqlOperationLogGateway::new(self.pool.clone())),
+            clock: self.analytics_clock.clone(),
+            cache: self.analytics_cache.clone(),
+            alert: self.analytics_alerts.clone(),
+            cal_version,
+            query_timeout_ms: timeout_ms,
+            export_signing_secret: "test-analytics-export-secret".to_string(),
+        }));
+        let state = AppState::new_with_services(
+            self.service.clone(),
+            self.inventory_service.clone(),
+            self.asset_service.clone(),
+        )
+        .with_service_token(Some(SERVICE_TOKEN.to_string()))
+        .with_user_service(self.users.clone())
+        .with_order_service(self.order.clone())
+        .with_distribution_service(self.distribution.clone())
+        .with_decoration_service(self.decoration.clone())
+        .with_marketing_service(self.marketing_service.clone())
+        .with_analytics_service(analytics.clone());
+        self.analytics = analytics;
         self.router = build_router(state);
     }
 
@@ -1074,7 +1168,8 @@ impl TestEnv {
         .with_order_service(self.order.clone())
         .with_distribution_service(self.distribution.clone())
         .with_decoration_service(self.decoration.clone())
-        .with_marketing_service(marketing_service.clone());
+        .with_marketing_service(marketing_service.clone())
+        .with_analytics_service(self.analytics.clone());
         self.marketing_service = marketing_service;
         self.router = build_router(state);
     }
