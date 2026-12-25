@@ -5,6 +5,7 @@ use crate::asset::{admin as asset_admin, internal as asset_internal};
 use crate::decoration::{admin as deco_admin, internal as deco_internal, mp as deco_mp};
 use crate::distribution::{admin as dist_admin, internal as dist_internal, mp as dist_mp};
 use crate::inventory::{admin as inventory_admin, internal as inventory_internal};
+use crate::marketing::{admin as mkt_admin, internal as mkt_internal, mp as mkt_mp};
 use crate::order::{admin as order_admin, mp as order_mp, notify as order_notify};
 use crate::product::{admin, mp};
 use crate::settings;
@@ -464,5 +465,144 @@ pub fn build_router(state: AppState) -> Router {
             "/internal/decoration/terms/status/{user_id}",
             get(deco_internal::get_terms_status),
         )
+        // 10 营销：后台管理（09 真实会话 + marketing:read/config/coupon/community）
+        .route(
+            "/admin/marketing/levels",
+            get(mkt_admin::list_levels).post(mkt_admin::create_level),
+        )
+        .route(
+            "/admin/marketing/levels/{id}",
+            patch(mkt_admin::update_level),
+        )
+        .route(
+            "/admin/marketing/points/rule",
+            get(mkt_admin::get_point_rule)
+                .put(mkt_admin::update_point_rule)
+                .patch(mkt_admin::update_point_rule),
+        )
+        .route(
+            "/admin/marketing/exchange-goods",
+            get(mkt_admin::list_exchange_goods).post(mkt_admin::create_exchange_goods),
+        )
+        .route(
+            "/admin/marketing/exchange-goods/{id}",
+            patch(mkt_admin::update_exchange_goods),
+        )
+        .route("/admin/marketing/exchanges", get(mkt_admin::list_exchanges))
+        .route(
+            "/admin/marketing/coupons",
+            get(mkt_admin::list_coupons).post(mkt_admin::create_coupon),
+        )
+        .route(
+            "/admin/marketing/coupons/{id}",
+            get(mkt_admin::get_coupon).patch(mkt_admin::update_coupon),
+        )
+        .route(
+            "/admin/marketing/coupons/{id}/enable",
+            post(mkt_admin::enable_coupon),
+        )
+        .route(
+            "/admin/marketing/coupons/{id}/disable",
+            post(mkt_admin::disable_coupon),
+        )
+        .route(
+            "/admin/marketing/coupons/{id}/grant",
+            post(mkt_admin::grant_coupon),
+        )
+        .route(
+            "/admin/marketing/coupon-grants",
+            get(mkt_admin::list_coupon_grants),
+        )
+        .route(
+            "/admin/marketing/ads",
+            get(mkt_admin::list_ads).post(mkt_admin::create_ad),
+        )
+        .route("/admin/marketing/ads/{id}", patch(mkt_admin::update_ad))
+        .route(
+            "/admin/marketing/ads/{id}/enable",
+            post(mkt_admin::enable_ad),
+        )
+        .route(
+            "/admin/marketing/ads/{id}/disable",
+            post(mkt_admin::disable_ad),
+        )
+        .route(
+            "/admin/marketing/community/items",
+            get(mkt_admin::list_community_items),
+        )
+        .route(
+            "/admin/marketing/community/topics/{id}",
+            get(mkt_admin::get_community_topic),
+        )
+        .route(
+            "/admin/marketing/community/topics/{id}/approve",
+            post(mkt_admin::approve_topic),
+        )
+        .route(
+            "/admin/marketing/community/topics/{id}/reject",
+            post(mkt_admin::reject_topic),
+        )
+        .route(
+            "/admin/marketing/community/topics/{id}/hide",
+            post(mkt_admin::hide_topic),
+        )
+        .route(
+            "/admin/marketing/community/comments/{id}",
+            get(mkt_admin::get_community_comment),
+        )
+        .route(
+            "/admin/marketing/community/comments/{id}/approve",
+            post(mkt_admin::approve_comment),
+        )
+        .route(
+            "/admin/marketing/community/comments/{id}/reject",
+            post(mkt_admin::reject_comment),
+        )
+        .route(
+            "/admin/marketing/community/comments/{id}/hide",
+            post(mkt_admin::hide_comment),
+        )
+        // 10 营销：小程序 C 端（02 用户会话）
+        .route("/api/member/center", get(mkt_mp::member_center))
+        .route("/api/member/growth-ledger", get(mkt_mp::growth_ledger))
+        .route("/api/points/goods", get(mkt_mp::list_exchange_goods))
+        .route(
+            "/api/points/exchanges",
+            get(mkt_mp::list_exchanges).post(mkt_mp::exchange),
+        )
+        .route(
+            "/api/points/exchanges/{exchange_no}",
+            get(mkt_mp::get_exchange),
+        )
+        .route(
+            "/api/points/exchanges/{exchange_no}/cancel",
+            post(mkt_mp::cancel_exchange),
+        )
+        .route("/api/coupons/center", get(mkt_mp::coupon_center))
+        .route("/api/coupons/mine", get(mkt_mp::my_coupons))
+        .route(
+            "/api/coupons/{template_id}/claim",
+            post(mkt_mp::claim_coupon),
+        )
+        .route("/api/popup-ad", get(mkt_mp::get_popup_ad))
+        .route("/api/popup-ad/{id}/close", post(mkt_mp::close_popup_ad))
+        .route(
+            "/api/community/topics",
+            get(mkt_mp::list_topics).post(mkt_mp::create_topic),
+        )
+        .route("/api/community/my/topics", get(mkt_mp::my_topics))
+        .route("/api/community/topics/{id}", get(mkt_mp::get_topic))
+        .route(
+            "/api/community/topics/{id}/resubmit",
+            post(mkt_mp::resubmit_topic),
+        )
+        .route(
+            "/api/community/topics/{id}/comments",
+            post(mkt_mp::create_comment),
+        )
+        // 10 营销：内部契约（x-service-token，03 订单调用）
+        .route("/internal/marketing/quote", post(mkt_internal::quote))
+        .route("/internal/marketing/paid", post(mkt_internal::paid))
+        .route("/internal/marketing/refund", post(mkt_internal::refund))
         .with_state(state)
 }

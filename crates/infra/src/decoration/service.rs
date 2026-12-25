@@ -139,6 +139,24 @@ impl DecorationService {
         })
     }
 
+    /// 装配真实依赖（10 营销优惠券网关 + 缓存适配）。
+    pub fn from_parts_with_coupons(
+        pool: PgPool,
+        assets: Arc<dyn AssetGateway>,
+        coupons: Arc<dyn CouponGateway>,
+        operation_log: Arc<dyn OperationLogGateway>,
+        clock: Arc<dyn Clock>,
+    ) -> Self {
+        Self::new(DecorationServiceDeps {
+            pool,
+            assets,
+            coupons,
+            operation_log,
+            clock,
+            cache: cache_from_env(),
+        })
+    }
+
     pub fn now(&self) -> DateTime<Utc> {
         self.clock.now()
     }

@@ -451,6 +451,22 @@ pub fn marketing_gateway_from_env() -> Arc<dyn MarketingGateway> {
     }
 }
 
+/// 03 → 10 适配选择：`MARKETING_ADAPTER` 为 `http` 时走 HTTP 契约（保留外部 10 桩/独立部署兼容）；
+/// 为 `mock` 且非生产时走内存模拟；其余（缺省 `internal`）走进程内真实 10 营销服务。
+pub fn marketing_gateway_with_service(
+    service: Arc<crate::marketing::MarketingService>,
+) -> Arc<dyn MarketingGateway> {
+    let adapter = std::env::var("MARKETING_ADAPTER")
+        .unwrap_or_else(|_| "internal".to_string())
+        .trim()
+        .to_ascii_lowercase();
+    match adapter.as_str() {
+        "http" => Arc::new(HttpMarketingGateway::from_env()),
+        "mock" if env_mock_allowed() => Arc::new(MockMarketingGateway::default()),
+        _ => Arc::new(crate::marketing::MarketingContractGateway::new(service)),
+    }
+}
+
 pub fn commission_gateway_from_env() -> Arc<dyn CommissionGateway> {
     let adapter = std::env::var("COMMISSION_ADAPTER")
         .unwrap_or_else(|_| "http".to_string())

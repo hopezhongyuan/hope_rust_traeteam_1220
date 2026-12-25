@@ -24,10 +24,10 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 ### 2.1 分层与依赖方向
 
-- `shop-domain`：01 商品、05 素材、08 库存、09 设置、02 用户、03 订单与 04 分销员模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `WechatGateway` / `OrderInventoryGateway` / `PaymentGateway` / `MarketingGateway` / `CommissionGateway` / `DistributorResolver` / `OrderAlertGateway` / `DistributionShareGateway` / `DistributionAlertGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
-- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问；`user` 模块实现 02 登录/换绑/资料/流水/后台/内部记账/归档与微信适配层；`order` 模块实现 03 地址簿、下单/支付/退款/售后/发货/取消、定时任务与支付/10/04 适配层；`distribution` 模块实现 04 佣金规则、分销员与关系、佣金快照/流水/回冲/结算、提现与微信分享参数适配。
+- `shop-domain`：01 商品、05 素材、08 库存、09 设置、02 用户、03 订单、04 分销员、06 装修与 10 营销模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `WechatGateway` / `OrderInventoryGateway` / `PaymentGateway` / `MarketingGateway` / `CommissionGateway` / `DistributorResolver` / `OrderAlertGateway` / `DistributionShareGateway` / `DistributionAlertGateway` / `CouponGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
+- `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问；`user` 模块实现 02 登录/换绑/资料/流水/后台/内部记账/归档与微信适配层；`order` 模块实现 03 地址簿、下单/支付/退款/售后/发货/取消、定时任务与支付/10/04 适配层；`distribution` 模块实现 04 佣金规则、分销员与关系、佣金快照/流水/回冲/结算、提现与微信分享参数适配；`decoration` 模块实现 06 微页面/导航/主题/店铺/条款与优惠券启用态适配；`marketing` 模块实现 10 会员等级与成长值、积分规则与兑换、优惠券、弹窗广告、社区审核与 03/06 契约网关。
 - `shop-api`：依赖 `shop-domain` 与 `shop-infra`；提供 HTTP 路由、后台 `Principal` 与 C 端 `MpUser` / 服务凭证鉴权适配、错误映射与二进制入口。
-- 07、10 模块仍为占位文件，未实现；05 素材、08 库存、09 设置、02 用户、03 订单、04 分销员与 06 装修模块已实现（见 §10、§9、§11、§12、§13、§14、§15）。
+- 07 模块仍为占位文件，未实现；05 素材、08 库存、09 设置、02 用户、03 订单、04 分销员、06 装修与 10 营销模块已实现（见 §10、§9、§11、§12、§13、§14、§15、§16）。
 
 ## 3. 01 商品模块实现
 
@@ -142,7 +142,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 - 新增可选连接池参数：`DATABASE_MAX_CONNECTIONS`（默认 10）、`DATABASE_ACQUIRE_TIMEOUT_SECS`（默认 5）、`DATABASE_CONNECT_TIMEOUT_SECS`（默认 5）。
 - 09 设置配置：`PHONE_ENCRYPTION_KEY`（手机号密文 AES-256-GCM 密钥，生产必配）、`SERVICE_API_TOKEN`（内部接口静态服务凭证，未配置时内部接口 503）、可选 Argon2id 参数 `PASSWORD_HASH_MEMORY_KIB`（默认 19456）、`PASSWORD_HASH_ITERATIONS`（默认 2）、`PASSWORD_HASH_PARALLELISM`（默认 1）。
 - 05 OSS 配置：`OSS_ENDPOINT`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 必填（缺一即视为未配置，上传接口返回 503 `OSS_NOT_CONFIGURED`）；可选 `OSS_PUBLIC_BASE_URL`（原图公开访问基地址，默认由 bucket + endpoint 构造）、`OSS_REQUEST_TIMEOUT_SECS`（默认 10）。
-- 03 订单配置：`WECHAT_PAY_ADAPTER`（`real` 默认 / `mock` 仅非生产生效）、`WECHAT_PAY_MCH_ID`、`WECHAT_PAY_APP_ID`（缺省回退 `WECHAT_APP_ID`）、`WECHAT_PAY_MCH_SERIAL_NO`、`WECHAT_PAY_PRIVATE_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_API_V3_KEY`（32 字节）、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_NOTIFY_URL`、`WECHAT_PAY_API_BASE`（默认 `https://api.mch.weixin.qq.com`）、`WECHAT_PAY_REQUEST_TIMEOUT_SECS`（默认 10）；`MARKETING_ADAPTER` / `MARKETING_API_BASE` / `MARKETING_REQUEST_TIMEOUT_SECS`、`COMMISSION_ADAPTER` / `COMMISSION_API_BASE` / `COMMISSION_REQUEST_TIMEOUT_SECS`（默认 `http`，`mock` 仅非生产生效，HTTP 适配沿用 `SERVICE_API_TOKEN`）。
+- 03 订单配置：`WECHAT_PAY_ADAPTER`（`real` 默认 / `mock` 仅非生产生效）、`WECHAT_PAY_MCH_ID`、`WECHAT_PAY_APP_ID`（缺省回退 `WECHAT_APP_ID`）、`WECHAT_PAY_MCH_SERIAL_NO`、`WECHAT_PAY_PRIVATE_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_API_V3_KEY`（32 字节）、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_NOTIFY_URL`、`WECHAT_PAY_API_BASE`（默认 `https://api.mch.weixin.qq.com`）、`WECHAT_PAY_REQUEST_TIMEOUT_SECS`（默认 10）；`MARKETING_ADAPTER`（缺省 `internal` 走进程内真实 10 网关；`http` 调 `MARKETING_API_BASE` 的 `/internal/marketing/*`；`mock` 仅非生产生效，缺省当作 `internal`）/ `MARKETING_API_BASE` / `MARKETING_REQUEST_TIMEOUT_SECS`、`COMMISSION_ADAPTER` / `COMMISSION_API_BASE` / `COMMISSION_REQUEST_TIMEOUT_SECS`（默认 `http`，`mock` 仅非生产生效，HTTP 适配沿用 `SERVICE_API_TOKEN`）。10 营销补充表与接口见 §16。
 - 测试读取 `TEST_DATABASE_URL` 或 `DATABASE_URL`；未设置时集成测试打印跳过提示并返回（CI 已配置 PostgreSQL 服务，不会跳过）。
 
 ## 5. CI 与本地检查
@@ -168,9 +168,9 @@ cargo test --workspace
 
 ## 7. 当前限制与未覆盖
 
-- 02 用户后端已实现（见 §12）：微信平台接口为可配置适配层与测试替身，未在真实微信环境联调；04 佣金/10 营销积分通过内部契约调用已自检，真实 04/10 业务联调未开始。
-- 03 订单后端已实现（见 §13）：08 锁库/扣减/释放通过同库真实 `InventoryService` 内部契约进程内联调；微信支付 JSAPI 按官方 API v3 协议实现签名/验签/AES-GCM 解密与可配置适配层，**未与真实微信支付商户联调**；10 营销与 04 佣金通过可配置 HTTP/模拟适配层按契约调用，**04/10 模块尚未实现，真实业务联调未开始**；04 分销关系未实现，`distributor_id` 默认空。
-- 07、10 模块未实现；06 装修后端已实现（见 §15），其素材引用通过 05 `SqlAssetGateway` 进程内真实联调（引用计数、被引用禁删 409、解除引用），优惠券引用通过 `CouponGateway` 适配（10 未实现时默认不可用/隐藏）；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08/03/06 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库；10 营销调用 05 引用接口的实际业务联调未进行。
+- 02 用户后端已实现（见 §12）：微信平台接口为可配置适配层与测试替身，未在真实微信环境联调；10 营销积分入账/扣回通过 02 同事务内部方法（`internal_point_change_on` / `internal_point_debit_up_to_on`）联调，真实 04 业务联调未开始。
+- 03 订单后端已实现（见 §13）：08 锁库/扣减/释放通过同库真实 `InventoryService` 内部契约进程内联调；微信支付 JSAPI 按官方 API v3 协议实现签名/验签/AES-GCM 解密与可配置适配层，**未与真实微信支付商户联调**；10 营销默认通过进程内真实 `MarketingContractGateway` 联调（见 §16），保留 `MARKETING_ADAPTER=http|mock` 适配；04 佣金通过可配置 HTTP/模拟适配层按契约调用，**04 模块尚未实现，真实业务联调未开始**；04 分销关系未实现，`distributor_id` 默认空。
+- 07 模块未实现；06 装修后端已实现（见 §15），其素材引用通过 05 `SqlAssetGateway` 进程内真实联调（引用计数、被引用禁删 409、解除引用），优惠券引用通过 `MarketingCouponGateway` 接真实 10 券模板启用态（见 §16）；10 营销后端已实现（见 §16），广告图片与社区主题图片引用通过 05 `SqlAssetGateway` 进程内真实联调；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08/03/06/10 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库。
 - 08 库存后端已实现并与 01 `InventoryGateway`、03 `OrderInventoryGateway` 进程内联调（同一数据库）；03 内部接口缺少 `sku_id` 现返回 400（含字段级错误），满足 ORD-E-23。
 - 05 素材后端已实现并与 01 `AssetGateway` 进程内联调（同一数据库）；真实 OSS Bucket 未联通验证（测试使用 `FakeOss`，真实适配的 V1 签名仅单测）；Redis 限流未接入（上传并发以 `upload_task` pending 记录 + 15 分钟凭据有效期判定）。
 - 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；05 素材/08 库存前端页面不在本次后端任务范围；微信开发者工具与真机未验证。
@@ -674,7 +674,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 - **微信支付（`WECHAT_PAY_ADAPTER=real`，默认）**：`RealWechatPayGateway` 按微信支付 API v3 官方协议实现：商户私钥 SHA256-RSA 请求签名（`METHOD\nURL\nTIMESTAMP\nNONCE\nBODY\n` 与 `WECHATPAY2-SHA256-RSA2048` Authorization）、JSAPI 预支付 `/v3/pay/transactions/jsapi`、调起参数 `paySign` 签名（`appId\ntimeStamp\nnonceStr\npackage\n`）、回调 `Wechatpay-Timestamp/Nonce/Signature/Serial` 验签（时间戳 5 分钟窗口）与 `AEAD_AES_256_GCM` 解密、退款 `/v3/refund/domestic/refunds`。未配置必需环境变量时 `is_configured=false`，预支付返回 503 `WECHAT_PAY_NOT_CONFIGURED`。**本环境无法访问微信支付商户平台，仅以单元/集成测试验证协议实现，不得视为已与微信支付联调。**
 - **微信支付模拟实现（`WECHAT_PAY_ADAPTER=mock`，仅非 production/prod 生效）**：`MockWechatPayGateway` 内置测试 RSA 密钥对与测试 APIv3 密钥（仅测试/本地模拟，非生产凭据），同样走官方 v3 签名/验签/AES-GCM 协议；提供 `notification_request` 构造签名回调报文供集成测试注入，记录预支付/退款/验签次数并支持模拟退款通道失败（Q-07 转人工）。
-- **10 营销适配**：`HttpMarketingGateway` 调用 `POST {MARKETING_API_BASE}/internal/marketing/{quote,paid,refund}`（`x-service-token`，请求体含上述幂等键与订单/商品/用户/券/地址字段），409 `COUPON_UNAVAILABLE` 直接映射为下单冲突；`MockMarketingGateway` 为非生产模拟实现（quote 无优惠、paid 按实付每 1 元返 1 积分、refund 幂等缓存）。测试通过注入可控替身覆盖 N-15/N-16/E-21/E-22。**10 模块尚未实现，真实 HTTP 契约未联调。**
+- **10 营销适配**：`HttpMarketingGateway` 调用 `POST {MARKETING_API_BASE}/internal/marketing/{quote,paid,refund}`（`x-service-token`，请求体含上述幂等键与订单/商品/用户/券/地址字段），409 `COUPON_UNAVAILABLE` 直接映射为下单冲突；`MockMarketingGateway` 为非生产模拟实现（quote 无优惠、paid 按实付每 1 元返 1 积分、refund 幂等缓存）。**10 模块已实现（见 §16）**：生产二进制默认 `MARKETING_ADAPTER` 缺省（或 `internal`）注入 `MarketingContractGateway`，在进程内调用真实 10 `quote/paid/refund`（幂等键 `quote:{order_no}` / `paid:{order_no}` / `refund:{refund_no}` 与 HTTP 契约一致）；`http` 仍可指向外部或本地 10 模拟桩（e2e 沿用），`mock` 仅非生产。03 → 10 全链路（下单报价 → 支付回调返积分/成长值/核销券 → 售后退款退券/扣回）由 `marketing_tests` 真实网关用例覆盖。**未与外部独立部署的 10 HTTP 服务联调。**
 - **04 佣金适配**：`HttpCommissionGateway` 调用 `POST {COMMISSION_API_BASE}/internal/commission/snapshot`（传订单号、买家、实付、分销员，返回 `l1_bps/l1_amount/l2_bps/l2_amount` 由 03 落库）与 `/internal/commission/reversal`（退款完成传订单号、退款单号、售后单号、退款金额、实付）。`MockCommissionGateway` 仅在非生产模拟 04 两级 10%/5% 计算；03 自身不计算佣金。`DistributorResolver` 为 04 分销关系预留契约，04 未实现时默认返回 `None`（`distributor_id` 为空，不接受客户端传入）。**真实 04 HTTP 联调未开始。**
 
 ### 13.5 实现口径、歧义与取舍
@@ -919,12 +919,12 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 1. **首页种子与空装修降级**：文档未明确内置首页初始状态；实现将首页种子为已发布空白 v1（0 区块），占 1 个页面名额，首页始终可访问且不可删除/下线；空页面允许发布，MP 返回 200 `blocks=[]/empty=true`（若原始区块因失效被全部隐藏则 `degraded=true`），不返回 500/404；存在区块的发布校验（轮播缺图等）仍拦截。
 2. **派生色公式**：按 Q-04「亮度 ±8% 保色相」实现为 HSL 亮度 ±0.08、色相饱和度不变（默认 `#0071E3 → #0D85FF/#005DBA`）；冻结文档示例 `#4A9BEC/#0057B0` 与严格 HSL ±8% 计算结果不一致，按公式口径实现并记录，未修改冻结文档。
-3. **优惠券 10 未实现**：`CouponGateway` 默认 `UnconnectedCouponGateway` 返回空集合，渲染时优惠券区块整块隐藏（不会伪造启用）；测试注入 `FakeCoupon` 覆盖启用/部分停用/全部停用；发布不因券引用失效阻断（符合 E-15 降级）。10 实现后仅需替换网关实现。
+3. **优惠券网关（原 06 实现时 10 未实现）**：原 `CouponGateway` 默认 `UnconnectedCouponGateway` 返回空集合，渲染时优惠券区块整块隐藏（不会伪造启用）；测试注入 `FakeCoupon` 覆盖启用/部分停用/全部停用；发布不因券引用失效阻断（符合 E-15 降级）。**10 营销已实现（见 §16），06 后端默认注入 `MarketingCouponGateway`（10 券模板 `status='enabled'` 为启用态），被引用的券模板均非启用态时整块隐藏。**
 4. **条款草稿**：冻结 §6.3 提到条款草稿，但 §11.1 仅列 `POST /admin/terms` 发布与同意记录查询；实现不单独存储条款草稿，发布直接生成 `current` 版本并将旧版转 `history`（`status` 预留 `draft` 值但未使用），发布后内容不可修改。
 5. **登录未勾选错误码**：按 06 `DEC-E-09` 统一为 403 `TERMS_NOT_ACCEPTED`（不再返回 02 旧 400 `AGREEMENT_REQUIRED`），并同步更新 `user_tests.rs` 对应断言；02 U-AUTH-08 已写明「版本与同意校验以 06 条款模块为准」。
 6. **首次同意与版本更新弹窗**：首次登录（无历史同意）且勾选时自动写入当前版本同意记录（来源 `login`，满足 DEC-N-13）；已有历史同意但当前版本变化时不自动写入，登录成功返回 `terms_required=true` + `pending_terms`，需显式 `POST /api/terms/consent`（来源可传 `version_update`，记录 IP/时间），满足 DEC-N-09/N-17；未同意前下单返回 403 `TERMS_NOT_ACCEPTED`，浏览与登录态保留（Q-05）。同意接口仅允许当前版本，旧版本号返回 400 `TERMS_VERSION_INVALID`。
 7. **导航校验与降级**：保存草稿即校验跳转目标必须为站内已发布/上架/启用对象（Q-06），保存允许缺图标，发布时缺图标 400 `ICON_REQUIRED`；文字超 6 字截断并返回 `warnings`；运行时目标失效隐藏 tab，剩余 <2 个回退默认导航并返回 `fallback=true`。页面发布/下线/删除同时失效导航缓存；01 商品/分类状态变化不做跨模块主动失效，依赖缓存 TTL。
-8. **链接合法性**：仅允许站内对象（page/product/category/coupon/community/mine）或站内路径（`/`、`pages/` 开头，且拒绝 `http(s)://` 外链、`javascript:`、`data:`、`vbscript:`、`//`）；区块链接允许 `path`，导航目标不允许 `path`；区块微页面链接在发布时要求目标已发布（指向自身页面除外）；商品/分类区块链接校验存在未删，导航更严格（商品上架、分类启用）；优惠券 ID 无法在 10 未实现时校验存在性，只在渲染过滤。
+8. **链接合法性**：仅允许站内对象（page/product/category/coupon/community/mine）或站内路径（`/`、`pages/` 开头，且拒绝 `http(s)://` 外链、`javascript:`、`data:`、`vbscript:`、`//`）；区块链接允许 `path`，导航目标不允许 `path`；区块微页面链接在发布时要求目标已发布（指向自身页面除外）；商品/分类区块链接校验存在未删，导航更严格（商品上架、分类启用）；优惠券 ID 在 10 未实现时只在渲染过滤，10 实现后仍按 06 `CouponGateway` 渲染过滤（模板启用态见 §16），不在 06 保存期强校验存在性。
 9. **区块尺寸/上限补充**：文档未明确图片区块最多张数与公告字数，实现图片区块 ≤10（`IMAGE_LIMIT`）、公告文字 ≤200 字（`NOTICE_EMPTY`/校验）、轮播高度 80–600（默认 172）；分类导航保存允许 0–10 便于草稿占位、发布强制 2–10 且图标必填；商品按分类渲染包含该分类及二级子分类，最多 30 个上架商品；富文本采用白名单标签清洗（允许 p/h1-h6/strong/b/em/i/u/s/ul/ol/li/blockquote/a/img/span/div/pre/br/hr）并过滤事件属性与危险协议。
 10. **页面删除与版本**：文档仅规定首页不可删除；实现允许删除非首页（软删 `deleted_at/deleted_by`，解除素材引用，保留历史版本数据但不参与列表/小程序），不提供恢复入口；未删除页面的版本超 5 个自动清理最旧。
 11. **素材引用字段编码**：`asset_reference.module='decoration'`；页面 `target_type='page'`、`field=b{block}.img{item}/b{block}.icon{item}/b{block}.rich{item}`（≤24 字符）；导航 `target_type='nav'`、`field=t{index}`；店铺 `target_type='shop'`、`field='logo'`；`target_no` 取页面名/店铺名（截断 32）/固定标签。草稿与线上引用取并集，页面删除/区块移除/Logo 更换时核减。
@@ -973,3 +973,170 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
   - `dec_d_06_01_rollback_reregisters_asset_ref_and_blocks_delete`：v1(素材 X) → v2(无 X，X `ref_count=0`) → 回滚 v1 生成 v3，断言 X `ref_count=1`、`asset_reference` 1 行（`decoration/page/{page_id}/b0.img0`）、05 删除 409 `ASSET_IN_USE`；再回滚 v2 生成 v4，断言引用释放为 0 且 05 删除 200。
   - `dec_d_06_01_rollback_to_version_with_deleted_asset_conflict`：v1(素材 Y) → v2(无 Y) → 05 软删 Y 200 → 回滚 v1 断言 409 `ASSET_DELETED`；断言线上仍为 v2（`published_version_no=2`、内容为 v2、版本列表仍为 v2/v1）、`ref_count=0`、引用 0 行。
 - **验证**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（**407 项**）、`npm run test:e2e`（**129 项**）全绿；O-06-01..05 观察项按验收建议保留现状并记录于 `PROJECT.md` §7 待决策，不改代码。
+
+## 16. 10 营销模块实现
+
+实现位置：`crates/domain/src/marketing.rs`；`crates/infra/src/marketing/{mod,model,contract,levels,exchange,coupon,ads,community,gateway}.rs`；`crates/api/src/marketing/{mod,admin,mp,internal}.rs` 与路由 `crates/api/src/routes.rs`；02 同事务积分辅助 `crates/infra/src/user/service.rs`；03/06 装配 `crates/infra/src/order/{mod,gateways}.rs`、`crates/infra/src/decoration/service.rs`、`crates/api/src/state.rs`；集成测试 `crates/api/tests/marketing_tests.rs`。未改动 `docs/product/` 冻结文档，未触碰 1224/1221 仓库。
+
+### 16.1 数据表与迁移
+
+- 正向：[migrations/20261225200000_create_marketing_module.up.sql](migrations/20261225200000_create_marketing_module.up.sql)
+- 回退：[migrations/20261225200000_create_marketing_module.down.sql](migrations/20261225200000_create_marketing_module.down.sql)
+- 独立时间戳 `20261225200000`，未修改既有迁移。本地 PostgreSQL 17.12 验证：全新库 `migrate` 记录 `20261225200000 create marketing module` 成功；独立库 up → down → up 成功；集成测试 `mkt_decoration_gateway_auth_and_migration_reversible` 覆盖 down（18 张表全部移除、02 `"user"` 等既有表保留）→ up（4 条等级种子、`point_rule` 种子与 `member_level` 自增（ID > 4）恢复）。迁移账号（DDL）与运行账号（仅 DML + 序列 USAGE）分离沿用既有口径，新表通过 `migrate` 后授权应用账号。
+
+表（18 张 + 1 序列 + 1 函数 + 4 触发器；冻结文档清单 13 张 + 实现补充 5 张：`growth_account`、`coupon_claim_counter`、`ad_display`、`marketing_quote`、`marketing_order`/`marketing_refund` 中后两张为 03 契约幂等补充）：
+
+| 表 | 说明 |
+| --- | --- |
+| `member_level` | 等级：`name`（`uk_level_name`）、`threshold`（≥0，`uk_level_threshold`）、`discount_rate`（万分比 0–10000，9000 = 9 折）、`status`（enabled/disabled）、时间；`id BIGINT GENERATED BY DEFAULT AS IDENTITY (START WITH 101)`。种子 4 级：普通会员 0/10000、银卡会员 500/9500、金卡会员 2000/9000、钻石会员 8000/8500 |
+| `growth_account`（补充） | 成长值账户：`user_id` 主键、`level_id → member_level(id) ON DELETE RESTRICT`（等级权威指针）、`balance`（≥0，累计成长值）、`version`、时间；`idx_growth_account_level` |
+| `growth_ledger` | 成长值流水：`user_id`、`change_value`（≠0，正增负减）、`balance_after`（≥0）、`source`（order/refund/manual）、`order_no`、`idempotency_key`（`uk_growth_idem`）、`level_before/level_after/remark`（补充）、`created_at`；`idx_growth_user (user_id, id DESC)`、`idx_growth_order`；触发器 `trg_growth_ledger_append_only/no_truncate` 拒绝 UPDATE/DELETE/TRUNCATE |
+| `point_rule` | 单一生效规则：`id`（固定 1）、`ratio_tenths`（0–100 十分位整数）、`status`、`updated_by/updated_at`；种子 `ratio_tenths = 10`（1.0 分/元，即每 1 元实付返 1 积分） |
+| `coupon_template` | 券模板：`name`（≤60）、`type`（full_reduction/no_threshold）、`amount`（≥1 分）、`threshold`（≥0 分）、`valid_type`（fixed/relative）、`valid_from/valid_to/valid_days`、`total_qty`（≥1）、`issued_qty`、`per_user_limit`（默认 1，1–100，补充）、`status`、`created_by/updated_by`、时间；CHECK：`ck_coupon_issued_range`、`ck_coupon_threshold_matches_type`、`ck_coupon_validity`（fixed 须起止且 `valid_to > valid_from` 且无 `valid_days`；relative 须 `valid_days` 1–365 且无起止）；`idx_coupon_template_status`、`idx_coupon_template_created` |
+| `coupon_instance` | 券实例：`template_id → coupon_template(id) ON DELETE RESTRICT`、`user_id`（不建跨模块外键）、`status`（unused/used/expired/voided）、`valid_from/valid_to`、`used_order_no/used_at`、时间；`uk_coupon_use` 部分唯一索引 `(used_order_no) WHERE used_order_no IS NOT NULL`（一单一券）；`ck_coupon_instance_used` 约束 used 必有订单号与核销时间、非 used 必须清空；`idx_coupon_user (user_id, status, valid_to)`、`idx_coupon_instance_template` |
+| `coupon_claim_counter`（补充） | 每人限领计数：主键 `(template_id, user_id)`、`claimed_qty ≥ 0`、`updated_at`、`template_id` 级联删除；条件更新保证同人并发领取不超限 |
+| `coupon_grant` | 发放记录：`template_id`、`user_id`、`instance_id → coupon_instance(id) ON DELETE RESTRICT`、`channel`（claim/grant/exchange）、`operator`、`operator_id`（补充）、`created_at`；`idx_coupon_grant_template/user/created` |
+| `exchange_goods` | 兑换商品：`name`（≤60）、`type`（goods/coupon）、`points`（≥1）、`stock`（≥0）、`coupon_template_id → coupon_template(id) ON DELETE RESTRICT`、`status`、`created_by/updated_by`、时间；`ck_exchange_goods_coupon`（券类必须有模板、商品类必须为空）；`idx_exchange_goods_status` |
+| `exchange_no_seq`（补充） | 兑换单号独立序列（不随业务回滚复用） |
+| `exchange_order` | 兑换单：`exchange_no`（`uk_exchange_no`）、`user_id`、`goods_id`、`goods_name/goods_type/points` 快照、`status`（completed/failed）、`idempotency_key`（`uk_exchange_idem`）、`coupon_instance_id → coupon_instance(id) ON DELETE RESTRICT`、`created_at`；`idx_exchange_user`、`idx_exchange_created` |
+| `ad_config` | 弹窗广告：`title`（≤60）、`image_url`、`asset_id`（05 素材）、`jump_type`（product/category/page）、`jump_target`、`start_at/end_at`（可空，`ck_ad_window` 要求结束晚于开始）、`priority`（默认 0）、`status`、`created_by/updated_by`、时间；`idx_ad_status_priority (status, priority DESC, id DESC)` |
+| `ad_display`（补充） | 自然日展示占用：主键 `(user_id, display_date)`（北京时间自然日）、`ad_id → ad_config(id) ON DELETE RESTRICT`、`closed_at`、`created_at` |
+| `community_topic` | 主题：`user_id`、`title`（≤60）、`content`（TEXT）、`images` jsonb（`[{asset_id,url}]`）、`asset_ids` jsonb、`status`（pending/approved/rejected/hidden）、`reject_reason`、`hit_words` jsonb（敏感词命中，补充）、`resubmit_of`（旧主题 ID，补充）、`reviewed_by/reviewed_at`（补充）、时间；`idx_topic_status (status, created_at DESC, id DESC)`、`idx_topic_user` |
+| `community_comment` | 评论：`topic_id → community_topic(id) ON DELETE RESTRICT`、`user_id`、`content`（≤200）、`status`（同四态）、`reject_reason`、`hit_words`、`reviewed_by/reviewed_at`、时间；`idx_comment_topic/status/user` |
+| `audit_log` | 审核日志（只追加）：`target_type`（topic/comment）、`target_id`、`action`（submit/resubmit/approve/reject/hide）、`from_status/to_status`、`operator`、`operator_id`（补充）、`reason`、`created_at`；`idx_audit_target`；触发器 `trg_audit_log_append_only/no_truncate` |
+| `marketing_quote`（补充） | 03 quote 幂等快照：`idempotency_key`（唯一）、`order_no`（唯一）、`user_id`、`coupon_instance_id`、`item_amount/member_discount_amount/coupon_discount_amount/pay_amount`（pay ≥1）、`created_at` |
+| `marketing_order`（补充） | 03 paid 幂等与退款累计：`order_no`（唯一）、`idempotency_key`（唯一）、`user_id`、`pay_amount`（≥1）、`points_awarded/growth_awarded/points_reversed/growth_reversed/refunded_amount`（CHECK 不超过原值/实付）、`coupon_instance_id`、时间 |
+| `marketing_refund`（补充） | 03 refund 幂等与退券结果：`refund_no`（唯一）、`idempotency_key`（唯一）、`order_no`、`user_id`、`amount`（≥1）、`growth_reversed/points_reversed/coupon_returned`、`created_at`；`idx_marketing_refund_order` |
+
+触发器函数 `marketing_log_append_only()` 统一抛异常拒绝只追加表的改删截断。跨模块引用（user / product / category / micro_page / asset）全部为逻辑关联，不建跨模块外键。
+
+### 16.2 接口清单
+
+后台（09 真实会话 `Authorization: Bearer` + 权限码 `marketing:read` / `marketing:config` / `marketing:coupon` / `marketing:community`，超管旁路；无权限 403 `FORBIDDEN` 且写操作落 `operation_log` 失败日志 `module='marketing'`、`result=0`、`error_code='FORBIDDEN'`；写操作成功经 `SqlOperationLogGateway` 记录对象/前后值/操作人；分页默认 20，后台最大 100、C 端最大 50）：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/admin/marketing/levels` | `marketing:read` | 等级列表（阈值升序）：名称、阈值、折扣率、折扣文案（如「9 折」「9.5 折」）、状态、`member_count` |
+| POST | `/admin/marketing/levels` | `marketing:config` | 新增等级：`name`（≤20 唯一）、`threshold`（≥0 唯一）、`discount_rate`（0–10000 必填）、`status?`（默认 enabled）；重名 409 `LEVEL_NAME_DUPLICATE`，重复阈值 409 `LEVEL_THRESHOLD_DUPLICATE` |
+| PATCH | `/admin/marketing/levels/{id}` | `marketing:config` | 编辑等级（部分字段）；404 `LEVEL_NOT_FOUND`；同阈值 409 `LEVEL_THRESHOLD_DUPLICATE`（E-16）；折扣率 >10000 或 <0 → 400 字段级错误（E-17） |
+| GET | `/admin/marketing/points/rule` | `marketing:read` | 积分返还比例：`{id, ratio, ratio_tenths, status, updated_by, updated_at}` |
+| PUT/PATCH | `/admin/marketing/points/rule` | `marketing:config` | 保存比例 `{ratio}`：0–10 且最多 1 位小数（`0.5` → `ratio_tenths=5`，`1.0` → `10`），越界/多位小数 400 |
+| GET | `/admin/marketing/exchange-goods` | `marketing:read` | 兑换商品列表：`keyword/type/status/page/page_size`，返回 `exchangeable`、关联券模板名 |
+| POST | `/admin/marketing/exchange-goods` | `marketing:config` | 新增兑换商品：`name`（≤60）、`type`（goods/coupon）、`points`（≥1）、`stock`（≥0）、`coupon_template_id?`（券类必填且模板存在，商品类必须为空）、`status?` |
+| PATCH | `/admin/marketing/exchange-goods/{id}` | `marketing:config` | 编辑名称/积分价/库存/状态；`type` 与关联券模板创建后不可变；404 `EXCHANGE_GOODS_NOT_FOUND` |
+| GET | `/admin/marketing/exchanges` | `marketing:read` | 兑换记录：`user_id/goods_id/status/from/to/page/page_size`，含用户号、昵称、券摘要 |
+| GET | `/admin/marketing/coupons` | `marketing:read` | 券模板列表：`keyword/type/status/state/page/page_size`；每项含 `state`（active/upcoming/ended/disabled）、`issued_qty/remaining_qty`、`used_count/unused_count/expired_count` |
+| POST | `/admin/marketing/coupons` | `marketing:coupon` | 创建券模板（`name/type/amount/threshold/valid_type/valid_from/valid_to/valid_days/total_qty/per_user_limit?/status?`）；门槛为 0 自动归为无门槛券；校验见 §16.3/16.4 |
+| GET | `/admin/marketing/coupons/{id}` | `marketing:read` | 券模板详情（含统计）；404 `COUPON_TEMPLATE_NOT_FOUND` |
+| PATCH | `/admin/marketing/coupons/{id}` | `marketing:coupon` | 编辑券模板；`total_qty` 不得小于 `issued_qty`（409 `TOTAL_QTY_BELOW_ISSUED`）；写前后值 |
+| POST | `/admin/marketing/coupons/{id}/enable` | `marketing:coupon` | 上架/启用（已是启用幂等返回） |
+| POST | `/admin/marketing/coupons/{id}/disable` | `marketing:coupon` | 停用（已是停用幂等返回）；停用后不可领取/发放/兑换，已领实例可用 |
+| POST | `/admin/marketing/coupons/{id}/grant` | `marketing:coupon` | 定向发放 `{target:"users", user_ids:[...], remark?}`（≤10000 且全部存在）或 `{target:"all"}`（全部启用用户中未达限领者）；返回 `{template_id, granted, skipped, instance_ids}`；停用 409 `COUPON_OFF_SHELF`、过期 409 `COUPON_EXPIRED`、达限领 409 `COUPON_LIMIT_EXCEEDED`、量不足/无人可发 409 `COUPON_SOLD_OUT` |
+| GET | `/admin/marketing/coupon-grants` | `marketing:read` | 发放与领取记录：`template_id/user_id/channel/from/to/page/page_size`，含渠道（claim/grant/exchange）、操作人、券状态与有效期 |
+| GET | `/admin/marketing/ads` | `marketing:read` | 广告列表：`keyword/status/page/page_size` |
+| POST | `/admin/marketing/ads` | `marketing:config` | 创建广告：`title`（≤60）、`asset_id`（05 素材存在未删，回填权威 URL 并登记引用）、`jump_type`（product/category/page）、`jump_target`、`start_at?/end_at?`、`priority?`（默认 0）、`status?`；跳转目标保存期仅校验格式 |
+| PATCH | `/admin/marketing/ads/{id}` | `marketing:config` | 编辑广告（部分字段；省略 `start_at/end_at` 保留原值；更换素材同步 05 引用）；404 `AD_NOT_FOUND` |
+| POST | `/admin/marketing/ads/{id}/enable` | `marketing:config` | 启用（幂等） |
+| POST | `/admin/marketing/ads/{id}/disable` | `marketing:config` | 停用（幂等），立即不再展示 |
+| GET | `/admin/marketing/community/items` | `marketing:read` | 审核列表（主题+评论合并）：`status/type(topic\|comment)/keyword/page/page_size`，返回 `summary{pending_count,today_approved,today_rejected,hit_pending_count}`、`hit_words`、`reject_reason` |
+| GET | `/admin/marketing/community/topics/{id}` | `marketing:read` | 主题审核详情：主题 + 全部评论 + `audit_logs`（操作人/前后状态/理由） |
+| GET | `/admin/marketing/community/comments/{id}` | `marketing:read` | 评论审核详情：评论 + 所属主题 + `audit_logs` |
+| POST | `/admin/marketing/community/topics/{id}/approve` | `marketing:community` | 通过（仅 pending → approved）；返回审核项 |
+| POST | `/admin/marketing/community/topics/{id}/reject` | `marketing:community` | 拒绝 `{reason}`（仅 pending → rejected，理由必填 1–200 字，缺失 400） |
+| POST | `/admin/marketing/community/topics/{id}/hide` | `marketing:community` | 隐藏（仅 approved → hidden） |
+| POST | `/admin/marketing/community/comments/{id}/approve` | `marketing:community` | 评论通过（仅 pending → approved） |
+| POST | `/admin/marketing/community/comments/{id}/reject` | `marketing:community` | 评论拒绝 `{reason}`（理由必填） |
+| POST | `/admin/marketing/community/comments/{id}/hide` | `marketing:community` | 评论隐藏（仅 approved → hidden） |
+
+小程序 C 端（全部经 02 `MpUser` 令牌鉴权；无令牌/后台令牌/伪造 401）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/member/center` | 会员中心：当前等级（id/名称/阈值/折扣率/文案）、`growth_value`、`next_level`（含 `points_needed`）、`points_balance`（读 02 积分账户） |
+| GET | `/api/member/growth-ledger` | 成长值流水（`page/page_size`，倒序）：`change_value/balance_after/source/order_no/level_before/level_after`，返回 `growth_value/level_name` |
+| GET | `/api/points/goods` | 积分商城：仅 `status='enabled'` 兑换商品；`keyword/type/page/page_size` |
+| POST | `/api/points/exchanges` | 提交兑换 `{goods_id, idempotency_key}`：扣库存 + 扣 02 积分同事务；返回 `{order, points_spent, points_balance}`；积分不足 409 `POINTS_INSUFFICIENT`、库存不足 409 `EXCHANGE_STOCK_INSUFFICIENT`、下架 409 `EXCHANGE_GOODS_UNAVAILABLE`、不存在 404 `EXCHANGE_GOODS_NOT_FOUND` |
+| GET | `/api/points/exchanges` | 我的兑换记录：`status/page/page_size`，含券摘要与有效期 |
+| GET | `/api/points/exchanges/{exchange_no}` | 兑换单详情（仅本人；他人/不存在 404 `EXCHANGE_NOT_FOUND`） |
+| POST | `/api/points/exchanges/{exchange_no}/cancel` | 撤销入口：存在且属于本人统一 409 `EXCHANGE_FINAL`，积分/库存/流水不变（E-23）；不存在 404 |
+| GET | `/api/coupons/center` | 领券中心：启用且未过期模板，含 `remaining_qty/sold_out/claimed_count/per_user_limit/limit_reached/claimable` |
+| GET | `/api/coupons/mine` | 我的券：`status?=unused\|used\|expired\|voided` 筛选 + `counts{unused,used,expired,voided,total}`；查询前惰性过期（unused 且 `valid_to < now` → expired） |
+| POST | `/api/coupons/{template_id}/claim` | 领取：每人限领 + 总量条件更新；停用 409 `COUPON_OFF_SHELF`、过期 409 `COUPON_EXPIRED`、达限领 409 `COUPON_LIMIT_EXCEEDED`、领完 409 `COUPON_SOLD_OUT`；不存在 404 `COUPON_TEMPLATE_NOT_FOUND` |
+| GET | `/api/popup-ad` | 弹窗广告：当天（北京时间自然日）未展示过时按优先级取当前时段内首个跳转目标存活的启用广告并占用当天名额，返回 `{ad}`；已展示/无可用/全失效返回 `{ad:null}` |
+| POST | `/api/popup-ad/{id}/close` | 关闭计次：按 `(user_id, 当天)` upsert 并保留首次 `closed_at`；返回 `{closed:true, ad_id}`；广告不存在 404 `AD_NOT_FOUND` |
+| GET | `/api/community/topics` | 社区列表：已通过 + 本人待审/已拒绝（隐藏对所有人不可见）；`keyword/page/page_size`；仅返回已通过评论数 `comment_count` |
+| POST | `/api/community/topics` | 发主题 `{title, content, asset_ids?}`：必填校验、图片 ≤9 且不重复、05 校验并回填 `images`、敏感词记录 `hit_words`；始终落 pending，返回待审主题 |
+| GET | `/api/community/my/topics` | 我的主题（pending/approved/rejected，不含 hidden）；`page/page_size` |
+| GET | `/api/community/topics/{id}` | 主题详情：待审/拒绝仅作者可见、隐藏对所有人 404 `TOPIC_NOT_FOUND`；仅已通过主题展示评论（已通过 + 本人待审/拒绝评论） |
+| POST | `/api/community/topics/{id}/resubmit` | 被拒绝主题修改重提（仅作者，body 同发主题）：生成新 pending 主题（`resubmit_of` 指向旧 ID），旧记录与拒绝理由保留；非已拒绝 409 `TOPIC_NOT_REJECTED` |
+| POST | `/api/community/topics/{id}/comments` | 发表评论 `{content}`（≤200）：仅已通过主题可评论（未通过 409 `TOPIC_NOT_APPROVED`、隐藏 404），落 pending 返回待审评论 |
+
+内部契约（`x-service-token` 对应 `SERVICE_API_TOKEN`，`ServiceAuth`；后台/C 端令牌一律 401，未配置服务凭证 503）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/internal/marketing/quote` | 入参 `{idempotency_key, order_no, user_id, items[{sku_id, product_id, product_name?, qty, unit_price_cents, item_amount_cents, exclude_member_discount?}], coupon_instance_id?, coupon_instance_ids?, address?}`；返回 `{item_amount, member_discount_amount, coupon_discount_amount, pay_amount, coupon_instance_id}`；校验 `item_amount_cents = unit_price_cents × qty`、商品金额 >0；幂等键 `quote:{order_no}` 或传入值，同一订单/幂等键重放返回首次报价，键与订单号不一致 409 `IDEMPOTENCY_CONFLICT`；多张不同券 409 `COUPON_STACK_FORBIDDEN`（details 保留首张）；用户不存在 404 `USER_NOT_FOUND`；券不存在/非本人 404 `COUPON_NOT_FOUND`；券已用 409 `COUPON_USED`、已过期 409 `COUPON_EXPIRED`（并惰性落库 expired）、已作废 409 `COUPON_VOIDED`、未到生效 409 `COUPON_NOT_STARTED`、未达门槛 409 `COUPON_THRESHOLD`（details 含 threshold/item_amount） |
+| POST | `/internal/marketing/paid` | 入参 `{idempotency_key, order_no, user_id, pay_amount, distributor_id?}`；幂等键 `paid:{order_no}`，同一订单只生效一次：重复同负载返回原 `{points_awarded, idempotent:true}`，不同键/用户/实付 409 `IDEMPOTENCY_CONFLICT`；同事务完成：券核销（按该订单 quote 快照的券，条件更新 + `uk_coupon_use`）、成长值 `growth_for_pay_amount(pay_amount)`（按实付元向下取整，写 `growth:{order_no}` 流水并自动升降级）、返积分 `points_for_pay_amount(pay_amount, ratio_tenths)` 经 02 同事务入账（`point:{order_no}`，`biz_type=order_award`）；返回 `points_awarded` 写入 03 `orders.point_awarded` |
+| POST | `/internal/marketing/refund` | 入参 `{idempotency_key, order_no, refund_no, after_sale_no?, user_id, amount, pay_amount, coupon_instance_id?}`；幂等键 `refund:{refund_no}`（`uk_marketing_refund_idem` + `pg_advisory_xact_lock`），重放返回首次结果 `idempotent:true`；累计退款超过实付 409 `REFUND_EXCEEDS_PAID`、订单无营销记录 404 `MARKETING_ORDER_NOT_FOUND`、归属不一致 409 `REFUND_ORDER_MISMATCH`；同事务完成：成长值按累计退款元向下取整扣回（`growth_refund:{refund_no}`，余额下限 0，重算等级允许降级）、积分按退款占实付比例扣回（`point_refund:{refund_no}`，经 02 扣至 0 为止，全额退款差额补足）、券退还未过期原券（未过期 → unused 且有效期不变；已过期 → 落库 expired 不退；仅对 `status='used'` 且 `used_order_no=order_no` 条件更新一次）；返回 `{refund_no, idempotent, growth_reversed, points_reversed, coupon_returned}` |
+
+### 16.3 状态、幂等、并发与跨模块口径
+
+- **券实例状态机**：领取/发放/兑换 → `unused`；`unused → used`（核销，绑定 `used_order_no`）；`unused → expired`（到期惰性落库：我的券/领券中心查询、quote 校验时 `valid_to < now` 触发）；`used → unused`（退款退券，`used_order_no/used_at` 清空，`valid_to` 不变）；`used → expired`（退款时原券已过期，不退）；`voided` 枚举保留但本期无作废接口，遇 `voided` 核销返回 409 `COUPON_VOIDED`。有效状态展示口径 `effective_coupon_status`：`unused` 且 `valid_to < now` 视为 `expired`。
+- **兑换单状态**：提交成功即 `completed`（`completed` 为终态，`failed` 枚举保留但本期不落库：库存、券发放量、限领、02 积分任一步失败整单回滚，不产生半成品，符合 MKT-BR-PTS-05 / Q-05）。
+- **社区审核状态机**：发布/重提 → `pending`；`pending → approved`（通过，清空 `reject_reason`）；`pending → rejected`（拒绝，理由必填并写入 `reject_reason`）；`approved → hidden`（隐藏）；其余迁移返回 409 `COMMUNITY_STATUS_INVALID`（details 含 current_status/action）。被拒绝后重提生成新的 `pending` 主题（新 ID，`resubmit_of=旧 ID`），旧主题保持 `rejected` 且理由保留；`hidden` 不可见（列表、详情、评论均不可见/不可评论）。
+- **等级与成长值**：`growth_account` 为权威账户（`user_id` 主键、`balance ≥ 0`、`level_id` 权威等级指针），变更时 `SELECT ... FOR UPDATE` 行锁 + 写 `growth_ledger`（`uk_growth_idem` 幂等）。正向按累计实付元增加、达到启用等级中不超过余额的最高阈值即升级；退款按累计退款元向下取整扣回（实际扣减以余额为限，`actual_delta` 落流水），重算等级允许降级；流水 `level_before/level_after` 记录名称。同步 02 用户等级快照：`"user".level_value = 等级按阈值升序序号 clamp(1,4)`（02 `user_level` 仅 1–4）、`"user".level_name = 等级名称截断 20 字符`；不修改 02 表结构。
+- **广告频次**：按北京时间自然日（`shanghai_date`，UTC+8 00:00 切换）每人最多展示 1 次。`GET /api/popup-ad` 先查 `ad_display`，未占用则按 `priority DESC, id DESC` 遍历启用且在 `[start_at, end_at]` 内（可空视为不限）的广告，跳过跳转目标失效者，对首个有效广告执行 `INSERT INTO ad_display ... ON CONFLICT (user_id, display_date) DO NOTHING RETURNING ad_id` 占用当天名额；占用失败或均无有效广告返回 `{ad:null}`。`POST /api/popup-ad/{id}/close` 按 `(user_id, 当天)` upsert 并 `closed_at = COALESCE(existing.closed_at, now)`。即进入展示即占用名额，关闭后重进不再展示（MKT-BR-ADS-01）。
+- **幂等键**：03 契约 `quote:{order_no}` / `paid:{order_no}` / `refund:{refund_no}`（03 传入，10 落 `marketing_quote` / `marketing_order` / `marketing_refund` 唯一约束，重放返回首次结果，键与单号/归属不一致 409 `IDEMPOTENCY_CONFLICT`）；成长值 `growth:{order_no}` / `growth_refund:{refund_no}`（`uk_growth_idem`）；02 积分 `point:{order_no}` / `point_refund:{refund_no}`（02 `point_ledger` 幂等键 + `biz_id=order_no/refund_no`，`biz_type=order_award/refund_reversal`）；兑换 `exchange:{exchange_no}`（`biz_type=exchange`）与请求幂等键 `idempotency_key`（`uk_exchange_idem`，重复请求返回原兑换单，跨用户 409）；券核销由 `coupon_instance` 条件更新 + `uk_coupon_use (used_order_no)` 保证一单一券 / 同券只核销一次；券发放/领取由 `coupon_claim_counter` 与 `coupon_template.issued_qty` 条件更新保证。
+- **并发防超发/超领/超核销（全部数据库约束或条件更新，不靠应用层先查后写）**：
+  - 券总量超发（E-20 并发）：`UPDATE coupon_template SET issued_qty = issued_qty + 1 WHERE id=$1 AND status='enabled' AND issued_qty < total_qty RETURNING issued_qty, total_qty`（批量发放为 `issued_qty + n <= total_qty`），失败 409 `COUPON_SOLD_OUT` 并回滚已占限领计数。
+  - 同人并发领取：`coupon_claim_counter` 主键 `(template_id, user_id)` + `INSERT ... ON CONFLICT DO UPDATE SET claimed_qty = claimed_qty + 1 WHERE claimed_qty < per_user_limit RETURNING claimed_qty`，无返回即达限领（409 `COUPON_LIMIT_EXCEEDED`）；批量发放/兑换券同样经该条件更新。
+  - 同券并发核销（E-21）：`UPDATE coupon_instance SET status='used', used_order_no=$order_no, used_at=$now WHERE id=$1 AND user_id=$2 AND status='unused' AND valid_from <= $now AND valid_to >= $now RETURNING id`，无返回时诊断原因（`COUPON_USED`/`COUPON_EXPIRED`/`COUPON_NOT_STARTED`/`COUPON_UNAVAILABLE`）并回滚整笔 paid；`uk_coupon_use` 部分唯一索引兜底一单一券。
+  - 积分兑换库存（E-05）：`UPDATE exchange_goods SET stock = stock - 1 WHERE id=$1 AND status='enabled' AND stock >= 1 RETURNING ...`，无返回按现状返回 404/409 `EXCHANGE_GOODS_UNAVAILABLE`/409 `EXCHANGE_STOCK_INSUFFICIENT`。
+  - 积分扣减（E-06/E-04）：02 `internal_point_change_on` 以账户行 `FOR UPDATE` + 条件更新保证余额不为负，同事务内失败整体回滚（库存、券发放量、限领计数一并回滚）；不足映射 409 `POINTS_INSUFFICIENT`。
+  - paid 并发/重复：`INSERT INTO marketing_order ... ON CONFLICT DO NOTHING` 抢占 + 已存在分支 `FOR UPDATE` 校验一致性后幂等返回；`paid` 业务全在同一事务内，券核销/成长值/积分/回写 `marketing_order` 同时提交或回滚。
+  - refund 并发/重放：对 `refund_no` 取 `pg_advisory_xact_lock(hashtext('marketing:refund:{refund_no}'))` 串行化 + `uk_marketing_refund_idem/no`；订单行 `FOR UPDATE` 后累计退款校验。
+  - 兑换并发/重复：对幂等键取 `pg_advisory_xact_lock(hashtext('marketing:exchange:{idempotency_key}'))` + `uk_exchange_idem`；`exchange_no` 由独立序列 `exchange_no_seq` 生成（`EX + 北京时间 YYYYMMDD + 6 位`），不随回滚复用。
+  - 广告并发：`ad_display` 主键 `(user_id, display_date)` + `ON CONFLICT DO NOTHING`。
+- **02 积分/余额边界**：不改 02 表结构，只在 `UserService` 新增同事务连接级方法 `internal_point_change_on(&mut PgConnection, ...)` 与 `internal_point_debit_up_to_on(...)`（退款扣回扣至 0 为止，返回 `InternalPartialDebitOutcome{idempotent, debited_cents, balance_after_cents, ledger_id}`），与 02 既有 `/internal/users/{user_id}/points/change` 共用同一套账户/流水幂等与条件更新逻辑；10 不触碰 02 余额账户，也不写 04 佣金表（04 按 03 折后实付自行计算，10 不参与，MKT-API-05）。
+- **03 订单接线**：`order_service_with` 增加第 7 个参数 `marketing: Arc<dyn MarketingGateway>`；`marketing_gateway_with_service(service)` 按环境变量选择：`MARKETING_ADAPTER=http` → `HttpMarketingGateway`（e2e 桩兼容）；`mock` 且非生产 → `MockMarketingGateway`；缺省或 `internal` → `MarketingContractGateway`（进程内真实 10 `internal_quote/internal_paid/internal_refund`，幂等键与订单号/退款单号由 03 传入并保持一致）。`state.rs` 装配顺序：`marketing` → `decoration`（真实 `MarketingCouponGateway`）→ `order`（真实 10 网关）。
+- **06 装修接线**：新增 `DecorationService::from_parts_with_coupons(pool, assets, coupons, operation_log, clock)`，`state.rs` 注入 `MarketingCouponGateway`（`active_coupon_ids` 只返回 10 `coupon_template.status='enabled'` 的引用模板；06 渲染时被引用模板均非启用态则优惠券区块整块隐藏，符合 DEC-E-15 降级）。
+- **05 素材引用**：广告图片 `asset_reference (module='marketing', target_type='ad', field='image')`；社区主题图片 `(module='community', target_type='topic', field='images')`，通过 05 `SqlAssetGateway` 校验存在未删并回填权威 URL；创建/更新/重提时同步引用，主事务失败反向补偿；被 10 引用的素材 05 删除返回 409 `ASSET_IN_USE`。
+- **后台鉴权与审计**：逐接口按 §16.2 权限码校验（09 §5.4 预置权限，不新增权限码）；无权限 403 `FORBIDDEN`，写接口拒绝时额外写 `operation_log`（`module='marketing', result=0, error_code='FORBIDDEN'`，含操作人/对象/动作）；成功写操作记录 `operation_log` 前后值（等级、积分规则、兑换商品、券模板/启停/发放、广告、社区审核）。C 端所有 `/api/*` 仅认 02 `MpUser` 令牌并逐对象校验归属（券/兑换单/主题仅本人）；内部接口仅认 `x-service-token`。
+
+### 16.4 实现口径、歧义与取舍
+
+1. **范围严格按文档，不扩展未写能力**：黑名单、按会员等级限制领取、限时活动独立玩法、券作废入口、券模板复制、敏感词后台配置、按等级定向发放、券叠加/转赠、积分抵现/过期/清零、点赞/关注/私信、广告曝光/点击统计均不实现；`coupon_instance.status` 保留 `voided` 枚举与筛选（文档 §6.1 提及「已作废不可用」）但无作废接口。文档「满减/折扣/限时活动」在本期由会员等级折扣、优惠券（满减/无门槛）、限时展示时段（券模板 fixed 起止、广告展示时段）覆盖，不新增独立营销活动表。
+2. **`per_user_limit` 扩展**：文档字段清单未列每人限领，设计稿写「每人限领1张」，实现落 `coupon_template.per_user_limit`（默认 1，1–100）与 `coupon_claim_counter`，供领券/发放/兑换统一校验限领（E-20、同人并发领取依赖它）；不传时默认 1 与设计稿一致。
+3. **券类型由门槛派生**：创建/编辑时 `threshold=0` 自动归 `no_threshold`，`>0` 归 `full_reduction`（与 CHECK `ck_coupon_threshold_matches_type` 一致）；若请求同时传 `type` 仍做合法性校验，最终以门槛归一，避免类型与门槛矛盾。
+4. **有效期口径**：固定日期券 `valid_to` 过期（`< now`）即不可用/不可领/不可发放（409 `COUPON_EXPIRED`）；领取后 N 天券自领取/发放/兑换时刻起算 `valid_to = now + valid_days`（N 天，第 N 天结束前可用、第 N+1 天不可用，覆盖 N-08 第 7 天允许/第 8 天不可用）；固定日期券的 `valid_from > now` 时不可核销（409 `COUPON_NOT_STARTED`），领券中心仅展示未过期模板。
+5. **退券口径（Q-04）**：任意退款（非仅全额）在「原券未过期」时退回 `unused` 并清空 `used_order_no/used_at`、`valid_to` 不变；已过期则落库 `expired` 不退；条件更新仅匹配 `status='used' AND used_order_no=order_no`，因此同一退款单号重放幂等返回首次结果（`coupon_returned` 取首次），新退款单号再次传入原券不会再退（`coupon_returned=false`），券只退回一次（E-13）；`marketing_refund.coupon_returned` 记录每次结果。
+6. **积分退款扣回（MKT-BR-PTS-03 / E-08）**：按累计退款占实付比例向下取整计算目标扣回（`refund_points_target`），全额退款时差额补足至原返还积分；实际扣回调用 02 `internal_point_debit_up_to_on`「扣至 0 为止」（用户已消费积分时不扣为负），`marketing_order.points_reversed` 累计实际扣回；`marketing_refund.points_reversed` 记本次实际扣回。
+7. **成长值退款扣回与降级（Q-01 / N-15）**：按累计退款元向下取整且不超过原奖励成长值；`change_growth` 对余额下限夹取 0，实际变动写流水；等级按当前累计值在启用等级中重算（允许降级），流水记录 `level_before/level_after` 名称并同步 02 等级快照。
+8. **等级阈值校验口径**：MKT-LV-03 写「阈值递增校验，同阈值不可重复」；实现强制阈值唯一（`uk_level_threshold` → 409 `LEVEL_THRESHOLD_DUPLICATE`）与名称唯一（409 `LEVEL_NAME_DUPLICATE`），不额外限制新增阈值的区间顺序（允许后台先建高等级再调整），等级按阈值升序动态取名次，不依赖 `id` 顺序；等级名称 ≤20 字符（受 02 `"user".level_name` 长度约束）；`member_count` = 持有该 `level_id` 的成长账户数 + 最低等级计入尚无成长账户的注册用户数（与 M1 默认普通会员口径一致）。
+9. **`ratio` 与 `ratio_tenths`**：API 使用 `ratio` 浮点（0–10，最多 1 位小数，`1.0` = 每 1 元实付返 1 积分），落库为十分位整数 `ratio_tenths`；`points_for_pay_amount = pay_cents × ratio_tenths / 1000` 向下取整（实付 8000 分 × 1.0 = 80 分）；允许比例 0（不返积分）；`point_rule.updated_by` 记录 09 操作人 ID。
+10. **quote 扩展与计算口径**：`InternalQuoteRequest` 在 03 既有字段之外新增 `coupon_instance_ids`（可选多张券，用于按 MKT-E-01 返回 409 `COUPON_STACK_FORBIDDEN` 并 details 保留首张）与 `address`（仅接收不参与计算）；03 现有 Http/Mock/Contract 网关按单券 `coupon_instance_id` 传参（界面与 03 流程本就不支持叠加），多张券路径由契约测试直接验证；`exclude_member_discount` 由 03 从 01 商品字段读取后传入（10 不跨模块直接读 01 表）；会员折扣 = `参与商品金额 × (10000 − 折扣率) / 10000` 向下取整并封顶 `item_amount − 1`（折扣率 0 也保证实付 ≥1 分）；门槛按商品原价（`item_amount`）判定，券在折后金额上扣减，实付最低 1 分、超出不找零（`compute_coupon_settlement`，N-13/E-22）；报价落 `marketing_quote` 保存快照，paid 按该订单 quote 的券核销。
+11. **quote 会员等级读取**：按 10 自身 `growth_account.level_id` 读折扣率；无成长账户、当前等级停用时回退到最低启用等级，无启用等级则不打折（10000）；不直接依赖 02 `user_level`（仅 1–4 档且为快照）。
+12. **积分兑换**：商品库存为积分商城自管 `exchange_goods.stock`，不占用 01/08 商品库存；兑换提交后不可撤销（`cancel` 接口校验归属后统一 409 `EXCHANGE_FINAL`，E-23）；任一步失败整单回滚不落 `failed` 单；幂等键必填 ≤64 字符，重复请求返回原兑换单与当前积分余额（同用户）或 409 `IDEMPOTENCY_CONFLICT`（跨用户）；券类兑换需关联模板存在启用未过期（否则 409 `COUPON_TEMPLATE_UNAVAILABLE`/`COUPON_EXPIRED`）并消耗模板发放量、计入每人限领，生成实例及 `coupon_grant (channel='exchange', operator='system')`；兑换单号 `EX + 北京时间 YYYYMMDD + 6 位`（独立序列）。
+13. **券发放与记录**：`target='users'` 须提供 1–10000 个去重正整数用户且全部存在，任一用户达限领整批 409 `COUPON_LIMIT_EXCEEDED` 回滚；`target='all'` 对全部启用用户（`status=1`）中未达限领者发放，返回 `skipped`（已达限领数），无人可发 409 `COUPON_SOLD_OUT`；发放量不足整批回滚 409 `COUPON_SOLD_OUT`；`coupon_grant.operator` 记录管理员姓名（截断 64）或 `system`，`operator_id` 记录 09 操作人 ID；停用/启用幂等；停用不回收已发放实例；管理端仅提供模板 CRUD/启停/发放/发放记录与兑换记录列表（无模板复制、无兑换商品详情/删除）。
+14. **广告口径**：创建/编辑只校验跳转格式（`product`/`category` 为正整数 ID，`page` 为 `home` 或正整数微页面 ID），不校验目标当前是否存在（允许先配广告后上架/发布），展示时逐条校验：商品 `status='on_sale' AND deleted_at IS NULL`、分类 `status=1 AND deleted_at IS NULL`、微页面 `status='published' AND deleted_at IS NULL`（`home` 取 `is_home` 已发布未删首页），失效跳过取下一优先级，全失效不展示（E-15）；时段 `start_at/end_at` 闭区间、可分别省略；PATCH 省略 `start_at/end_at` 保留原值（不支持显式清空，避免误清空投放时段）；图片仅接受 05 `asset_id`（URL 由 05 回填，1:1 为建议比例、大小/格式沿用 05 规则）；`ad_display` 以自然日主键占用名额，展示即计次、关闭保底 upsert，统一满足「每人每天最多 1 次、关闭后重进不弹」（N-09/E-14）。
+15. **社区口径**：文档要求「敏感词过滤、命中转人工复核、不自动拒绝」但未提供词库与后台配置，本期内置最小词库 `["违禁词","最低价","加微信","刷单","假货","走私"]`（子串匹配，命中词写入 `hit_words` 并在后台审核列表/详情展示，不自动拒绝，Q-08）；不建敏感词表与后台维护。主题标题 ≤60、正文 ≤5000、图片 ≤9 张且 `asset_ids` 不重复；评论 ≤200 字；审核拒绝理由必填 1–200 字（E-09），通过清空理由，隐藏保留原理由并记 `audit_log`（含操作人与前后状态）；用户提交/重提的审核日志 `operator='user:{user_no}'`，管理员为脱敏姓名 + `operator_id`；重提仅作者且旧主题为 `rejected` 时允许，每次生成新 `pending` 行（`resubmit_of=旧 ID`，新 `submit` 语义记 `resubmit` 日志，from=rejected），旧记录与拒绝理由保留（N-16/E-19）；评论不支持重提；主题/评论无编辑、删除接口；审核列表默认按 `created_at DESC, id DESC` 合并主题与评论并返回汇总计数（`pending_count`、`today_approved`、`today_rejected` 按北京时间自然日、`hit_pending_count`）。
+16. **错误码汇总**：400 字段级校验（`VALIDATION_ERROR`：名称/面额/门槛/有效期/库存/积分/比例/跳转格式/reason 缺失/评论与主题超长等）；401 未登录/令牌无效/服务凭证错误；403 `FORBIDDEN`；404 `LEVEL_NOT_FOUND`/`EXCHANGE_GOODS_NOT_FOUND`/`EXCHANGE_NOT_FOUND`/`COUPON_TEMPLATE_NOT_FOUND`/`COUPON_NOT_FOUND`/`AD_NOT_FOUND`/`TOPIC_NOT_FOUND`/`COMMENT_NOT_FOUND`/`USER_NOT_FOUND`/`MARKETING_ORDER_NOT_FOUND`/`ASSET_NOT_FOUND`；409 `LEVEL_NAME_DUPLICATE`/`LEVEL_THRESHOLD_DUPLICATE`/`TOTAL_QTY_BELOW_ISSUED`/`COUPON_OFF_SHELF`/`COUPON_EXPIRED`/`COUPON_NOT_STARTED`/`COUPON_USED`/`COUPON_VOIDED`/`COUPON_UNAVAILABLE`/`COUPON_STACK_FORBIDDEN`/`COUPON_THRESHOLD`/`COUPON_SOLD_OUT`/`COUPON_LIMIT_EXCEEDED`/`COUPON_TEMPLATE_UNAVAILABLE`/`POINTS_INSUFFICIENT`/`EXCHANGE_STOCK_INSUFFICIENT`/`EXCHANGE_GOODS_UNAVAILABLE`/`EXCHANGE_FINAL`/`COMMUNITY_STATUS_INVALID`/`TOPIC_NOT_APPROVED`/`TOPIC_NOT_REJECTED`/`REFUND_EXCEEDS_PAID`/`REFUND_ORDER_MISMATCH`/`IDEMPOTENCY_CONFLICT`；503 `ASSET_SERVICE_ERROR`（05 不可用）与未配置 `SERVICE_API_TOKEN`；05 素材 409 `ASSET_DELETED`/404 `ASSET_NOT_FOUND` 透传。
+17. **未覆盖/未联调**：10 前端页面（PC 后台与小程序 M1–M11）不在本次后端任务范围；07 统计未实现；广告曝光/点击、券转赠、积分过期/清零、社区举报/封禁不在本期；未与外部独立部署的 10 HTTP 服务及真实微信环境联调；集成测试使用可控时钟（`MutableClock`）固定北京时间 2026-12-19 10:00 验证有效期/自然日边界，生产使用系统时钟。
+
+### 16.5 测试与自检结果
+
+- 新增集成测试 `crates/api/tests/marketing_tests.rs` **11 项**：覆盖 §8 全部 **16 条正常断言（MKT-N-01..N-16）** 与 **23 条异常断言（MKT-E-01..E-23）**（共 39 条），并补充 03 → 10 真实网关全链路、02 积分同事务、05 素材引用、06 优惠券网关、权限与令牌隔离、迁移可逆与并发用例。断言 ID 与测试函数对应关系：
+  - `mkt_n01_n11_n13_e01_e12_e22_quote_rules`：MKT-N-01、MKT-N-11、MKT-N-13、MKT-E-01、MKT-E-12、MKT-E-22（quote 计算、不参与折扣、门槛按原价、叠加禁止、券后最低 1 分）
+  - `mkt_order_e2e_real_gateway_quote_paid_refund`：MKT-N-01、MKT-N-02、MKT-N-06、MKT-N-07、MKT-E-03（03 下单→支付回调→核销→售后全额退款→退券/扣回积分与成长值，走真实 `MarketingContractGateway`）
+  - `mkt_levels_point_rule_member_center`：MKT-N-10、MKT-E-16、MKT-E-17（等级 CRUD、阈值重复、折扣率越界、积分规则、会员中心、升级流水与 09 操作日志/越权失败日志）
+  - `mkt_paid_idempotency_e07_and_refund_e08_n15`：MKT-E-07、MKT-E-08、MKT-N-15、MKT-E-13（paid 幂等、退款累计扣回与差额补足、扣至 0、降级流水、退券幂等不重复退回）
+  - `mkt_exchange_n03_n04_n14_e04_e23`：MKT-N-03、MKT-N-04、MKT-N-14、MKT-E-04、MKT-E-23、MKT-E-06（兑换券即时发券、兑换商品扣库存、扣至 0、积分不足不建单、撤销 409 `EXCHANGE_FINAL`、幂等重放）
+  - `mkt_exchange_concurrency_e05_e06`：MKT-E-05、MKT-E-06（库存 1 两人并发、积分 300 并发两次兑换）
+  - `mkt_coupon_admin_claim_expire_n08_e02_e11_e20`：MKT-N-08、MKT-E-02、MKT-E-11、MKT-E-20（模板 CRUD/启停、领券中心/我的券分栏、7 天有效期边界、过期券、发放量领完、无 `marketing:coupon` 发券 403 与失败日志）
+  - `mkt_coupon_concurrency_overissue_same_user_and_e21`：MKT-E-20（总量 1 两人并发不超发）、同人并发领取不超限、MKT-E-21（同一张券两订单并发核销仅一单成功、失败单无营销记录/成长值/积分）
+  - `mkt_ads_n09_e14_e15_assets_and_windows`：MKT-N-09、MKT-E-14、MKT-E-15、N-09（优先级、关闭后当天不再展示、失效跳转跳过、时段/启停、05 引用与禁删）
+  - `mkt_community_n05_n12_n16_e09_e10_e18_e19`：MKT-N-05、MKT-N-12、MKT-N-16、MKT-E-09、MKT-E-10、MKT-E-18、MKT-E-19（审核通过/拒绝理由/隐藏、待审仅作者可见、评论先审后发、敏感词转人工、重提新记录、素材引用、只追加审核日志）
+  - `mkt_decoration_gateway_auth_and_migration_reversible`：06 优惠券网关启用态过滤、内部/后台/C 端鉴权守卫、10 迁移 down → up 可逆与种子/自增恢复
+- 新增 domain 单元测试 6 项（`shop-domain::marketing`）：`member_and_coupon_math`、`points_growth_and_refund_math`、`ratio_and_discount_label`、`sensitive_words_and_jump_validation`、`coupon_state_and_validation`、`shanghai_day_boundaries`。
+- 自检命令（2026-12-25，本地 PostgreSQL 17.12，`127.0.0.1:55440`）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`MIGRATION_DATABASE_URL=... cargo run --bin migrate`、`cargo test --workspace` 全部通过：全量 **424 项**（既有 407 项零回退 + 新增 10 集成 11 项 + domain 单元 6 项）；10 迁移独立库 up → down → up 与集成测试内 down → up 均通过。
+- e2e（2026-12-25，本地隔离 PostgreSQL 17.12 + 全新库迁移 + 迁移/应用账号分离 + 种子超管 `13800000001` + `seed-demo` + 05 素材夹具；`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`COMMISSION_ADAPTER=mock`、`DISTRIBUTION_WECHAT_ADAPTER=mock`、`MARKETING_ADAPTER=http` 指向本地无状态 10 模拟桩、本地 OSS/RESP 替身；后端二进制由本次 `main` + 10 实现构建）：`npm run test:e2e` **129 项**全部通过（既有 129 项零回退，`passed=129, failed=0`）。**模拟与真机区分**：e2e 为浏览器实渲染（1440 后台）与 375 WXML/WXSS 浏览器模拟预览，非微信开发者工具/真机；e2e 的 03 券链路沿用本地 10 HTTP 模拟桩，真实 10 进程内网关（`MARKETING_ADAPTER` 缺省 `internal`）由 `marketing_tests` 集成测试联调验证，**未与外部独立部署的 10 HTTP 服务及真实微信环境联调**。
