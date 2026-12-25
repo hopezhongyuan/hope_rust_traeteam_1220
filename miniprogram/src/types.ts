@@ -143,6 +143,8 @@ export interface MpLoginResponse {
   expires_at?: string;
   is_new_user: boolean;
   user?: MpUserProfile;
+  terms_required?: boolean;
+  pending_terms?: string[];
 }
 
 export interface MpRefreshResponse {

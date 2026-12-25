@@ -174,6 +174,7 @@ export function orderActionErrorText(err: unknown, fallback = '操作失败，�
   if (e.code === 'AFTER_SALE_EXISTS') return `已有进行中的售后单（409）：${msg}`;
   if (e.code === 'AFTER_SALE_EXPIRED') return `售后申请已超期（409）：${msg}`;
   if (e.code === 'COUPON_UNAVAILABLE') return `优惠券不可用（409）：${msg}，订单未创建。`;
+  if (e.code === 'TERMS_NOT_ACCEPTED') return `请先同意最新《用户协议》和《隐私政策》后再下单（403 TERMS_NOT_ACCEPTED）`;
   return `[${status || e.code || 'ERROR'}] ${msg}${e.field ? `（字段 ${e.field}）` : ''}`;
 }
 

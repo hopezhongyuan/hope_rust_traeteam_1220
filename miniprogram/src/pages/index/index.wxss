@@ -1,0 +1,15 @@
+.dec-home-root { background: #f5f5f7; }
+.dec-home-head { height: 46px; flex: 0 0 46px; background: #fff; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; border-bottom: 1px solid #f1f1f5; }
+.dec-home-shop { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.dec-home-logo { width: 26px; height: 26px; border-radius: 8px; }
+.dec-home-logo-fallback { width: 26px; height: 26px; border-radius: 8px; background: #eef3fb; display: flex; align-items: center; justify-content: center; }
+.dec-home-shop-name { font-size: 15px; font-weight: 600; color: #1d1d1f; max-width: 175px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dec-home-version { font-size: 11px; color: #8e8e93; }
+.dec-home-scroll { background: #f5f5f7; }
+.dec-home-empty { background: #fff; margin: 14px 12px; border-radius: 18px; padding: 34px 20px; text-align: center; }
+.dec-home-empty-art { width: 64px; height: 64px; border-radius: 20px; background: #f2f4f9; margin: 0 auto 14px; display: flex; align-items: center; justify-content: center; }
+.dec-home-foot-links { display: flex; justify-content: center; align-items: center; gap: 8px; padding: 16px 0 22px; font-size: 11px; color: #8e8e93; }
+.dec-home-foot-sep { color: #d0d0d6; }
+.dec-terms-banner { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 8px 12px; background: #fff5e6; border-top: 1px solid #f4e3c5; }
+.dec-terms-banner-text { font-size: 11px; color: #7a4a00; }
+.dec-terms-banner-btn { color: #fff; font-size: 11px; border-radius: 999px; padding: 4px 12px; }

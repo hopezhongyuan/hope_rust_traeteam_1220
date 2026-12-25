@@ -492,3 +492,65 @@ button::after { border: none; }
 .d04-mask { position: absolute; inset: 0; z-index: 60; background: rgba(20,20,22,.42); display: flex; align-items: flex-end; }
 .d04-share-sheet { width: 100%; background: #fff; border-radius: 20px 20px 0 0; padding: 20px 18px 28px; box-sizing: border-box; }
 .d04-share-card-preview { margin: 14px 0 12px; background: #fff; border: 1px solid #e6e6eb; border-radius: 14px; padding: 14px; box-shadow: 0 8px 24px -14px rgba(0,0,0,.2); }
+
+/* ---------------- 06 店铺装修公共样式（字号阶梯 34/28/22/17/15/13/12/11/9.5/9） ---------------- */
+.dec-mp-banner { position: relative; width: 100%; background: #eef2f9; overflow: hidden; }
+.dec-mp-swiper { width: 100%; }
+.dec-mp-banner-img { width: 100%; display: block; }
+.dec-mp-img-single { padding: 8px 12px; background: #fff; }
+.dec-mp-img-double { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px; background: #fff; }
+.dec-mp-img-half { width: 170px; border-radius: 12px; overflow: hidden; background: #eef2f9; }
+.dec-mp-img-full { width: 100%; border-radius: 12px; overflow: hidden; background: #eef2f9; margin-bottom: 6px; }
+.dec-mp-pic { width: 100%; display: block; height: 150px; }
+
+.dec-mp-cat-wrap { display: flex; flex-wrap: wrap; background: #fff; padding: 14px 10px 8px; }
+.dec-mp-cat-item { width: 25%; display: flex; flex-direction: column; align-items: center; margin-bottom: 10px; }
+.dec-mp-cat-icon { width: 44px; height: 44px; border-radius: 14px; overflow: hidden; background: #f2f5fb; display: flex; align-items: center; justify-content: center; }
+.dec-mp-cat-ico-img { width: 22px; height: 22px; }
+.dec-mp-cat-name { font-size: 12px; color: #1d1d1f; margin-top: 6px; }
+
+.dec-mp-goods-wrap { background: #f5f5f7; padding: 10px 10px 4px; }
+.dec-mp-goods-grid { display: flex; flex-wrap: wrap; gap: 8px; }
+.dec-mp-goods-card { background: #fff; border-radius: 12px; overflow: hidden; }
+.dec-mp-goods-grid.is-two .dec-mp-goods-card { width: 169px; }
+.dec-mp-goods-grid.is-three .dec-mp-goods-card { width: 109px; }
+.dec-mp-goods-img { width: 100%; height: 148px; background: #eef1f7; display: block; }
+.dec-mp-goods-grid.is-three .dec-mp-goods-img { height: 108px; }
+.dec-mp-goods-body { padding: 8px 9px 10px; }
+.dec-mp-goods-name { font-size: 12px; font-weight: 500; color: #1d1d1f; line-height: 1.4; height: 34px; overflow: hidden; }
+.dec-mp-goods-price { font-size: 15px; font-weight: 600; margin-top: 6px; }
+
+.dec-mp-rich { padding: 12px 14px; background: #fff; font-size: 13px; color: #1d1d1f; line-height: 1.65; }
+
+.dec-mp-coupon-wrap { background: #fff5f6; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.dec-mp-coupon-card { display: flex; align-items: center; justify-content: space-between; border-radius: 12px; padding: 12px 14px; color: #fff; }
+.dec-mp-coupon-title { font-size: 15px; font-weight: 600; }
+.dec-mp-coupon-sub { font-size: 11px; opacity: .9; margin-top: 2px; }
+.dec-mp-coupon-btn { background: rgba(255,255,255,.22); color: #fff; font-size: 12px; padding: 5px 12px; border-radius: 999px; }
+
+.dec-mp-notice { display: flex; align-items: center; gap: 7px; padding: 9px 12px; background: #fff8f0; color: #7a4a00; font-size: 12px; }
+.dec-mp-notice-icon { width: 16px; height: 16px; flex: 0 0 auto; }
+.dec-mp-notice-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dec-mp-notice-text.is-static { white-space: normal; }
+
+.dec-mp-tabbar { flex: 0 0 58px; display: flex; align-items: center; background: #fff; border-top: 1px solid #ececf0; padding-bottom: 4px; box-sizing: border-box; }
+.dec-mp-tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; color: #8e8e93; }
+.dec-mp-tab.is-active { font-weight: 600; }
+.dec-mp-tab-icon { width: 21px; height: 21px; }
+
+.dec-terms-mask { position: fixed; inset: 0; background: rgba(20,20,22,.42); z-index: 90; display: flex; align-items: flex-end; }
+.dec-terms-sheet { width: 100%; background: #fff; border-radius: 22px 22px 0 0; padding: 20px 18px 24px; box-sizing: border-box; max-height: 92%; overflow: hidden; }
+.dec-terms-title { font-size: 17px; font-weight: 600; color: #1d1d1f; }
+.dec-terms-desc { font-size: 12px; color: #6e6e73; line-height: 1.6; margin-top: 8px; }
+.dec-terms-summary { background: #f5f5f7; border-radius: 12px; padding: 11px 12px; font-size: 12px; color: #3c3c41; line-height: 1.6; margin-top: 12px; max-height: 150px; overflow: hidden; white-space: pre-line; }
+.dec-terms-doc-row { display: flex; align-items: flex-start; gap: 8px; padding: 10px 0; border-bottom: 1px solid #f0f0f4; font-size: 12px; color: #1d1d1f; line-height: 1.5; }
+.dec-terms-checkbox { width: 16px; height: 16px; border-radius: 5px; border: 1px solid #c7c7ce; background: #fff; margin-top: 1px; display: flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+.dec-terms-checkbox.is-on { background: #0071e3; border-color: #0071e3; }
+.dec-terms-tick { width: 10px; height: 10px; }
+.dec-terms-doc-link { color: #0071e3; font-size: 12px; margin-left: 6px; white-space: nowrap; }
+.dec-terms-doc-view { font-size: 11px; color: #0071e3; padding: 4px 0 6px 24px; }
+.dec-login-doc-links { font-size: 11px; color: #0071e3; margin-top: 6px; }
+.dec-mp-richtext h1, .dec-mp-richtext h2, .dec-mp-richtext h3, .dec-mp-richtext h4, .dec-mp-richtext h5, .dec-mp-richtext h6,
+.dec-terms-body h1, .dec-terms-body h2, .dec-terms-body h3, .dec-terms-body h4, .dec-terms-body h5, .dec-terms-body h6 { font-size: 17px; line-height: 1.5; margin: 8px 0; color: #1d1d1f; }
+.dec-mp-richtext p, .dec-mp-richtext li, .dec-mp-richtext blockquote, .dec-mp-richtext pre,
+.dec-terms-body p, .dec-terms-body li, .dec-terms-body blockquote, .dec-terms-body pre { font-size: 13px; margin: 6px 0; }

@@ -159,7 +159,7 @@ Page({
   },
 
   onTabHome() {
-    wx.showToast({ title: '商城首页属 06 模块，本期未开放', icon: 'none' });
+    wx.reLaunch({ url: '/pages/index/index' });
   },
 
   onTabCart() {

@@ -5,6 +5,16 @@ import { getAccessToken } from '../../utils/session';
 import { getStatusBarHeight } from '../../utils/userFormat';
 import { formatMoney, fullRegionAddress, makeNonce, orderActionErrorText } from '../../utils/order';
 import { runOrderPayFlow } from '../../utils/payFlow';
+import {
+  ensureTermsBeforeCoreAction,
+  initialTermsModalData,
+  isTermsNotAcceptedError,
+  onTermsModalClose,
+  onTermsModalToggleDoc,
+  onTermsModalViewDoc,
+  submitTermsModalConsents,
+  syncTermsGateModal,
+} from '../../utils/termsGate';
 
 function toSkuView(product: MpProductDetail, sku: MpSkuDto) {
   return {
@@ -39,6 +49,7 @@ Page({
     submitError: '',
     submitting: false,
     nonce: '',
+    ...initialTermsModalData(),
   },
 
   rawAddresses: [] as AddressView[],
@@ -218,6 +229,13 @@ Page({
 
     this.setData({ submitting: true, submitError: '', nonce });
     try {
+      if (getAccessToken()) {
+        const allowed = await ensureTermsBeforeCoreAction(this);
+        if (!allowed) {
+          this.setData({ submitting: false, submitError: '请先同意最新《用户协议》和《隐私政策》后再提交订单（未同意前限制下单）' });
+          return;
+        }
+      }
       const order = await createMpOrder({
         sku_id: this.data.skuId,
         qty,
@@ -236,6 +254,16 @@ Page({
         });
       }
     } catch (err) {
+      if (isTermsNotAcceptedError(err)) {
+        this.setData({ submitError: '未同意最新条款（403 TERMS_NOT_ACCEPTED），请在弹窗中分别勾选同意后重新提交', submitting: false });
+        try {
+          await syncTermsGateModal(this, 'gate', true);
+        } catch { /* 保留顶部 403 引导提示 */ }
+        if (!this.data.termsModalVisible) {
+          this.setData({ submitError: '未同意最新条款（403 TERMS_NOT_ACCEPTED）。可前往「我的 / 条款页」阅读并同意后重试' });
+        }
+        return;
+      }
       this.setData({ submitError: orderActionErrorText(err, '提交订单失败，请稍后重试'), submitting: false });
       void this.refreshAddresses(true);
       // 库存或商品状态可能变化，静默刷新 SKU 库存提示但保留表单
@@ -245,5 +273,23 @@ Page({
         if (sku) this.setData({ sku: toSkuView(p, sku) });
       } catch { /* ignore */ }
     }
+  },
+
+  onTermsToggleDoc(e: { currentTarget?: { dataset?: Record<string, unknown> } }) {
+    onTermsModalToggleDoc(this, e);
+  },
+
+  onTermsCloseModal() {
+    onTermsModalClose(this);
+  },
+
+  onTermsModalViewDoc(e: { currentTarget?: { dataset?: Record<string, unknown> } }) {
+    onTermsModalViewDoc(e);
+  },
+
+  async onTermsSubmit() {
+    const source = this.data.termsModalMode === 'gate' ? 'order_gate' : 'version_update';
+    const ok = await submitTermsModalConsents(this, source);
+    if (ok) this.setData({ submitError: '' });
   },
 });

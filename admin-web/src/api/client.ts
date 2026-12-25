@@ -87,6 +87,21 @@ export function inferRequiredPermission(method: string, path: string): string | 
   if (path.startsWith('/admin/distribution/withdrawals/')) return m === 'GET' ? 'distribution:read' : 'distribution:withdraw';
   if (path.startsWith('/admin/distribution/distributors/') && m !== 'GET') return 'distribution:manage';
   if (path.startsWith('/admin/distribution')) return 'distribution:read';
+  if (path.startsWith('/admin/pages')) {
+    if (m === 'GET') return 'decoration:read';
+    if (path.endsWith('/publish') || path.endsWith('/rollback') || path.endsWith('/offline')) return 'decoration:publish';
+    return 'decoration:edit';
+  }
+  if (path.startsWith('/admin/nav')) {
+    if (m === 'GET') return 'decoration:read';
+    return path.endsWith('/publish') ? 'decoration:publish' : 'decoration:edit';
+  }
+  if (path.startsWith('/admin/theme')) return m === 'GET' ? 'decoration:read' : 'decoration:edit';
+  if (path.startsWith('/admin/shop')) return m === 'GET' ? 'decoration:read' : 'shop:manage';
+  if (path.startsWith('/admin/terms')) {
+    if (m === 'GET' || path.endsWith('/consents')) return 'decoration:read';
+    return 'shop:manage';
+  }
   return undefined;
 }
 

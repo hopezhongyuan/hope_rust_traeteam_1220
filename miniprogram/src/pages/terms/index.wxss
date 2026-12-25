@@ -1,0 +1,10 @@
+.dec-terms-tabs { display: flex; gap: 22px; padding: 0 18px; height: 44px; flex: 0 0 44px; border-bottom: 1px solid #f0f0f4; background: #fff; }
+.dec-terms-tab { font-size: 15px; color: #6e6e73; display: flex; align-items: center; border-bottom: 2px solid transparent; padding-top: 2px; }
+.dec-terms-tab.is-active { color: #1d1d1f; font-weight: 600; border-bottom-color: #0071e3; }
+.dec-terms-scroll { background: #fff; padding: 18px 18px 28px; }
+.dec-terms-doc-head { border-bottom: 1px solid #f2f2f6; padding-bottom: 14px; margin-bottom: 14px; }
+.dec-terms-doc-title { font-size: 22px; font-weight: 600; color: #1d1d1f; }
+.dec-terms-ver-pill { font-size: 12px; border-radius: 7px; padding: 2px 8px; font-weight: 500; }
+.dec-terms-effective { font-size: 12px; color: #8e8e93; margin-top: 8px; }
+.dec-terms-body { font-size: 13px; color: #3c3c41; line-height: 1.75; }
+.dec-terms-other { margin-top: 22px; padding-top: 14px; border-top: 1px solid #f2f2f6; font-size: 12px; color: #8e8e93; line-height: 1.6; }

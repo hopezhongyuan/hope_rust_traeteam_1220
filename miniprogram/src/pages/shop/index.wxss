@@ -1,0 +1,14 @@
+.dec-shop-body { padding: 14px 0 24px; }
+.dec-shop-hero { background: #fff; border-radius: 18px; margin: 0 14px; padding: 24px 18px; text-align: center; }
+.dec-shop-logo-wrap { display: flex; justify-content: center; margin-bottom: 12px; }
+.dec-shop-logo { width: 68px; height: 68px; border-radius: 18px; }
+.dec-shop-logo-fallback { width: 68px; height: 68px; border-radius: 18px; background: #eef3fb; display: flex; align-items: center; justify-content: center; }
+.dec-shop-name { font-size: 22px; font-weight: 600; color: #1d1d1f; letter-spacing: -.02em; }
+.dec-shop-intro { font-size: 13px; color: #6e6e73; margin-top: 10px; line-height: 1.6; }
+.dec-shop-card { background: #fff; border-radius: 16px; margin: 14px 14px 0; padding: 2px 14px; }
+.dec-shop-row { display: flex; align-items: center; justify-content: space-between; padding: 13px 0; border-bottom: 1px solid #f0f0f4; gap: 8px; }
+.dec-shop-label { font-size: 13px; color: #6e6e73; flex: 0 0 auto; }
+.dec-shop-val { font-size: 13px; color: #1d1d1f; font-weight: 500; }
+.dec-shop-muted { font-size: 12px; color: #8e8e93; text-align: right; }
+.dec-shop-call-btn { font-size: 12px; border-radius: 999px; padding: 4px 13px; }
+.dec-shop-foot { text-align: center; font-size: 11px; color: #8e8e93; margin-top: 16px; padding: 0 18px; line-height: 1.6; }

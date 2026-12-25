@@ -47,6 +47,23 @@ const HASH_ALIASES: Record<string, string> = {
   dledger: '/admin/distribution/commissions',
   dwd: '/admin/distribution/withdrawals',
   dstates: '/admin/distribution/states',
+  pages: '/admin/decoration',
+  editor: '/admin/decoration/edit',
+  preview: '/admin/decoration/preview',
+  nav: '/admin/decoration/nav',
+  theme: '/admin/decoration/theme',
+  shop: '/admin/decoration/shop',
+  terms: '/admin/decoration/terms',
+  consents: '/admin/decoration/consents',
+  'dec-pages': '/admin/decoration',
+  'dec-editor': '/admin/decoration/edit',
+  'dec-preview': '/admin/decoration/preview',
+  'dec-nav': '/admin/decoration/nav',
+  'dec-theme': '/admin/decoration/theme',
+  'dec-shop': '/admin/decoration/shop',
+  'dec-terms': '/admin/decoration/terms',
+  'dec-consents': '/admin/decoration/consents',
+  'dec-states': '/admin/decoration/states',
 };
 
 const PATH_TO_SHORT: Record<string, string> = {
@@ -77,6 +94,15 @@ const PATH_TO_SHORT: Record<string, string> = {
   '/admin/distribution/commissions': 'dledger',
   '/admin/distribution/withdrawals': 'dwd',
   '/admin/distribution/states': 'dstates',
+  '/admin/decoration': 'dec-pages',
+  '/admin/decoration/edit': 'dec-editor',
+  '/admin/decoration/preview': 'dec-preview',
+  '/admin/decoration/nav': 'dec-nav',
+  '/admin/decoration/theme': 'dec-theme',
+  '/admin/decoration/shop': 'dec-shop',
+  '/admin/decoration/terms': 'dec-terms',
+  '/admin/decoration/consents': 'dec-consents',
+  '/admin/decoration/states': 'dec-states',
 };
 
 export interface RouteState {
