@@ -855,7 +855,7 @@ async fn dist_e_14_cycle_bind_rejected_and_depth_limited() {
         Some(json!({ "dist": a_code })),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["code"], "CYCLE_BINDING");
     let c_parent: i64 =
         sqlx::query_scalar("SELECT parent_id FROM distributor_relation WHERE user_id = $1")
@@ -894,7 +894,7 @@ async fn dist_e_15_self_bind_rejected() {
         Some(json!({ "dist": code })),
     )
     .await;
-    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["code"], "SELF_BIND");
     let count: i64 =
         sqlx::query_scalar("SELECT COUNT(*) FROM distributor_relation WHERE user_id = $1")
@@ -903,6 +903,106 @@ async fn dist_e_15_self_bind_rejected() {
             .await
             .unwrap();
     assert_eq!(count, 0);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dist_e_14_reverse_cycle_direct_and_indirect_downline_rejected() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (a_token, _a_user, a_dist, a_code) = new_distributor(&env, "rev-a").await;
+    let (b_token, _b_user, _b_dist, b_code) = new_distributor(&env, "rev-b").await;
+    let (c_token, _c_user, c_dist, c_code) = new_distributor(&env, "rev-c").await;
+    // A 为 B 上级（B 直属下级）
+    let (status, body) = mp_authed(
+        &env,
+        Method::POST,
+        "/mp/distribution/bind",
+        &b_token,
+        Some(json!({ "dist": a_code })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    // B 为 C 上级（C 为 A 的间接下级，depth=2）
+    let (status, body) = mp_authed(
+        &env,
+        Method::POST,
+        "/mp/distribution/bind",
+        &c_token,
+        Some(json!({ "dist": b_code })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["depth"], 2);
+    // 上级 A 反向绑定直属下级 B → 400 CYCLE_BINDING，不写入关系与绑定日志
+    for (target_code, tag) in [(b_code.as_str(), "直接下级"), (c_code.as_str(), "间接下级")]
+    {
+        let (status, body) = mp_authed(
+            &env,
+            Method::POST,
+            "/mp/distribution/bind",
+            &a_token,
+            Some(json!({ "dist": target_code })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{tag}: {body}");
+        assert_eq!(body["code"], "CYCLE_BINDING", "{tag}: {body}");
+    }
+    let a_rel_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM distributor_relation WHERE user_id = $1")
+            .bind(_a_user)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(a_rel_count, 0, "反向绑定被拒后不生成环关系");
+    let a_log_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM bind_log WHERE user_id = $1 AND action = 'bind'")
+            .bind(_a_user)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(a_log_count, 0, "被拒绑定不写绑定日志");
+    let b_parent: i64 =
+        sqlx::query_scalar("SELECT parent_id FROM distributor_relation WHERE user_id = $1")
+            .bind(_b_user)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(b_parent, a_dist, "原关系保持不变");
+    let c_parent: i64 =
+        sqlx::query_scalar("SELECT parent_id FROM distributor_relation WHERE user_id = $1")
+            .bind(_c_user)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(c_parent, _b_dist, "原关系保持不变");
+    // 正常绑定与层级上限不回归
+    let (e_token, _e_user) = new_mp_user(&env, "rev-e").await;
+    let (status, body) = mp_authed(
+        &env,
+        Method::POST,
+        "/mp/distribution/bind",
+        &e_token,
+        Some(json!({ "dist": a_code })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["bound"], true);
+    assert_eq!(body["depth"], 1);
+    let (f_token, _f_user) = new_mp_user(&env, "rev-f").await;
+    let (status, body) = mp_authed(
+        &env,
+        Method::POST,
+        "/mp/distribution/bind",
+        &f_token,
+        Some(json!({ "dist": c_code })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    assert_eq!(body["code"], "DEPTH_EXCEEDED");
+    let _ = (a_dist, c_dist);
     env.cleanup().await;
 }
 
@@ -1350,6 +1450,119 @@ async fn dist_admin_list_distributors_search_and_status_filter() {
         .iter()
         .all(|item| item["team_count"] == 0));
     let _ = (u1, d1);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dist_admin_search_full_phone_exact_and_boundaries() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let phone = "13912345678";
+    let (token, user_id) =
+        mp_login_user(&env, &format!("openid-search-a-{}", unique_nonce()), phone).await;
+    sqlx::query("UPDATE \"user\" SET nickname = $2 WHERE id = $1")
+        .bind(user_id)
+        .bind("搜索分销甲")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (dist_id, _code) = seed_distributor(&env, user_id, "active").await;
+    let (_other_token, other_user) = mp_login_user(
+        &env,
+        &format!("openid-search-b-{}", unique_nonce()),
+        "13700002222",
+    )
+    .await;
+    sqlx::query("UPDATE \"user\" SET nickname = $2 WHERE id = $1")
+        .bind(other_user)
+        .bind("搜索分销乙")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (other_dist_id, _other_code) = seed_distributor(&env, other_user, "active").await;
+
+    let product_id = create_product_with_rule(&env, &uniq("搜索商品"), 1000, 0).await;
+    let (_buyer_token, buyer_user) = new_mp_user(&env, "search-buyer").await;
+    let order_no = format!("HP20261219{:08}", USER_SEQ.fetch_add(1, Ordering::SeqCst));
+    let snap = snapshot_ok(
+        &env,
+        &order_no,
+        buyer_user,
+        19800,
+        Some(dist_id),
+        Some(product_id),
+    )
+    .await;
+    assert_eq!(snap["l1_amount"], 1980);
+    set_distributor_counters(&env, dist_id, 5000, 5000, 0, 0).await;
+    let (status, withdraw) = mp_authed(
+        &env,
+        Method::POST,
+        "/mp/distribution/withdrawals",
+        &token,
+        Some(json!({ "amount": 1000 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{withdraw}");
+
+    let cases = [
+        (phone, true, "完整 11 位手机号"),
+        ("搜索分销甲", true, "姓名"),
+        ("139****5678", true, "脱敏号"),
+        ("5678", true, "部分数字"),
+        ("1391234567", false, "10 位边界"),
+        ("139123456789", false, "12 位边界"),
+    ];
+    let endpoints = [
+        ("/admin/distribution/distributors", "id", dist_id),
+        ("/admin/distribution/commissions", "distributor_id", dist_id),
+        ("/admin/distribution/withdrawals", "distributor_id", dist_id),
+    ];
+    for (base, id_field, target_id) in endpoints {
+        for (keyword, expect_hit, label) in cases {
+            let (status, body) = dist_request(
+                &env,
+                Method::GET,
+                &format!("{base}?keyword={keyword}"),
+                DIST_READ,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{base} {label}: {body}");
+            if expect_hit {
+                assert_eq!(body["total"], 1, "{base} {label}: {body}");
+                assert_eq!(
+                    body["items"][0][id_field], target_id,
+                    "{base} {label}: {body}"
+                );
+            } else {
+                assert_eq!(body["total"], 0, "{base} {label}: {body}");
+            }
+            assert!(
+                !body.to_string().contains(phone),
+                "{base} {label} 不应泄漏完整手机号: {body}"
+            );
+        }
+        // 另一分销员按完整手机号精确匹配，验证非目标命中隔离（仅分销员列表）
+        if base == "/admin/distribution/distributors" {
+            let (status, body) = dist_request(
+                &env,
+                Method::GET,
+                &format!("{base}?keyword=13700002222"),
+                DIST_READ,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{base} 另一手机号: {body}");
+            assert_eq!(body["total"], 1, "{base} 另一手机号: {body}");
+            assert_eq!(
+                body["items"][0][id_field], other_dist_id,
+                "{base} 另一手机号: {body}"
+            );
+        }
+    }
     env.cleanup().await;
 }
 
@@ -1918,6 +2131,204 @@ async fn dist_n_15_pending_offset_cleared_by_next_commission() {
     let c = counters(&env, fixture.l1_dist).await;
     assert_eq!(c.settled_commission, 500);
     assert_eq!(c.total_commission, 990);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dist_refund_offset_ledger_full_refund_zeroes_and_is_idempotent() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let fixture = setup_one_level(&env, 500, 19800).await;
+    settle_fixture(&env, &fixture, 19800).await;
+    // 余额占用 490 → 500，首单全额退款后待抵扣 490
+    let (status, body) = internal_request(
+        &env,
+        Method::POST,
+        &format!("/internal/users/{}/balance/reversal", fixture.l1_user),
+        Some(SERVICE_TOKEN),
+        Some(json!({
+            "amount_cents": 490,
+            "biz_id": "test-occupy-offset-refund",
+            "idempotency_key": "test-occupy-offset-refund:1"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    reverse_ok(&env, &fixture.order_no, "RF202612190501", 19800, 19800).await;
+    // 新佣金 990 入账时抵扣 490，实入 500
+    let order_no2 = format!("HP20261219{:08}", USER_SEQ.fetch_add(1, Ordering::SeqCst));
+    let snap = snapshot_ok(
+        &env,
+        &order_no2,
+        fixture.buyer_user,
+        19800,
+        Some(fixture.l1_dist),
+        Some(fixture.product_id),
+    )
+    .await;
+    assert_eq!(snap["l1_amount"], 990);
+    insert_completed_order(
+        &env,
+        &order_no2,
+        fixture.buyer_user,
+        19800,
+        completed_1201(),
+    )
+    .await;
+    let result = env
+        .distribution
+        .run_settlement(settle_1208_0200())
+        .await
+        .unwrap();
+    assert_eq!(result.settled, 1, "{result:?}");
+    assert_eq!(result.offset_amount, 490);
+    assert_eq!(result.credited_amount, 500);
+    assert_eq!(balance_cents(&env, fixture.l1_user).await, 500);
+    let before = ledger_rows(&env, &order_no2).await;
+    assert_eq!(before[0].status, "settled");
+    assert_eq!(before[0].offset_amount, 490);
+    assert_eq!(before[0].reversed_amount, 0);
+    let c = counters(&env, fixture.l1_dist).await;
+    assert_eq!(c.settled_commission, 500);
+    assert_eq!(c.total_commission, 990);
+
+    // 对已抵扣流水再次全额退款：仅需回冲实入 500，total_commission 扣至 0
+    reverse_ok(&env, &order_no2, "RF202612190502", 19800, 19800).await;
+    assert_eq!(balance_cents(&env, fixture.l1_user).await, 0);
+    let after = ledger_rows(&env, &order_no2).await;
+    assert_eq!(after[0].status, "reversed");
+    assert_eq!(after[0].reversed_amount, 500);
+    assert_eq!(after[0].pending_offset, 0);
+    assert_eq!(after[0].offset_amount, 490);
+    let c = counters(&env, fixture.l1_dist).await;
+    assert_eq!(c.settled_commission, 0);
+    assert_eq!(c.total_commission, 0);
+    let reversal_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM commission_reversal WHERE order_no = $1")
+            .bind(&order_no2)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(reversal_count, 1);
+    let reversal_amts: (i32, i32, i32, i32) = sqlx::query_as(
+        "SELECT l1_reversed, l2_reversed, l1_debited, l2_debited \
+         FROM commission_reversal WHERE order_no = $1",
+    )
+    .bind(&order_no2)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(reversal_amts, (500, 0, 500, 0));
+    let anomaly_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM order_anomaly WHERE type = 'commission_reversal_failed' AND order_no = $1",
+    )
+    .bind(&order_no2)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(anomaly_count, 0, "回冲不应产生异常单");
+
+    // 重复退款事件幂等：余额、流水与计数器不再变化
+    reverse_ok(&env, &order_no2, "RF202612190502", 19800, 19800).await;
+    assert_eq!(balance_cents(&env, fixture.l1_user).await, 0);
+    let replay = ledger_rows(&env, &order_no2).await;
+    assert_eq!(replay[0].status, "reversed");
+    assert_eq!(replay[0].reversed_amount, 500);
+    let c = counters(&env, fixture.l1_dist).await;
+    assert_eq!(c.settled_commission, 0);
+    assert_eq!(c.total_commission, 0);
+    let reversal_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM commission_reversal WHERE order_no = $1")
+            .bind(&order_no2)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(reversal_count, 1);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dist_refund_offset_ledger_partial_refunds_top_up_without_negatives() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let fixture = setup_one_level(&env, 500, 19800).await;
+    settle_fixture(&env, &fixture, 19800).await;
+    let (status, body) = internal_request(
+        &env,
+        Method::POST,
+        &format!("/internal/users/{}/balance/reversal", fixture.l1_user),
+        Some(SERVICE_TOKEN),
+        Some(json!({
+            "amount_cents": 490,
+            "biz_id": "test-occupy-offset-partial",
+            "idempotency_key": "test-occupy-offset-partial:1"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    reverse_ok(&env, &fixture.order_no, "RF202612190601", 19800, 19800).await;
+    let order_no2 = format!("HP20261219{:08}", USER_SEQ.fetch_add(1, Ordering::SeqCst));
+    let _ = snapshot_ok(
+        &env,
+        &order_no2,
+        fixture.buyer_user,
+        19800,
+        Some(fixture.l1_dist),
+        Some(fixture.product_id),
+    )
+    .await;
+    insert_completed_order(
+        &env,
+        &order_no2,
+        fixture.buyer_user,
+        19800,
+        completed_1201(),
+    )
+    .await;
+    let result = env
+        .distribution
+        .run_settlement(settle_1208_0200())
+        .await
+        .unwrap();
+    assert_eq!(result.settled, 1, "{result:?}");
+    assert_eq!(balance_cents(&env, fixture.l1_user).await, 500);
+
+    // 第一次退 50%：目标 495，已抵扣 490 覆盖大部分，仅从余额回冲 5
+    reverse_ok(&env, &order_no2, "RF202612190602", 9900, 19800).await;
+    assert_eq!(balance_cents(&env, fixture.l1_user).await, 495);
+    let l = ledger_rows(&env, &order_no2).await;
+    assert_eq!(l[0].status, "reversed");
+    assert_eq!(l[0].reversed_amount, 5);
+    assert_eq!(l[0].pending_offset, 0);
+    assert_eq!(l[0].offset_amount, 490);
+    let c = counters(&env, fixture.l1_dist).await;
+    assert_eq!(c.total_commission, 495);
+    assert_eq!(c.settled_commission, 495);
+
+    // 第二次退剩余 50%：累计目标 990，差额补足 495，余额与统计归零
+    reverse_ok(&env, &order_no2, "RF202612190603", 9900, 19800).await;
+    assert_eq!(balance_cents(&env, fixture.l1_user).await, 0);
+    let l = ledger_rows(&env, &order_no2).await;
+    assert_eq!(l[0].status, "reversed");
+    assert_eq!(l[0].reversed_amount, 500);
+    assert_eq!(l[0].pending_offset, 0);
+    assert_eq!(l[0].offset_amount, 490);
+    let c = counters(&env, fixture.l1_dist).await;
+    assert_eq!(c.total_commission, 0);
+    assert_eq!(c.settled_commission, 0);
+    let reversal_amts: Vec<(i32, i32)> = sqlx::query_as(
+        "SELECT l1_reversed, l1_debited FROM commission_reversal \
+         WHERE order_no = $1 ORDER BY id",
+    )
+    .bind(&order_no2)
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(reversal_amts, vec![(5, 5), (495, 495)]);
     env.cleanup().await;
 }
 
@@ -3028,6 +3439,7 @@ async fn dist_c_end_non_distributor_center_and_errors() {
     assert_eq!(status, StatusCode::OK, "{center}");
     assert_eq!(center["is_distributor"], false);
     assert_eq!(center["withdrawable_amount"], 0);
+    assert!(center["parent"].is_null(), "未绑定用户无上级");
     for (method, uri, body) in [
         (Method::GET, "/mp/distribution/team", None),
         (Method::GET, "/mp/distribution/commissions", None),
@@ -3039,6 +3451,73 @@ async fn dist_c_end_non_distributor_center_and_errors() {
         ),
     ] {
         let (status, response) = mp_authed(&env, method, uri, &token, body).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri} {response}");
+        assert_eq!(response["code"], "NOT_A_DISTRIBUTOR", "{uri}");
+    }
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dist_center_bound_non_distributor_returns_parent_only() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_parent_token, parent_user, parent_dist, parent_code) =
+        new_distributor(&env, "center-parent").await;
+    sqlx::query("UPDATE \"user\" SET nickname = $2 WHERE id = $1")
+        .bind(parent_user)
+        .bind("中心上级昵称")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (child_token, child_user) = new_mp_user(&env, "center-child").await;
+    let (status, body) = mp_authed(
+        &env,
+        Method::POST,
+        "/mp/distribution/bind",
+        &child_token,
+        Some(json!({ "dist": parent_code })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(body["distributor"].is_null(), "绑定不等于开通分销员");
+
+    let (status, center) = mp_authed(
+        &env,
+        Method::GET,
+        "/mp/distribution/center",
+        &child_token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{center}");
+    assert_eq!(center["is_distributor"], false);
+    assert!(center["distributor_id"].is_null());
+    assert_eq!(center["withdrawable_amount"], 0);
+    assert_eq!(center["parent"]["id"], parent_dist);
+    assert_eq!(center["parent"]["user_id"], parent_user);
+    assert_eq!(center["parent"]["nickname"], "中心上级昵称");
+    assert_eq!(center["parent"]["depth"], 1);
+    let child_dist_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM distributor WHERE user_id = $1")
+            .bind(child_user)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(child_dist_count, 0, "查询中心不自动开通分销员");
+
+    for (method, uri, body) in [
+        (Method::GET, "/mp/distribution/team", None),
+        (Method::GET, "/mp/distribution/commissions", None),
+        (Method::GET, "/mp/distribution/withdrawals", None),
+        (
+            Method::POST,
+            "/mp/distribution/withdrawals",
+            Some(json!({ "amount": 100 })),
+        ),
+    ] {
+        let (status, response) = mp_authed(&env, method, uri, &child_token, body).await;
         assert_eq!(status, StatusCode::NOT_FOUND, "{uri} {response}");
         assert_eq!(response["code"], "NOT_A_DISTRIBUTOR", "{uri}");
     }

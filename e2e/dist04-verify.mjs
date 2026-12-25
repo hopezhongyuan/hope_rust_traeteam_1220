@@ -416,6 +416,9 @@ export async function runDist04E2e(ctx) {
   pass('[04] D-N-09/D-N-17/D-E-20 拒绝解冻、打款失败保持待打款且原因幂等、人工重打只扣一次');
 
   // 权限矩阵：仅 distribution:read 账号按钮禁用、接口 403；缺 distribution:read 进 403 页
+  // 前面的提现单均已终结，这里补一笔真实待审核提现作为列表行夹具，避免依赖历史残留数据。
+  const wdReadonlyFixture = await mpApi(midA.token, 'POST', '/mp/distribution/withdrawals', { amount: 1000 });
+  assert(wdReadonlyFixture.status === 200 && wdReadonlyFixture.body.status === 'pending', '04 只读权限矩阵待审核提现夹具创建失败');
   const readOnly = await makeAdminWithPerms('分销只读', ['distribution:read']);
   const roCtx = await createAuthedAdminPage(readOnly);
   const roPage = roCtx.p;

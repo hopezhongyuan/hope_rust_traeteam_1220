@@ -189,7 +189,7 @@ export const DIST_STATES_GUIDE = [
     badge: '绑定幂等 / 不换绑',
     chip: 'chip-blue',
     title: '重复进入与多链接访问不重复建关系',
-    desc: '同一用户多次进入同一推广链接只保留首条关系与 1 条绑定日志；已绑定 A 后打开 B 链接返回 already_bound_to_other，不自动换绑。自绑 409 SELF_BIND、循环 409 CYCLE_BINDING、超两级 409 DEPTH_EXCEEDED。',
+    desc: '同一用户多次进入同一推广链接只保留首条关系与 1 条绑定日志；已绑定 A 后打开 B 链接返回 already_bound_to_other，不自动换绑。自绑 400 SELF_BIND、循环（祖先或下级）400 CYCLE_BINDING、超两级 409 DEPTH_EXCEEDED。',
     perm: '',
   },
   {

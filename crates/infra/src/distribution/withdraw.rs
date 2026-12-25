@@ -11,7 +11,7 @@ use shop_domain::settings::RequestMeta;
 
 use super::model::*;
 use super::service::{
-    clean_text, escape_like, next_withdraw_no, truncate_chars, DistributionService,
+    clean_text, next_withdraw_no, search_keyword_filters, truncate_chars, DistributionService,
 };
 
 const WITHDRAW_LIST_SELECT: &str = "SELECT w.id, w.withdraw_no, w.distributor_id, w.user_id, \
@@ -260,8 +260,8 @@ impl DistributionService {
             MAX_PAGE_SIZE,
         );
         let status = super::service::normalize_filter(query.status.as_deref());
-        let keyword_raw = clean_text(query.keyword.as_deref());
-        let keyword_like = keyword_raw.as_deref().map(escape_like);
+        let (keyword_like, keyword_raw, phone_hash) =
+            search_keyword_filters(query.keyword.as_deref());
         let from = query
             .from
             .as_deref()
@@ -277,8 +277,9 @@ impl DistributionService {
                     OR u.user_no ILIKE '%' || $2 || '%' ESCAPE '\\' \
                     OR d.dist_code ILIKE '%' || $2 || '%' ESCAPE '\\' \
                     OR CAST(w.id AS text) = $3 OR CAST(w.distributor_id AS text) = $3) \
-               AND ($4::timestamptz IS NULL OR w.created_at >= $4) \
-               AND ($5::timestamptz IS NULL OR w.created_at <= $5)";
+               AND ($4::text IS NULL OR u.phone_hash = $4) \
+               AND ($5::timestamptz IS NULL OR w.created_at >= $5) \
+               AND ($6::timestamptz IS NULL OR w.created_at <= $6)";
         let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
         let total: i64 = sqlx::query_scalar(&format!(
             "SELECT COUNT(*) FROM withdraw_order w \
@@ -288,17 +289,19 @@ impl DistributionService {
         .bind(&status)
         .bind(&keyword_like)
         .bind(&keyword_raw)
+        .bind(&phone_hash)
         .bind(from)
         .bind(to)
         .fetch_one(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         let rows = sqlx::query_as::<_, WithdrawListRow>(&format!(
-            "{WITHDRAW_LIST_SELECT} {condition} ORDER BY w.id DESC LIMIT $6 OFFSET $7"
+            "{WITHDRAW_LIST_SELECT} {condition} ORDER BY w.id DESC LIMIT $7 OFFSET $8"
         ))
         .bind(&status)
         .bind(&keyword_like)
         .bind(&keyword_raw)
+        .bind(&phone_hash)
         .bind(from)
         .bind(to)
         .bind(page_size as i64)

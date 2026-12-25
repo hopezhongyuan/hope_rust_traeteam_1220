@@ -354,6 +354,7 @@ impl DistributionService {
         .map_err(Self::db_error)?;
         let cumulative_refunded =
             (prior_refunded + req.refund_amount as i64).min(base_amount as i64) as i32;
+        let prior_refunded_capped = prior_refunded.min(base_amount as i64) as i32;
         let mut l1_reversed = 0i32;
         let mut l2_reversed = 0i32;
         let mut l1_debited = 0i32;
@@ -362,13 +363,17 @@ impl DistributionService {
         for ledger in &ledgers {
             let target =
                 calc_cumulative_reversal_target(ledger.amount, cumulative_refunded, base_amount);
-            let already = ledger.reversed_amount + ledger.pending_offset;
-            let incremental = (target - already).max(0);
-            if incremental <= 0 {
+            let prior_target =
+                calc_cumulative_reversal_target(ledger.amount, prior_refunded_capped, base_amount);
+            let gross_already = ledger.reversed_amount + ledger.pending_offset;
+            let gross_incremental = (target - gross_already).max(0);
+            if gross_incremental <= 0 {
                 continue;
             }
+            // total_commission 按退款目标进度扣减（不受 offset_amount 影响，且多次退款不重复扣减）。
+            let total_decrement = (target - prior_target).max(0);
             if ledger.status == LEDGER_STATUS_PENDING {
-                let new_reversed = ledger.reversed_amount + incremental;
+                let new_reversed = ledger.reversed_amount + gross_incremental;
                 let new_status = if new_reversed >= ledger.amount {
                     LEDGER_STATUS_REVERSED
                 } else {
@@ -390,58 +395,72 @@ impl DistributionService {
                      WHERE id = $1",
                 )
                 .bind(ledger.distributor_id)
-                .bind(incremental)
+                .bind(total_decrement)
                 .bind(now)
                 .execute(&mut *tx)
                 .await
                 .map_err(Self::db_error)?;
                 if ledger.level == 1 {
-                    l1_reversed += incremental;
+                    l1_reversed += gross_incremental;
                 } else {
-                    l2_reversed += incremental;
+                    l2_reversed += gross_incremental;
                 }
             } else {
-                let debit_key = format!(
-                    "commission_reversal:{}:{}:{}",
-                    order_no, ledger.level, refund_no
-                );
-                let biz_id = format!("{}:{}", order_no, ledger.level);
-                let outcome = self
-                    .balance
-                    .debit_up_to_on(
-                        &mut tx,
-                        ledger.user_id,
-                        incremental as i64,
-                        &biz_id,
-                        &debit_key,
-                        Some("退款回冲"),
+                // 已入账流水若曾以 offset_amount 抵扣历史欠款，该部分从未实际入账，
+                // 计算本次仍需扣减的差额时应计入“已确认回冲”。
+                let already = gross_already + ledger.offset_amount;
+                let incremental = (target - already).max(0);
+                if incremental > 0 {
+                    let debit_key = format!(
+                        "commission_reversal:{}:{}:{}",
+                        order_no, ledger.level, refund_no
+                    );
+                    let biz_id = format!("{}:{}", order_no, ledger.level);
+                    let outcome = self
+                        .balance
+                        .debit_up_to_on(
+                            &mut tx,
+                            ledger.user_id,
+                            incremental as i64,
+                            &biz_id,
+                            &debit_key,
+                            Some("退款回冲"),
+                        )
+                        .await?;
+                    let debited = outcome.debited_cents as i32;
+                    let new_reversed = ledger.reversed_amount + debited;
+                    let new_pending = ledger.pending_offset + (incremental - debited);
+                    let new_status = if new_pending > 0 {
+                        LEDGER_STATUS_OFFSET
+                    } else {
+                        LEDGER_STATUS_REVERSED
+                    };
+                    sqlx::query(
+                        "UPDATE commission_ledger SET reversed_amount = $2, pending_offset = $3, \
+                                status = $4, updated_at = $5 WHERE id = $1",
                     )
-                    .await?;
-                let debited = outcome.debited_cents as i32;
-                let new_reversed = ledger.reversed_amount + debited;
-                let new_pending = ledger.pending_offset + (incremental - debited);
-                let new_status = if new_pending > 0 {
-                    LEDGER_STATUS_OFFSET
-                } else {
-                    LEDGER_STATUS_REVERSED
-                };
-                sqlx::query(
-                    "UPDATE commission_ledger SET reversed_amount = $2, pending_offset = $3, \
-                            status = $4, updated_at = $5 WHERE id = $1",
-                )
-                .bind(ledger.id)
-                .bind(new_reversed)
-                .bind(new_pending)
-                .bind(new_status)
-                .bind(now)
-                .execute(&mut *tx)
-                .await
-                .map_err(Self::db_error)?;
+                    .bind(ledger.id)
+                    .bind(new_reversed)
+                    .bind(new_pending)
+                    .bind(new_status)
+                    .bind(now)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(Self::db_error)?;
+                    if ledger.level == 1 {
+                        l1_debited += debited;
+                    } else {
+                        l2_debited += debited;
+                    }
+                }
+                // total_commission 反映流水层面的累计净佣金：按退款目标进度扣减（不受 offset_amount 影响）；
+                // settled_commission 反映已入账净额：仅按本次实际需要回冲的增量扣减。
                 sqlx::query(
                     "UPDATE distributor SET total_commission = total_commission - $2, \
-                            settled_commission = settled_commission - $2, updated_at = $3 WHERE id = $1",
+                            settled_commission = settled_commission - $3, updated_at = $4 WHERE id = $1",
                 )
                 .bind(ledger.distributor_id)
+                .bind(total_decrement)
                 .bind(incremental)
                 .bind(now)
                 .execute(&mut *tx)
@@ -449,10 +468,8 @@ impl DistributionService {
                 .map_err(Self::db_error)?;
                 if ledger.level == 1 {
                     l1_reversed += incremental;
-                    l1_debited += debited;
                 } else {
                     l2_reversed += incremental;
-                    l2_debited += debited;
                 }
             }
         }
@@ -688,8 +705,8 @@ impl DistributionService {
         );
         let status = normalize_filter(query.status.as_deref());
         let level = query.level.filter(|value| *value == 1 || *value == 2);
-        let keyword_raw = super::service::clean_text(query.keyword.as_deref());
-        let keyword_like = keyword_raw.as_deref().map(super::service::escape_like);
+        let (keyword_like, keyword_raw, phone_hash) =
+            super::service::search_keyword_filters(query.keyword.as_deref());
         let order_no = super::service::clean_text(query.order_no.as_deref());
         let from = query
             .from
@@ -712,7 +729,8 @@ impl DistributionService {
                     OR d.dist_code ILIKE '%' || $5 || '%' ESCAPE '\\' \
                     OR CAST(l.distributor_id AS text) = $6) \
                AND ($7::timestamptz IS NULL OR l.created_at >= $7) \
-               AND ($8::timestamptz IS NULL OR l.created_at <= $8)";
+               AND ($8::timestamptz IS NULL OR l.created_at <= $8) \
+               AND ($9::text IS NULL OR u.phone_hash = $9)";
         let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
         let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {condition}"))
             .bind(&status)
@@ -723,6 +741,7 @@ impl DistributionService {
             .bind(&keyword_raw)
             .bind(from)
             .bind(to)
+            .bind(&phone_hash)
             .fetch_one(&mut *conn)
             .await
             .map_err(Self::db_error)?;
@@ -745,6 +764,7 @@ impl DistributionService {
         .bind(&keyword_raw)
         .bind(from)
         .bind(to)
+        .bind(&phone_hash)
         .fetch_one(&mut *conn)
         .await
         .map_err(Self::db_error)?;
@@ -753,7 +773,7 @@ impl DistributionService {
                     l.level, l.base_amount, l.rate_bps, l.amount, l.status, l.reversed_amount, \
                     l.pending_offset, l.offset_amount, l.idempotency_key, l.settled_at, \
                     l.created_at, l.updated_at \
-             {condition} ORDER BY l.id DESC LIMIT $9 OFFSET $10"
+             {condition} ORDER BY l.id DESC LIMIT $10 OFFSET $11"
         ))
         .bind(&status)
         .bind(level)
@@ -763,6 +783,7 @@ impl DistributionService {
         .bind(&keyword_raw)
         .bind(from)
         .bind(to)
+        .bind(&phone_hash)
         .bind(page_size as i64)
         .bind(((page - 1) * page_size) as i64)
         .fetch_all(&mut *conn)

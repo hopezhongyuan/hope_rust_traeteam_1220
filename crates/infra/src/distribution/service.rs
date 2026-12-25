@@ -10,7 +10,7 @@ use sqlx::{PgConnection, PgPool};
 use shop_domain::distribution::*;
 use shop_domain::order::full_date_in_shanghai;
 use shop_domain::product::{AppError, Clock, OperationLogEntry, OperationLogGateway};
-use shop_domain::settings::RequestMeta;
+use shop_domain::settings::{is_valid_phone, RequestMeta};
 
 use super::gateway::BalanceGateway;
 use super::model::*;
@@ -54,8 +54,19 @@ pub(crate) fn truncate_chars(value: &str, max: usize) -> String {
     value.chars().take(max).collect()
 }
 
-pub(crate) fn looks_like_phone(value: &str) -> bool {
-    value.len() == 11 && value.starts_with('1') && value.chars().all(|ch| ch.is_ascii_digit())
+/// 后台关键词按输入形态分流：完整 11 位手机号按 phone_hash 精确匹配，其余走模糊匹配。
+pub(crate) fn search_keyword_filters(
+    raw: Option<&str>,
+) -> (Option<String>, Option<String>, Option<String>) {
+    match clean_text(raw) {
+        Some(value) if is_valid_phone(&value) => (
+            None,
+            Some(value.clone()),
+            Some(crate::settings::hash_phone(&value)),
+        ),
+        Some(value) => (Some(escape_like(&value)), Some(value), None),
+        None => (None, None, None),
+    }
 }
 
 impl DistributionService {
@@ -637,12 +648,8 @@ impl DistributionService {
             DEFAULT_PAGE_SIZE,
             MAX_PAGE_SIZE,
         );
-        let keyword_raw = clean_text(query.keyword.as_deref());
-        let keyword_like = keyword_raw.as_deref().map(escape_like);
-        let phone_hash = keyword_raw
-            .as_deref()
-            .filter(|value| looks_like_phone(value))
-            .map(crate::settings::hash_phone);
+        let (keyword_like, keyword_raw, phone_hash) =
+            search_keyword_filters(query.keyword.as_deref());
         let status = normalize_filter(query.status.as_deref());
         let team_size =
             normalize_filter(query.team_size.as_deref()).and_then(|value| match value.as_str() {
@@ -1043,9 +1050,9 @@ impl DistributionService {
             ));
         };
         if target.user_id == user_id {
-            return Err(AppError::conflict("SELF_BIND", "不能绑定自己的推广链接"));
+            return Err(AppError::bad_request("SELF_BIND", "不能绑定自己的推广链接"));
         }
-        // 循环检测：沿当前用户向上追溯，若上级链中出现目标分销员则拒绝（关系不变）。
+        // 循环检测一：沿当前用户上级链向上追溯，若出现目标分销员则拒绝（目标为当前用户祖先，关系不变）。
         let mut cursor = Some(user_id);
         let mut visited = HashSet::new();
         while let Some(uid) = cursor {
@@ -1057,7 +1064,7 @@ impl DistributionService {
             };
             if rel.parent_id == target.id {
                 if uid != user_id {
-                    return Err(AppError::conflict(
+                    return Err(AppError::bad_request(
                         "CYCLE_BINDING",
                         "不能绑定自己的下级或祖先，关系不变",
                     ));
@@ -1071,6 +1078,33 @@ impl DistributionService {
                     .await
                     .map_err(Self::db_error)?;
             cursor = parent_user;
+        }
+        // 循环检测二：沿目标分销员上级链向上追溯，若出现当前用户则目标为当前用户的直接/间接下级，
+        // 拒绝写入反向边（否则会形成环并污染两级佣金）。
+        if let Some(self_dist) = Self::load_distributor_by_user(&mut tx, user_id).await? {
+            let mut cursor = Some(target.user_id);
+            let mut visited = HashSet::new();
+            while let Some(uid) = cursor {
+                if !visited.insert(uid) {
+                    break;
+                }
+                let Some(rel) = Self::load_relation(&mut tx, uid).await? else {
+                    break;
+                };
+                if rel.parent_id == self_dist.id {
+                    return Err(AppError::bad_request(
+                        "CYCLE_BINDING",
+                        "不能绑定自己的下级或祖先，关系不变",
+                    ));
+                }
+                let parent_user: Option<i64> =
+                    sqlx::query_scalar("SELECT user_id FROM distributor WHERE id = $1")
+                        .bind(rel.parent_id)
+                        .fetch_optional(&mut *tx)
+                        .await
+                        .map_err(Self::db_error)?;
+                cursor = parent_user;
+            }
         }
         let existing_relation = sqlx::query_as::<_, RelationRow>(&format!(
             "SELECT {RELATION_COLUMNS} FROM distributor_relation WHERE user_id = $1 FOR UPDATE"
@@ -1155,6 +1189,10 @@ impl DistributionService {
     pub async fn mp_center(&self, user_id: i64) -> Result<MpCenterResponse, AppError> {
         let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
         let Some(distributor) = Self::load_distributor_by_user(&mut conn, user_id).await? else {
+            // 保留「绑定≠开通」口径，但已绑定用户仍返回上级信息（昵称/ID），便于小程序展示归属。
+            let parent = Self::load_parent_row(&mut conn, user_id)
+                .await?
+                .map(|row| row.to_brief());
             return Ok(MpCenterResponse {
                 is_distributor: false,
                 distributor_id: None,
@@ -1171,7 +1209,7 @@ impl DistributionService {
                 direct_count: 0,
                 second_level_count: 0,
                 team_count: 0,
-                parent: None,
+                parent,
                 recent_commissions: Vec::new(),
             });
         };
