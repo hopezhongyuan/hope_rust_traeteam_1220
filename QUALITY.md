@@ -949,13 +949,13 @@ F-01 回归测试：
 
 ## 04.0 结论（先写）
 
-- **04 分销员模块（后端 + 前端）独立验收不通过，存在 2 项高危阻断缺陷（D-04-01、D-04-02）与 1 项中危缺陷（D-04-03）**。验收对象 `main = ced2771`（后端 `11416a5`，前端 `ced2771`）；按本机独立隔离环境实测（全新库、迁移 up→down→up、种子超管、mock 支付回调、自写无状态 10 营销桩、`DISTRIBUTION_WECHAT_ADAPTER=mock`、admin-web 1440 + 小程序 375 预览），不采信开发自检结论；未改产品代码、迁移与冻结文档，仅原位更新本文件。
-- 规格 `docs/product/product-04-requirements.md` v0.3 §8：**正常 17/17 通过；异常 20/20 通过**。但独立补充探针在 §8 之外发现 2 项高危资金/关系完整性缺陷：
-  - **D-04-01（高，阻断）**：反向循环绑定未被拦截——上级分销员绑定自己直接下级的推广链接返回 200 并写入 2 节点环（X→Y、Y→X），违反 D-DIS-06 / D-BR-LNK-03；实测环内下级因此获得本应不存在的二级佣金（订单 `HP2026122500000001`：一级 990 给上级 X，二级 495 给其下级 Y，平台多付 5%），并使 X 后续新绑定因 `depth=3` 被拒（`DEPTH_EXCEEDED`）。
-  - **D-04-02（高，阻断）**：已用待抵扣抵扣后入账的佣金流水再次退款时回冲失败——`reversal_commission` 计算回冲增量未计入 `offset_amount`，且 `settled_commission` 超额扣减触发 `ck_distributor_amounts`，04 事务回滚；实测订单 `HP2026122500000013`（佣金 990、已抵扣 490、实入 500）全额退款后：用户退款成功（9900），但流水仍 `settled / offset=490 / rev=0`、02 余额仍 500、`commission_reversal` 0 条、`order_anomaly(commission_reversal_failed)` 1 条 open（`shop-api.log` 报 `ck_distributor_amounts`）。佣金无法回冲，仅留人工异常。
-  - **D-04-03（中，不阻断）**：列表「完整手机号精确搜索」失效——分销员列表 `phone_hash` 条件与 `keyword` OR 条件 AND 叠加导致恒假；佣金流水/提现审核仅有 `phone_masked ILIKE`、无 `phone_hash` 分支；三个列表完整手机号搜索均 0 条，与前端占位符「支持完整手机号精确匹配 / 完整手机号另支持精确」不符（脱敏手机号搜索可用、响应与日志无完整手机号泄漏）。
-- 独立后端探针 **26/30 通过**（4 项失败对应 D-04-01×2、D-04-02、D-04-03）；补充实测 D-E-09 真实停用订单 0 佣金与 D-N-12 停用后详情可读通过；独立 UI 探针 **15/15 通过**（后台 1440 + 小程序 375，字号违规 0、emoji 0、横向溢出 0、pageerror 0）；独立复跑 `npm run test:e2e` **113/113 PASS**（既有 95 项无回退 + 04 新增 18 项，`fontViolations=0`，`consoleErrors=6` 均为刻意触发的 409/403/404 业务响应）；独立复跑 `cargo test --workspace` **353/353 通过**；`npm test` 15 文件 **94 项通过**。
-- **已知风险结论**（`GET /mp/distribution/center` 对已绑定未开通分销员返回 `parent=null`）：实测属实，**与需求 §2「分销员 = 已绑定成功…」及 §7 M2「上级信息」字面偏离**；前端 `center.ts` 依赖 `res.parent` 展示的「你已归属上级」因此永不显示，我的团队/明细/提现均 404 `NOT_A_DISTRIBUTOR`。该偏离是 TECH §14.5#1「绑定≠开通」取舍的直接副作用（TECH 已声明待负责人确认）；建议产品确认口径并回写冻结文档（详见 04.5）。**不单独列为阻断，但需产品确认闭环。**
+- **04 分销员模块（后端 + 前端）独立验收结论：通过（无阻断项）**。首轮验收对象 `main = ced2771`（后端 `11416a5`，前端 `ced2771`）发现 2 项高危阻断缺陷（D-04-01、D-04-02）与 1 项中危缺陷（D-04-03）；开发于 `main = 6c21b47`（代码 `59c7150`）修复后，本轮按原复现路径**定向复验 7/7 通过**（详见 04.8），**D-04-01、D-04-02、D-04-03 均已关闭**，`center` 口径已按验收意见修正（已绑定未开通返回 `parent`）。首轮与复验均按本机独立隔离环境实测（全新库、迁移、种子超管、mock 支付回调、自写无状态 10 营销桩、`DISTRIBUTION_WECHAT_ADAPTER=mock`、admin-web 1440 + 小程序 375 预览），不采信开发自检结论；未改产品代码、迁移与冻结文档，仅原位更新本文件。
+- 规格 `docs/product/product-04-requirements.md` v0.3 §8：**正常 17/17 通过；异常 20/20 通过**。首轮独立补充探针在 §8 之外发现 2 项高危资金/关系完整性缺陷（均已于 `main = 6c21b47` 修复关闭，见 04.8）：
+  - **D-04-01（高，阻断，已修复关闭）**：反向循环绑定未被拦截——上级分销员绑定自己直接下级的推广链接返回 200 并写入 2 节点环（X→Y、Y→X），违反 D-DIS-06 / D-BR-LNK-03；首轮实测环内下级因此获得本应不存在的二级佣金（订单 `HP2026122500000001`：一级 990 给上级 X，二级 495 给其下级 Y，平台多付 5%），并使 X 后续新绑定因 `depth=3` 被拒（`DEPTH_EXCEEDED`）。
+  - **D-04-02（高，阻断，已修复关闭）**：已用待抵扣抵扣后入账的佣金流水再次退款时回冲失败——`reversal_commission` 计算回冲增量未计入 `offset_amount`，且 `settled_commission` 超额扣减触发 `ck_distributor_amounts`，04 事务回滚；首轮实测订单 `HP2026122500000013`（佣金 990、已抵扣 490、实入 500）全额退款后：用户退款成功（9900），但流水仍 `settled / offset=490 / rev=0`、02 余额仍 500、`commission_reversal` 0 条、`order_anomaly(commission_reversal_failed)` 1 条 open（`shop-api.log` 报 `ck_distributor_amounts`）。佣金无法回冲，仅留人工异常。
+  - **D-04-03（中，不阻断，已修复关闭）**：列表「完整手机号精确搜索」失效——分销员列表 `phone_hash` 条件与 `keyword` OR 条件 AND 叠加导致恒假；佣金流水/提现审核仅有 `phone_masked ILIKE`、无 `phone_hash` 分支；三个列表完整手机号搜索均 0 条，与前端占位符「支持完整手机号精确匹配 / 完整手机号另支持精确」不符（脱敏手机号搜索可用、响应与日志无完整手机号泄漏）。
+- 首轮独立后端探针 **26/30 通过**（4 项失败对应 D-04-01×2、D-04-02、D-04-03）；补充实测 D-E-09 真实停用订单 0 佣金与 D-N-12 停用后详情可读通过；独立 UI 探针 **15/15 通过**（后台 1440 + 小程序 375，字号违规 0、emoji 0、横向溢出 0、pageerror 0）；独立复跑 `npm run test:e2e` **113/113 PASS**（既有 95 项无回退 + 04 新增 18 项，`fontViolations=0`，`consoleErrors=6` 均为刻意触发的 409/403/404 业务响应）；独立复跑 `cargo test --workspace` **353/353 通过**；`npm test` 15 文件 **94 项通过**。**定向复验（04.8）**：探针 **7/7 通过**；`cargo test -p shop-api --test distribution_tests` **61/61 通过**；distribution 单元测试 domain **5/5** + infra **2/2 通过**。
+- **已知风险结论**（`GET /mp/distribution/center` 对已绑定未开通分销员返回 `parent=null`）：首轮实测属实且与需求 §2「分销员 = 已绑定成功…」及 §7 M2「上级信息」字面偏离（前端「你已归属上级」因此永不显示）；**`main = 6c21b47` 已按验收意见修正**：已绑定未开通用户 `is_distributor=false` 且仍返回 `parent`（ID/昵称/推广码/深度），小程序引导态实测展示「你已归属上级」，团队/佣金/提现仍 404 `NOT_A_DISTRIBUTOR`（TECH §14.5#13 声明，见 04.8）。「绑定≠开通」与需求 §2/§6.3 字面的口径偏差（O-04-01）仍建议产品确认并回写冻结文档（见 04.5），不阻断验收。
 - 真实微信平台/开发者工具/真机、真实微信支付商户、真实打款、真实 OSS、真实 10 营销、02:00 真实定时等待、压测/长稳/发布均**未测**（见 04.7）。
 
 ## 04.1 独立环境与可复现性
@@ -1056,11 +1056,11 @@ F-01 回归测试：
 
 | 编号 | 级别 | 是否阻断 | 摘要 |
 | --- | --- | --- | --- |
-| D-04-01 | 高 | 是 | 反向循环绑定未拦截：上级绑直接下级链接形成 2 节点环，下级获得本应不存在的二级佣金（平台多付 5%）并阻断后续新绑定 |
-| D-04-02 | 高 | 是 | 已抵扣流水再次退款回冲失败：`offset_amount` 未计入已回冲基数 + `settled_commission` 超额扣减触发 `ck_distributor_amounts`，退款成功但佣金不回冲、仅落 `order_anomaly` |
-| D-04-03 | 中 | 否 | 完整手机号精确搜索失效：分销员列表 `phone_hash` 条件恒假；佣金流水/提现审核无 `phone_hash` 分支；与前端占位符不符 |
-| O-04-01 | 观察 | 否 | 绑定≠开通与需求 §2/§6.3 字面偏离（TECH §14.5#1 已声明待负责人确认） |
-| O-04-02 | 观察 | 否 | `center` 对已绑定未开通返回 `parent=null`、`team` 404；偏离 §7 M2，前端上级提示永不显示（见 04.5） |
+| D-04-01 | 高 | 否（已关闭 04.8） | 反向循环绑定未拦截：上级绑直接下级链接形成 2 节点环，下级获得本应不存在的二级佣金（平台多付 5%）并阻断后续新绑定；`6c21b47` 已修复（400 `CYCLE_BINDING`）并经 04.8 定向复验通过 |
+| D-04-02 | 高 | 否（已关闭 04.8） | 已抵扣流水再次退款回冲失败：`offset_amount` 未计入已回冲基数 + `settled_commission` 超额扣减触发 `ck_distributor_amounts`，退款成功但佣金不回冲、仅落 `order_anomaly`；`6c21b47` 已修复并经 04.8 定向复验通过 |
+| D-04-03 | 中 | 否（已关闭 04.8） | 完整手机号精确搜索失效：分销员列表 `phone_hash` 条件恒假；佣金流水/提现审核无 `phone_hash` 分支；与前端占位符不符；`6c21b47` 已修复并经 04.8 定向复验通过 |
+| O-04-01 | 观察 | 否 | 绑定≠开通与需求 §2/§6.3 字面偏离（TECH §14.5#1 已声明待负责人确认；仍建议产品确认并回写冻结文档） |
+| O-04-02 | 观察 | 否（已修正 04.8） | `center` 对已绑定未开通曾返回 `parent=null`、`team` 404；`6c21b47` 已修正为返回 `parent`（TECH §14.5#13 声明，见 04.8） |
 | O-04-03 | 观察 | 否 | `approved` 待打款不阻塞新 `pending` 申请（TECH 声明；需求「在审」口径待澄清） |
 | O-04-04 | 观察 | 否 | T+7 仅真实 02:00 定时触发，无 HTTP 触发/手工重跑入口；本次以独立白盒 harness 注入 `now` 验证 |
 | O-04-05 | 观察 | 否 | 已完成提现重复打款直接返回原单且不校验 `payout_ref` 是否一致；不同失败原因会覆盖 `fail_reason` 并新增日志（同原因幂等） |
@@ -1104,4 +1104,20 @@ F-01 回归测试：
   - 集成/单元测试独立复跑：`logs/cargo-test.log`（`cargo test --workspace` 353/353 通过，隔离库 `hope_qa04_test`）；`logs/npm-test.log`（vitest 15 文件 94 项通过）
   - 前端 e2e 复跑：`logs/e2e-verify.log`、`e2e-artifacts/e2e-results.json`（113/113）、`e2e-artifacts/screenshots/`（51 张）
   - 独立 UI 探针：`probe_ui.mjs`、`logs/ui_probe.console`、`ui_report.json`（15/15 通过 + 字号/emoji/横向溢出/pageerror 审计）、`screens/`（16 张：后台规则/分销员/详情/流水/提现/异常说明/403 + 小程序引导/分享卡片/中心/停用中心/团队/明细/提现记录/在审 409/分享）
-- **阻断项清单**：**D-04-01（高）、D-04-02（高）未解决，阻断验收**；D-04-03（中）不阻断但建议随修复一并处理。修复后建议定向复验：① 上级绑定直接下级链接返回 409 且不建环、不产生下级二级佣金；② D-N-15 链路后对已抵扣流水全额/部分退款回冲正确（余额扣回剩余实入部分、流水 `reversed`、已入账/累计归零、无 `order_anomaly`）；③ 完整手机号精确搜索三个列表命中且不泄漏；④ 回归 `npm run test:e2e` 与 `cargo test --workspace`。**结论：04 分销员模块独立验收不通过（2 项高危阻断缺陷待修复），已知风险 `center.parent=null` 属实且偏离需求 §7，需产品确认口径。**
+- **阻断项清单**：**无**。D-04-01（高）、D-04-02（高）、D-04-03（中）已由 `main = 6c21b47`（代码 `59c7150`）修复并经 04.8 定向复验通过关闭；`center` 已绑定未开通返回 `parent` 已修正；O-04-01（绑定≠开通口径）与 O-04-03..06 为观察项不阻断。**结论：04 分销员模块独立验收通过（无阻断项；未测项与边界见上）。**
+
+## 04.8 D-04-01/02/03 与 center 口径定向复验（2026-12-25，main `6c21b47` / 代码 `59c7150`）
+
+- **范围**：仅按首轮原复现路径定向复验 D-04-01、D-04-02、D-04-03 与 `center` 口径 4 项修复及相关回归，不重跑全量 e2e / UI 探针 / 全量 `cargo test --workspace`；首轮全量结果与证据保留于 04.1–04.7（归档于 `logs/round1/`）。测试树 `main = 6c21b47`（代码修复 `59c7150`，含本文件首轮 04 结论）；重新 `cargo build --bin shop-api --bin migrate` 并重建 `settle-harness`；全新隔离库 `hope_qa04`（PostgreSQL 17.12，`/tmp/qa04-pgdata`，端口 55436，迁移账号/应用账号分离，9 条迁移成功）、种子超管、`seed-demo` 31 商品与 8 张素材、自写无状态 10 桩、`WECHAT_ADAPTER=mock`/`WECHAT_PAY_ADAPTER=mock`/`DISTRIBUTION_WECHAT_ADAPTER=mock`、admin-web 1440 与小程序 375 预览。
+- **结论：定向复验 7/7 通过；D-04-01、D-04-02、D-04-03 关闭，`center` 口径符合复验要求；04 分销员模块独立验收结论更新为通过（无阻断项）**。探针：`/home/trae/qa04dist-evidence/probe_reverify.mjs`，结果 `reverify_report.json`、`logs/reverify_probe.console`。
+
+| 复验项 | 结果 | 独立实测证据（main `6c21b47`） |
+| --- | --- | --- |
+| 1. D-04-01 自绑/绑直接下级/绑间接下级 400 且无环、无佣金副作用；正常绑定与层级上限不回归 | 通过 | `D-04-01-SELF-AND-CYCLE`：X→Y（depth1）→Z（depth2）链上，X 自绑 → **400 `SELF_BIND`**；X 绑直接下级 Y → **400 `CYCLE_BINDING`**；X 绑间接下级 Z → **400 `CYCLE_BINDING`**；DB 确认 X 无 `distributor_relation`、无 `bind_log`，Y.parent=X、Z.parent=Y 不变（`logs/r2-evidence.txt`）；买家 Q 绑 X 后下单支付 9900 → 仅一级流水 990 给 X（`HP2026122500000001`），无二级、订单快照 `990/0`；正常绑定 X depth1、Y depth2 成功，重复 `already_bound`、换链 `already_bound_to_other`、绑 Z depth3 → 409 `DEPTH_EXCEEDED`、停用上级 409 `DISTRIBUTOR_DISABLED`、不存在 404、非法 400 均无回归 |
+| 2. D-04-02 已抵扣 490/实入 500 订单全额退款后归零、无 open 异常、重复退款幂等；部分退款差额补足 | 通过 | `D-04-02-SETUP-SETTLE`/`D-04-02-OFFSET-AND-FULL-REFUND`/`D-04-02-PARTIAL-TOPUP`：按原链路构造（A/A2 结算 990、Dp 入账前部分退款 990 净额入账 990）；02 内部接口占用 490（余额 990→500）后首单全额退款 → 待抵扣 490；新佣金 B/B2 结算各抵扣 490、实入 500；对 B 全额退款后：流水 `reversed`（`reversed_amount=500`、`pending_offset=0`、`offset_amount=490`）、02 余额 500→0、`distributor` 已入账/累计 500/990→0/0、`commission_reversal` 1 条 `9900/500/500`、`order_anomaly(commission_reversal_failed)=0`、本轮 `shop-api` 日志 ERROR/`ck_distributor_amounts`=0（`logs/r2-shop-api.log`）；同一退款事件顺序 3 次 + 并发 3 次重放均 200 且流水/余额/汇总/事件数不变，同键异负载 409 `IDEMPOTENCY_CONFLICT`；B2 两次部分退款 4950+4950 → `reversed_amount` 5→500（`offset=490`）、余额 495→0、汇总 495→0；待结算 C 三次部分退款 3333/3333/3234 → 累计回冲 333→666→990（差额补足）并转 `reversed` |
+| 3. D-04-03 三列表完整 11 位手机号精确命中且不泄漏，10/12 位边界 0 条 | 通过 | `D-04-03-PHONE-SEARCH`：分销员列表、佣金流水、提现审核以完整 11 位手机号 `keyword` 查询均命中目标（`total=1`、目标 ID 匹配），响应文本不含完整号，分销员/提现 `phone_masked` 正确；10 位前缀与 12 位（手机号+1 位）边界三列表均 `total=0`；脱敏号 `138****xxxx` 与带前后空白完整号仍命中；另一手机号仅命中对应分销员（非目标隔离） |
+| 4. `center` 已绑定未开通返回 `is_distributor=false` 且含 `parent`；团队/佣金/提现仍 404 | 通过 | `CENTER-BOUND-NOT-ACTIVATED`：绑定上级后未开通用户 `GET /mp/distribution/center` → 200：`is_distributor=false`、`distributor_id=null`、`dist_code=null`、金额与团队 0；`parent={id:10,user_id:19,nickname:"复验中心上级965",dist_code:"D000010",bound_at,depth:1}`；查询 center 不创建 `distributor`；`/team`、`/commissions`、`/withdrawals`（GET 与 POST）均 404 `NOT_A_DISTRIBUTOR`；未绑定新用户 `parent=null`；显式 `GET /share` 开通后 `is_distributor=true` 且 `parent` 保持。`CENTER-UI-PARENT-HINT`：小程序 375 预览引导态展示「你已归属上级：复验中心上级965（D000010）」且无资产卡（`screens/r2-mp-center-bound-parent.png`） |
+| 相关后端用例复跑 | 通过 | `cargo test -p shop-api --test distribution_tests` **61/61 通过**（含新增反向循环、已抵扣全额/部分退款、完整手机号搜索边界用例；`logs/r2-cargo-test-distribution.log`）；distribution 单元测试 domain **5/5**、infra **2/2** 通过（`logs/r2-cargo-test-unit.log`） |
+
+- **备注**：本轮未重跑全量 e2e / UI 探针 / 全量 `cargo test --workspace`（首轮结果保留于 04.4/04.1；`e2e/dist04-verify.mjs` 仅有 1 处只读权限矩阵待审核提现夹具补强，未改业务断言）；D-04-03 与 `center` 为后端 + 已存在前端提示的定向验证，未做后台页面回归（首轮 UI 探针 15/15 保留）。未测项与首轮一致（04.7）。**结论：D-04-01 关闭、D-04-02 关闭、D-04-03 关闭；O-04-02 已修正；O-04-01（绑定≠开通口径）仍待产品确认（不阻断）。04 分销员模块独立验收通过（无阻断项）。**
+- **证据路径（定向复验）**：`/home/trae/qa04dist-evidence/`：`probe_reverify.mjs`、`run_reverify.sh`、`reverify_report.json`、`logs/reverify_probe.console`（7/7 通过）、`logs/r2-evidence.txt`、`logs/r2-shop-api.log`（本轮 ERROR/ck=0）、`logs/r2-cargo-test-distribution.log`（61/61）、`logs/r2-cargo-test-unit.log`（5+2）、`logs/r2-reset.log`、`logs/r2-seed-admin.log`、`logs/r2-start.log`、`logs/r2-seed-demo.log`、`logs/r2-seed-assets.log`、`logs/r2-cargo-build.log`、`logs/r2-harness-build.log`、`screens/r2-mp-center-bound-parent.png`；首轮证据归档 `logs/round1/`。
