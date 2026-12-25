@@ -2,6 +2,7 @@
 
 pub mod asset;
 pub mod auth;
+pub mod decoration;
 pub mod distribution;
 pub mod error;
 pub mod inventory;

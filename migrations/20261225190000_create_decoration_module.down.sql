@@ -1,0 +1,10 @@
+DROP TABLE IF EXISTS terms_consent CASCADE;
+DROP TABLE IF EXISTS terms_version CASCADE;
+DROP TABLE IF EXISTS shop_profile CASCADE;
+DROP TABLE IF EXISTS theme_config CASCADE;
+DROP TABLE IF EXISTS nav_config CASCADE;
+DROP TABLE IF EXISTS page_version CASCADE;
+DROP TABLE IF EXISTS page_block CASCADE;
+DROP TABLE IF EXISTS micro_page CASCADE;
+DROP FUNCTION IF EXISTS decoration_consent_append_only();
+DROP FUNCTION IF EXISTS decoration_terms_version_immutable();

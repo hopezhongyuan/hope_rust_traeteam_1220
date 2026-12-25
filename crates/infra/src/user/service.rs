@@ -515,6 +515,35 @@ impl UserService {
         req: MpLoginRequest,
         meta: &RequestMeta,
     ) -> Result<MpLoginResponse, AppError> {
+        // 06 条款模块：未勾选用户协议/隐私政策直接拒绝（403 TERMS_NOT_ACCEPTED），不建立登录态。
+        let current_terms = crate::decoration::load_current_terms_meta(&self.pool)
+            .await
+            .unwrap_or_default();
+        if !req.agreed_terms || !req.agreed_privacy {
+            let mut missing = Vec::new();
+            if !req.agreed_terms {
+                missing.push("agreement");
+            }
+            if !req.agreed_privacy {
+                missing.push("privacy");
+            }
+            let field = if !req.agreed_terms {
+                "agreed_terms"
+            } else {
+                "agreed_privacy"
+            };
+            return Err(AppError::new(
+                ErrorKind::Forbidden,
+                "TERMS_NOT_ACCEPTED",
+                "请先阅读并同意用户协议与隐私政策",
+            )
+            .with_field(field)
+            .with_details(json!({
+                "missing": missing,
+                "agreement_version": current_terms.agreement_version_no,
+                "privacy_version_no": current_terms.privacy_version_no,
+            })));
+        }
         let agreement_version = validate_agreements(
             req.agreed_terms,
             req.agreed_privacy,
@@ -580,12 +609,18 @@ impl UserService {
             .await?;
             tx.commit().await.map_err(db_error)?;
             let user = self.mp_profile(user_id).await?;
+            let pending_terms =
+                crate::decoration::apply_login_terms(&self.pool, user_id, meta, now)
+                    .await
+                    .unwrap_or_default();
             return Ok(MpLoginResponse {
                 status: "authenticated".to_string(),
                 token: Some(token),
                 expires_at: Some(expires_at),
                 is_new_user: false,
                 user: Some(user),
+                terms_required: !pending_terms.is_empty(),
+                pending_terms,
             });
         }
 
@@ -601,6 +636,8 @@ impl UserService {
                 expires_at: None,
                 is_new_user: false,
                 user: None,
+                terms_required: false,
+                pending_terms: Vec::new(),
             });
         };
         let phone = self
@@ -827,12 +864,17 @@ impl UserService {
         .await?;
         tx.commit().await.map_err(db_error)?;
         let user = self.mp_profile(user_id).await?;
+        let pending_terms = crate::decoration::apply_login_terms(&self.pool, user_id, meta, now)
+            .await
+            .unwrap_or_default();
         Ok(MpLoginResponse {
             status: "authenticated".to_string(),
             token: Some(token),
             expires_at: Some(expires_at),
             is_new_user,
             user: Some(user),
+            terms_required: !pending_terms.is_empty(),
+            pending_terms,
         })
     }
 

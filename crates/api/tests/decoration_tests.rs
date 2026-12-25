@@ -1,0 +1,2066 @@
+mod common;
+
+use std::sync::Arc;
+
+use axum::http::{Method, StatusCode};
+use chrono::{Duration as ChronoDuration, Utc};
+use serde_json::{json, Value};
+use shop_infra::cache::{MemoryCache, RedisCache};
+use shop_infra::decoration::{ensure_terms_accepted, pending_terms_for_user};
+use sqlx::Row;
+
+use common::*;
+
+const DECO_ALL: &str = "decoration:read,decoration:edit,decoration:publish,shop:manage";
+const DECO_READ: &str = "decoration:read";
+const DECO_EDIT: &str = "decoration:edit";
+const SHOP_MANAGE: &str = "shop:manage";
+
+fn deco_actor() -> (i64, &'static str) {
+    (400, DECO_ALL)
+}
+
+async fn admin(
+    env: &TestEnv,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    request(env, method, uri, Some(deco_actor()), body).await
+}
+
+async fn admin_with(
+    env: &TestEnv,
+    operator_id: i64,
+    permissions: &str,
+    method: Method,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    request(env, method, uri, Some((operator_id, permissions)), body).await
+}
+
+async fn admin_read(env: &TestEnv, uri: &str) -> (StatusCode, Value) {
+    request(env, Method::GET, uri, Some((401, DECO_READ)), None).await
+}
+
+async fn api(env: &TestEnv, method: Method, uri: &str, body: Option<Value>) -> (StatusCode, Value) {
+    request(env, method, uri, None, body).await
+}
+
+async fn make_asset(env: &TestEnv, filename: &str) -> i64 {
+    upload_asset_ok(
+        env,
+        filename,
+        png_image(1024, 1200, 600),
+        "image/png",
+        1200,
+        600,
+        None,
+    )
+    .await
+}
+
+async fn create_page(env: &TestEnv, name: &str) -> i64 {
+    let (status, body) = admin(
+        env,
+        Method::POST,
+        "/admin/pages",
+        Some(json!({ "name": name })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "create page failed: {body}");
+    body["id"].as_i64().unwrap()
+}
+
+async fn save_blocks(env: &TestEnv, page_id: i64, blocks: Value) -> (StatusCode, Value) {
+    admin(
+        env,
+        Method::PATCH,
+        &format!("/admin/pages/{page_id}"),
+        Some(json!({ "blocks": blocks })),
+    )
+    .await
+}
+
+async fn save_blocks_autosave(env: &TestEnv, page_id: i64, blocks: Value) -> (StatusCode, Value) {
+    admin(
+        env,
+        Method::PATCH,
+        &format!("/admin/pages/{page_id}"),
+        Some(json!({ "blocks": blocks, "autosave": true })),
+    )
+    .await
+}
+
+async fn publish_page(env: &TestEnv, page_id: i64) -> (StatusCode, Value) {
+    admin(
+        env,
+        Method::POST,
+        &format!("/admin/pages/{page_id}/publish"),
+        None,
+    )
+    .await
+}
+
+fn notice_block(text: &str) -> Value {
+    json!({ "type": "notice", "props": { "text": text, "mode": "scroll" } })
+}
+
+async fn home_page_id(env: &TestEnv) -> i64 {
+    sqlx::query_scalar("SELECT id FROM micro_page WHERE is_home = TRUE AND deleted_at IS NULL")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap()
+}
+
+async fn publish_home(env: &TestEnv) -> i64 {
+    let id = home_page_id(env).await;
+    let (status, body) = publish_page(env, id).await;
+    assert!(
+        status == StatusCode::OK || status == StatusCode::CONFLICT,
+        "publish home failed: {body}"
+    );
+    id
+}
+
+async fn publish_terms(env: &TestEnv, doc_type: &str, content: &str) -> (StatusCode, Value) {
+    admin_with(
+        env,
+        402,
+        SHOP_MANAGE,
+        Method::POST,
+        "/admin/terms",
+        Some(json!({ "doc_type": doc_type, "content": content })),
+    )
+    .await
+}
+
+async fn login_request(
+    env: &TestEnv,
+    openid: &str,
+    phone: &str,
+    agreed_terms: bool,
+    agreed_privacy: bool,
+) -> (StatusCode, Value) {
+    let ts = Utc::now().timestamp();
+    let code = format!("mock-login:{ts}:{openid}:{}", unique_nonce());
+    let phone_code = format!("mock-phone:{ts}:{phone}:{}", unique_nonce());
+    request(
+        env,
+        Method::POST,
+        "/mp/auth/login",
+        None,
+        Some(json!({
+            "code": code,
+            "phone_code": phone_code,
+            "agreed_terms": agreed_terms,
+            "agreed_privacy": agreed_privacy,
+            "agreement_version": "v1"
+        })),
+    )
+    .await
+}
+
+async fn consent(
+    env: &TestEnv,
+    token: &str,
+    doc_type: &str,
+    version_no: Option<&str>,
+    source: Option<&str>,
+    ip: Option<&str>,
+) -> (StatusCode, Value) {
+    let mut body = json!({ "doc_type": doc_type });
+    if let Some(v) = version_no {
+        body["version_no"] = json!(v);
+    }
+    if let Some(s) = source {
+        body["source"] = json!(s);
+    }
+    let mut headers = vec![("authorization", format!("Bearer {token}"))];
+    if let Some(ip) = ip {
+        headers.push(("x-forwarded-for", ip.to_string()));
+    }
+    request_with_headers(
+        env,
+        Method::POST,
+        "/api/terms/consent",
+        &headers,
+        Some(body),
+    )
+    .await
+}
+
+#[tokio::test]
+async fn dec_n_01_create_draft_page_and_mp_not_published() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "双十二活动页").await;
+    let (status, list) = admin_read(&env, "/admin/pages").await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let item = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"].as_i64() == Some(page_id))
+        .unwrap();
+    assert_eq!(item["status"], "draft");
+    assert_eq!(item["name"], "双十二活动页");
+    let (status, body) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["code"], "PAGE_NOT_PUBLISHED");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_02_publish_banner_and_goods_renders_in_order() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let category = create_leaf_category(&env, "连衣裙", "女装").await;
+    let mut product_ids = Vec::new();
+    for index in 0..6 {
+        let (pid, _) = create_publishable_product(
+            &env,
+            &format!("商品{index}"),
+            &format!("SPU-06-{index:03}"),
+            category,
+            &format!("SKU-06-{index:03}"),
+            1000 + index,
+        )
+        .await;
+        product_ids.push(pid);
+    }
+    let banner_assets = [
+        make_asset(&env, "b1.png").await,
+        make_asset(&env, "b2.png").await,
+        make_asset(&env, "b3.png").await,
+    ];
+    let page_id = create_page(&env, "活动页N02").await;
+    let blocks = json!([
+        { "type": "banner", "props": { "images": [
+            { "asset_id": banner_assets[0] },
+            { "asset_id": banner_assets[1] },
+            { "asset_id": banner_assets[2] }
+        ], "interval_seconds": 4, "height": 172 } },
+        { "type": "goods", "props": { "mode": "manual", "columns": 2, "product_ids": product_ids } }
+    ]);
+    let (status, saved) = save_blocks(&env, page_id, blocks).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["has_unpublished"], false);
+    let (status, published) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["version_no"], 1);
+    assert_eq!(published["block_count"], 2);
+    let (status, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["version_no"], 1);
+    assert_eq!(page["blocks"].as_array().unwrap().len(), 2);
+    assert_eq!(page["blocks"][0]["type"], "banner");
+    let images = page["blocks"][0]["props"]["images"].as_array().unwrap();
+    assert_eq!(images.len(), 3);
+    for (image, asset_id) in images.iter().zip(banner_assets.iter()) {
+        assert_eq!(image["asset_id"], *asset_id);
+        assert!(image["url"].as_str().unwrap().starts_with("https://"));
+    }
+    assert_eq!(page["blocks"][1]["type"], "goods");
+    let items = page["blocks"][1]["props"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 6);
+    for (item, expected) in items.iter().zip(product_ids.iter()) {
+        assert_eq!(item["id"], *expected);
+    }
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_03_republish_creates_v2_and_keeps_v1() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "续版页").await;
+    save_blocks(&env, page_id, json!([notice_block("第一版")])).await;
+    let (status, v1) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{v1}");
+    assert_eq!(v1["version_no"], 1);
+    save_blocks(&env, page_id, json!([notice_block("第二版")])).await;
+    let (status, v2) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{v2}");
+    assert_eq!(v2["version_no"], 2);
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(page["version_no"], 2);
+    assert_eq!(page["blocks"][0]["props"]["text"], "第二版");
+    let (_, versions) = admin_read(&env, &format!("/admin/pages/{page_id}/versions")).await;
+    let list = versions["versions"].as_array().unwrap();
+    assert_eq!(list.len(), 2);
+    assert_eq!(list[0]["version_no"], 2);
+    assert_eq!(list[1]["version_no"], 1);
+    assert_eq!(list[0]["is_current"], true);
+    assert_eq!(list[1]["is_current"], false);
+    // 无新草稿时重复发布幂等：不生成新版本
+    let (status, repeat) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{repeat}");
+    assert_eq!(repeat["version_no"], 2);
+    assert_eq!(repeat["idempotent"], true);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_04_rollback_restores_snapshot_and_creates_new_version() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "回滚页").await;
+    for text in ["v1文案", "v2文案", "v3文案"] {
+        save_blocks(&env, page_id, json!([notice_block(text)])).await;
+        let (status, body) = publish_page(&env, page_id).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+    }
+    let (status, rollback) = admin(
+        &env,
+        Method::POST,
+        &format!("/admin/pages/{page_id}/rollback"),
+        Some(json!({ "version_no": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rollback}");
+    assert_eq!(rollback["version_no"], 4);
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(page["version_no"], 4);
+    assert_eq!(page["blocks"][0]["props"]["text"], "v2文案");
+    let (_, versions) = admin_read(&env, &format!("/admin/pages/{page_id}/versions")).await;
+    let nos: Vec<i64> = versions["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["version_no"].as_i64().unwrap())
+        .collect();
+    assert_eq!(nos, vec![4, 3, 2, 1]);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_05_keep_latest_five_versions() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "版本保留页").await;
+    for index in 1..=6 {
+        save_blocks(
+            &env,
+            page_id,
+            json!([notice_block(&format!("版本{index}"))]),
+        )
+        .await;
+        let (status, body) = publish_page(&env, page_id).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["version_no"], index);
+    }
+    let (_, history) = admin_read(&env, &format!("/admin/pages/{page_id}/versions")).await;
+    let nos: Vec<i64> = history["versions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v["version_no"].as_i64().unwrap())
+        .collect();
+    assert_eq!(nos, vec![6, 5, 4, 3, 2]);
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM page_version WHERE page_id = $1")
+        .bind(page_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 5);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_06_publish_nav_four_tabs() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let home_id = publish_home(&env).await;
+    let category_id = create_leaf_category(&env, "鞋靴", "女装").await;
+    let icon_a = make_asset(&env, "tab-a.png").await;
+    let icon_b = make_asset(&env, "tab-b.png").await;
+    let items = json!([
+        { "text": "首页", "icon_asset_id": icon_a, "link": { "type": "page", "target_id": home_id } },
+        { "text": "分类", "icon_asset_id": icon_b, "link": { "type": "category", "target_id": category_id } },
+        { "text": "社区", "icon_asset_id": icon_a, "link": { "type": "community" } },
+        { "text": "我的", "icon_asset_id": icon_b, "link": { "type": "mine" } }
+    ]);
+    let (status, saved) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": items })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    // 保存后未发布：小程序仍是默认回退导航
+    let (_, before) = api(&env, Method::GET, "/api/nav", None).await;
+    assert_eq!(before["fallback"], true);
+    let (status, published) = admin(&env, Method::POST, "/admin/nav/publish", None).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["status"], "published");
+    assert_eq!(published["items"].as_array().unwrap().len(), 4);
+    let (status, nav) = api(&env, Method::GET, "/api/nav", None).await;
+    assert_eq!(status, StatusCode::OK, "{nav}");
+    assert_eq!(nav["fallback"], false);
+    let got = nav["items"].as_array().unwrap();
+    assert_eq!(got.len(), 4);
+    let texts: Vec<&str> = got.iter().map(|i| i["text"].as_str().unwrap()).collect();
+    assert_eq!(texts, vec!["首页", "分类", "社区", "我的"]);
+    assert_eq!(got[0]["icon_asset_id"], icon_a);
+    assert_eq!(got[1]["icon_asset_id"], icon_b);
+    assert!(got[0]["icon_url"].as_str().unwrap().starts_with("https://"));
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_07_theme_save_derives_light_dark_and_mp_theme() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (status, saved) = admin(
+        &env,
+        Method::POST,
+        "/admin/theme",
+        Some(json!({ "primary_color": "#C8102E" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["primary_color"], "#C8102E");
+    assert_ne!(saved["light_color"], saved["primary_color"]);
+    assert_ne!(saved["dark_color"], saved["primary_color"]);
+    assert!(saved["light_color"].as_str().unwrap().starts_with('#'));
+    assert!(saved["dark_color"].as_str().unwrap().starts_with('#'));
+    let (status, mp) = api(&env, Method::GET, "/api/theme", None).await;
+    assert_eq!(status, StatusCode::OK, "{mp}");
+    assert_eq!(mp["primary_color"], "#C8102E");
+    assert_eq!(mp["light_color"], saved["light_color"]);
+    assert_eq!(mp["dark_color"], saved["dark_color"]);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_08_shop_update_reflects_in_mp_immediately() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (status, updated) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({
+            "intro": "新的店铺简介，满 199 包邮。",
+            "service_phone": "400-820-1188"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["intro"], "新的店铺简介，满 199 包邮。");
+    let (status, mp) = api(&env, Method::GET, "/api/shop", None).await;
+    assert_eq!(status, StatusCode::OK, "{mp}");
+    assert_eq!(mp["intro"], "新的店铺简介，满 199 包邮。");
+    assert_eq!(mp["service_phone"], "400-820-1188");
+    assert_eq!(mp["name"], "HOPE 严选");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_09_terms_new_version_login_requires_reconsent_and_consent_records_ip() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    // 用户先同意 v1
+    let (status, _) = publish_terms(&env, "agreement", "<p>协议 v1</p>").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _) = publish_terms(&env, "privacy", "<p>隐私 v1</p>").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, login1) = login_request(&env, "wx_terms_n09", "13800006111", true, true).await;
+    assert_eq!(status, StatusCode::OK, "{login1}");
+    let token = login1["token"].as_str().unwrap().to_string();
+
+    // 发布 v2 / v3（协议最新 v3）
+    let (status, _) = publish_terms(&env, "agreement", "<p>协议 v2</p>").await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, published_v3) = publish_terms(&env, "agreement", "<p>协议 v3</p>").await;
+    assert_eq!(status, StatusCode::OK, "{published_v3}");
+    assert_eq!(published_v3["version"]["version_no"], "v3");
+
+    // 已登录用户再次登录：登录成功但返回需重新同意，不自动写同意记录
+    let (status, login2) = login_request(&env, "wx_terms_n09", "13800006111", true, true).await;
+    assert_eq!(status, StatusCode::OK, "{login2}");
+    assert_eq!(login2["terms_required"], true);
+    let pending = login2["pending_terms"].as_array().unwrap();
+    assert!(pending.iter().any(|v| v == "agreement"));
+
+    // 显式同意后记录用户、v3、时间与 IP
+    let (status, consented) = consent(
+        &env,
+        &token,
+        "agreement",
+        Some("v3"),
+        Some("version_update"),
+        Some("10.0.0.8"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{consented}");
+    assert_eq!(consented["version_no"], "v3");
+    assert_eq!(consented["ip"], "10.0.0.8");
+    let row = sqlx::query(
+        "SELECT c.user_id, c.version_no, c.ip, c.source, c.agreed_at FROM terms_consent c \
+         JOIN terms_version v ON v.id = c.version_id \
+         WHERE v.doc_type = 'agreement' AND v.version_no = 'v3' ORDER BY c.id DESC LIMIT 1",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert!(row.get::<i64, _>("user_id") > 0);
+    assert_eq!(row.get::<String, _>("version_no"), "v3");
+    assert_eq!(row.get::<String, _>("ip"), "10.0.0.8");
+    assert_eq!(row.get::<String, _>("source"), "version_update");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_10_block_order_persists_preview_and_mp() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let asset_id = make_asset(&env, "order.png").await;
+    let page_id = create_page(&env, "顺序页").await;
+    let ordered = json!([
+        { "type": "banner", "props": { "images": [{ "asset_id": asset_id }] } },
+        { "type": "image", "props": { "layout": "single", "images": [{ "asset_id": asset_id }] } },
+        notice_block("公告")
+    ]);
+    let (status, saved) = save_blocks(&env, page_id, ordered).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let reordered = json!([
+        notice_block("公告"),
+        { "type": "image", "props": { "layout": "single", "images": [{ "asset_id": asset_id }] } },
+        { "type": "banner", "props": { "images": [{ "asset_id": asset_id }] } }
+    ]);
+    let (status, saved) = save_blocks(&env, page_id, reordered).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let types: Vec<&str> = saved["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(types, vec!["notice", "image", "banner"]);
+    // page_block 排序连续
+    let sort_types: Vec<(i32, String)> =
+        sqlx::query_as("SELECT sort, type FROM page_block WHERE page_id = $1 ORDER BY sort")
+            .bind(page_id)
+            .fetch_all(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        sort_types,
+        vec![
+            (0, "notice".to_string()),
+            (1, "image".to_string()),
+            (2, "banner".to_string())
+        ]
+    );
+    let (_, preview) = admin_read(&env, &format!("/admin/pages/{page_id}/preview")).await;
+    let preview_types: Vec<&str> = preview["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(preview_types, vec!["notice", "image", "banner"]);
+    let (status, _) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    let mp_types: Vec<&str> = page["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["type"].as_str().unwrap())
+        .collect();
+    assert_eq!(mp_types, vec!["notice", "image", "banner"]);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_11_delete_block_compacts_sort() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "删块页").await;
+    let blocks = json!([
+        notice_block("b0"),
+        notice_block("b1"),
+        notice_block("b2"),
+        notice_block("b3"),
+        notice_block("b4")
+    ]);
+    let (_, saved) = save_blocks(&env, page_id, blocks).await;
+    assert_eq!(saved["blocks"].as_array().unwrap().len(), 5);
+    let remaining = json!([
+        notice_block("b0"),
+        notice_block("b1"),
+        notice_block("b3"),
+        notice_block("b4")
+    ]);
+    let (status, saved) = save_blocks(&env, page_id, remaining).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["blocks"].as_array().unwrap().len(), 4);
+    let texts: Vec<&str> = saved["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|b| b["props"]["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts, vec!["b0", "b1", "b3", "b4"]);
+    let sorts: Vec<i32> =
+        sqlx::query_scalar("SELECT sort FROM page_block WHERE page_id = $1 ORDER BY sort")
+            .bind(page_id)
+            .fetch_all(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(sorts, vec![0, 1, 2, 3]);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_12_asset_reference_count_and_blocked_delete_then_release() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let asset_id = make_asset(&env, "ref.png").await;
+    let page_id = create_page(&env, "引用页").await;
+    let (status, saved) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "banner", "props": { "images": [{ "asset_id": asset_id }] } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let ref_count: i32 = sqlx::query_scalar("SELECT ref_count FROM asset WHERE id = $1")
+        .bind(asset_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(ref_count, 1);
+    let refs: Vec<(String, String, i64, String)> = sqlx::query_as(
+        "SELECT module, target_type, target_id, field FROM asset_reference WHERE asset_id = $1",
+    )
+    .bind(asset_id)
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        refs,
+        vec![(
+            "decoration".to_string(),
+            "page".to_string(),
+            page_id,
+            "b0.img0".to_string()
+        )]
+    );
+    // 被引用禁删 409 传递到素材删除路径
+    let (status, blocked) = asset_request(
+        &env,
+        Method::DELETE,
+        &format!("/admin/assets/{asset_id}"),
+        ASSET_MANAGE,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{blocked}");
+    assert_eq!(blocked["code"], "ASSET_IN_USE");
+    // 移除区块后解除引用，素材可删
+    let (status, _) = save_blocks(&env, page_id, json!([])).await;
+    assert_eq!(status, StatusCode::OK);
+    let ref_count: i32 = sqlx::query_scalar("SELECT ref_count FROM asset WHERE id = $1")
+        .bind(asset_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(ref_count, 0);
+    let (status, deleted) = asset_request(
+        &env,
+        Method::DELETE,
+        &format!("/admin/assets/{asset_id}"),
+        ASSET_MANAGE,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{deleted}");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_13_first_login_with_checked_terms_records_login_consent() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    publish_terms(&env, "agreement", "<p>用户协议 v1</p>").await;
+    publish_terms(&env, "privacy", "<p>隐私政策 v1</p>").await;
+    let (status, login) = login_request(&env, "wx_first_n13", "13800006113", true, true).await;
+    assert_eq!(status, StatusCode::OK, "{login}");
+    assert_eq!(login["status"], "authenticated");
+    assert!(login["terms_required"].is_null() || login["terms_required"] == false);
+    let rows: Vec<(String, String, String)> = sqlx::query_as(
+        "SELECT doc_type, version_no, source FROM terms_consent WHERE user_id = \
+         (SELECT id FROM \"user\" WHERE phone_masked = '138****6113') ORDER BY doc_type",
+    )
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(
+        rows[0],
+        (
+            "agreement".to_string(),
+            "v1".to_string(),
+            "login".to_string()
+        )
+    );
+    assert_eq!(
+        rows[1],
+        ("privacy".to_string(), "v1".to_string(), "login".to_string())
+    );
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_14_direct_publish_uses_latest_draft_v7_and_clears_unpublished() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "直发页").await;
+    for index in 1..=6 {
+        save_blocks(
+            &env,
+            page_id,
+            json!([notice_block(&format!("发布{index}"))]),
+        )
+        .await;
+        let (status, body) = publish_page(&env, page_id).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["version_no"], index);
+    }
+    // 仅保存草稿（未发布）为 v7 内容，不手动发布
+    let (status, draft) = save_blocks(&env, page_id, json!([notice_block("发布7")])).await;
+    assert_eq!(status, StatusCode::OK, "{draft}");
+    assert_eq!(draft["has_unpublished"], true);
+    let (_, before) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(before["blocks"][0]["props"]["text"], "发布6");
+    // 直接发布以最新草稿为准，生成 v7，未发布修改清零
+    let (status, published) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["version_no"], 7);
+    assert_eq!(published["has_unpublished"], false);
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(page["version_no"], 7);
+    assert_eq!(page["blocks"][0]["props"]["text"], "发布7");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_15_autosave_draft_not_online() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "自动保存页").await;
+    save_blocks(&env, page_id, json!([notice_block("线上版本")])).await;
+    publish_page(&env, page_id).await;
+    let (status, saved) = save_blocks_autosave(
+        &env,
+        page_id,
+        json!([{ "type": "banner", "props": { "images": [], "interval_seconds": 6 } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["has_unpublished"], true);
+    assert_eq!(saved["blocks"][0]["props"]["interval_seconds"], 6);
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(page["version_no"], 1);
+    assert_eq!(page["blocks"][0]["props"]["text"], "线上版本");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_16_home_page_builtin_protected() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let home_id = home_page_id(&env).await;
+    let (_, list) = admin_read(&env, "/admin/pages").await;
+    let home = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"].as_i64() == Some(home_id))
+        .unwrap();
+    assert_eq!(home["is_home"], true);
+    assert_eq!(home["builtin"], true);
+    publish_page(&env, home_id).await;
+    let (status, body) = admin(
+        &env,
+        Method::DELETE,
+        &format!("/admin/pages/{home_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "HOME_PAGE_PROTECTED");
+    let (status, body) = admin(
+        &env,
+        Method::POST,
+        &format!("/admin/pages/{home_id}/offline"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "HOME_PAGE_PROTECTED");
+    let (status, page) = api(&env, Method::GET, "/api/page/home", None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["is_home"], true);
+    assert_eq!(page["empty"], true);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_nav_target_invalid_hides_tab_or_falls_back() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let icon = make_asset(&env, "nav-icon.png").await;
+    let target_page = create_page(&env, "导航目标页").await;
+    save_blocks(&env, target_page, json!([notice_block("目标")])).await;
+    publish_page(&env, target_page).await;
+    let three = json!([
+        { "text": "活动", "icon_asset_id": icon, "link": { "type": "page", "target_id": target_page } },
+        { "text": "社区", "icon_asset_id": icon, "link": { "type": "community" } },
+        { "text": "我的", "icon_asset_id": icon, "link": { "type": "mine" } }
+    ]);
+    let (status, _) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": three })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, published) = admin(&env, Method::POST, "/admin/nav/publish", None).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    let (_, nav) = api(&env, Method::GET, "/api/nav", None).await;
+    assert_eq!(nav["items"].as_array().unwrap().len(), 3);
+    // 目标微页面下线后：该 tab 隐藏，剩余 2 个仍展示
+    let (status, _) = admin(
+        &env,
+        Method::POST,
+        &format!("/admin/pages/{target_page}/offline"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, nav) = api(&env, Method::GET, "/api/nav", None).await;
+    assert_eq!(nav["fallback"], false);
+    assert_eq!(nav["hidden_count"], 1);
+    assert_eq!(nav["items"].as_array().unwrap().len(), 2);
+    // 仅 2 个 tab 时失效一个 -> 剩余不足 2 个，回退默认导航
+    let two = json!([
+        { "text": "活动", "icon_asset_id": icon, "link": { "type": "page", "target_id": target_page } },
+        { "text": "我的", "icon_asset_id": icon, "link": { "type": "mine" } }
+    ]);
+    // 目标页已下线，保存草稿应拒绝引用未发布页面
+    let (status, body) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": two })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "LINK_INVALID");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_17_partial_consent_by_doc_privacy_still_pending() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    publish_terms(&env, "agreement", "<p>协议 v1</p>").await;
+    publish_terms(&env, "privacy", "<p>隐私 v1</p>").await;
+    let (status, login) = login_request(&env, "wx_n17", "13800006117", true, true).await;
+    assert_eq!(status, StatusCode::OK, "{login}");
+    let token = login["token"].as_str().unwrap().to_string();
+    for _ in 0..3 {
+        let (status, _) = publish_terms(&env, "agreement", "<p>协议更新</p>").await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    publish_terms(&env, "privacy", "<p>隐私 v2</p>").await;
+    // 只同意协议 v4
+    let (status, consented) = consent(&env, &token, "agreement", Some("v4"), None, None).await;
+    assert_eq!(status, StatusCode::OK, "{consented}");
+    assert_eq!(consented["version_no"], "v4");
+    let (status, current) = request_with_headers(
+        &env,
+        Method::GET,
+        "/api/terms/current",
+        &[("authorization", format!("Bearer {token}"))],
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{current}");
+    assert_eq!(current["agreement"]["version_no"], "v4");
+    assert_eq!(current["agreement"]["accepted"], true);
+    assert_eq!(current["privacy"]["version_no"], "v2");
+    assert_eq!(current["privacy"]["accepted"], false);
+    let pending: Vec<&str> = current["pending"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(pending, vec!["privacy"]);
+    assert_eq!(current["terms_required"], true);
+    // 返回登录仍提示隐私未同意
+    let (_, login2) = login_request(&env, "wx_n17", "13800006117", true, true).await;
+    let pending2: Vec<&str> = login2["pending_terms"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| v.as_str().unwrap())
+        .collect();
+    assert_eq!(pending2, vec!["privacy"]);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_n_18_consent_record_older_than_12_months_queryable() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_, user_id) = mp_login_user(&env, "wx_n18", "13800006118").await;
+    publish_terms(&env, "privacy", "<p>隐私 v1</p>").await;
+    let version_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM terms_version WHERE doc_type = 'privacy' AND status = 'current'",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let old_time = fixed_now() - ChronoDuration::days(365);
+    sqlx::query(
+        "INSERT INTO terms_consent (user_id, doc_type, version_id, version_no, agreed_at, ip, source) \
+         VALUES ($1, 'privacy', $2, 'v1', $3, '10.0.0.9', 'version_update')",
+    )
+    .bind(user_id)
+    .bind(version_id)
+    .bind(old_time)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let (status, body) = admin_read(
+        &env,
+        &format!("/admin/terms/consents?doc_type=privacy&user={user_id}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let items = body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["version_no"], "v1");
+    assert_eq!(items[0]["ip"], "10.0.0.9");
+    assert_eq!(items[0]["source"], "version_update");
+    assert_eq!(items[0]["user_id"], user_id);
+    assert!(items[0]["agreed_at"].as_str().is_some());
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_01_e_02_draft_and_offline_mp_404() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "异常页").await;
+    let (status, body) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["code"], "PAGE_NOT_PUBLISHED");
+    save_blocks(&env, page_id, json!([notice_block("在线")])).await;
+    publish_page(&env, page_id).await;
+    let (status, body) = admin(
+        &env,
+        Method::POST,
+        &format!("/admin/pages/{page_id}/offline"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "offline");
+    let (status, body) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert_eq!(body["code"], "PAGE_NOT_PUBLISHED");
+    let (_, versions) = admin_read(&env, &format!("/admin/pages/{page_id}/versions")).await;
+    assert_eq!(versions["versions"].as_array().unwrap().len(), 1);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_03_e_04_rollback_missing_and_current() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "回滚异常页").await;
+    for text in ["v1", "v2", "v3"] {
+        save_blocks(&env, page_id, json!([notice_block(text)])).await;
+        publish_page(&env, page_id).await;
+    }
+    let (status, body) = admin(
+        &env,
+        Method::POST,
+        &format!("/admin/pages/{page_id}/rollback"),
+        Some(json!({ "version_no": 9 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["code"], "VERSION_NOT_FOUND");
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(page["version_no"], 3);
+    let (status, body) = admin(
+        &env,
+        Method::POST,
+        &format!("/admin/pages/{page_id}/rollback"),
+        Some(json!({ "version_no": 3 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "VERSION_IS_CURRENT");
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM page_version WHERE page_id = $1")
+        .bind(page_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 3);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_05_e_06_nav_count_invalid() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (status, body) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": [{ "text": "首页", "link": { "type": "community" } }] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "NAV_COUNT_INVALID");
+    let five: Vec<Value> = (0..5)
+        .map(|i| json!({ "text": format!("t{i}"), "link": { "type": "community" } }))
+        .collect();
+    let (status, saved) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": five })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let mut six = five.clone();
+    six.push(json!({ "text": "t5", "link": { "type": "community" } }));
+    let (status, body) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": six })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "NAV_COUNT_INVALID");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_07_nav_icon_required_on_publish() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let items = json!([
+        { "text": "社区", "link": { "type": "community" } },
+        { "text": "我的", "link": { "type": "mine" } }
+    ]);
+    let (status, saved) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": items })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, body) = admin(&env, Method::POST, "/admin/nav/publish", None).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "ICON_REQUIRED");
+    let (_, nav) = api(&env, Method::GET, "/api/nav", None).await;
+    assert_eq!(nav["fallback"], true);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_08_theme_invalid_color_keeps_original() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_, before) = admin_read(&env, "/admin/theme").await;
+    let original = before["primary_color"].as_str().unwrap().to_string();
+    let (status, body) = admin(
+        &env,
+        Method::POST,
+        "/admin/theme",
+        Some(json!({ "primary_color": "#GGGGGG" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "COLOR_INVALID");
+    let (_, after) = admin_read(&env, "/admin/theme").await;
+    assert_eq!(after["primary_color"], original);
+    let (_, mp) = api(&env, Method::GET, "/api/theme", None).await;
+    assert_eq!(mp["primary_color"], original);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_09_login_without_checked_terms_403() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    publish_terms(&env, "agreement", "<p>协议 v1</p>").await;
+    publish_terms(&env, "privacy", "<p>隐私 v1</p>").await;
+    let (status, body) = login_request(&env, "wx_e09", "13800006209", false, true).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["code"], "TERMS_NOT_ACCEPTED");
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM \"user\"")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_10_terms_empty_400() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    publish_terms(&env, "agreement", "<p>协议 v1</p>").await;
+    let (status, body) = publish_terms(&env, "agreement", "   ").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "TERMS_EMPTY");
+    let (_, list) = admin_read(&env, "/admin/terms?doc_type=agreement").await;
+    assert_eq!(list["items"].as_array().unwrap().len(), 1);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_11_publish_permission_denied_and_failure_log() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "权限页").await;
+    let (status, body) = admin_with(
+        &env,
+        410,
+        DECO_EDIT,
+        Method::POST,
+        &format!("/admin/pages/{page_id}/publish"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    assert_eq!(body["code"], "FORBIDDEN");
+    let (_, page) = admin_read(&env, &format!("/admin/pages/{page_id}")).await;
+    assert_eq!(page["status"], "draft");
+    let logs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM operation_log WHERE module = 'decoration' \
+         AND action = 'page.publish' AND result = 0 AND error_code = 'FORBIDDEN'",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(logs, 1);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_12_shop_permission_denied_and_unchanged() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (status, body) = admin_with(
+        &env,
+        411,
+        DECO_EDIT,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "intro": "越权修改" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (_, shop) = admin_read(&env, "/admin/shop").await;
+    assert_ne!(shop["intro"], "越权修改");
+    let logs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM operation_log WHERE module = 'decoration' \
+         AND action = 'shop.update' AND result = 0 AND error_code = 'FORBIDDEN'",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(logs, 1);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_13_block_limit_20() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "区块上限").await;
+    let twenty: Vec<Value> = (0..20).map(|i| notice_block(&format!("n{i}"))).collect();
+    let (status, saved) = save_blocks(&env, page_id, json!(twenty)).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["blocks"].as_array().unwrap().len(), 20);
+    let mut twenty_one = twenty.clone();
+    twenty_one.push(notice_block("n20"));
+    let (status, body) = save_blocks(&env, page_id, json!(twenty_one)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "BLOCK_LIMIT");
+    let (_, page) = admin_read(&env, &format!("/admin/pages/{page_id}")).await;
+    assert_eq!(page["blocks"].as_array().unwrap().len(), 20);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_14_goods_skips_off_sale() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let category = create_leaf_category(&env, "外套", "女装").await;
+    let (p1, _) =
+        create_publishable_product(&env, "在售1", "SPU-E14-1", category, "SKU-E14-1", 1000).await;
+    let (p2, _) =
+        create_publishable_product(&env, "下架", "SPU-E14-2", category, "SKU-E14-2", 2000).await;
+    let (p3, _) =
+        create_publishable_product(&env, "在售2", "SPU-E14-3", category, "SKU-E14-3", 3000).await;
+    let (status, off) = admin_write(
+        &env,
+        Method::POST,
+        &format!("/admin/products/{p2}/off-sale"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{off}");
+    let page_id = create_page(&env, "商品降级页").await;
+    save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "goods", "props": { "mode": "manual", "columns": 2, "product_ids": [p1, p2, p3] } }]),
+    )
+    .await;
+    let (status, published) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    let items = page["blocks"][0]["props"]["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["id"], p1);
+    assert_eq!(items[1]["id"], p3);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_15_coupon_disabled_hides_block() {
+    if !require_env() {
+        return;
+    }
+    let mut env = TestEnv::new().await.unwrap();
+    let cache = Arc::new(MemoryCache::new());
+    let coupons = Arc::new(FakeCoupon::new(&[11, 12]));
+    env.set_decoration_deps(cache.clone(), coupons.clone());
+    let page_id = create_page(&env, "券降级页").await;
+    save_blocks(
+        &env,
+        page_id,
+        json!([
+            { "type": "coupon", "props": { "coupon_template_ids": [11, 12] } },
+            notice_block("仍展示")
+        ]),
+    )
+    .await;
+    let (status, published) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    let blocks = page["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 2);
+    assert_eq!(blocks[0]["props"]["coupon_template_ids"], json!([11, 12]));
+    coupons.set_active(&[11]);
+    cache.clear();
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(
+        page["blocks"][0]["props"]["coupon_template_ids"],
+        json!([11])
+    );
+    // 全部停用 -> 整块隐藏，其余区块正常
+    coupons.set_active(&[]);
+    cache.clear();
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    let blocks = page["blocks"].as_array().unwrap();
+    assert_eq!(blocks.len(), 1);
+    assert_eq!(blocks[0]["type"], "notice");
+    assert_eq!(blocks[0]["props"]["text"], "仍展示");
+    assert_eq!(page["degraded"], true);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_16_concurrent_publish_conflict() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "并发发布页").await;
+    save_blocks(&env, page_id, json!([notice_block("并发内容")])).await;
+    let token_a = env.auth_token(420, DECO_ALL).await;
+    let token_b = env.auth_token(421, DECO_ALL).await;
+    let uri = format!("/admin/pages/{page_id}/publish");
+    let headers_a = [("authorization", format!("Bearer {token_a}"))];
+    let headers_b = [("authorization", format!("Bearer {token_b}"))];
+    let body_a = Some(json!({ "base_version": 0, "idempotency_key": "concurrency-a" }));
+    let body_b = Some(json!({ "base_version": 0, "idempotency_key": "concurrency-b" }));
+    let (res_a, res_b) = tokio::join!(
+        request_with_headers(&env, Method::POST, &uri, &headers_a, body_a),
+        request_with_headers(&env, Method::POST, &uri, &headers_b, body_b),
+    );
+    let statuses = [res_a.0, res_b.0];
+    let ok = statuses.iter().filter(|s| **s == StatusCode::OK).count();
+    let conflict = statuses
+        .iter()
+        .filter(|s| **s == StatusCode::CONFLICT)
+        .count();
+    assert_eq!(ok, 1, "expected one success: {res_a:?} {res_b:?}");
+    assert_eq!(conflict, 1, "expected one conflict: {res_a:?} {res_b:?}");
+    let conflict_body = if res_a.0 == StatusCode::CONFLICT {
+        &res_a.1
+    } else {
+        &res_b.1
+    };
+    assert_eq!(conflict_body["code"], "PUBLISH_CONFLICT");
+    let versions: Vec<i32> =
+        sqlx::query_scalar("SELECT version_no FROM page_version WHERE page_id = $1 ORDER BY id")
+            .bind(page_id)
+            .fetch_all(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(versions, vec![1]);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_17_richtext_sanitized() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "富文本页").await;
+    let html = r#"<p>安全内容</p><script>alert(1)</script><img src="https://ok.example.com/a.png" onerror="alert(2)"><a href="javascript:alert(3)">链接</a>"#;
+    let (status, saved) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "richtext", "props": { "html": html } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let stored = saved["blocks"][0]["props"]["html"].as_str().unwrap();
+    assert!(stored.contains("<p>安全内容</p>"), "{stored}");
+    assert!(!stored.contains("<script"), "{stored}");
+    assert!(!stored.to_ascii_lowercase().contains("onerror"), "{stored}");
+    assert!(
+        !stored.to_ascii_lowercase().contains("javascript:"),
+        "{stored}"
+    );
+    let (status, _) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    let rendered = page["blocks"][0]["props"]["html"].as_str().unwrap();
+    assert!(rendered.contains("<p>安全内容</p>"), "{rendered}");
+    assert!(!rendered.contains("<script"), "{rendered}");
+    assert!(
+        !rendered.to_ascii_lowercase().contains("onerror"),
+        "{rendered}"
+    );
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_18_consent_idempotent() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    // 先登录（尚无条款版本，不产生同意记录），再发布条款并重复上报
+    let (status, login) = login_request(&env, "wx_e18", "13800006218", true, true).await;
+    assert_eq!(status, StatusCode::OK, "{login}");
+    let mp_token = login["token"].as_str().unwrap().to_string();
+    publish_terms(&env, "agreement", "<p>协议 v1</p>").await;
+    let mut idempotent_flags = Vec::new();
+    let mut ids = Vec::new();
+    for _ in 0..3 {
+        let (status, body) = consent(
+            &env,
+            &mp_token,
+            "agreement",
+            Some("v1"),
+            Some("login"),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        idempotent_flags.push(body["idempotent"].as_bool().unwrap());
+        ids.push(body["id"].as_i64().unwrap());
+    }
+    assert_eq!(idempotent_flags.iter().filter(|v| **v).count(), 2);
+    assert_eq!(
+        ids.iter().collect::<std::collections::HashSet<_>>().len(),
+        1
+    );
+    let count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM terms_consent WHERE doc_type = 'agreement' AND version_no = 'v1'",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(count, 1);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_19_page_limit_20() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    sqlx::query(
+        "INSERT INTO micro_page (name, status, is_home, draft_json, has_unpublished, created_by, updated_by) \
+         SELECT '批量页' || g, 'draft', FALSE, '[]'::jsonb, FALSE, 400, 400 FROM generate_series(1, 19) g",
+    )
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM micro_page WHERE deleted_at IS NULL")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 20);
+    let (status, body) = admin(
+        &env,
+        Method::POST,
+        "/admin/pages",
+        Some(json!({ "name": "第21页" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "PAGE_LIMIT");
+    let count_after: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM micro_page WHERE deleted_at IS NULL")
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(count_after, 20);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_e_21_autosave_idempotent_and_online_unchanged() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "自动保存重试页").await;
+    save_blocks(&env, page_id, json!([notice_block("线上")])).await;
+    publish_page(&env, page_id).await;
+    let draft = json!([notice_block("草稿修改")]);
+    let (status, first) = save_blocks_autosave(&env, page_id, draft.clone()).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    let (status, second) = save_blocks_autosave(&env, page_id, draft).await;
+    assert_eq!(status, StatusCode::OK, "{second}");
+    assert_eq!(second["blocks"][0]["props"]["text"], "草稿修改");
+    // 失败的自动保存（越界）不改草稿也不改线上
+    let bad: Vec<Value> = (0..21).map(|i| notice_block(&format!("bad{i}"))).collect();
+    let (status, body) = save_blocks_autosave(&env, page_id, json!(bad)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "BLOCK_LIMIT");
+    let (_, page) = admin_read(&env, &format!("/admin/pages/{page_id}")).await;
+    assert_eq!(page["blocks"][0]["props"]["text"], "草稿修改");
+    let (_, mp) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(mp["blocks"][0]["props"]["text"], "线上");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_permissions_and_token_isolation_and_internal_service_token() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "鉴权页").await;
+    save_blocks(&env, page_id, json!([notice_block("鉴权内容")])).await;
+    publish_page(&env, page_id).await;
+
+    // 无令牌 401；只有 read 权限不可写
+    let (status, _) = request(&env, Method::GET, "/admin/pages", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = admin_with(
+        &env,
+        430,
+        DECO_READ,
+        Method::POST,
+        "/admin/pages",
+        Some(json!({ "name": "越权新建" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    // C 端令牌不可访问后台
+    let (mp_token, _) = mp_login_user(&env, "wx_iso", "13800006301").await;
+    let headers = [("authorization", format!("Bearer {mp_token}"))];
+    let (status, _) = request_with_headers(&env, Method::GET, "/admin/pages", &headers, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // 内部契约：无凭证 / 错误凭证 / 后台令牌 401；x-service-token 200
+    let internal_uri = format!("/internal/decoration/pages/{page_id}");
+    let (status, _) = request(&env, Method::GET, &internal_uri, None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = request_with_headers(&env, Method::GET, &internal_uri, &headers, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = internal_request(&env, Method::GET, &internal_uri, Some("wrong"), None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, body) =
+        internal_request(&env, Method::GET, &internal_uri, Some(SERVICE_TOKEN), None).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["page_id"], page_id);
+    assert_eq!(body["version_no"], 1);
+    let (status, body) = internal_request(
+        &env,
+        Method::GET,
+        "/internal/decoration/terms/status/1",
+        Some(SERVICE_TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["terms_required"], false);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_cache_and_redis_fallback_not_source_of_truth() {
+    if !require_env() {
+        return;
+    }
+    let mut env = TestEnv::new().await.unwrap();
+    let cache = Arc::new(MemoryCache::new());
+    env.set_decoration_deps(cache.clone(), Arc::new(FakeCoupon::new(&[])));
+    let page_id = create_page(&env, "缓存页").await;
+    save_blocks(&env, page_id, json!([notice_block("缓存内容")])).await;
+    publish_page(&env, page_id).await;
+
+    // 首次读取写入缓存，二次命中缓存
+    let (status, first) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(first["blocks"][0]["props"]["text"], "缓存内容");
+    let _ = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert!(cache.hits() >= 1, "expected cache hit");
+
+    // 缓存脏数据不能成为唯一数据源：读失败/非法 JSON 回退数据库并覆盖
+    cache.insert_raw(&format!("deco:page:{page_id}"), "{not-json");
+    let (status, fallback) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{fallback}");
+    assert_eq!(fallback["blocks"][0]["props"]["text"], "缓存内容");
+    let healed = cache.get_raw(&format!("deco:page:{page_id}")).unwrap();
+    assert!(healed.starts_with('{') && healed.contains("缓存内容"));
+
+    // 发布/下线/主题/导航/店铺变更触发缓存失效
+    save_blocks(&env, page_id, json!([notice_block("缓存内容2")])).await;
+    publish_page(&env, page_id).await;
+    assert_eq!(cache.get_raw(&format!("deco:page:{page_id}")), None);
+    let (status, mp) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{mp}");
+    assert_eq!(mp["blocks"][0]["props"]["text"], "缓存内容2");
+
+    let _ = api(&env, Method::GET, "/api/theme", None).await;
+    assert!(cache.get_raw("deco:theme").is_some());
+    let (status, _) = admin(
+        &env,
+        Method::POST,
+        "/admin/theme",
+        Some(json!({ "primary_color": "#1A7F45" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(cache.get_raw("deco:theme"), None);
+    let (_, theme) = api(&env, Method::GET, "/api/theme", None).await;
+    assert_eq!(theme["primary_color"], "#1A7F45");
+
+    // Redis 未配置/不可达时不是唯一数据源：降级直读数据库仍返回
+    let mut env2 = TestEnv::new().await.unwrap();
+    let dead_redis: Arc<dyn shop_domain::decoration::DecorationCache> =
+        Arc::new(RedisCache::from_url("redis://127.0.0.1:1/0"));
+    env2.set_decoration_deps(dead_redis, Arc::new(FakeCoupon::new(&[1])));
+    let (status, shop) = api(&env2, Method::GET, "/api/shop", None).await;
+    assert_eq!(status, StatusCode::OK, "{shop}");
+    assert_eq!(shop["name"], "HOPE 严选");
+    env.cleanup().await;
+    env2.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_validation_limits_links_and_publish_rules() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    // 页面名称校验
+    let (status, body) = admin(
+        &env,
+        Method::POST,
+        "/admin/pages",
+        Some(json!({ "name": "   " })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = admin(
+        &env,
+        Method::POST,
+        "/admin/pages",
+        Some(json!({ "name": "一".repeat(31) })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    let page_id = create_page(&env, "校验页").await;
+    // 轮播 >10 张
+    let eleven: Vec<Value> = (0..11)
+        .map(|i| json!({ "url": format!("https://example.com/{i}.png") }))
+        .collect();
+    let (status, body) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "banner", "props": { "images": eleven } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "BANNER_LIMIT");
+    // 轮播 0 张可存草稿但发布失败
+    let (status, _) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "banner", "props": { "images": [] } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "BANNER_IMAGES_REQUIRED");
+    // 间隔越界
+    let (status, body) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "banner", "props": { "images": [{ "url": "https://example.com/a.png" }], "interval_seconds": 9 } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    // 商品 >30
+    let ids: Vec<i64> = (1..=31).collect();
+    let (status, body) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "goods", "props": { "mode": "manual", "columns": 2, "product_ids": ids } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "GOODS_LIMIT");
+    // 优惠券 >6
+    let (status, body) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "coupon", "props": { "coupon_template_ids": [1,2,3,4,5,6,7] } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "COUPON_LIMIT");
+    // 分类导航发布需 2-10 且每项有图标
+    let category = create_leaf_category(&env, "配饰", "女装").await;
+    let (status, _) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "category", "props": { "items": [{ "category_id": category, "name": "配饰" }] } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (status, body) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "CATEGORY_LIMIT");
+    // 非法外链与 javascript 链接
+    let (status, body) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "notice", "props": { "text": "链接", "link": "https://evil.example.com/x" } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "LINK_INVALID");
+    let (status, body) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "notice", "props": { "text": "链接", "link": "javascript:alert(1)" } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "LINK_INVALID");
+    let (status, body) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "notice", "props": { "text": "x", "link": { "type": "page", "target_id": 999999 } } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "LINK_INVALID");
+    // 主题对比度 <3:1 仅警告不阻断
+    let (status, ok) = admin(
+        &env,
+        Method::POST,
+        "/admin/theme",
+        Some(json!({ "primary_color": "#FFFF00" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{ok}");
+    assert_eq!(ok["contrast_warning"], true);
+    // 店铺校验
+    let (status, body) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "name": "" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "business_hours": "22:00-09:00" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    let (status, body) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "business_hours": "09:00–22:00" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["business_hours"], "09:00-22:00");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_shop_logo_reference_and_asset_delete_path() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let logo_a = make_asset(&env, "logo-a.png").await;
+    let logo_b = make_asset(&env, "logo-b.png").await;
+    let (status, updated) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "logo_asset_id": logo_a })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    assert_eq!(updated["logo_asset_id"], logo_a);
+    assert!(updated["logo_url"]
+        .as_str()
+        .unwrap()
+        .starts_with("https://"));
+    let ref_a: i32 = sqlx::query_scalar("SELECT ref_count FROM asset WHERE id = $1")
+        .bind(logo_a)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(ref_a, 1);
+    let (status, blocked) = asset_request(
+        &env,
+        Method::DELETE,
+        &format!("/admin/assets/{logo_a}"),
+        ASSET_MANAGE,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{blocked}");
+    assert_eq!(blocked["code"], "ASSET_IN_USE");
+    // 更换 Logo：旧引用解除，新引用 +1
+    let (status, updated) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "logo_asset_id": logo_b })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    let ref_a: i32 = sqlx::query_scalar("SELECT ref_count FROM asset WHERE id = $1")
+        .bind(logo_a)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    let ref_b: i32 = sqlx::query_scalar("SELECT ref_count FROM asset WHERE id = $1")
+        .bind(logo_b)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(ref_a, 0);
+    assert_eq!(ref_b, 1);
+    let (status, deleted) = asset_request(
+        &env,
+        Method::DELETE,
+        &format!("/admin/assets/{logo_a}"),
+        ASSET_MANAGE,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{deleted}");
+    let (status, body) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "logo_asset_id": 999999 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["code"], "ASSET_NOT_FOUND");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_terms_order_gate_and_internal_status() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_, user_id) = mp_login_user(&env, "wx_gate", "13800006401").await;
+    // 无当前条款时不受限制
+    ensure_terms_accepted(&env.pool, user_id).await.unwrap();
+    publish_terms(&env, "agreement", "<p>协议 v1</p>").await;
+    publish_terms(&env, "privacy", "<p>隐私 v1</p>").await;
+    let pending = pending_terms_for_user(&env.pool, user_id).await.unwrap();
+    assert_eq!(
+        pending,
+        vec!["agreement".to_string(), "privacy".to_string()]
+    );
+    let err = ensure_terms_accepted(&env.pool, user_id).await.unwrap_err();
+    assert_eq!(err.code, "TERMS_NOT_ACCEPTED");
+    let (status, body) = internal_request(
+        &env,
+        Method::GET,
+        &format!("/internal/decoration/terms/status/{user_id}"),
+        Some(SERVICE_TOKEN),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["terms_required"], true);
+    assert_eq!(body["agreement_version_no"], "v1");
+    // 同意两份当前文档后放行
+    let (status, login) = login_request(&env, "wx_gate", "13800006401", true, true).await;
+    assert_eq!(status, StatusCode::OK, "{login}");
+    // 已有登录会话且历史同意不存在时，显式同意
+    let token = login["token"].as_str().unwrap().to_string();
+    // 该用户首次带条款登录已自动写入两份同意（来源 login），门禁放行
+    let pending = pending_terms_for_user(&env.pool, user_id).await.unwrap();
+    assert!(pending.is_empty(), "{pending:?}");
+    ensure_terms_accepted(&env.pool, user_id).await.unwrap();
+    let _ = token;
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_migration_down_then_up_reversible() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let mut conn = env.pool.acquire().await.unwrap();
+    let down = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../migrations/20261225190000_create_decoration_module.down.sql"),
+    )
+    .unwrap();
+    sqlx::raw_sql(&down).execute(&mut *conn).await.unwrap();
+    let tables: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() \
+         AND table_name IN ('micro_page','page_block','page_version','nav_config','theme_config', \
+                            'shop_profile','terms_version','terms_consent')",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(tables, 0);
+    let triggers: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM pg_trigger t JOIN pg_class c ON c.oid = t.tgrelid \
+         JOIN pg_namespace n ON n.oid = c.relnamespace \
+         WHERE n.nspname = current_schema() AND NOT t.tgisinternal AND t.tgname IN \
+         ('trg_terms_version_immutable', 'trg_terms_consent_append_only', 'trg_terms_consent_no_truncate')",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(triggers, 0);
+    let up = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../migrations/20261225190000_create_decoration_module.up.sql"),
+    )
+    .unwrap();
+    sqlx::raw_sql(&up).execute(&mut *conn).await.unwrap();
+    let tables: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = current_schema() \
+         AND table_name IN ('micro_page','page_block','page_version','nav_config','theme_config', \
+                            'shop_profile','terms_version','terms_consent')",
+    )
+    .fetch_one(&mut *conn)
+    .await
+    .unwrap();
+    assert_eq!(tables, 8);
+    let home_count: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM micro_page WHERE is_home = TRUE")
+            .fetch_one(&mut *conn)
+            .await
+            .unwrap();
+    assert_eq!(home_count, 1);
+    let nav_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM nav_config")
+        .fetch_one(&mut *conn)
+        .await
+        .unwrap();
+    assert_eq!(nav_count, 1);
+    drop(conn);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_db_constraints_append_only_and_immutable_terms() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    // 用户先于条款创建，避免登录自动写入同意记录
+    let (_, user_id) = mp_login_user(&env, "wx_db", "13800006501").await;
+    publish_terms(&env, "agreement", "<p>协议 v1</p>").await;
+    let version_id: i64 = sqlx::query_scalar(
+        "SELECT id FROM terms_version WHERE doc_type = 'agreement' AND status = 'current'",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    // 条款内容发布后不可修改
+    let update_content =
+        sqlx::query("UPDATE terms_version SET content = '<p>篡改</p>' WHERE id = $1")
+            .bind(version_id)
+            .execute(&env.pool)
+            .await;
+    assert!(update_content.is_err());
+    // 后台令牌不可调用 C 端同意接口
+    let (status, _) = consent(
+        &env,
+        &env.auth_token(440, DECO_ALL).await,
+        "agreement",
+        Some("v1"),
+        Some("login"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    // 直接写入同意记录，再验证只追加触发器
+    sqlx::query(
+        "INSERT INTO terms_consent (user_id, doc_type, version_id, version_no, agreed_at, ip, source) \
+         VALUES ($1, 'agreement', $2, 'v1', now(), '127.0.0.1', 'login')",
+    )
+    .bind(user_id)
+    .bind(version_id)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let del = sqlx::query("DELETE FROM terms_consent WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&env.pool)
+        .await;
+    assert!(del.is_err());
+    let upd = sqlx::query("UPDATE terms_consent SET ip = '1.2.3.4' WHERE user_id = $1")
+        .bind(user_id)
+        .execute(&env.pool)
+        .await;
+    assert!(upd.is_err());
+    // 每份文档当前版本唯一
+    publish_terms(&env, "agreement", "<p>协议 v2</p>").await;
+    let current_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM terms_version WHERE doc_type = 'agreement' AND status = 'current'",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(current_count, 1);
+    env.cleanup().await;
+}

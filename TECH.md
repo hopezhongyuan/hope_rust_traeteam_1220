@@ -27,7 +27,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 - `shop-domain`：01 商品、05 素材、08 库存、09 设置、02 用户、03 订单与 04 分销员模块实体/DTO、业务校验、状态规则辅助、外部契约 trait（`InventoryGateway` / `AssetGateway` / `OssGateway` / `WechatGateway` / `OrderInventoryGateway` / `PaymentGateway` / `MarketingGateway` / `CommissionGateway` / `DistributorResolver` / `OrderAlertGateway` / `DistributionShareGateway` / `DistributionAlertGateway` / `NotificationGateway` / `OperationLogGateway` / `Clock`）；不依赖 axum / sqlx / tokio。
 - `shop-infra`：依赖 `shop-domain`；`product` 模块实现分类、商品、规格 SKU、定时任务、小程序查询；`inventory` 模块实现 08 台账/流水/入库/出库/盘点/内部契约与真实 `SqlInventoryGateway`；`asset` 模块实现 05 分组/上传/列表/编辑/删除/选择器/引用与真实 `SqlAssetGateway`；`oss` 模块实现 OSS V1 签名与对象访问；`user` 模块实现 02 登录/换绑/资料/流水/后台/内部记账/归档与微信适配层；`order` 模块实现 03 地址簿、下单/支付/退款/售后/发货/取消、定时任务与支付/10/04 适配层；`distribution` 模块实现 04 佣金规则、分销员与关系、佣金快照/流水/回冲/结算、提现与微信分享参数适配。
 - `shop-api`：依赖 `shop-domain` 与 `shop-infra`；提供 HTTP 路由、后台 `Principal` 与 C 端 `MpUser` / 服务凭证鉴权适配、错误映射与二进制入口。
-- 06、07、10 模块仍为占位文件，未实现；05 素材、08 库存、09 设置、02 用户、03 订单与 04 分销员模块已实现（见 §10、§9、§11、§12、§13、§14）。
+- 07、10 模块仍为占位文件，未实现；05 素材、08 库存、09 设置、02 用户、03 订单、04 分销员与 06 装修模块已实现（见 §10、§9、§11、§12、§13、§14、§15）。
 
 ## 3. 01 商品模块实现
 
@@ -170,7 +170,7 @@ cargo test --workspace
 
 - 02 用户后端已实现（见 §12）：微信平台接口为可配置适配层与测试替身，未在真实微信环境联调；04 佣金/10 营销积分通过内部契约调用已自检，真实 04/10 业务联调未开始。
 - 03 订单后端已实现（见 §13）：08 锁库/扣减/释放通过同库真实 `InventoryService` 内部契约进程内联调；微信支付 JSAPI 按官方 API v3 协议实现签名/验签/AES-GCM 解密与可配置适配层，**未与真实微信支付商户联调**；10 营销与 04 佣金通过可配置 HTTP/模拟适配层按契约调用，**04/10 模块尚未实现，真实业务联调未开始**；04 分销关系未实现，`distributor_id` 默认空。
-- 04、06、07、10 模块未实现；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08/03 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库；06 装修与 10 营销调用 05 引用接口的实际业务联调未进行。
+- 07、10 模块未实现；06 装修后端已实现（见 §15），其素材引用通过 05 `SqlAssetGateway` 进程内真实联调（引用计数、被引用禁删 409、解除引用），优惠券引用通过 `CouponGateway` 适配（10 未实现时默认不可用/隐藏）；09 设置后端、真实会话鉴权与操作日志已实现（见 §11），01/05/08/03/06 的 `OperationLogGateway` 在生产二进制由 `SqlOperationLogGateway` 落库；10 营销调用 05 引用接口的实际业务联调未进行。
 - 08 库存后端已实现并与 01 `InventoryGateway`、03 `OrderInventoryGateway` 进程内联调（同一数据库）；03 内部接口缺少 `sku_id` 现返回 400（含字段级错误），满足 ORD-E-23。
 - 05 素材后端已实现并与 01 `AssetGateway` 进程内联调（同一数据库）；真实 OSS Bucket 未联通验证（测试使用 `FakeOss`，真实适配的 V1 签名仅单测）；Redis 限流未接入（上传并发以 `upload_task` pending 记录 + 15 分钟凭据有效期判定）。
 - 前端页面已在 `admin-web/` 与 `miniprogram/` 实现并完成本地自检（待独立验收）；05 素材/08 库存前端页面不在本次后端任务范围；微信开发者工具与真机未验证。
@@ -833,3 +833,108 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 自检命令（2026-12-25）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace` 全部通过：全量 **358 项**（PostgreSQL 集成 324 项含 04 的 61 项；单元 34 项：domain 23 + infra 11）。本地 PostgreSQL 17.12 验证全新库迁移成功（9 个迁移含 `20261225180000 create distribution module`），`20261225180000` down → up 成功（表 0 → 11、触发器 5 个恢复）。
 - e2e（2026-12-25）：本地 PostgreSQL 17.12 + 种子超管 + 演示数据 + 本地 OSS 替身 + 无状态 10 营销 HTTP 模拟 + `WECHAT_ADAPTER=mock` + `WECHAT_PAY_ADAPTER=mock` + `DISTRIBUTION_WECHAT_ADAPTER=mock` 启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` **113 项**全部通过（含 04 的 18 项；补一笔真实待审核提现夹具以消除「只读权限矩阵」用例对历史残留数据的依赖）。**模拟与真机区分**：微信小程序分享、微信支付、真实 10/04 外部服务均未真实联调。
 - 实现提交与 CI：待推送 `main` 后以最终提交哈希为准（见本轮交付报告）。
+
+## 15. 06 装修模块实现
+
+### 15.1 数据表与迁移
+
+- 正向：[migrations/20261225190000_create_decoration_module.up.sql](migrations/20261225190000_create_decoration_module.up.sql)
+- 回退：[migrations/20261225190000_create_decoration_module.down.sql](migrations/20261225190000_create_decoration_module.down.sql)
+- 独立时间戳 `20261225190000`，未修改既有迁移。本地 PostgreSQL 17.12 验证全新库 `cargo run --bin migrate` 成功；集成测试 `dec_migration_down_then_up_reversible` 覆盖 down → up（8 表、3 触发器、种子行恢复）。
+
+表（8 张）：
+
+| 表 | 说明 |
+| --- | --- |
+| `micro_page` | 微页面：`name`（≤30，允许重名）、`status`（`draft/published/offline`）、`is_home`（唯一部分索引 `uk_page_home`）、`draft_json`（草稿区块数组）、`published_version_id`、`has_unpublished`、`version`（发布乐观锁计数，实现补充）、审计与时间、软删 `deleted_at/deleted_by`（实现补充）；`idx_page_status_updated`、`idx_page_updated` |
+| `page_block` | 区块：`page_id`（`ON DELETE CASCADE`）、`type`（七类校验）、`sort`（0 起）、`props` jsonb、时间；`idx_block_page (page_id, sort)`；每次保存草稿/发布/回滚按顺序重建 |
+| `page_version` | 版本快照：`page_id`、`version_no`（`uk_version_no (page_id, version_no)`）、`snapshot`（`blocks + theme_ref`）、`block_count`、`published_by`、`published_at`、`op_key`（可选幂等键，`uk_version_op_key` 部分唯一，实现补充）；`idx_version_page (page_id, published_at DESC)`、`idx_version_page_no` |
+| `nav_config` | 单例导航：`items`（草稿/当前编辑）、`published_items`（已生效，实现补充）、`status`（`draft/published`）、`has_unpublished`（实现补充）、`published_at`、`updated_by`、`updated_at` |
+| `theme_config` | 单例主题：`primary_color/light_color/dark_color`（`char(7)` + hex CHECK）、`updated_by/updated_at` |
+| `shop_profile` | 单例店铺：`name`（≤20 非空 CHECK）、`logo_asset_id/logo_url`、`intro`（≤100）、`service_phone`（≤20）、`business_hours`（≤24）、审计 |
+| `terms_version` | 条款版本：`doc_type`（`agreement/privacy`）、`version_no`（`vN` 且 `uk_terms_version (doc_type, version_no)`）、`title/content/status(current/history)`、`published_by/published_at`；`uk_terms_current (doc_type) WHERE status='current'`；触发器 `trg_terms_version_immutable` 禁止发布后修改文档类型/版本号/标题/内容/发布人/发布时间 |
+| `terms_consent` | 同意记录：`user_id`、`doc_type`、`version_id → terms_version(id) ON DELETE RESTRICT`、`version_no`、`agreed_at`、`ip`（varchar(45)）、`source`（≤32）；`uk_consent_user (user_id, version_id)`；`idx_consent_doc_version`、`idx_consent_user`；触发器 `trg_terms_consent_append_only`/`trg_terms_consent_no_truncate` 拒绝 UPDATE/DELETE/TRUNCATE（永久保留仅追加） |
+
+种子：内置唯一首页（`name='首页（默认）'`，`is_home=true`，初始为已发布空白 v1，0 区块，`published_version_id` 指向 v1）、导航单例（空草稿）、主题默认 `#0071E3`（派生 `#0D85FF/#005DBA`）、店铺默认 `HOPE 严选 / 400-820-1188 / 09:00-22:00`。跨模块引用（`product/category/user/asset`）均为逻辑关联，不建跨模块外键；`admin_user` 不建外键以便迁移回退。
+
+### 15.2 接口清单
+
+后台（09 真实会话 `Authorization: Bearer` + 权限码：读 `decoration:read`；写草稿 `decoration:edit`；发布/回滚/下线 `decoration:publish`；店铺信息与条款发布 `shop:manage`；超管旁路；无权限 403 `FORBIDDEN` 且写操作落 `operation_log` 失败日志）：
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/admin/pages` | `decoration:read` | 页面列表（`status`、`keyword`、`page/page_size`）：名称、状态、`is_home/builtin`、区块数、已发布版本号、最近发布时间、`has_unpublished`；默认首页在前、更新时间倒序 |
+| POST | `/admin/pages` | `decoration:edit` | 新建草稿；名称必填 ≤30；总数 ≤20（含首页），超出 400 `PAGE_LIMIT`；并发创建以 schema 级事务咨询锁串行 |
+| GET | `/admin/pages/{id}` | `decoration:read` | 详情：草稿 `blocks/draft_json`、线上版本号、发布人/修改人姓名、`has_unpublished` |
+| PATCH | `/admin/pages/{id}` | `decoration:edit` | 保存草稿（`name?`、`blocks?`、`autosave?`）；校验区块类型/数量/属性/链接/素材/01 商品分类引用；同步 `page_block` 与 05 素材引用（草稿 ∪ 线上）；自动保存幂等、不改线上 |
+| DELETE | `/admin/pages/{id}` | `decoration:edit` | 软删页面（非首页）；解除页面全部素材引用；首页 400 `HOME_PAGE_PROTECTED` |
+| GET | `/admin/pages/{id}/preview` | `decoration:read` | 草稿预览：按当前草稿渲染（商品/分类/优惠券应用降级规则），返回 `unpublished/badge`（未发布） |
+| POST | `/admin/pages/{id}/publish` | `decoration:publish` | 以最新草稿发布（可带 `base_version` 乐观锁版本号、`idempotency_key`）；校验后生成版本、保留最近 5 个、清理旧版本；返回 `version_no/id/block_count/idempotent` |
+| POST | `/admin/pages/{id}/offline` | `decoration:publish` | 已发布页面下线（`offline`），版本保留；首页 400 `HOME_PAGE_PROTECTED`；非已发布 409 `PAGE_NOT_PUBLISHED` |
+| POST | `/admin/pages/{id}/rollback` | `decoration:publish` | 回滚到历史发布版本（`version_no`/`version_id`，可选 `base_version`/`idempotency_key`）；目标不存在 404 `VERSION_NOT_FOUND`；目标是当前线上 400 `VERSION_IS_CURRENT`；成功生成新版本并立即生效 |
+| GET | `/admin/pages/{id}/versions` | `decoration:read` | 最近 5 个发布版本（倒序）：版本号、区块数、发布人/时间、快照、`is_current` |
+| GET | `/admin/nav` | `decoration:read` | 导航草稿/已发布项、`status`、`has_unpublished`、`published_at` |
+| PUT/PATCH/POST | `/admin/nav` | `decoration:edit` | 保存导航草稿（`items` 或直接数组）；tab 数 2–5（越界 400 `NAV_COUNT_INVALID`）；文字 >6 字截断并返回 `warnings`；校验目标/图标素材；不生效直到发布 |
+| POST | `/admin/nav/publish` | `decoration:publish` | 发布导航（可带 `items` 同时保存发布）；校验 tab 数、图标必填（缺图标 400 `ICON_REQUIRED`）、跳转目标为站内已发布对象；同内容重复发布幂等 |
+| GET | `/admin/theme` | `decoration:read` | 主题主色、派生浅/深色、对比度与可读性警告 |
+| POST/PUT/PATCH | `/admin/theme` | `decoration:edit` | 保存主色（6 位 hex，非法 400 `COLOR_INVALID` 保留原值）；服务端派生浅/深色；立即失效缓存并全站生效；对比度 <3:1 返回 `contrast_warning` 不阻断 |
+| GET | `/admin/shop` | `decoration:read` | 店铺信息 |
+| PATCH/PUT | `/admin/shop` | `shop:manage` | 修改名称/Logo（`logo_asset_id` 经 05 校验并同步引用，支持仅 `logo_url`）/简介/客服电话/营业时间；写操作日志与前后值 |
+| GET | `/admin/terms` | `decoration:read` | 条款版本列表与两份文档当前版本（`doc_type` 过滤） |
+| POST | `/admin/terms` | `shop:manage` | 按 `doc_type` 发布新版本（自动 `vN+1` 或显式递增 `version_no`；内容为空 400 `TERMS_EMPTY`；旧当前转 `history`；返回需重新同意用户数） |
+| GET | `/admin/terms/consents` | `decoration:read` | 同意记录筛选（`doc_type/version_id/version_no/user/from/to/page/page_size`），永久保留无保留期截断；返回用户昵称/脱敏手机号/用户号、版本、时间、IP、来源 |
+
+小程序（公开读；`/api/terms/consent` 需 02 C 端会话 `MpUser`；后台令牌与 C 端令牌互相隔离）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/page/{id}` | 仅返回已发布版本（`{id}` 支持数字 ID 与 `home`）；草稿/下线 404 `PAGE_NOT_PUBLISHED`；不存在/已删 404 `PAGE_NOT_FOUND`；按区块类型解析 01 商品/分类、过滤下架商品、优惠券经 `CouponGateway` 过滤、富文本再清洗；无可见区块返回 200 `blocks=[]/empty=true/degraded=true` |
+| GET | `/api/nav` | 返回已发布导航；目标失效的 tab 自动隐藏，剩余不足 2 个回退默认导航（首页/分类/社区/我的，`fallback=true`）；未发布时同样回退默认 |
+| GET | `/api/theme` | 返回已生效主色与派生色（缓存 + DB 回源） |
+| GET | `/api/shop` | 返回已生效店铺信息（缓存 + DB 回源） |
+| GET | `/api/terms/current` | 返回协议与隐私各自当前版本；携带有效 C 端 Bearer 时附带各文档 `accepted`、`pending`、`terms_required` |
+| POST | `/api/terms/consent` | C 端上报同意 `{doc_type, version_no?, version_id?, source?}`：仅当前版本可同意，`UNIQUE(user_id, version_id)` 幂等（重复上报返回原记录 `idempotent=true`）；记录 `agreed_at`、请求 IP、来源，永久仅追加 |
+
+内部契约（`x-service-token` 对应 `SERVICE_API_TOKEN`，`ServiceAuth`；后台/C 端令牌一律 401）：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/internal/decoration/pages/{id}` | 已发布页面原始快照与版本元数据（供后续 07 统计/跨模块读取预留） |
+| GET | `/internal/decoration/terms/status/{user_id}` | 用户当前条款版本与待同意文档列表（供跨服务门禁预留；进程内 03 下单门禁直接同库查询） |
+
+### 15.3 状态、幂等、并发与缓存口径
+
+- **页面状态机**：新建 `draft`；保存草稿不改线上（已发布/下线保存后按草稿 JSON 与线上快照比较置 `has_unpublished`）；发布 `draft|published|offline → published`，生成递增 `version_no`，`has_unpublished=false`；下线仅 `published → offline`（保留版本与 `published_version_id`）；可重新发布；首页内置不可删除/下线（400 `HOME_PAGE_PROTECTED`）。
+- **发布校验**：区块 ≤20（保存即 400 `BLOCK_LIMIT`）；轮播 1–10 张且发布时 ≥1、间隔 2–8 秒；图片发布时 ≥1；商品手动/按分类发布时至少 1 个上架商品、最多 30；分类导航 2–10 个且发布时每项必须有图标与分类；优惠券 ≤6；公告发布时非空；富文本入库清洗（移除 script/style/iframe 等、事件属性、`javascript:` 链接）。失败引用不阻断发布：商品下架渲染跳过、分类停用渲染隐藏、优惠券停用整块隐藏。
+- **发布幂等与并发**：每次发布/回滚在事务内取 `pg_try_advisory_xact_lock(hashtext('deco:publish:{page_id}:' || current_schema()))`，并发冲突立即 409 `PUBLISH_CONFLICT`；同时校验预读版本号/可选 `base_version`（当前已发布版本号，未发布为 0）与 `micro_page.version` 乐观锁，版本号另有 `uk_version_no` 唯一约束兜底。无未发布修改且已发布时重复发布返回当前版本（`idempotent=true`，不生成新版本）；请求带 `idempotency_key` 时通过 `page_version.op_key` 返回首次生成的版本（回滚同理）。每次发布/回滚清理超出最近 5 个的最旧版本。
+- **回滚**：仅发布版本可回滚；目标版本快照的 `blocks` 写回草稿与 `page_block` 并立即发布为新版本；回滚到当前线上版本 400 `VERSION_IS_CURRENT`；不存在或已超保留期 404 `VERSION_NOT_FOUND`；发布与回滚均写 `operation_log`（操作人、前后版本/区块数）。
+- **导航**：保存草稿不改变小程序已发布导航；发布时校验后原子替换 `published_items`；跳转目标仅允许 `page/product/category/community/mine` 且需为站内已发布/上架/启用对象，缺图标 400 `ICON_REQUIRED`；渲染时目标失效隐藏 tab，剩余 <2 个回退默认导航。
+- **条款与同意**：每份文档各自 `vN` 递增，同一时刻仅一个 `current`；旧版本保留为 `history` 只读；内容发布后数据库触发器拒绝修改；同意按 `(user_id, version_id)` 唯一幂等、永久保留且数据库层拒绝改删；`POST /api/terms/consent` 三次重复仅 1 条。
+- **登录与下单门禁**：02 `POST /mp/auth/login` 未勾选协议/隐私统一返回 403 `TERMS_NOT_ACCEPTED` 且不建会话/不落用户（已按 02 U-AUTH-08「以 06 条款模块为准」更新原 `user_tests` 断言）。首次登录（无任何历史同意）且勾选时，按当前版本写入同意记录（`source=login`，IP 取请求头）；已有历史同意但当前版本变化时不自动写入，登录成功并在响应附加 `terms_required/pending_terms`，用户显式同意（可来自 `version_update`）后清除待同意；03 下单前调用 `ensure_terms_accepted`，存在未同意当前文档返回 403 `TERMS_NOT_ACCEPTED`（无当前条款时不限制，浏览不受限）。
+- **素材与 01/10 引用**：页面区块/导航图标/店铺 Logo 均保存 05 `asset_id` 与原图 URL，保存前调用 05 `resolve` 校验存在且未软删（缺失 404 `ASSET_NOT_FOUND`、已删 409 `ASSET_DELETED`）并回填权威 URL；页面引用按「草稿 ∪ 线上快照」同步，避免草稿删除仍被线上使用的素材被误删；发布/回滚/删除页面/移除区块/更换 Logo 时同步解除，主事务提交失败时反向补偿；05 删除被引用素材返回 409 `ASSET_IN_USE`。商品与分类引用直接校验 01 的 `product/category`（存在、未删；发布商品需上架、导航商品需上架/分类需启用）；优惠券引用经 `CouponGateway.active_coupon_ids` 过滤。
+- **Redis 缓存与失效**：`shop-infra::cache` 实现轻量 RESP `RedisCache`（`REDIS_URL`，GET/SET EX/DEL，单命令 400ms 超时），未配置或不可达时使用 `NoopCache`/失败降级直读 DB；`app` 层缓存键 `deco:page:{id}`、`deco:page:home`（TTL 120s）、`deco:nav`/`deco:theme`/`deco:shop`/`deco:terms:current`（TTL 300s）；页面发布/下线/回滚/删除同时失效页面缓存与导航缓存，主题/导航/店铺/条款发布失效对应键；缓存 JSON 非法时删除并回源数据库，缓存永不作为唯一数据源。跨模块（01 商品下架/分类停用）依赖 TTL 过期与下次回源重建。
+- **错误码汇总**：400 `PAGE_LIMIT`/`BLOCK_LIMIT`/`BLOCK_TYPE_INVALID`/`BANNER_LIMIT`/`BANNER_IMAGES_REQUIRED`/`IMAGE_LIMIT`/`IMAGE_REQUIRED`/`GOODS_LIMIT`/`GOODS_EMPTY`/`CATEGORY_LIMIT`/`COUPON_LIMIT`/`NOTICE_EMPTY`/`NAV_COUNT_INVALID`/`ICON_REQUIRED`/`COLOR_INVALID`/`LINK_INVALID`/`TERMS_EMPTY`/`TERMS_VERSION_INVALID`/`HOME_PAGE_PROTECTED`/`VERSION_IS_CURRENT`；403 `FORBIDDEN`/`TERMS_NOT_ACCEPTED`；404 `PAGE_NOT_FOUND`/`PAGE_NOT_PUBLISHED`/`VERSION_NOT_FOUND`/`PRODUCT_NOT_FOUND`/`CATEGORY_NOT_FOUND`/`ASSET_NOT_FOUND`/`TERMS_NOT_PUBLISHED`；409 `PUBLISH_CONFLICT`/`ASSET_IN_USE`/`ASSET_DELETED`/`TERMS_VERSION_EXISTS`/`PAGE_NOT_PUBLISHED`（下线非已发布）。
+
+### 15.4 实现口径、歧义与取舍
+
+1. **首页种子与空装修降级**：文档未明确内置首页初始状态；实现将首页种子为已发布空白 v1（0 区块），占 1 个页面名额，首页始终可访问且不可删除/下线；空页面允许发布，MP 返回 200 `blocks=[]/empty=true`（若原始区块因失效被全部隐藏则 `degraded=true`），不返回 500/404；存在区块的发布校验（轮播缺图等）仍拦截。
+2. **派生色公式**：按 Q-04「亮度 ±8% 保色相」实现为 HSL 亮度 ±0.08、色相饱和度不变（默认 `#0071E3 → #0D85FF/#005DBA`）；冻结文档示例 `#4A9BEC/#0057B0` 与严格 HSL ±8% 计算结果不一致，按公式口径实现并记录，未修改冻结文档。
+3. **优惠券 10 未实现**：`CouponGateway` 默认 `UnconnectedCouponGateway` 返回空集合，渲染时优惠券区块整块隐藏（不会伪造启用）；测试注入 `FakeCoupon` 覆盖启用/部分停用/全部停用；发布不因券引用失效阻断（符合 E-15 降级）。10 实现后仅需替换网关实现。
+4. **条款草稿**：冻结 §6.3 提到条款草稿，但 §11.1 仅列 `POST /admin/terms` 发布与同意记录查询；实现不单独存储条款草稿，发布直接生成 `current` 版本并将旧版转 `history`（`status` 预留 `draft` 值但未使用），发布后内容不可修改。
+5. **登录未勾选错误码**：按 06 `DEC-E-09` 统一为 403 `TERMS_NOT_ACCEPTED`（不再返回 02 旧 400 `AGREEMENT_REQUIRED`），并同步更新 `user_tests.rs` 对应断言；02 U-AUTH-08 已写明「版本与同意校验以 06 条款模块为准」。
+6. **首次同意与版本更新弹窗**：首次登录（无历史同意）且勾选时自动写入当前版本同意记录（来源 `login`，满足 DEC-N-13）；已有历史同意但当前版本变化时不自动写入，登录成功返回 `terms_required=true` + `pending_terms`，需显式 `POST /api/terms/consent`（来源可传 `version_update`，记录 IP/时间），满足 DEC-N-09/N-17；未同意前下单返回 403 `TERMS_NOT_ACCEPTED`，浏览与登录态保留（Q-05）。同意接口仅允许当前版本，旧版本号返回 400 `TERMS_VERSION_INVALID`。
+7. **导航校验与降级**：保存草稿即校验跳转目标必须为站内已发布/上架/启用对象（Q-06），保存允许缺图标，发布时缺图标 400 `ICON_REQUIRED`；文字超 6 字截断并返回 `warnings`；运行时目标失效隐藏 tab，剩余 <2 个回退默认导航并返回 `fallback=true`。页面发布/下线/删除同时失效导航缓存；01 商品/分类状态变化不做跨模块主动失效，依赖缓存 TTL。
+8. **链接合法性**：仅允许站内对象（page/product/category/coupon/community/mine）或站内路径（`/`、`pages/` 开头，且拒绝 `http(s)://` 外链、`javascript:`、`data:`、`vbscript:`、`//`）；区块链接允许 `path`，导航目标不允许 `path`；区块微页面链接在发布时要求目标已发布（指向自身页面除外）；商品/分类区块链接校验存在未删，导航更严格（商品上架、分类启用）；优惠券 ID 无法在 10 未实现时校验存在性，只在渲染过滤。
+9. **区块尺寸/上限补充**：文档未明确图片区块最多张数与公告字数，实现图片区块 ≤10（`IMAGE_LIMIT`）、公告文字 ≤200 字（`NOTICE_EMPTY`/校验）、轮播高度 80–600（默认 172）；分类导航保存允许 0–10 便于草稿占位、发布强制 2–10 且图标必填；商品按分类渲染包含该分类及二级子分类，最多 30 个上架商品；富文本采用白名单标签清洗（允许 p/h1-h6/strong/b/em/i/u/s/ul/ol/li/blockquote/a/img/span/div/pre/br/hr）并过滤事件属性与危险协议。
+10. **页面删除与版本**：文档仅规定首页不可删除；实现允许删除非首页（软删 `deleted_at/deleted_by`，解除素材引用，保留历史版本数据但不参与列表/小程序），不提供恢复入口；未删除页面的版本超 5 个自动清理最旧。
+11. **素材引用字段编码**：`asset_reference.module='decoration'`；页面 `target_type='page'`、`field=b{block}.img{item}/b{block}.icon{item}/b{block}.rich{item}`（≤24 字符）；导航 `target_type='nav'`、`field=t{index}`；店铺 `target_type='shop'`、`field='logo'`；`target_no` 取页面名/店铺名（截断 32）/固定标签。草稿与线上引用取并集，页面删除/区块移除/Logo 更换时核减。
+12. **内部契约**：除文档 §11 的后台/小程序接口外，补充两个 `x-service-token` 内部只读契约（已发布页面原始快照、用户条款同意状态），用于后续 07 统计与跨服务门禁预留；本期不实现装修曝光/点击统计（§11.3 预留对象标识，不在范围）。
+13. **后台保存与发布权限拆分**：`decoration:edit` 负责草稿/导航草稿/主题保存（主题保存即生效，按编辑权限），`decoration:publish` 负责页面发布/回滚/下线与导航发布，`shop:manage` 负责店铺信息与条款发布；权限拒绝写失败操作日志（`module=decoration`, `result=0`, `error_code=FORBIDDEN`）。
+14. **未覆盖/未做**：06 前端页面（PC 后台 9 页面/10 弹层与小程序 6 帧）不在本次后端任务范围；真实 Redis 服务未启动，`RedisCache` 通过 RESP 协议单测（mock TCP）验证，集成测试用 `MemoryCache` 与不可达 Redis 验证失效/降级；真实 10 营销、微信真机未联调；装修曝光与点击统计不在本期。
+
+### 15.5 测试与自检结果
+
+- 新增集成测试 `crates/api/tests/decoration_tests.rs` **43 项**，覆盖 §8 全部正常 18 条（DEC-N-01..18）与异常 21 条（DEC-E-01..21，其中 E-20 由 `dec_n_16_home_page_builtin_protected` 覆盖），并补充：导航失效隐藏/回退（`dec_nav_target_invalid_hides_tab_or_falls_back`）、权限与令牌隔离/内部服务凭证（`dec_permissions_and_token_isolation_and_internal_service_token`）、缓存命中/脏缓存回源/失效/Redis 不可达降级（`dec_cache_and_redis_fallback_not_source_of_truth`）、区块与链接/店铺校验、发布校验与对比度警告（`dec_validation_limits_links_and_publish_rules`）、店铺 Logo 引用与 05 禁删（`dec_shop_logo_reference_and_asset_delete_path`）、条款门禁与内部状态（`dec_terms_order_gate_and_internal_status`）、数据库约束/只追加触发器/条款不可变（`dec_db_constraints_append_only_and_immutable_terms`）、迁移 down→up 可逆（`dec_migration_down_then_up_reversible`）。
+- 新增单元测试：`shop-infra::cache` 4 项（URL 解析、RESP 编码、`MemoryCache` 过期计数、`RedisCache` 对 mock RESP 服务的 SET/GET/DEL 往返）。
+- 自检命令（2026-12-25，本地 PostgreSQL 17.12）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run --bin migrate`（全新库 10 个迁移含 `20261225190000 create decoration module`）、`cargo test --workspace` 全部通过：全量 **405 项**（PostgreSQL 集成 367 项含 06 的 43 项；单元 38 项：domain 23 + infra 15）。
+- e2e（2026-12-25）：本地 PostgreSQL 17.12 + 种子超管 + `e2e/seed-demo.mjs` + 05 素材夹具 + 本地 OSS/10 模拟 + `mock` 微信适配启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` **113 项**全部通过（既有 01/02/03/04 用例零回退；06 后端新增未改前端页面与既有 e2e 断言）。

@@ -3,6 +3,7 @@
 pub mod asset;
 pub mod cache;
 pub mod db;
+pub mod decoration;
 pub mod distribution;
 pub mod inventory;
 pub mod order;

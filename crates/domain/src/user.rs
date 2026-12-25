@@ -358,6 +358,10 @@ pub struct MpLoginResponse {
     pub is_new_user: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub user: Option<MpUserProfile>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub terms_required: bool,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pending_terms: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]

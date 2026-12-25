@@ -579,6 +579,8 @@ impl OrderService {
         let buyer_note = validate_buyer_note(req.buyer_note.as_deref())?;
         let create_key = create_idempotency_key(user_id, req.sku_id, &nonce);
         let now = self.now();
+        // 06 条款同意门禁：存在当前条款版本且用户未同意时限制下单（浏览不受限）。
+        crate::decoration::ensure_terms_accepted(&self.pool, user_id).await?;
 
         let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
         let advisory_key = format!("order:create:{create_key}");

@@ -1,6 +1,6 @@
 #![allow(dead_code)]
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::str::FromStr;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,10 +14,13 @@ use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use shop_api::{build_router, AppState};
 use shop_domain::asset::{OssError, OssGateway, OssObjectHead, OssUploadTicket};
+use shop_domain::decoration::{CouponGateway, DecorationCache};
 use shop_domain::distribution::DistributionAlertGateway;
 use shop_domain::order::*;
 use shop_domain::product::*;
 use shop_infra::asset::{AssetService, SqlAssetGateway};
+use shop_infra::cache::NoopCache;
+use shop_infra::decoration::{DecorationService, DecorationServiceDeps};
 use shop_infra::distribution::{
     DistributionService, DistributionServiceDeps, MockDistributionShareGateway, UserBalanceGateway,
 };
@@ -713,6 +716,52 @@ impl DistributionAlertGateway for FakeDistributionAlert {
     }
 }
 
+#[derive(Default)]
+pub struct FakeCoupon {
+    pub active: Mutex<HashSet<i64>>,
+    pub calls: Mutex<Vec<Vec<i64>>>,
+}
+
+impl FakeCoupon {
+    pub fn new(active: &[i64]) -> Self {
+        Self {
+            active: Mutex::new(active.iter().copied().collect()),
+            calls: Mutex::new(Vec::new()),
+        }
+    }
+
+    pub fn set_active(&self, active: &[i64]) {
+        *self.active.lock().unwrap() = active.iter().copied().collect();
+    }
+
+    pub fn calls(&self) -> Vec<Vec<i64>> {
+        self.calls.lock().unwrap().clone()
+    }
+}
+
+#[async_trait]
+impl CouponGateway for FakeCoupon {
+    fn is_connected(&self) -> bool {
+        true
+    }
+
+    async fn active_coupon_ids(
+        &self,
+        coupon_template_ids: &[i64],
+    ) -> Result<HashSet<i64>, AppError> {
+        self.calls
+            .lock()
+            .unwrap()
+            .push(coupon_template_ids.to_vec());
+        let active = self.active.lock().unwrap();
+        Ok(coupon_template_ids
+            .iter()
+            .copied()
+            .filter(|id| active.contains(id))
+            .collect())
+    }
+}
+
 pub struct TestEnv {
     pub router: Router,
     pub service: Arc<ProductService>,
@@ -726,6 +775,8 @@ pub struct TestEnv {
     pub users: Arc<UserService>,
     pub order: Arc<OrderService>,
     pub distribution: Arc<DistributionService>,
+    pub decoration: Arc<DecorationService>,
+    pub clock: Arc<dyn Clock>,
     pub distribution_alert: Arc<FakeDistributionAlert>,
     pub distribution_share: Arc<MockDistributionShareGateway>,
     pub payment_gateway: Arc<MockWechatPayGateway>,
@@ -890,6 +941,14 @@ impl TestEnv {
             share: distribution_share.clone(),
             alert: distribution_alert.clone(),
         }));
+        let decoration = Arc::new(DecorationService::new(DecorationServiceDeps {
+            pool: pool.clone(),
+            assets: Arc::new(SqlAssetGateway::new(asset_service.clone())),
+            coupons: Arc::new(shop_domain::decoration::UnconnectedCouponGateway),
+            operation_log: Arc::new(SqlOperationLogGateway::new(pool.clone())),
+            clock: clock.clone(),
+            cache: Arc::new(NoopCache),
+        }));
         let router = build_router(
             AppState::new_with_services(
                 service.clone(),
@@ -899,7 +958,8 @@ impl TestEnv {
             .with_service_token(Some(SERVICE_TOKEN.to_string()))
             .with_user_service(users.clone())
             .with_order_service(order.clone())
-            .with_distribution_service(distribution.clone()),
+            .with_distribution_service(distribution.clone())
+            .with_decoration_service(decoration.clone()),
         );
         Some(Self {
             router,
@@ -914,6 +974,8 @@ impl TestEnv {
             users,
             order,
             distribution,
+            decoration,
+            clock,
             distribution_alert,
             distribution_share,
             payment_gateway,
@@ -925,6 +987,34 @@ impl TestEnv {
             base_pool,
             schema,
         })
+    }
+
+    /// 重建装修服务依赖（缓存与 10 优惠券替身）并刷新路由。
+    pub fn set_decoration_deps(
+        &mut self,
+        cache: Arc<dyn DecorationCache>,
+        coupons: Arc<dyn CouponGateway>,
+    ) {
+        let decoration = Arc::new(DecorationService::new(DecorationServiceDeps {
+            pool: self.pool.clone(),
+            assets: Arc::new(SqlAssetGateway::new(self.asset_service.clone())),
+            coupons,
+            operation_log: Arc::new(SqlOperationLogGateway::new(self.pool.clone())),
+            clock: self.clock.clone(),
+            cache,
+        }));
+        let state = AppState::new_with_services(
+            self.service.clone(),
+            self.inventory_service.clone(),
+            self.asset_service.clone(),
+        )
+        .with_service_token(Some(SERVICE_TOKEN.to_string()))
+        .with_user_service(self.users.clone())
+        .with_order_service(self.order.clone())
+        .with_distribution_service(self.distribution.clone())
+        .with_decoration_service(decoration.clone());
+        self.decoration = decoration;
+        self.router = build_router(state);
     }
 
     /// 为测试身份惰性创建角色、子账号与会话，并返回真实会话令牌（不再使用伪造请求头）。
