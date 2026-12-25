@@ -356,6 +356,8 @@ export async function runOrder03E2e(ctx) {
     await mp.fill('[data-testid="address-field-detail"]', '文三路 88 号新地址 3 幢 101');
     await mp.click('[data-testid="address-save-btn"]');
     await mp.waitForSelector('[data-testid="address-editor"]', { state: 'detached', timeout: 10000 });
+    // 地址页先关闭编辑器再异步 loadAddresses()，等待刷新完成后再做同一断言，避免读取旧列表竞态（不改断言语义与用例数）
+    await mp.waitForFunction(() => document.querySelector('[data-testid="address-page"]')?.textContent?.includes('文三路 88 号'), null, { timeout: 10000 });
     assert((await mp.textContent('[data-testid="address-page"]')).includes('文三路 88 号'), '编辑地址后列表应立即刷新');
 
     await mp.locator('[data-testid="address-delete-btn"]').first().click();
