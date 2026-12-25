@@ -938,3 +938,28 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 新增单元测试：`shop-infra::cache` 4 项（URL 解析、RESP 编码、`MemoryCache` 过期计数、`RedisCache` 对 mock RESP 服务的 SET/GET/DEL 往返）。
 - 自检命令（2026-12-25，本地 PostgreSQL 17.12）：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo run --bin migrate`（全新库 10 个迁移含 `20261225190000 create decoration module`）、`cargo test --workspace` 全部通过：全量 **405 项**（PostgreSQL 集成 367 项含 06 的 43 项；单元 38 项：domain 23 + infra 15）。
 - e2e（2026-12-25）：本地 PostgreSQL 17.12 + 种子超管 + `e2e/seed-demo.mjs` + 05 素材夹具 + 本地 OSS/10 模拟 + `mock` 微信适配启动 `shop-api` / `admin-web` / 小程序预览，`npm run test:e2e` **113 项**全部通过（既有 01/02/03/04 用例零回退；06 后端新增未改前端页面与既有 e2e 断言）。
+
+### 15.6 06 前端实现与口径/歧义自决记录（PC 后台 + 小程序）
+
+实现位置：`admin-web/src/views/Decoration*.vue`（9 页面）、`components/decoration/`（区块画布卡片、链接目标、01 商品/分类选择弹层、M3 发布确认、M4/M5 版本历史与回滚弹层）、`api/decoration.ts`、`utils/decoration.ts`；小程序 `pages/index/`（微页面渲染器，首页及 `?id=` 微页面）、`pages/shop/`、`pages/terms/`、`api/decoration.ts`、`utils/decoration.ts`、`utils/termsGate.ts`；预览壳 `miniprogram/preview/main.ts` 与两端 Vite `/api` 代理。未改 `crates/`、`migrations/` 与 `docs/product/` 冻结文档。
+
+歧义与口径自决（按用户授权先查文档与 TECH §15 自决）：
+
+1. **深链冲突**：设计稿小程序 `#m1–#m6` 已被 01 分类/商品占用（04 亦避让用 `#d` 前缀），故 06 预览深链用 `#dec1–#dec6`（首页微页面 / 店铺信息 / 条款页 / 首次登录 / 版本更新弹窗态 / 导航主题态）及 `#/pages/index/index?id=...` 等完整路径。后台设计短链 `pages/editor/preview/nav/theme/shop/terms/consents` 已映射，`states` 已被 01 库存占用，装修异常态用 `#dec-states`（完整路径 `/admin/decoration/states` 均可达）。
+2. **直接发布与草稿顺序**：后端 `POST /admin/pages/{id}/publish` 仅接收 `base_version`、`idempotency_key`，发布的是服务端最新草稿。为同时满足 DEC-PAGE-11 无须手动保存与 DEC-N-14 以最新草稿为准，前端「直接发布」在确认后先自动保存本地脏草稿（`autosave=false`），保存失败则中止发布，再调发布接口。幂等键在同一次发布意图（重复点击/网络重试）内复用；409 `PUBLISH_CONFLICT` 弹层展示「同步最新线上状态」按钮刷新 `base_version` 并换发新幂等键后由用户确认重试。
+3. **自动保存**：停止编辑 2 秒防抖与切换区块立即触发；所有 PATCH 经串行 Promise 链执行（避免并发写 `page_block` 与素材引用冲突），失败链自动恢复不阻塞后续重试。失败时顶部显示「草稿未保存」与重试按钮，保留本地修改并写 `localStorage` 备份（按页面 ID 区分），重进编辑器自动恢复未同步修改或放弃；线上版本始终不变。
+4. **主题即时取色**：`/api/page/home` 快照内嵌 `theme` 在主题保存时随页面缓存最长 120s TTL 过期，故小程序页面渲染样式以实时 `/api/theme` 返回的 `primary_color/light_color/dark_color` 为准，保证 DEC-THM-04 保存即全站生效无需重发布页面。
+5. **条款草稿与发布**：按 §15.4 第 4 条服务端无条款草稿接口，前端不伪造「保存到服务端草稿」，编辑器内容在本地 `localStorage` 暂存并明确标注「本地草稿未发布」；历史版本只读展示，可一键将内容载入下一版本编辑器。发布省略 `version_no` 由服务端原子递增 `vN+1` 避免显式版本号竞争；M10 通过 `GET /admin/terms/consents?version_id={当前版本id}` 的 `total` 展示真实需重新同意用户数。
+6. **权限与 403 呈现**：权限码严格按 09 §5.4 与 TECH §15.2（`decoration:read` 控制装修菜单与页面访问，缺则进 `/admin/403`；`decoration:edit` 管草稿/导航草稿/主题保存；`decoration:publish` 管发布/回滚/下线；`shop:manage` 管店铺信息与条款发布）。06 API 客户端统一 `skipForbiddenRedirect`，对按钮级越权采用「禁用 + 权限标签 + 内联/弹层展示真实 403 `FORBIDDEN`（含失败操作日志已写说明）」或后台入口禁用，避免操作途中被强制跳走丢失上下文；同时提供服务端直调 403 验证与失败 `operation_log` 断言。
+7. **小程序首页入口与导航**：`app.json` 首页置于首位 `pages/index/index`，`navigationStyle: custom` 沿用项目风格；自定义底部 tab 栏在各页面内联渲染（预览渲染器不支持自定义组件，内联保证原生 WXML 与浏览器预览一致）。原生 `wx:for`/`wx:key` 避免 `<picker>`/`bindchange`（预览层未实现），勾选交互用 `view` + `bindtap`。05 图片 URL 直接渲染原图 URL；`category` 导航自定义目标带 `target_id` 时跳 `/pages/product/list?category_id=`，默认回退导航 `category` 无 `target_id` 时跳 `/pages/category/index`。
+8. **条款登录与门禁**：登录页协议版本号动态取 `/api/terms/current`，`agreement_version` 参数按当前版本拼接（≤32 字符），不再硬编码 v3/v2。`403 TERMS_NOT_ACCEPTED` 与 `ACCOUNT_DISABLED` 分支拆开：前者显示专门条款引导面板且不建会话，后者才显示禁用页。首次登录勾选由后端写 `source=login`；已有历史同意但版本更新时登录成功返回 `terms_required` 并 `reLaunch` 到首页弹更新窗（显式上报 `source=version_update`）。按 Q-05「浏览不受限」，重同意弹窗提供「稍后再说」收起为顶部提示条；下单在 `order/confirm` 提交前预检条款状态并捕获真实 `403 TERMS_NOT_ACCEPTED` 弹同意引导，领券入口同样先查同意状态。已同意文档在弹窗内默认勾选标识「当前版本已同意」，仅未同意文档需显式勾选，支持只同意部分文档后拦截其余文档（BR-TRM-08）。
+9. **05 素材引用联动**：更新既有 `utils/asset.ts` `referencePresentation`，`module='decoration'` 的 `page`/`nav`/`shop` 引用可分别跳转装修编辑器、导航页、店铺页（解析 `b{i}.img{j}/icon{j}/rich{j}`、`t{i}`、`logo` 为中文位置说明），并将原「装修未上线不可跳转」单测同步更新为跳转断言（引用计数与 409 行为完全由 05 后端裁决）。富文本插图同步写入 `props.images`（供后端按 `b{i}.rich{j}` 追踪 05 引用）与清洗后的 `<img src>`。
+10. **字号阶梯与无 emoji**：06 页面与富文本 `rich-text` 内 `h1–h6`/`p`/`li` 统一显式约束到项目 e2e 阶梯（34/28/22/17/15/13/12/11/9.5/9），06 e2e 对后台列表、编辑器、预览、异常页与小程序首页、店铺/条款页执行了 `auditVisual` 检查通过。设计稿 §9 的 `13.5/12.5/11.5/10.5` 未直接用于正文（沿用全站 `auditVisual` 既有阶梯），属已记录样式口径取舍。
+11. **未联通边界（如实呈现，未伪造）**：10 优惠券模块未实现，`CouponGateway` 默认返回空集，故小程序优惠券区块在 10 未联通时由服务端整块隐藏（DEC-E-15），编辑器/后台预览保留券模板 ID 引用编辑；点击领券按钮在条款同意后明确提示 10 券接口未联通（未伪造领券成功）。社区跳转仅提示属 10 占位（X-32），我的跳既有 `/pages/mine/index`。同意记录导出按钮按 DEC-TRM-06 禁用标注后续提供。
+
+自检与验证（2026-12-25，本地隔离 PostgreSQL 17 `127.0.0.1:55440` 新库 `migrate` 全新迁移 + 种子超管 + `seed-demo` + 05 素材夹具，后端二进制为 `6cf48f3` 构建产物，`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=http` 指向本地 10 模拟 HTTP 服务、本地 OSS PostObject 兼容替身）：
+
+- `npm run lint` 退出码 0（0 error）；`npm run typecheck` 通过（admin `vue-tsc` + miniprogram `tsc` 及 preview tsconfig）；`npm run test` **105 项**通过（17 个测试文件；既有 94 项零回退，其中 05 素材引用 1 项断言原位更新为已上线装修跳转 + 新增 06 纯逻辑单测 11 项）；`npm run build` 通过。
+- `npm run test:e2e` **129 项全部通过**（既有 113 项零回退 + 新增 `e2e/decoration06-verify.mjs` **16 项** 06 关键路径断言），截图输出至 `artifacts/screenshots/06-*.png`。06 用例中重复执行同一测试套件两次亦通过（幂等/清理可重跑）。
+- 浏览器模拟预览已验证；**微信开发者工具与真机未验证**，10 优惠券真实领取与真实 OSS/微信环境未联调。
+

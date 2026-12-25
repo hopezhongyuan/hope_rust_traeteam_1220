@@ -13,9 +13,15 @@ import distCommissionsWxss from '../src/pages/distribution/commissions.wxss?raw'
 import distWithdrawApplyWxss from '../src/pages/distribution/withdraw-apply.wxss?raw';
 import distWithdrawalsWxss from '../src/pages/distribution/withdrawals.wxss?raw';
 import distShareWxss from '../src/pages/distribution/share.wxss?raw';
+import homeWxss from '../src/pages/index/index.wxss?raw';
+import shopWxss from '../src/pages/shop/index.wxss?raw';
+import termsWxss from '../src/pages/terms/index.wxss?raw';
 import { parseWxml, renderWxmlToFragment, type WNode } from './wxml';
 
 const ROUTES = {
+  home: 'pages/index/index',
+  shop: 'pages/shop/index',
+  terms: 'pages/terms/index',
   category: 'pages/category/index',
   list: 'pages/product/list',
   detail: 'pages/product/detail',
@@ -248,6 +254,10 @@ const wxShim = {
       else if (mode === 'fail') options.fail?.({ errMsg: 'requestPayment:fail mock payment failed' });
       else options.success?.({ errMsg: 'requestPayment:ok' });
     }, 30);
+  },
+  makePhoneCall(options: { phoneNumber: string; success?: (res?: unknown) => void; fail?: (err: unknown) => void }) {
+    (window as any).__lastPhoneCall = options.phoneNumber;
+    setTimeout(() => options.success?.({ errMsg: 'makePhoneCall:ok' }), 5);
   },
   previewImage(options: { current?: string; urls: string[] }) {
     const host = document.getElementById('preview-phone');
@@ -606,8 +616,24 @@ async function parseInitialDeepLink() {
     query[k] = v;
   });
   const uRoutes: Record<string, string> = { u1: ROUTES.login, u2: ROUTES.setup, u3: ROUTES.mine, u4: ROUTES.points, u5: ROUTES.balance };
+  const decRoutes: Record<string, string> = {
+    dec1: ROUTES.home,
+    dec2: ROUTES.shop,
+    dec3: ROUTES.terms,
+    dec4: ROUTES.login,
+    dec5: ROUTES.home,
+    dec6: ROUTES.home,
+    dec_home: ROUTES.home,
+    home: ROUTES.home,
+    dec_shop: ROUTES.shop,
+    shop: ROUTES.shop,
+    dec_terms: ROUTES.terms,
+    terms: ROUTES.terms,
+  };
   const shortKey = head.replace(/^\//, '').toLowerCase();
-  if (uRoutes[shortKey]) {
+  if (decRoutes[shortKey]) {
+    openRoute(decRoutes[shortKey], query);
+  } else if (uRoutes[shortKey]) {
     openRoute(uRoutes[shortKey], query);
   } else if (head === 'm1' || head === '/m1') {
     openRoute(ROUTES.category, query);
@@ -678,7 +704,7 @@ body { margin:0; background:#ececef; color:#1d1d1f; font-family:-apple-system,Bl
 .preview-phone { width:375px; height:812px; position:relative; overflow:hidden; background:#fff; border-radius:44px; box-shadow:0 0 0 10px #1c1c1e, 0 0 0 11px #3d3d40, 0 30px 60px -20px rgba(0,0,0,.4); }
 #mp-screen { position:absolute; inset:0; overflow:hidden; }
 #mp-screen > .page-root { height:100%; }
-#mp-screen .msheet, #mp-screen .msheet-mask { position:absolute; }
+#mp-screen .msheet, #mp-screen .msheet-mask, #mp-screen .dec-terms-mask { position:absolute; }
 #mp-screen input { border:none; outline:none; background:transparent; font-family:inherit; padding:0; }
 #mp-screen img { border-style:none; }
 #mp-screen .md-rich img { max-width:100% !important; height:auto !important; border-radius:10px; display:block; margin:8px 0; }
@@ -688,7 +714,7 @@ body { margin:0; background:#ececef; color:#1d1d1f; font-family:-apple-system,Bl
 
 async function bootstrap() {
   const style = document.createElement('style');
-  style.textContent = `${appWxss}\n${catWxss}\n${listWxss}\n${detailWxss}\n${loginWxss}\n${setupWxss}\n${mineWxss}\n${pointsLedgerWxss}\n${balanceLedgerWxss}\n${distCenterWxss}\n${distTeamWxss}\n${distCommissionsWxss}\n${distWithdrawApplyWxss}\n${distWithdrawalsWxss}\n${distShareWxss}\n${HOST_CSS}`;
+  style.textContent = `${appWxss}\n${catWxss}\n${listWxss}\n${detailWxss}\n${loginWxss}\n${setupWxss}\n${mineWxss}\n${pointsLedgerWxss}\n${balanceLedgerWxss}\n${distCenterWxss}\n${distTeamWxss}\n${distCommissionsWxss}\n${distWithdrawApplyWxss}\n${distWithdrawalsWxss}\n${distShareWxss}\n${homeWxss}\n${shopWxss}\n${termsWxss}\n${HOST_CSS}`;
   document.head.appendChild(style);
 
   document.getElementById('app')!.innerHTML = `
@@ -748,6 +774,13 @@ async function bootstrap() {
           <span id="backend-badge" class="badge ok" style="margin-top:0">连接后端中…</span>
         </div>
         <div class="mp-btn-row">
+          <span style="font-size:12px;font-weight:600;color:#1d1d1f">06 店铺装修（真实接口 · 已发布快照）：</span>
+          <button class="mp-btn" id="nav-dec-home" data-preview-nav="pages/index/index">首页微页面（#dec1）</button>
+          <button class="mp-btn" id="nav-dec-shop" data-preview-nav="pages/shop/index">店铺信息（#dec2）</button>
+          <button class="mp-btn" id="nav-dec-terms" data-preview-nav="pages/terms/index">条款与隐私（#dec3）</button>
+          <button class="mp-btn" id="nav-dec-terms-privacy">隐私政策帧</button>
+        </div>
+        <div class="mp-btn-row">
           <span style="font-size:12px;font-weight:600;color:#1d1d1f">04 分销（真实接口 · 分享 mock 适配）：</span>
           <button class="mp-btn" id="nav-d1">D1 分销中心</button>
           <button class="mp-btn" id="nav-d2">D2 我的团队</button>
@@ -774,7 +807,7 @@ async function bootstrap() {
         <div id="mp-screen"></div>
         <div id="mp-toast"></div>
       </div>
-      <div class="mp-cap">深链：#m1–#m4（01 商品） · #u1–#u5（02 用户） · #o1–#o8（03 订单） · #d1–#d6（04 分销中心/团队/佣金明细/提现申请/提现记录/分享商品，可带 ?dist=推广码） · #/pages/... 完整路由</div>
+      <div class="mp-cap">深链：#dec1–#dec6（06 首页装修 / 店铺信息 / 条款页 / 首次登录 / 版本更新弹窗态 / 导航主题态，避免与 01 #m1–#m4 冲突） · #m1–#m4（01 商品） · #u1–#u5（02 用户） · #o1–#o8（03 订单） · #d1–#d6（04 分销） · #/pages/... 完整路由</div>
     </div>
   `;
 
@@ -833,6 +866,12 @@ async function bootstrap() {
   await import('../src/pages/distribution/withdrawals');
   importingRoute = ROUTES.distShare;
   await import('../src/pages/distribution/share');
+  importingRoute = ROUTES.home;
+  await import('../src/pages/index/index');
+  importingRoute = ROUTES.shop;
+  await import('../src/pages/shop/index');
+  importingRoute = ROUTES.terms;
+  await import('../src/pages/terms/index');
 
   document.getElementById('nav-m1')?.addEventListener('click', () => {
     fixtureSoldOut = false;
@@ -878,6 +917,10 @@ async function bootstrap() {
   document.getElementById('nav-d4')?.addEventListener('click', () => openRoute(ROUTES.distWithdrawApply, {}));
   document.getElementById('nav-d5')?.addEventListener('click', () => openRoute(ROUTES.distWithdrawals, {}));
   document.getElementById('nav-d6')?.addEventListener('click', () => openRoute(ROUTES.distShare, {}));
+  document.getElementById('nav-dec-home')?.addEventListener('click', () => openRoute(ROUTES.home, {}));
+  document.getElementById('nav-dec-shop')?.addEventListener('click', () => openRoute(ROUTES.shop, {}));
+  document.getElementById('nav-dec-terms')?.addEventListener('click', () => openRoute(ROUTES.terms, {}));
+  document.getElementById('nav-dec-terms-privacy')?.addEventListener('click', () => openRoute(ROUTES.terms, { doc_type: 'privacy' }));
   document.getElementById('clear-mp-session-btn')?.addEventListener('click', () => {
     try {
       window.localStorage.removeItem('hope.mp.token');

@@ -1,0 +1,59 @@
+<view class="page-root" data-testid="mp-terms-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <view class="mnav-title">条款与隐私</view>
+    <view class="u-nav-right" bindtap="onGoShop">店铺</view>
+  </view>
+
+  <view class="dec-terms-tabs">
+    <view class="dec-terms-tab {{activeDoc === 'agreement' ? 'is-active' : ''}}" data-doc="agreement" bindtap="onSwitchDoc" data-testid="terms-tab-agreement">
+      用户协议 <text class="num">{{agreementVersion || ''}}</text>
+    </view>
+    <view class="dec-terms-tab {{activeDoc === 'privacy' ? 'is-active' : ''}}" data-doc="privacy" bindtap="onSwitchDoc" data-testid="terms-tab-privacy">
+      隐私政策 <text class="num">{{privacyVersion || ''}}</text>
+    </view>
+  </view>
+
+  <view wx:if="{{loading}}" class="page-body state-block" data-testid="terms-loading">
+    <view class="skeleton" style="width:100%;height:26px;margin-bottom:12px"></view>
+    <view class="skeleton" style="width:100%;height:220px"></view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="page-body state-block" data-testid="terms-mp-error">
+    <view class="state-title">条款加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions"><button class="btn-pill" bindtap="onRetry" data-testid="terms-mp-retry">重试</button></view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="page-body dec-terms-scroll">
+    <view wx:if="{{!hasDoc}}" class="state-block" style="padding-top:60px" data-testid="terms-doc-unpublished">
+      <view class="state-icon"><image class="state-icon-img" src="/assets/icons/doc.svg" mode="aspectFit" /></view>
+      <view class="state-title">该文档尚未发布</view>
+      <view class="state-desc">当前文档暂未发布生效版本，可在上方切换查看另一份文档。</view>
+    </view>
+
+    <block wx:else>
+      <view class="dec-terms-doc-head">
+        <view style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <text class="dec-terms-doc-title" data-testid="mp-terms-title">{{currentTitle}}</text>
+          <text class="dec-terms-ver-pill" style="background:#eaf1fd;color:{{primaryColor}}" data-testid="mp-terms-version">{{currentVersion}}</text>
+        </view>
+        <view class="dec-terms-effective" data-testid="mp-terms-effective">生效于 {{publishedText}}</view>
+        <view wx:if="{{currentAccepted === true}}" class="chip" style="background:#e8f7ee;color:#1a7f45;margin-top:10px;display:inline-block;padding:3px 9px;border-radius:7px;font-size:11px" data-testid="mp-terms-accepted">你已同意当前版本 {{currentVersion}}</view>
+        <view wx:elif="{{currentAccepted === false}}" class="chip" style="background:#fff5e6;color:#a05a00;margin-top:10px;display:inline-block;padding:3px 9px;border-radius:7px;font-size:11px" data-testid="mp-terms-pending">你尚未同意当前版本</view>
+      </view>
+
+      <rich-text nodes="{{currentContent}}" class="dec-terms-body" data-testid="mp-terms-content"></rich-text>
+
+      <view class="dec-terms-other">另一份文档当前为 {{otherVersionText}}，可在上方切换查看；协议与隐私分别记录同意。</view>
+    </block>
+
+    <view wx:if="{{consentError}}" class="u-error-box" style="margin:12px 16px 0" data-testid="mp-terms-consent-error">{{consentError}}</view>
+    <view wx:if="{{hasDoc && isLoggedIn && currentAccepted === false}}" style="padding:14px 16px 24px">
+      <button class="btn-pill" style="width:100%;background: {{primaryColor}};color:#fff" disabled="{{consenting}}" bindtap="onConsentCurrentDoc" data-testid="terms-page-consent-btn">
+        {{consenting ? '提交中…' : '我已阅读并同意《' + currentTitle + '》（' + currentVersion + '）'}}
+      </button>
+    </view>
+  </scroll-view>
+</view>

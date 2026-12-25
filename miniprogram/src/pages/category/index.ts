@@ -94,6 +94,10 @@ Page({
   onTabTap(e: WechatMiniprogram.CustomEvent<{ tab: string }>) {
     const tab = e.currentTarget.dataset.tab;
     if (tab === 'category') return;
+    if (tab === 'home') {
+      wx.reLaunch({ url: '/pages/index/index' });
+      return;
+    }
     wx.showToast({ title: '该入口属未立项模块，本期仅开放分类与商品', icon: 'none' });
   },
 });

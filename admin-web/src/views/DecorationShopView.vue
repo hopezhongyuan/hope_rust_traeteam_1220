@@ -1,0 +1,204 @@
+<script setup lang="ts">
+import { computed, onMounted, reactive, ref } from 'vue';
+import Icon from '../components/Icon.vue';
+import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
+import DecoSectionNav from '../components/decoration/DecoSectionNav.vue';
+import type { PickerSelected } from '../api/types';
+import { decorationApi, type ShopView } from '../api/decoration';
+import { session } from '../stores/session';
+import { showToast } from '../stores/toast';
+import { describeDecorationError, validateShopClient } from '../utils/decoration';
+
+const savedShop = ref<ShopView | null>(null);
+const form = reactive({
+  name: '',
+  logo_asset_id: null as number | null,
+  logo_url: null as string | null,
+  intro: '',
+  service_phone: '',
+  business_hours: '',
+});
+
+const loading = ref(true);
+const loadError = ref('');
+const saving = ref(false);
+const formError = ref('');
+const fieldError = ref('');
+const successMsg = ref('');
+const logoPickerOpen = ref(false);
+
+const canManage = computed(() => session.hasPermission('shop:manage'));
+
+async function load(): Promise<void> {
+  loading.value = true;
+  loadError.value = '';
+  try {
+    const res = await decorationApi.getShop();
+    savedShop.value = res;
+    form.name = res.name;
+    form.logo_asset_id = res.logo_asset_id;
+    form.logo_url = res.logo_url;
+    form.intro = res.intro;
+    form.service_phone = res.service_phone;
+    form.business_hours = res.business_hours;
+  } catch (err) {
+    loadError.value = describeDecorationError(err).banner;
+  } finally {
+    loading.value = false;
+  }
+}
+
+function onLogoPicked(items: PickerSelected[]): void {
+  const a = items[0];
+  if (a) {
+    form.logo_asset_id = a.asset_id;
+    form.logo_url = a.url;
+  }
+  logoPickerOpen.value = false;
+}
+
+async function save(): Promise<void> {
+  if (saving.value || !canManage.value) return;
+  formError.value = '';
+  fieldError.value = '';
+  successMsg.value = '';
+  const invalid = validateShopClient(form);
+  if (invalid) {
+    formError.value = invalid.message;
+    fieldError.value = invalid.field;
+    return;
+  }
+  saving.value = true;
+  try {
+    const res = await decorationApi.updateShop({
+      name: form.name.trim(),
+      logo_asset_id: form.logo_asset_id,
+      logo_url: form.logo_url || undefined,
+      intro: form.intro.trim(),
+      service_phone: form.service_phone.trim(),
+      business_hours: form.business_hours.trim(),
+    });
+    savedShop.value = res;
+    form.name = res.name;
+    form.logo_asset_id = res.logo_asset_id;
+    form.logo_url = res.logo_url;
+    form.intro = res.intro;
+    form.service_phone = res.service_phone;
+    form.business_hours = res.business_hours;
+    successMsg.value = '店铺信息已保存，小程序「店铺信息」页与首页头部即时读取最新内容（无需重新发布页面）。';
+    showToast('店铺信息已保存并即时生效');
+  } catch (err) {
+    const info = describeDecorationError(err, '店铺信息保存失败');
+    formError.value = info.banner;
+    fieldError.value = (err as { field?: string | null }).field || '';
+  } finally {
+    saving.value = false;
+  }
+}
+
+onMounted(() => { void load(); });
+</script>
+
+<template>
+  <section class="page" data-testid="shop-page">
+    <DecoSectionNav />
+    <div class="page-head">
+      <div>
+        <h2 class="page-title">店铺信息</h2>
+        <p class="page-sub">名称、Logo、简介、客服电话与营业时间；保存后小程序即时读取，无需重新发布页面。</p>
+      </div>
+      <div class="page-actions">
+        <a class="btn btn-secondary" href="http://localhost:5174/#dec2" target="_blank" rel="noopener">看小程序</a>
+        <button type="button" class="btn btn-primary" :disabled="saving || !canManage || loading" data-testid="shop-save-btn" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
+      </div>
+    </div>
+
+    <div v-if="!canManage" class="dec-alert dec-alert-warn" data-testid="shop-perm-banner"><Icon name="lock" :size="14" /><div>当前角色缺少 <b>shop:manage</b> 权限，表单仅可查看；直接调用接口修改将被服务端拒绝并返回 403（信息不变）。</div></div>
+    <div v-if="formError" class="dec-alert dec-alert-error" data-testid="shop-error"><Icon name="alert" :size="14" /><div>{{ formError }}</div></div>
+    <div v-if="successMsg" class="dec-alert dec-alert-success" data-testid="shop-save-success"><Icon name="check" :size="14" /><div>{{ successMsg }}</div></div>
+
+    <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:360px"></div></div>
+    <div v-else-if="loadError" class="card empty-state" data-testid="shop-load-error">
+      <div>{{ loadError }}</div>
+      <button type="button" class="btn btn-primary" style="margin-top:14px" data-testid="shop-retry-load" @click="load">重试</button>
+    </div>
+
+    <div v-else class="dec-shop-grid">
+      <div class="card">
+        <div class="card-body" style="display:flex;flex-direction:column;gap:16px;padding:22px">
+          <div class="field">
+            <label>店铺名称 * <span class="hint" style="margin-left:auto">{{ Array.from(form.name).length }} / 20 字</span></label>
+            <input v-model="form.name" class="input" :class="{ 'is-error': fieldError === 'name' }" :disabled="!canManage" placeholder="如 HOPE 严选（≤20 字）" data-testid="shop-name-input" />
+            <div class="field-hint">展示在小程序店铺页与分享标题；空名称返回 400。</div>
+          </div>
+
+          <div class="field">
+            <label>店铺 Logo（05 素材选择器）</label>
+            <div style="display:flex;align-items:center;gap:14px">
+              <div class="dec-logo-preview">
+                <img v-if="form.logo_url" :src="form.logo_url" alt="" data-testid="shop-logo-img" />
+                <Icon v-else name="shop" :size="28" />
+              </div>
+              <div style="flex:1">
+                <button type="button" class="btn btn-secondary" :disabled="!canManage" data-testid="shop-logo-pick" @click="logoPickerOpen = true">更换 Logo</button>
+                <div class="field-hint" style="margin-top:6px" data-testid="shop-logo-meta">{{ form.logo_asset_id ? `引用素材 #A-${form.logo_asset_id} · 仅替换时更新引用计数` : '未设置自定义 Logo（小程序展示默认图标）' }}</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label>简介 <span class="hint" style="margin-left:auto">{{ Array.from(form.intro).length }} / 100 字</span></label>
+            <textarea v-model="form.intro" class="dec-textarea" rows="3" maxlength="100" :class="{ 'is-error': fieldError === 'intro' }" :disabled="!canManage" placeholder="店铺简介（≤100 字）" data-testid="shop-intro-input"></textarea>
+          </div>
+
+          <div class="field">
+            <label>客服电话 *</label>
+            <input v-model="form.service_phone" class="input num" :class="{ 'is-error': fieldError === 'service_phone' }" :disabled="!canManage" placeholder="5–20 位数字，可带区号与连字符，如 400-820-1188" data-testid="shop-phone-input" />
+          </div>
+
+          <div class="field">
+            <label>营业时间 *</label>
+            <input v-model="form.business_hours" class="input num" :class="{ 'is-error': fieldError === 'business_hours' }" :disabled="!canManage" placeholder="24 小时制，如 09:00-22:00（结束需晚于开始）" data-testid="shop-hours-input" />
+            <div class="field-hint">结束时间需晚于开始时间（支持 09:00-22:00 或 09:00–22:00，服务端统一存为 HH:MM-HH:MM）。</div>
+          </div>
+
+          <div class="hint">客服电话展示在小程序店铺页与「联系客服」，点击可直接拨号；修改记录前后值与操作日志。</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><div class="card-title">小程序展示</div><span class="chip chip-blue">375 实时预览</span></div>
+        <div class="card-body" style="display:flex;justify-content:center">
+          <div class="dec-canvas-phone" style="height:600px;border-width:6px" data-testid="shop-preview-card">
+            <div class="dec-canvas-head">店铺信息</div>
+            <div class="dec-canvas-scroll" style="padding:16px 14px">
+              <div style="background:#fff;border-radius:16px;padding:20px 16px;text-align:center">
+                <div class="dec-logo-preview" style="width:64px;height:64px;margin:0 auto 12px">
+                  <img v-if="form.logo_url" :src="form.logo_url" alt="" />
+                  <Icon v-else name="shop" :size="26" />
+                </div>
+                <div style="font-size:22px;font-weight:600" data-testid="shop-preview-name">{{ form.name || '—' }}</div>
+                <div class="muted" style="font-size:12px;margin-top:8px;line-height:1.6" data-testid="shop-preview-intro">{{ form.intro || '暂无简介' }}</div>
+              </div>
+
+              <div style="background:#fff;border-radius:14px;padding:4px 14px;margin-top:12px;font-size:13px">
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--line)">
+                  <span class="muted">客服电话</span>
+                  <span class="num" style="font-weight:600">{{ form.service_phone }}</span>
+                </div>
+                <div style="display:flex;align-items:center;justify-content:space-between;padding:12px 0">
+                  <span class="muted">营业时间</span>
+                  <span class="num">{{ form.business_hours }}</span>
+                </div>
+              </div>
+              <div class="hint" style="margin-top:12px;text-align:center">信息来自后台「店铺信息」，保存后即时更新</div>
+            </div>
+            <div class="dec-canvas-foot"><div style="width:100%;text-align:center;font-size:11px;color:var(--text-3)">联系客服</div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <AssetPickerDialog :open="logoPickerOpen" mode="single" :limit="1" :selected-ids="form.logo_asset_id ? [form.logo_asset_id] : []" title="选择店铺 Logo（05 素材）" caller-label="06 店铺信息" @close="logoPickerOpen = false" @confirm="onLogoPicked" />
+  </section>
+</template>

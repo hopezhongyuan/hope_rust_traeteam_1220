@@ -2,6 +2,15 @@ export const DEFAULT_NICKNAME = '微信用户';
 export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 export const AGREEMENT_VERSION = 'terms-v3/privacy-v2';
 
+/** 登录上报协议版本标识（取 06 /api/terms/current 实时版本，缺省回退旧常量格式，长度 ≤32）。 */
+export function buildAgreementVersionParam(agreementVersionNo?: string, privacyVersionNo?: string): string {
+  const a = String(agreementVersionNo || '').trim().replace(/^[^vV0-9]*([vV]?\d+)$/, '$1') || 'v3';
+  const p = String(privacyVersionNo || '').trim().replace(/^[^vV0-9]*([vV]?\d+)$/, '$1') || 'v2';
+  const av = a.startsWith('v') || a.startsWith('V') ? a : `v${a}`;
+  const pv = p.startsWith('v') || p.startsWith('V') ? p : `v${p}`;
+  return `terms-${av}/privacy-${pv}`.slice(0, 32);
+}
+
 export function formatCount(n: number | null | undefined): string {
   if (n === null || n === undefined || !Number.isFinite(n)) return '0';
   return String(Math.trunc(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');

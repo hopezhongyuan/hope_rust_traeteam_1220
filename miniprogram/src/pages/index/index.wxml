@@ -1,0 +1,183 @@
+<view class="page-root dec-home-root" data-testid="home-root" data-version-no="{{versionNo}}" data-page-id="{{pageId}}">
+  <view class="statusbar" style="height: {{statusBarHeight}}px;background:#fff"></view>
+
+  <view wx:if="{{!notFound}}" class="dec-home-head">
+    <view class="dec-home-shop" bindtap="onOpenShop" data-testid="home-shop-header">
+      <image wx:if="{{shopLogo}}" class="dec-home-logo" src="{{shopLogo}}" mode="aspectFill" />
+      <view wx:else class="dec-home-logo-fallback"><image src="/assets/icons/shop.svg" style="width:18px;height:18px" mode="aspectFit" /></view>
+      <text class="dec-home-shop-name" data-testid="home-shop-name">{{shopName}}</text>
+    </view>
+    <text class="dec-home-version num" data-testid="home-version-label">{{isHome ? '首页' : pageName}} · v{{versionNo}}</text>
+  </view>
+
+  <!-- 加载骨架 -->
+  <view wx:if="{{loading}}" class="page-body state-block" data-testid="home-loading">
+    <view class="skeleton" style="width:100%;height:150px;margin-bottom:12px"></view>
+    <view class="skeleton" style="width:100%;height:110px;margin-bottom:10px"></view>
+    <view class="skeleton" style="width:100%;height:110px"></view>
+  </view>
+
+  <!-- 未发布 / 已下线（404）：不渲染任何草稿区块 -->
+  <view wx:elif="{{notFound}}" class="page-body state-block" data-testid="page-unpublished-state">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/lock.svg" mode="aspectFit" /></view>
+    <view class="state-title">页面未发布或已下线</view>
+    <view class="state-desc num" data-testid="unpublished-code">{{notFoundCode}}</view>
+    <view class="state-desc">{{notFoundMessage}}。草稿与已下线页面在小程序不可访问。</view>
+    <view class="state-actions">
+      <button class="btn-pill" style="background:#1d1d1f" bindtap="onBackHome" data-testid="unpublished-back-home">返回首页</button>
+      <button class="btn-pill btn-pill-outline" bindtap="onRetryLoad" data-testid="unpublished-retry">刷新状态</button>
+    </view>
+  </view>
+
+  <!-- 网络失败 -->
+  <view wx:elif="{{fatalError}}" class="page-body state-block" data-testid="home-error-state">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">页面加载失败</view>
+    <view class="state-desc">{{fatalError}}</view>
+    <view class="state-actions"><button class="btn-pill" bindtap="onRetryLoad" data-testid="home-retry-btn">重试</button></view>
+  </view>
+
+  <!-- 已发布装修区块 -->
+  <scroll-view wx:else scroll-y class="page-body dec-home-scroll" data-testid="home-scroll">
+    <!-- 空装修降级（不报错、不白屏） -->
+    <view wx:if="{{isEmpty}}" class="dec-home-empty" data-testid="home-empty-state">
+      <view class="dec-home-empty-art"><image src="/assets/icons/bag.svg" style="width:30px;height:30px;opacity:.65" mode="aspectFit" /></view>
+      <view class="state-title">{{degraded ? '页面内容暂不可用' : '店铺正在布置新首页'}}</view>
+      <view class="state-desc">{{degraded ? '部分商品或活动已下线，您仍可继续浏览店内全部商品。' : '当前页面为空白装修版本，欢迎先逛逛商城精选商品与分类。'}}</view>
+      <view class="state-actions">
+        <button class="btn-pill" style="background: {{primaryColor}};color:#fff" bindtap="onGoProducts" data-testid="home-empty-goods-btn">去逛逛商品</button>
+        <button class="btn-pill btn-pill-outline" bindtap="onOpenShop" data-testid="home-empty-shop-btn">查看店铺信息</button>
+      </view>
+    </view>
+
+    <block wx:for="{{blocks}}" wx:for-item="b" wx:key="key">
+      <!-- 轮播 -->
+      <view wx:if="{{b.type === 'banner'}}" class="dec-mp-banner" data-testid="mp-banner" data-block-type="banner">
+        <swiper class="dec-mp-swiper" style="height: {{b.heightPx}}px" indicator-dots="{{b.indicatorDots}}" autoplay="{{b.autoplay}}" interval="{{b.intervalMs}}" duration="400" circular="{{b.circular}}">
+          <swiper-item wx:for="{{b.images}}" wx:for-item="img" wx:key="key">
+            <image class="dec-mp-banner-img" style="height: {{b.heightPx}}px" src="{{img.url}}" mode="aspectFill" bindtap="onBlockLinkTap" data-link-type="{{b.linkType}}" data-link-target="{{b.linkTarget}}" data-testid="mp-banner-img" />
+          </swiper-item>
+        </swiper>
+      </view>
+
+      <!-- 图片 -->
+      <view wx:elif="{{b.type === 'image'}}" class="{{b.layout === 'double' ? 'dec-mp-img-double' : 'dec-mp-img-single'}}" data-testid="mp-image-block" data-block-type="image">
+        <view wx:for="{{b.images}}" wx:for-item="img" wx:key="key" class="{{b.layout === 'double' ? 'dec-mp-img-half' : 'dec-mp-img-full'}}">
+          <image class="dec-mp-pic" src="{{img.url}}" mode="aspectFill" bindtap="onBlockLinkTap" data-link-type="{{b.linkType}}" data-link-target="{{b.linkTarget}}" />
+        </view>
+      </view>
+
+      <!-- 商品列表 -->
+      <view wx:elif="{{b.type === 'goods'}}" class="dec-mp-goods-wrap" data-testid="mp-goods-block" data-block-type="goods">
+        <view class="dec-mp-goods-grid {{b.gridClass}}">
+          <view wx:for="{{b.items}}" wx:for-item="g" wx:key="id" class="dec-mp-goods-card" data-goods-id="{{g.id}}" bindtap="onGoodsTap" data-testid="mp-goods-item">
+            <image wx:if="{{g.imageUrl}}" class="dec-mp-goods-img" src="{{g.imageUrl}}" mode="aspectFill" />
+            <view wx:else class="dec-mp-goods-img" style="display:flex;align-items:center;justify-content:center;font-size:12px;color:#a0a6b2">商品图片</view>
+            <view class="dec-mp-goods-body">
+              <view class="dec-mp-goods-name">{{g.name}}</view>
+              <view class="dec-mp-goods-price num" style="color: {{primaryColor}}" data-testid="mp-goods-price">{{g.priceText}}</view>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 分类导航 -->
+      <view wx:elif="{{b.type === 'category'}}" class="dec-mp-cat-wrap" data-testid="mp-category-block" data-block-type="category">
+        <view wx:for="{{b.items}}" wx:for-item="c" wx:key="categoryId" class="dec-mp-cat-item" data-category-id="{{c.categoryId}}" bindtap="onCategoryItemTap" data-testid="mp-category-item">
+          <view class="dec-mp-cat-icon">
+            <image wx:if="{{c.iconUrl}}" src="{{c.iconUrl}}" style="width:100%;height:100%" mode="aspectFill" />
+            <image wx:else class="dec-mp-cat-ico-img" src="/assets/icons/grid.svg" mode="aspectFit" />
+          </view>
+          <text class="dec-mp-cat-name">{{c.name}}</text>
+        </view>
+      </view>
+
+      <!-- 富文本 -->
+      <view wx:elif="{{b.type === 'richtext'}}" class="dec-mp-rich" data-testid="mp-richtext-block" data-block-type="richtext">
+        <rich-text nodes="{{b.html}}" class="dec-mp-richtext" data-testid="mp-richtext-body"></rich-text>
+        <image wx:for="{{b.extraImages}}" wx:for-item="img" wx:key="key" src="{{img.url}}" mode="widthFix" style="width:100%;border-radius:10px;margin-top:8px;display:block" />
+      </view>
+
+      <!-- 优惠券 -->
+      <view wx:elif="{{b.type === 'coupon'}}" class="dec-mp-coupon-wrap" data-testid="mp-coupon-block" data-block-type="coupon">
+        <view wx:for="{{b.coupons}}" wx:for-item="cp" wx:key="id" class="dec-mp-coupon-card" style="background: {{primaryColor}}" data-testid="mp-coupon-card">
+          <view>
+            <view class="dec-mp-coupon-title">商城优惠券</view>
+            <view class="dec-mp-coupon-sub">{{cp.label}} · 领券享优惠</view>
+          </view>
+          <button class="dec-mp-coupon-btn" bindtap="onCouponTap" data-coupon-id="{{cp.id}}" data-testid="mp-coupon-claim">去领券</button>
+        </view>
+      </view>
+
+      <!-- 公告 -->
+      <view wx:elif="{{b.type === 'notice'}}" class="dec-mp-notice" bindtap="onBlockLinkTap" data-link-type="{{b.linkType}}" data-link-target="{{b.linkTarget}}" data-testid="mp-notice-block" data-block-type="notice">
+        <image class="dec-mp-notice-icon" src="/assets/icons/speaker.svg" mode="aspectFit" />
+        <text class="dec-mp-notice-text {{b.isStatic ? 'is-static' : ''}}" data-testid="mp-notice-text">{{b.text}}</text>
+      </view>
+    </block>
+
+    <view class="dec-home-foot-links">
+      <text bindtap="onOpenShop" data-testid="home-footer-shop">店铺信息</text>
+      <text class="dec-home-foot-sep">·</text>
+      <text bindtap="onOpenTerms" data-testid="home-footer-terms">用户协议与隐私政策</text>
+    </view>
+  </scroll-view>
+
+  <!-- 待重新同意提示条（弹窗被暂时收起时保留） -->
+  <view wx:if="{{termsRequired && !termsModalVisible}}" class="dec-terms-banner" data-testid="terms-pending-banner">
+    <text class="dec-terms-banner-text">条款已更新，同意前暂不可下单与领券</text>
+    <button class="dec-terms-banner-btn" style="background: {{primaryColor}}" bindtap="onTermsOpenBanner" data-testid="terms-pending-open-btn">去同意</button>
+  </view>
+
+  <!-- 底部导航：读取已发布导航（/api/nav） -->
+  <view wx:if="{{!notFound && navItems.length >= 2}}" class="dec-mp-tabbar" data-testid="mp-tabbar" data-fallback="{{navItems.length}}">
+    <view
+      wx:for="{{navItems}}"
+      wx:for-item="n"
+      wx:key="key"
+      class="dec-mp-tab {{n.active ? 'is-active' : ''}}"
+      data-nav-type="{{n.navType}}"
+      data-nav-target="{{n.navTarget}}"
+      data-active="{{n.active}}"
+      bindtap="onTabTap"
+      data-testid="mp-tab-item"
+    >
+      <image class="dec-mp-tab-icon" src="{{n.iconUrl}}" mode="aspectFit" />
+      <text style="font-size:11px;{{n.active ? 'color:' + primaryColor : ''}}">{{n.text}}</text>
+    </view>
+  </view>
+
+  <!-- 版本更新 / 门禁重新同意弹窗 -->
+  <view wx:if="{{termsModalVisible}}" class="dec-terms-mask" data-testid="terms-update-modal">
+    <view class="dec-terms-sheet">
+      <view class="dec-terms-title" data-testid="terms-modal-title">{{termsModalTitle}}</view>
+      <view class="dec-terms-desc">{{termsModalDesc}}</view>
+      <view class="dec-terms-summary" data-testid="terms-modal-summary">{{termsModalSummary}}</view>
+
+      <view wx:for="{{termsModalDocs}}" wx:for-item="d" wx:key="docType">
+        <view
+          class="dec-terms-doc-row"
+          data-doc-type="{{d.docType}}"
+          bindtap="onTermsToggleDoc"
+          data-testid="terms-modal-doc-{{d.docType}}"
+        >
+          <view class="dec-terms-checkbox {{d.checked ? 'is-on' : ''}}" style="{{d.checked ? 'background:' + primaryColor + ';border-color:' + primaryColor : ''}}">
+            <image wx:if="{{d.checked}}" class="dec-terms-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
+          </view>
+          <view style="flex:1">
+            <text>我已阅读并同意《{{d.title}}》（{{d.versionNo}}）</text>
+            <text wx:if="{{d.accepted}}" class="muted" style="font-size:11px">（当前版本已同意）</text>
+          </view>
+        </view>
+        <view class="dec-terms-doc-view" data-doc-type="{{d.docType}}" bindtap="onTermsModalViewDoc" data-testid="terms-modal-view-{{d.docType}}">查看《{{d.title}}》全文 ›</view>
+      </view>
+
+      <view wx:if="{{termsModalError}}" class="u-error-box" data-testid="terms-modal-error">{{termsModalError}}</view>
+
+      <button class="btn-pill" style="width:100%;margin-top:14px;background: {{primaryColor}};color:#fff" disabled="{{!termsModalCanSubmit || termsModalSubmitting}}" bindtap="onTermsSubmit" data-testid="terms-modal-submit">
+        {{termsModalSubmitting ? '提交中…' : '同意并继续'}}
+      </button>
+      <button class="u-btn-text" style="width:100%;margin-top:8px;color:#8e8e93;font-size:12px;height:32px" bindtap="onTermsCloseModal" data-testid="terms-modal-later">稍后再说（仅可浏览，不可下单与领券）</button>
+    </view>
+  </view>
+</view>

@@ -99,4 +99,27 @@
       </button>
     </view>
   </block>
+
+  <!-- 06 条款门禁：版本未更新同意时拦截下单并引导（Q-05 / 403 TERMS_NOT_ACCEPTED） -->
+  <view wx:if="{{termsModalVisible}}" class="dec-terms-mask" data-testid="terms-update-modal" data-order-gate="1">
+    <view class="dec-terms-sheet">
+      <view class="dec-terms-title" data-testid="terms-modal-title">{{termsModalTitle}}</view>
+      <view class="dec-terms-desc">{{termsModalDesc}}</view>
+      <view class="dec-terms-summary">{{termsModalSummary}}</view>
+      <view wx:for="{{termsModalDocs}}" wx:for-item="d" wx:key="docType">
+        <view class="dec-terms-doc-row" data-doc-type="{{d.docType}}" bindtap="onTermsToggleDoc" data-testid="terms-modal-doc-{{d.docType}}">
+          <view class="dec-terms-checkbox {{d.checked ? 'is-on' : ''}}">
+            <image wx:if="{{d.checked}}" class="dec-terms-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
+          </view>
+          <view style="flex:1">我已阅读并同意《{{d.title}}》（{{d.versionNo}}）<text wx:if="{{d.accepted}}" class="muted" style="font-size:11px">（已同意）</text></view>
+        </view>
+        <view class="dec-terms-doc-view" data-doc-type="{{d.docType}}" bindtap="onTermsModalViewDoc">查看《{{d.title}}》全文 ›</view>
+      </view>
+      <view wx:if="{{termsModalError}}" class="o-error-box" data-testid="terms-modal-error">{{termsModalError}}</view>
+      <button class="btn-pill" style="width:100%;margin-top:12px;background:#0071e3;color:#fff" disabled="{{!termsModalCanSubmit || termsModalSubmitting}}" bindtap="onTermsSubmit" data-testid="terms-modal-submit">
+        {{termsModalSubmitting ? '提交中…' : '同意并继续下单'}}
+      </button>
+      <button class="u-btn-text" style="width:100%;margin-top:6px;color:#8e8e93;font-size:12px;height:30px" bindtap="onTermsCloseModal" data-testid="terms-modal-later">稍后再说（暂不下单）</button>
+    </view>
+  </view>
 </view>

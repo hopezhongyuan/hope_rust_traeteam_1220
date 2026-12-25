@@ -86,10 +86,16 @@ describe('展示格式与引用来源跳转/409 数据解析', () => {
     expect(view.positionLabel).toBe('主图');
   });
 
-  it('未上线装修模块明确标记不可跳转而返回原因', () => {
-    const deco = referencePresentation({ ...productRef, module: 'decoration', target_type: 'page', target_no: '首页', field: 'banner' });
-    expect(deco.canNavigate).toBe(false);
-    expect(deco.unavailableReason).toContain('06 装修');
+  it('已上线装修模块引用可跳转到页面编辑器/导航/店铺', () => {
+    const deco = referencePresentation({ ...productRef, module: 'decoration', target_type: 'page', target_id: 7, target_no: '首页', field: 'b0.img1' });
+    expect(deco.canNavigate).toBe(true);
+    expect(deco.path).toBe('/admin/decoration/edit');
+    expect(deco.query).toEqual({ id: 7 });
+    expect(deco.positionLabel).toContain('区块 1');
+    const nav = referencePresentation({ ...productRef, module: 'decoration', target_type: 'nav', target_id: 1, field: 't0' });
+    expect(nav.path).toBe('/admin/decoration/nav');
+    const shop = referencePresentation({ ...productRef, module: 'decoration', target_type: 'shop', target_id: 1, field: 'logo' });
+    expect(shop.path).toBe('/admin/decoration/shop');
   });
 
   it('同时解析单删 details.references 与批删 details.assets', () => {

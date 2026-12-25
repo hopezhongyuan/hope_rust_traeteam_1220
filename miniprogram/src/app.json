@@ -1,5 +1,8 @@
 {
   "pages": [
+    "pages/index/index",
+    "pages/shop/index",
+    "pages/terms/index",
     "pages/login/index",
     "pages/mine/index",
     "pages/profile/setup",

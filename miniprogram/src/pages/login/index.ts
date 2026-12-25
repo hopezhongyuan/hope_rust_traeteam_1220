@@ -1,8 +1,9 @@
 import { mpLogin, requestWxLoginCode } from '../../api/user';
+import { fetchMpTermsCurrent } from '../../api/decoration';
 import { MpApiError } from '../../api/request';
 import { saveSession } from '../../utils/session';
 import {
-  AGREEMENT_VERSION,
+  buildAgreementVersionParam,
   getStatusBarHeight,
   mpUserErrorMessage,
 } from '../../utils/userFormat';
@@ -20,20 +21,58 @@ Page({
     rebindVisible: false,
     rebindPhoneMasked: '',
     rebindLoading: false,
+    agreementVersionText: '',
+    privacyVersionText: '',
+    termsGuideVisible: false,
+    termsGuideMessage: '',
   },
+
+  termsVersionsLoaded: false,
 
   onLoad() {
     this.setData({ statusBarHeight: getStatusBarHeight() });
+    void this.loadTermsVersions();
+  },
+
+  onShow() {
+    if (this.termsVersionsLoaded) void this.loadTermsVersions();
+  },
+
+  async loadTermsVersions() {
+    try {
+      const res = await fetchMpTermsCurrent();
+      this.termsVersionsLoaded = true;
+      this.setData({
+        agreementVersionText: res.agreement?.version_no || '',
+        privacyVersionText: res.privacy?.version_no || '',
+      });
+    } catch { /* 条款查询失败不阻塞登录交互，提交时由服务端门禁裁决 */ }
+  },
+
+  onViewAgreement() {
+    wx.navigateTo({ url: '/pages/terms/index?doc_type=agreement' });
+  },
+
+  onViewPrivacy() {
+    wx.navigateTo({ url: '/pages/terms/index?doc_type=privacy' });
   },
 
   onToggleTerms() {
     const agreedTerms = !this.data.agreedTerms;
-    this.setData({ agreedTerms, bothAgreed: agreedTerms && this.data.agreedPrivacy });
+    this.setData({
+      agreedTerms,
+      bothAgreed: agreedTerms && this.data.agreedPrivacy,
+      termsGuideVisible: agreedTerms && this.data.agreedPrivacy ? false : this.data.termsGuideVisible,
+    });
   },
 
   onTogglePrivacy() {
     const agreedPrivacy = !this.data.agreedPrivacy;
-    this.setData({ agreedPrivacy, bothAgreed: this.data.agreedTerms && agreedPrivacy });
+    this.setData({
+      agreedPrivacy,
+      bothAgreed: this.data.agreedTerms && agreedPrivacy,
+      termsGuideVisible: this.data.agreedTerms && agreedPrivacy ? false : this.data.termsGuideVisible,
+    });
   },
 
   onGetPhoneNumber(e: { detail?: { code?: string } }) {
@@ -102,14 +141,19 @@ Page({
         confirm_rebind: extra.confirm_rebind || false,
         agreed_terms: this.data.agreedTerms,
         agreed_privacy: this.data.agreedPrivacy,
-        agreement_version: AGREEMENT_VERSION,
+        agreement_version: buildAgreementVersionParam(this.data.agreementVersionText, this.data.privacyVersionText),
       });
       if (res.status === 'authenticated' && res.token && res.user) {
         saveSession(res.token, res.expires_at || '', res.user);
-        this.setData({ rebindVisible: false });
-        wx.reLaunch({
-          url: res.is_new_user && res.user.need_profile ? '/pages/profile/setup' : '/pages/mine/index',
-        });
+        this.setData({ rebindVisible: false, termsGuideVisible: false });
+        // 版本更新导致存在待同意文档时，登录后落到首页并弹出重新同意窗（DEC-N-09）
+        if (res.terms_required) {
+          wx.reLaunch({ url: '/pages/index/index' });
+        } else {
+          wx.reLaunch({
+            url: res.is_new_user && res.user.need_profile ? '/pages/profile/setup' : '/pages/mine/index',
+          });
+        }
       } else {
         this.setData({
           infoMessage: '当前微信尚未绑定手机号，请点击上方「微信手机号快捷登录」完成绑定。',
@@ -123,8 +167,24 @@ Page({
           rebindPhoneMasked: details.phone_masked || '',
           errorMessage: '',
         });
-      } else if (err instanceof MpApiError && (err.code === 'ACCOUNT_DISABLED' || err.statusCode === 403)) {
-        this.setData({ disabledBlocked: true, rebindVisible: false, errorMessage: '' });
+      } else if (err instanceof MpApiError && err.code === 'TERMS_NOT_ACCEPTED') {
+        // 403 条款未同意：不建立登录态，展示条款引导而不是「账号已被禁用」（DEC-E-09）
+        const details = (err.details || {}) as { missing?: string[] };
+        const missing = Array.isArray(details.missing) ? details.missing : [];
+        const agreedTerms = missing.includes('agreement') ? false : this.data.agreedTerms;
+        const agreedPrivacy = missing.includes('privacy') ? false : this.data.agreedPrivacy;
+        this.setData({
+          agreedTerms,
+          agreedPrivacy,
+          bothAgreed: agreedTerms && agreedPrivacy,
+          termsGuideVisible: true,
+          termsGuideMessage: err.message || '请先阅读并同意当前版本的用户协议与隐私政策',
+          disabledBlocked: false,
+          rebindVisible: false,
+          infoMessage: '',
+        });
+      } else if (err instanceof MpApiError && err.code === 'ACCOUNT_DISABLED') {
+        this.setData({ disabledBlocked: true, rebindVisible: false, errorMessage: '', termsGuideVisible: false });
       } else {
         this.setData({ errorMessage: mpUserErrorMessage(err) });
       }

@@ -5,6 +5,7 @@ const proxyTarget = process.env.API_PROXY_TARGET || 'http://127.0.0.1:8080';
 const proxy = {
   '/admin': { target: proxyTarget, changeOrigin: true },
   '/mp': { target: proxyTarget, changeOrigin: true },
+  '/api': { target: proxyTarget, changeOrigin: true },
   '/healthz': { target: proxyTarget, changeOrigin: true },
 };
 

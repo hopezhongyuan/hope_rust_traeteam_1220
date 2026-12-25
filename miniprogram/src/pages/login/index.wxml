@@ -54,19 +54,29 @@
 
       <view wx:if="{{errorMessage}}" class="u-error-box" data-testid="login-error">{{errorMessage}}</view>
       <view wx:elif="{{infoMessage}}" class="u-warn-box" data-testid="login-info">{{infoMessage}}</view>
+      <view wx:if="{{termsGuideVisible}}" class="u-warn-box" data-testid="login-terms-guide">
+        <view style="font-weight:600">403 TERMS_NOT_ACCEPTED · 请先同意条款</view>
+        <view data-testid="login-terms-guide-msg">{{termsGuideMessage}}</view>
+        <view style="font-size:11px;margin-top:4px">未勾选或版本已更新时不会建立登录态。请分别勾选下方协议后重新登录，点击文档名可阅读全文。</view>
+      </view>
       <view wx:if="{{!bothAgreed}}" class="u-form-note" data-testid="agreement-hint" style="margin-top:6px">未勾选协议不可登录，请先分别勾选下方两份协议</view>
 
       <view class="u-agree" bindtap="onToggleTerms" data-testid="agree-terms">
         <view class="u-checkbox {{agreedTerms ? 'is-on' : ''}}">
           <image wx:if="{{agreedTerms}}" class="u-checkbox-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
         </view>
-        <view><text>我已阅读并同意</text><text class="u-agree-link">《用户协议》</text><text>（v3）</text></view>
+        <view><text>我已阅读并同意</text><text class="u-agree-link">《用户协议》</text><text wx:if="{{agreementVersionText}}" data-testid="login-agreement-ver">（{{agreementVersionText}}）</text></view>
       </view>
       <view class="u-agree" bindtap="onTogglePrivacy" data-testid="agree-privacy">
         <view class="u-checkbox {{agreedPrivacy ? 'is-on' : ''}}">
           <image wx:if="{{agreedPrivacy}}" class="u-checkbox-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
         </view>
-        <view><text>我已阅读并同意</text><text class="u-agree-link">《隐私政策》</text><text>（v2）</text></view>
+        <view><text>我已阅读并同意</text><text class="u-agree-link">《隐私政策》</text><text wx:if="{{privacyVersionText}}" data-testid="login-privacy-ver">（{{privacyVersionText}}）</text></view>
+      </view>
+      <view class="dec-login-doc-links">
+        <text bindtap="onViewAgreement" data-testid="login-view-agreement">阅读《用户协议》全文</text>
+        <text style="color:#d0d0d6"> · </text>
+        <text bindtap="onViewPrivacy" data-testid="login-view-privacy">阅读《隐私政策》全文</text>
       </view>
       <view class="u-agree-note">两份文档需分别勾选；版本与同意校验以 06 条款模块为准，授权手机号仅用于登录</view>
       <view class="u-login-foot">微信手机号授权为系统弹层，不读取通讯录 · 登录态 7 天</view>

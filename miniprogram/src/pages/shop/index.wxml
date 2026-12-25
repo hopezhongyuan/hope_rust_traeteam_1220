@@ -1,0 +1,73 @@
+<view class="page-root" style="background:#f5f5f7" data-testid="mp-shop-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
+    <view class="mnav-title">店铺信息</view>
+    <view class="u-nav-right" bindtap="onGoHome">首页</view>
+  </view>
+
+  <view wx:if="{{loading}}" class="page-body state-block" data-testid="shop-loading">
+    <view class="skeleton" style="width:64px;height:64px;border-radius:18px;margin-bottom:14px"></view>
+    <view class="skeleton" style="width:140px;height:24px;margin-bottom:10px"></view>
+    <view class="skeleton" style="width:100%;height:120px"></view>
+  </view>
+
+  <view wx:elif="{{loadError}}" class="page-body state-block" data-testid="shop-error-state">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">店铺信息加载失败</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions"><button class="btn-pill" bindtap="onRetry" data-testid="shop-retry-btn">重试</button></view>
+  </view>
+
+  <scroll-view wx:else scroll-y class="page-body dec-shop-body" data-testid="shop-content">
+    <view class="dec-shop-hero">
+      <view class="dec-shop-logo-wrap">
+        <image wx:if="{{logoUrl}}" class="dec-shop-logo" src="{{logoUrl}}" mode="aspectFill" data-testid="shop-logo" />
+        <view wx:else class="dec-shop-logo-fallback"><image src="/assets/icons/shop.svg" style="width:32px;height:32px" mode="aspectFit" /></view>
+      </view>
+      <view class="dec-shop-name" data-testid="shop-name">{{name}}</view>
+      <view class="dec-shop-intro" data-testid="shop-intro">{{intro}}</view>
+    </view>
+
+    <view class="dec-shop-card">
+      <view class="dec-shop-row">
+        <text class="dec-shop-label">客服电话</text>
+        <view style="display:flex;align-items:center;gap:10px">
+          <text class="num dec-shop-val" data-testid="shop-phone">{{servicePhone}}</text>
+          <button class="dec-shop-call-btn" style="background: {{primaryColor}};color:#fff" bindtap="onCall" data-testid="shop-call-btn">拨号</button>
+        </view>
+      </view>
+      <view class="dec-shop-row">
+        <text class="dec-shop-label">营业时间</text>
+        <text class="num dec-shop-val" data-testid="shop-hours">{{businessHours}}</text>
+      </view>
+      <view class="dec-shop-row">
+        <text class="dec-shop-label">发货说明</text>
+        <text class="dec-shop-muted">48 小时内发货，节假日顺延</text>
+      </view>
+      <view class="dec-shop-row" style="border-bottom:none">
+        <text class="dec-shop-label">售后服务</text>
+        <text class="dec-shop-muted">7 天无理由，运费险可选</text>
+      </view>
+    </view>
+
+    <button open-type="contact" class="btn-pill" style="width:calc(100% - 28px);margin:18px 14px 0;background: {{primaryColor}};color:#fff" data-testid="shop-contact-btn">联系客服</button>
+    <view class="dec-shop-foot">信息来自后台「店铺信息」，保存后即时更新{{updatedAtText ? ' · 最近更新 ' + updatedAtText : ''}}</view>
+  </scroll-view>
+
+  <view wx:if="{{navItems.length >= 2}}" class="dec-mp-tabbar" data-testid="shop-tabbar">
+    <view
+      wx:for="{{navItems}}"
+      wx:for-item="n"
+      wx:key="key"
+      class="dec-mp-tab {{n.active ? 'is-active' : ''}}"
+      data-nav-type="{{n.navType}}"
+      data-nav-target="{{n.navTarget}}"
+      bindtap="onTabTap"
+      data-testid="shop-tab-item"
+    >
+      <image class="dec-mp-tab-icon" src="{{n.iconUrl}}" mode="aspectFit" />
+      <text style="font-size:11px;{{n.active ? 'color:' + primaryColor : ''}}">{{n.text}}</text>
+    </view>
+  </view>
+</view>

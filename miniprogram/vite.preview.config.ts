@@ -18,6 +18,7 @@ export default defineConfig({
     proxy: {
       '/admin': { target: proxyTarget, changeOrigin: true },
       '/mp': { target: proxyTarget, changeOrigin: true },
+      '/api': { target: proxyTarget, changeOrigin: true },
       '/healthz': { target: proxyTarget, changeOrigin: true },
     },
   },

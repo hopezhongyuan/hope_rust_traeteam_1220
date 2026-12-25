@@ -12,6 +12,7 @@ import { chromium } from 'playwright-core';
 import { runUser02E2e } from './user02-verify.mjs';
 import { runOrder03E2e } from './order03-verify.mjs';
 import { runDist04E2e } from './dist04-verify.mjs';
+import { runDecoration06E2e } from './decoration06-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -1122,6 +1123,27 @@ async function main() {
   });
 
   await runDist04E2e({
+    browser,
+    API,
+    ADMIN,
+    MP_PREVIEW,
+    pass,
+    assert,
+    apiFetch,
+    apiJson,
+    rawLogin,
+    refreshAdminToken,
+    uiLoginOnCurrentPage,
+    createReadyAccount,
+    uniquePhone,
+    auditVisual,
+    shootAdmin,
+    shootPhone,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
+
+  await runDecoration06E2e({
     browser,
     API,
     ADMIN,

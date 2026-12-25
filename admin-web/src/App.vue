@@ -32,6 +32,15 @@ import DistributionDetailView from './views/DistributionDetailView.vue';
 import DistributionCommissionsView from './views/DistributionCommissionsView.vue';
 import DistributionWithdrawalsView from './views/DistributionWithdrawalsView.vue';
 import DistributionStatesView from './views/DistributionStatesView.vue';
+import DecorationPagesView from './views/DecorationPagesView.vue';
+import DecorationEditorView from './views/DecorationEditorView.vue';
+import DecorationPreviewView from './views/DecorationPreviewView.vue';
+import DecorationNavView from './views/DecorationNavView.vue';
+import DecorationThemeView from './views/DecorationThemeView.vue';
+import DecorationShopView from './views/DecorationShopView.vue';
+import DecorationTermsView from './views/DecorationTermsView.vue';
+import DecorationConsentsView from './views/DecorationConsentsView.vue';
+import DecorationStatesView from './views/DecorationStatesView.vue';
 import ChangePasswordModal from './components/settings/ChangePasswordModal.vue';
 import { navigate, route } from './router';
 import { clearSessionLocal, openChangePassword, session } from './stores/session';
@@ -96,6 +105,9 @@ const viewKey = computed(() => {
   if (route.path.startsWith('/admin/distribution')) {
     return `${route.path}|${route.query.id || route.query.code || ''}|${route.query.tab || ''}|${session.roleKey}`;
   }
+  if (route.path.startsWith('/admin/decoration')) {
+    return `${route.path}|${route.query.id || ''}|${session.roleKey}`;
+  }
   return `${route.path}|${session.roleKey}`;
 });
 
@@ -115,9 +127,13 @@ function requiredDistributionPermission(path: string): string | null {
   return path === '/admin/distribution' || path.startsWith('/admin/distribution/') ? 'distribution:read' : null;
 }
 
+function requiredDecorationPermission(path: string): string | null {
+  return path === '/admin/decoration' || path.startsWith('/admin/decoration/') ? 'decoration:read' : null;
+}
+
 const routeDeniedPermission = computed(() => {
   if (!session.isAuthenticated || session.mustChangePassword) return null;
-  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path) || requiredDistributionPermission(route.path);
+  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path) || requiredDistributionPermission(route.path) || requiredDecorationPermission(route.path);
   if (!perm || route.path === '/admin/403') return null;
   return session.hasPermission(perm) ? null : perm;
 });
@@ -135,7 +151,9 @@ watch(
             ? `当前角色缺少 ${denied} 权限，无法访问订单与售后页面。`
             : route.path.startsWith('/admin/distribution')
               ? `当前角色缺少 ${denied} 权限，无法访问分销管理页面。`
-              : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
+              : route.path.startsWith('/admin/decoration')
+                ? `当前角色缺少 ${denied} 权限，无法访问店铺装修页面。`
+                : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
         from: route.fullKey,
       }, { replace: true });
     }
@@ -174,6 +192,15 @@ const activeView = computed(() => {
   if (route.path === '/admin/distribution/commissions') return DistributionCommissionsView;
   if (route.path === '/admin/distribution/withdrawals') return DistributionWithdrawalsView;
   if (route.path === '/admin/distribution/states') return DistributionStatesView;
+  if (route.path === '/admin/decoration') return DecorationPagesView;
+  if (route.path === '/admin/decoration/edit') return DecorationEditorView;
+  if (route.path === '/admin/decoration/preview') return DecorationPreviewView;
+  if (route.path === '/admin/decoration/nav') return DecorationNavView;
+  if (route.path === '/admin/decoration/theme') return DecorationThemeView;
+  if (route.path === '/admin/decoration/shop') return DecorationShopView;
+  if (route.path === '/admin/decoration/terms') return DecorationTermsView;
+  if (route.path === '/admin/decoration/consents') return DecorationConsentsView;
+  if (route.path === '/admin/decoration/states') return DecorationStatesView;
   return ProductListView;
 });
 
@@ -194,7 +221,13 @@ const inDist = computed(() =>
   (route.path === '/admin/403' && (route.query.perm?.startsWith('distribution:') || route.query.from?.startsWith('/admin/distribution'))),
 );
 
+const inDeco = computed(() =>
+  route.path.startsWith('/admin/decoration') ||
+  (route.path === '/admin/403' && (route.query.perm?.startsWith('decoration:') || route.query.perm === 'shop:manage' || route.query.from?.startsWith('/admin/decoration'))),
+);
+
 const sectionLabel = computed(() => {
+  if (inDeco.value) return '装修';
   if (inDist.value) return '分销';
   if (inOrder.value) return '订单';
   if (inUser.value) return '用户';
@@ -234,6 +267,15 @@ const crumb = computed(() => {
   if (route.path === '/admin/distribution/commissions') return route.query.tab === 'settlements' ? '结算记录' : '佣金流水';
   if (route.path === '/admin/distribution/withdrawals') return '提现审核';
   if (route.path === '/admin/distribution/states') return '异常与冲突处理';
+  if (route.path === '/admin/decoration') return '微页面';
+  if (route.path === '/admin/decoration/edit') return '微页面编辑器';
+  if (route.path === '/admin/decoration/preview') return '页面预览';
+  if (route.path === '/admin/decoration/nav') return '底部导航';
+  if (route.path === '/admin/decoration/theme') return '主题';
+  if (route.path === '/admin/decoration/shop') return '店铺信息';
+  if (route.path === '/admin/decoration/terms') return '条款与隐私';
+  if (route.path === '/admin/decoration/consents') return '同意记录';
+  if (route.path === '/admin/decoration/states') return '异常与边界态';
   return '商品列表';
 });
 
@@ -403,9 +445,34 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
         </button>
       </template>
 
+      <template v-if="session.canDecorationRead">
+        <div class="nav-label">装修（06）</div>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/decoration' || route.path === '/admin/decoration/edit' || route.path === '/admin/decoration/preview' }" data-testid="nav-dec-pages" @click="navigate('/admin/decoration')">
+          <Icon name="home" :size="15" />微页面
+        </button>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/decoration/nav' }" data-testid="nav-dec-nav" @click="navigate('/admin/decoration/nav')">
+          <Icon name="grid" :size="15" />底部导航
+        </button>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/decoration/theme' }" data-testid="nav-dec-theme" @click="navigate('/admin/decoration/theme')">
+          <Icon name="tag" :size="15" />主题
+        </button>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/decoration/shop' }" data-testid="nav-dec-shop" @click="navigate('/admin/decoration/shop')">
+          <Icon name="shop" :size="15" />店铺信息
+        </button>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/decoration/terms' }" data-testid="nav-dec-terms" @click="navigate('/admin/decoration/terms')">
+          <Icon name="doc" :size="15" />条款与隐私
+        </button>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/decoration/consents' }" data-testid="nav-dec-consents" @click="navigate('/admin/decoration/consents')">
+          <Icon name="list" :size="15" />同意记录
+        </button>
+        <button class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/decoration/states' }" data-testid="nav-dec-states" @click="navigate('/admin/decoration/states')">
+          <Icon name="shield" :size="15" />异常与边界态
+        </button>
+      </template>
+
       <div class="nav-label">经营（其他模块）</div>
-      <button class="nav-item nav-pending" @click="pendingModule('工作台', '06')">
-        <Icon name="home" :size="15" />工作台<span class="nav-tail">06</span>
+      <button class="nav-item nav-pending" @click="pendingModule('营销', '10')">
+        <Icon name="tag" :size="15" />营销管理<span class="nav-tail">10</span>
       </button>
 
       <div class="side-foot">
@@ -431,7 +498,8 @@ const inSettings = computed(() => route.path.startsWith('/admin/settings/'));
       <header class="admin-top">
         <div class="crumb"><span>{{ sectionLabel }}</span><span class="sep">/</span><b>{{ crumb }}</b></div>
         <div class="top-right">
-          <span v-if="inDist" class="chip chip-blue">04 分销 · 两级关系 · 自购不计佣</span>
+          <span v-if="inDeco" class="chip chip-blue">06 装修 · 草稿与线上分离 · 保留 5 版</span>
+          <span v-else-if="inDist" class="chip chip-blue">04 分销 · 两级关系 · 自购不计佣</span>
           <span v-else-if="inOrder" class="chip chip-blue">03 订单 · 手机号脱敏</span>
           <span v-else-if="inUser" class="chip chip-blue">手机号默认脱敏</span>
           <span v-else-if="inInventory" class="chip chip-green">单仓 · 默认仓</span>

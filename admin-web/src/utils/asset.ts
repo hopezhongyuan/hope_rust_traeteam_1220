@@ -182,7 +182,15 @@ export function referencePresentation(ref: AssetReferenceView): ReferencePresent
   const moduleLabel = MODULE_LABELS[ref.module] || ref.module;
   const targetLabel = TARGET_TYPE_LABELS[ref.target_type] || ref.target_type;
   const carouselMatch = /^image_(\d+)$/.exec(ref.field);
-  const positionLabel = carouselMatch ? `轮播图 第 ${Number(carouselMatch[1]) + 1} 张` : FIELD_LABELS[ref.field] || ref.field;
+  const decoFieldMatch = /^b(\d+)\.(img|icon|rich)(\d+)$/.exec(ref.field || '');
+  const decoKindLabel: Record<string, string> = { img: '图片', icon: '图标', rich: '富文本插图' };
+  const decoFieldLabel = decoFieldMatch
+    ? `区块 ${Number(decoFieldMatch[1]) + 1} · ${decoKindLabel[decoFieldMatch[2]] || '配图'} 第 ${Number(decoFieldMatch[3]) + 1} 张`
+    : /^t(\d+)$/.test(ref.field || '')
+      ? `底部导航图标 第 ${Number(ref.field.slice(1)) + 1} 个 tab`
+      : ref.field === 'logo' ? '店铺 Logo' : null;
+  const positionLabel = decoFieldLabel
+    || (carouselMatch ? `轮播图 第 ${Number(carouselMatch[1]) + 1} 张` : FIELD_LABELS[ref.field] || ref.field);
   const objectNo = ref.target_no || `${targetLabel} #${ref.target_id}`;
   const objectLabel = `${moduleLabel} · ${objectNo}`;
   if (ref.module === 'product') {
@@ -208,6 +216,44 @@ export function referencePresentation(ref: AssetReferenceView): ReferencePresent
       path: '/admin/category',
       query: {},
     };
+  }
+  if (ref.module === 'decoration') {
+    if (ref.target_type === 'page') {
+      return {
+        moduleLabel: '装修',
+        positionLabel,
+        objectLabel,
+        title: `06 装修 · ${objectNo}`,
+        subtitle: `${positionLabel} · 微页面 ID ${ref.target_id}`,
+        canNavigate: true,
+        path: '/admin/decoration/edit',
+        query: { id: ref.target_id },
+      };
+    }
+    if (ref.target_type === 'nav') {
+      return {
+        moduleLabel: '装修',
+        positionLabel,
+        objectLabel: '装修 · 底部导航',
+        title: '06 装修 · 底部导航',
+        subtitle: `${positionLabel} · 导航项`,
+        canNavigate: true,
+        path: '/admin/decoration/nav',
+        query: {},
+      };
+    }
+    if (ref.target_type === 'shop') {
+      return {
+        moduleLabel: '装修',
+        positionLabel,
+        objectLabel: `装修 · ${ref.target_no || '店铺 Logo'}`,
+        title: '06 装修 · 店铺信息',
+        subtitle: `${positionLabel} · 店铺 Logo`,
+        canNavigate: true,
+        path: '/admin/decoration/shop',
+        query: {},
+      };
+    }
   }
   const moduleCode = ref.module === 'decoration' ? '06 装修' : '10 营销/社区';
   return {
