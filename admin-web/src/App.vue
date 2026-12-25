@@ -387,8 +387,11 @@ watch(
       </div>
 
       <div class="nav-label">数据分析（07）</div>
-      <button type="button" class="nav-item" :class="{ 'is-active': inAnalytics }" data-testid="nav-analytics" @click="navigate('/admin/analytics/overview')">
-        <Icon name="grid" :size="15" />数据分析
+      <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path.startsWith('/admin/analytics') && route.path !== '/admin/analytics/exports' }" data-testid="nav-analytics" @click="navigate('/admin/analytics/overview')">
+        <Icon name="grid" :size="15" />数据分析看板
+      </button>
+      <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path === '/admin/analytics/exports' }" data-testid="nav-analytics-exports" @click="navigate('/admin/analytics/exports')">
+        <Icon name="upload" :size="15" />导出中心
       </button>
 
       <template v-if="session.canMarketingRead || inMarketing">

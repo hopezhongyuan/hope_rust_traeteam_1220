@@ -111,10 +111,7 @@ export function inferRequiredPermission(method: string, path: string): string | 
   }
   if (path.startsWith('/admin/analytics')) {
     if (path.includes('/roles/') && path.endsWith('/scope')) return 'role:write';
-    if (path.startsWith('/admin/analytics/exports')) {
-      if (m === 'GET' && !path.includes('/url') && !path.includes('/download')) return 'analytics:read';
-      return 'analytics:export';
-    }
+    if (path.startsWith('/admin/analytics/exports')) return 'analytics:export';
     return 'analytics:read';
   }
   return undefined;
