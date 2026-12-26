@@ -1,0 +1,74 @@
+{
+  "scenario": "read",
+  "tier": "r300",
+  "vus": 300,
+  "think_ms": 50,
+  "warmup_s": 30,
+  "steady_s": 180,
+  "max_s": 285,
+  "started_at": "2026-12-26T12:57:39.975352+00:00",
+  "app_pid": 24952,
+  "phases": [
+    {
+      "phase": "warmup",
+      "duration_target_s": "30s",
+      "wall_s": 16.33,
+      "exit_code": 105,
+      "aborted_by_watchdog": "app_db_error",
+      "threshold_hits": [],
+      "summary_path": "/tmp/perf-work/tiers/read_300/warmup_summary.json",
+      "log_path": "/tmp/perf-work/tiers/read_300/warmup.log",
+      "log_tail": "t   [   5% ] 300 VUs  01.5s/30s\n\nrunning (0m02.5s), 300/300 VUs, 2706 complete and 0 interrupted iterations\ndefault   [   8% ] 300 VUs  02.5s/30s\n\nrunning (0m03.5s), 300/300 VUs, 2706 complete and 0 interrupted iterations\ndefault   [  12% ] 300 VUs  03.5s/30s\n\nrunning (0m04.5s), 300/300 VUs, 2706 complete and 0 interrupted iterations\ndefault   [  15% ] 300 VUs  04.5s/30s\n\nrunning (0m05.5s), 300/300 VUs, 2706 complete and 0 interrupted iterations\ndefault   [  18% ] 300 VUs  05.5s/30s\n\nrunning (0m06.5s), 300/300 VUs, 2706 complete and 0 interrupted iterations\ndefault   [  22% ] 300 VUs  06.5s/30s\n\nrunning (0m07.5s), 300/300 VUs, 2706 complete and 0 interrupted iterations\ndefault   [  25% ] 300 VUs  07.5s/30s\n\nrunning (0m08.5s), 300/300 VUs, 2706 complete and 0 interrupted iterations\ndefault   [  28% ] 300 VUs  08.5s/30s\n\nrunning (0m09.5s), 300/300 VUs, 2706 complete and 0 interrupted iterations\ndefault   [  32% ] 300 VUs  09.5s/30s\n\nrunning (0m10.5s), 300/300 VUs, 2706 complete and 0 interrupted iterations\ndefault   [  35% ] 300 VUs  10.5s/30s\n\nrunning (0m11.5s), 300/300 VUs, 2706 complete and 0 interrupted iterations\ndefault   [  38% ] 300 VUs  11.5s/30s\nread summary: req=2856 errRate=0.051470588235294115 p95=10005.260839749999ms p99=10033.35839175ms\n\nrunning (0m12.5s), 000/300 VUs, 2856 complete and 1755 interrupted iterations\ndefault ✗ [  42% ] 300 VUs  12.5s/30s\ntime=\"2026-12-26T20:57:56+08:00\" level=error msg=\"test run was aborted because k6 received a 'interrupt' signal\"\n"
+    }
+  ],
+  "steady_skipped": true,
+  "ended_at": "2026-12-26T12:57:56.408312+00:00",
+  "wall_s": 16.43,
+  "watchdog_triggers": [
+    {
+      "reason": "app_db_error",
+      "evidence": "2026-12-26T12:57:53.276732Z ERROR shop_infra::product::service: database error error=pool timed out while waiting for an open connection",
+      "at": "2026-12-26T12:57:53.984953+00:00"
+    }
+  ],
+  "pg_error_samples": [],
+  "app_error_samples": [
+    "2026-12-26T12:57:53.276732Z ERROR shop_infra::product::service: database error error=pool timed out while waiting for an open connection",
+    "2026-12-26T12:57:53.276739Z ERROR shop_infra::decoration::service: decoration database error error=pool timed out while waiting for an open connection",
+    "2026-12-26T12:57:53.276801Z ERROR shop_infra::inventory::gateway: inventory available_stock query failed error=pool timed out while waiting for an open connection",
+    "2026-12-26T12:57:53.276816Z ERROR shop_infra::product::service: database error error=pool timed out while waiting for an open connection",
+    "2026-12-26T12:57:53.277195Z ERROR shop_infra::product::service: database error error=pool timed out while waiting for an open connection",
+    "2026-12-26T12:57:53.277226Z ERROR shop_infra::inventory::gateway: inventory available_stock query failed error=pool timed out while waiting for an open connection",
+    "2026-12-26T12:57:53.277852Z ERROR shop_infra::product::service: database error error=pool timed out while waiting for an open connection",
+    "2026-12-26T12:57:53.278249Z ERROR shop_infra::decoration::service: decoration database error error=pool timed out while waiting for an open connection",
+    "2026-12-26T12:57:53.277686Z ERROR shop_infra::product::service: database error error=pool timed out while waiting for an open connection",
+    "2026-12-26T12:57:53.278579Z ERROR shop_infra::decoration::service: decoration database error error=pool timed out while waiting for an open connection"
+  ],
+  "peaks": {
+    "app_cpu_pct": 60.0,
+    "app_rss_mb": 58.3,
+    "pg_cpu_pct": 56.5,
+    "pg_conns_total": 100,
+    "pg_conns_app": 100,
+    "app_active": 0,
+    "lock_wait": 0,
+    "lwlock_wait": 0,
+    "active_wait": 0,
+    "slow_active": 0,
+    "sys_cpu_pct": 63.1,
+    "load1": 6.92,
+    "app_log_errors_delta": 147,
+    "pg_log_errors_delta": 0,
+    "mem_available_min_mb": 7082.5,
+    "k6_cpu_pct": 83.0,
+    "k6_rss_mb": 1340.8,
+    "sign_cpu_pct": 0,
+    "inventory_bad_rows": 0
+  },
+  "samples": 9,
+  "triggered": true,
+  "trigger_reasons": [
+    "app_db_error",
+    "warmup_threshold_or_error"
+  ]
+}

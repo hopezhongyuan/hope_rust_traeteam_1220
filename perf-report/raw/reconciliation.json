@@ -1,0 +1,301 @@
+{
+  "generated_at": "2026-12-26T13:09:51.945398+00:00",
+  "passed": false,
+  "failures": [
+    "paid_orders_missing_deduct",
+    "paid_orders_missing_marketing_side_effect",
+    "order_ledger_docs_without_order",
+    "paid_qty_vs_deduct_qty_mismatch_per_sku"
+  ],
+  "checks": [
+    {
+      "check": "inventory_on_hand_negative",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "inventory_locked_negative",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "inventory_locked_gt_on_hand",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "ledger_continuity_breaks",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "balance_vs_latest_ledger_mismatch",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "on_hand_vs_seed_and_deduct_mismatch",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "locked_vs_order_ledger_mismatch",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "order_no_duplicates",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "create_idem_duplicates",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "payment_txn_duplicates",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "orders_non_conforming_order_no",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_orders_without_success_payment",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "payment_amount_mismatch",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "payment_without_order",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_orders_missing_lock",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_orders_missing_deduct",
+      "value": 55,
+      "pass": false
+    },
+    {
+      "check": "paid_orders_missing_marketing_side_effect",
+      "value": 81,
+      "pass": false
+    },
+    {
+      "check": "paid_orders_with_unlock",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "pending_orders_lock_deduct_anomaly",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "cancelled_orders_release_anomaly",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "order_ledger_docs_without_order",
+      "value": 17,
+      "pass": false
+    },
+    {
+      "check": "deduct_ledger_without_success_payment",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_qty_vs_deduct_qty_mismatch_per_sku",
+      "value": 45,
+      "pass": false
+    },
+    {
+      "check": "refunded_amount_vs_success_refund_sum_mismatch",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "refunded_orders_not_fully_refunded",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "refund_without_order_or_after_sale_bad",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "inventory_release_failed_anomalies",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "open_anomalies_total",
+      "value": 0,
+      "pass": true
+    }
+  ],
+  "facts": {
+    "orders_by_status": [
+      [
+        "cancelled",
+        5
+      ],
+      [
+        "paid",
+        62214
+      ],
+      [
+        "pending_pay",
+        55
+      ],
+      [
+        "refunded",
+        2
+      ]
+    ],
+    "payments_by_status": [
+      [
+        "success",
+        62216
+      ]
+    ],
+    "ledger_by_biz_type": [
+      [
+        "deduct",
+        62161,
+        -62161
+      ],
+      [
+        "in",
+        2000,
+        198002000
+      ],
+      [
+        "initial",
+        2000,
+        1998000
+      ],
+      [
+        "lock",
+        62293,
+        62293
+      ],
+      [
+        "unlock",
+        5,
+        -5
+      ]
+    ],
+    "order_doc_ledger_by_biz_type": [
+      [
+        "deduct",
+        62161,
+        -62161
+      ],
+      [
+        "lock",
+        62293,
+        62293
+      ],
+      [
+        "unlock",
+        5,
+        -5
+      ]
+    ],
+    "refunds_by_status": [
+      [
+        "success",
+        2,
+        28730
+      ]
+    ],
+    "after_sales_by_status": [
+      [
+        "completed",
+        2,
+        28730
+      ]
+    ],
+    "anomalies_by_type": [],
+    "inventory_totals": [
+      [
+        2000,
+        199937839,
+        127,
+        99388,
+        99999,
+        0,
+        5
+      ]
+    ],
+    "pending_pay_orders_locked_qty": [
+      [
+        55,
+        55
+      ]
+    ],
+    "paid_orders_missing_deduct_totals": [
+      [
+        55,
+        55
+      ]
+    ],
+    "orphan_lock_ledger_rows": [
+      [
+        17,
+        17
+      ]
+    ],
+    "pre_abort_window_paid_missing_deduct": [
+      [
+        0
+      ]
+    ],
+    "pre_abort_window_paid_missing_growth": [
+      [
+        0
+      ]
+    ],
+    "pre_abort_window_orphan_locks": [
+      [
+        0
+      ]
+    ],
+    "deduct_qty_total": [
+      [
+        62161
+      ]
+    ],
+    "order_qty_total_paid": [
+      [
+        62216
+      ]
+    ],
+    "users_total": [
+      [
+        1000
+      ]
+    ],
+    "products_on_sale": [
+      [
+        500
+      ]
+    ]
+  }
+}

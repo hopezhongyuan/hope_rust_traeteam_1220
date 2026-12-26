@@ -1,0 +1,2966 @@
+{
+  "generated_at": "2026-12-26T13:12:10.218751+00:00",
+  "tiers": [
+    {
+      "scenario": "read",
+      "vus": 100,
+      "label": "Read 100",
+      "triggered": false,
+      "trigger_reasons": [],
+      "watchdog_triggers": [],
+      "steady_ran": true,
+      "steady_skipped": false,
+      "measured_phase": "steady",
+      "duration_s": 180.05,
+      "phase_exits": [
+        0,
+        0
+      ],
+      "phases": [
+        {
+          "phase": "warmup",
+          "wall_s": 31.52,
+          "exit_code": 0,
+          "aborted_by_watchdog": null,
+          "threshold_hits": []
+        },
+        {
+          "phase": "steady",
+          "wall_s": 181.57,
+          "exit_code": 0,
+          "aborted_by_watchdog": null,
+          "threshold_hits": []
+        }
+      ],
+      "warmup": {
+        "requests": 54342,
+        "duration_s": 30.05,
+        "qps": 1808.26,
+        "error_rate": 0.0,
+        "errors": 0,
+        "status_2xx": 54342,
+        "status_4xx": 0,
+        "status_5xx": 0,
+        "network_errors": 0,
+        "body_invalid": 0,
+        "latency_ms": {
+          "avg": 1.921,
+          "med": 1.555,
+          "p(90)": 3.119,
+          "p(95)": 4.014,
+          "p(99)": 7.532,
+          "max": 65.36
+        },
+        "endpoints": {
+          "home": {
+            "requests": 5434,
+            "qps": 180.82,
+            "errors": 0,
+            "latency_ms": {
+              "avg": 3.126,
+              "med": 2.636,
+              "p(90)": 4.648,
+              "p(95)": 5.766,
+              "p(99)": 10.374
+            }
+          },
+          "list": {
+            "requests": 16305,
+            "qps": 542.56,
+            "errors": 0,
+            "latency_ms": {
+              "avg": 1.83,
+              "med": 1.535,
+              "p(90)": 2.785,
+              "p(95)": 3.481,
+              "p(99)": 6.561
+            }
+          },
+          "detail": {
+            "requests": 32603,
+            "qps": 1084.88,
+            "errors": 0,
+            "latency_ms": {
+              "avg": 1.765,
+              "med": 1.429,
+              "p(90)": 2.827,
+              "p(95)": 3.635,
+              "p(99)": 7.102
+            }
+          }
+        }
+      },
+      "steady": {
+        "requests": 339188,
+        "duration_s": 180.05,
+        "qps": 1883.83,
+        "error_rate": 0.0,
+        "errors": 0,
+        "status_2xx": 339188,
+        "status_4xx": 0,
+        "status_5xx": 0,
+        "network_errors": 0,
+        "body_invalid": 0,
+        "latency_ms": {
+          "avg": 2.026,
+          "med": 1.663,
+          "p(90)": 3.371,
+          "p(95)": 4.328,
+          "p(99)": 7.91,
+          "max": 46.945
+        },
+        "endpoints": {
+          "home": {
+            "requests": 33918,
+            "qps": 188.38,
+            "errors": 0,
+            "latency_ms": {
+              "avg": 3.268,
+              "med": 2.801,
+              "p(90)": 4.973,
+              "p(95)": 6.284,
+              "p(99)": 10.826
+            }
+          },
+          "list": {
+            "requests": 101756,
+            "qps": 565.15,
+            "errors": 0,
+            "latency_ms": {
+              "avg": 1.934,
+              "med": 1.638,
+              "p(90)": 3.024,
+              "p(95)": 3.84,
+              "p(99)": 7.072
+            }
+          },
+          "detail": {
+            "requests": 203514,
+            "qps": 1130.3,
+            "errors": 0,
+            "latency_ms": {
+              "avg": 1.864,
+              "med": 1.525,
+              "p(90)": 3.061,
+              "p(95)": 3.953,
+              "p(99)": 7.557
+            }
+          }
+        }
+      },
+      "measured": {
+        "requests": 339188,
+        "duration_s": 180.05,
+        "qps": 1883.83,
+        "error_rate": 0.0,
+        "errors": 0,
+        "status_2xx": 339188,
+        "status_4xx": 0,
+        "status_5xx": 0,
+        "network_errors": 0,
+        "body_invalid": 0,
+        "latency_ms": {
+          "avg": 2.026,
+          "med": 1.663,
+          "p(90)": 3.371,
+          "p(95)": 4.328,
+          "p(99)": 7.91,
+          "max": 46.945
+        },
+        "endpoints": {
+          "home": {
+            "requests": 33918,
+            "qps": 188.38,
+            "errors": 0,
+            "latency_ms": {
+              "avg": 3.268,
+              "med": 2.801,
+              "p(90)": 4.973,
+              "p(95)": 6.284,
+              "p(99)": 10.826
+            }
+          },
+          "list": {
+            "requests": 101756,
+            "qps": 565.15,
+            "errors": 0,
+            "latency_ms": {
+              "avg": 1.934,
+              "med": 1.638,
+              "p(90)": 3.024,
+              "p(95)": 3.84,
+              "p(99)": 7.072
+            }
+          },
+          "detail": {
+            "requests": 203514,
+            "qps": 1130.3,
+            "errors": 0,
+            "latency_ms": {
+              "avg": 1.864,
+              "med": 1.525,
+              "p(90)": 3.061,
+              "p(95)": 3.953,
+              "p(99)": 7.557
+            }
+          }
+        }
+      },
+      "buckets": [
+        {
+          "index": 0,
+          "start_s": 0,
+          "count": 15732,
+          "errors": 0,
+          "per_s": 1573.2,
+          "error_rate": 0.0,
+          "p95": 4.132,
+          "p99": 10.148,
+          "avg": 1.991
+        },
+        {
+          "index": 1,
+          "start_s": 10,
+          "count": 19061,
+          "errors": 0,
+          "per_s": 1906.1,
+          "error_rate": 0.0,
+          "p95": 3.876,
+          "p99": 6.489,
+          "avg": 1.881
+        },
+        {
+          "index": 2,
+          "start_s": 20,
+          "count": 19020,
+          "errors": 0,
+          "per_s": 1902.0,
+          "error_rate": 0.0,
+          "p95": 3.983,
+          "p99": 7.985,
+          "avg": 1.947
+        },
+        {
+          "index": 3,
+          "start_s": 30,
+          "count": 18965,
+          "errors": 0,
+          "per_s": 1896.5,
+          "error_rate": 0.0,
+          "p95": 4.382,
+          "p99": 9.411,
+          "avg": 2.106
+        },
+        {
+          "index": 4,
+          "start_s": 40,
+          "count": 19039,
+          "errors": 0,
+          "per_s": 1903.9,
+          "error_rate": 0.0,
+          "p95": 4.118,
+          "p99": 7.223,
+          "avg": 1.931
+        },
+        {
+          "index": 5,
+          "start_s": 50,
+          "count": 19030,
+          "errors": 0,
+          "per_s": 1903.0,
+          "error_rate": 0.0,
+          "p95": 4.13,
+          "p99": 7.243,
+          "avg": 1.947
+        },
+        {
+          "index": 6,
+          "start_s": 60,
+          "count": 18954,
+          "errors": 0,
+          "per_s": 1895.4,
+          "error_rate": 0.0,
+          "p95": 4.573,
+          "p99": 7.942,
+          "avg": 2.15
+        },
+        {
+          "index": 7,
+          "start_s": 70,
+          "count": 18993,
+          "errors": 0,
+          "per_s": 1899.3,
+          "error_rate": 0.0,
+          "p95": 4.507,
+          "p99": 8.357,
+          "avg": 2.033
+        },
+        {
+          "index": 8,
+          "start_s": 80,
+          "count": 19031,
+          "errors": 0,
+          "per_s": 1903.1,
+          "error_rate": 0.0,
+          "p95": 4.141,
+          "p99": 7.25,
+          "avg": 1.947
+        },
+        {
+          "index": 9,
+          "start_s": 90,
+          "count": 19021,
+          "errors": 0,
+          "per_s": 1902.1,
+          "error_rate": 0.0,
+          "p95": 4.242,
+          "p99": 7.429,
+          "avg": 1.987
+        },
+        {
+          "index": 10,
+          "start_s": 100,
+          "count": 18975,
+          "errors": 0,
+          "per_s": 1897.5,
+          "error_rate": 0.0,
+          "p95": 4.401,
+          "p99": 8.71,
+          "avg": 2.061
+        },
+        {
+          "index": 11,
+          "start_s": 110,
+          "count": 19010,
+          "errors": 0,
+          "per_s": 1901.0,
+          "error_rate": 0.0,
+          "p95": 4.302,
+          "p99": 7.921,
+          "avg": 2.013
+        },
+        {
+          "index": 12,
+          "start_s": 120,
+          "count": 18928,
+          "errors": 0,
+          "per_s": 1892.8,
+          "error_rate": 0.0,
+          "p95": 4.823,
+          "p99": 8.126,
+          "avg": 2.184
+        },
+        {
+          "index": 13,
+          "start_s": 130,
+          "count": 19022,
+          "errors": 0,
+          "per_s": 1902.2,
+          "error_rate": 0.0,
+          "p95": 4.141,
+          "p99": 6.986,
+          "avg": 1.99
+        },
+        {
+          "index": 14,
+          "start_s": 140,
+          "count": 18913,
+          "errors": 0,
+          "per_s": 1891.3,
+          "error_rate": 0.0,
+          "p95": 4.931,
+          "p99": 8.33,
+          "avg": 2.207
+        },
+        {
+          "index": 15,
+          "start_s": 150,
+          "count": 18958,
+          "errors": 0,
+          "per_s": 1895.8,
+          "error_rate": 0.0,
+          "p95": 4.615,
+          "p99": 8.217,
+          "avg": 2.139
+        },
+        {
+          "index": 16,
+          "start_s": 160,
+          "count": 18998,
+          "errors": 0,
+          "per_s": 1899.8,
+          "error_rate": 0.0,
+          "p95": 4.453,
+          "p99": 7.441,
+          "avg": 2.039
+        },
+        {
+          "index": 17,
+          "start_s": 170,
+          "count": 19047,
+          "errors": 0,
+          "per_s": 1904.7,
+          "error_rate": 0.0,
+          "p95": 3.942,
+          "p99": 8.054,
+          "avg": 1.894
+        },
+        {
+          "index": 18,
+          "start_s": 180,
+          "count": 491,
+          "errors": 0,
+          "per_s": 49.1,
+          "error_rate": 0.0,
+          "p95": 6.263,
+          "p99": 12.179,
+          "avg": 2.521
+        }
+      ],
+      "resources": {
+        "app_cpu_pct": {
+          "avg": 82.06,
+          "max": 90.4,
+          "min": 24.5
+        },
+        "pg_cpu_pct": {
+          "avg": 77.94,
+          "max": 90.0,
+          "min": 21.0
+        },
+        "k6_cpu_pct": {
+          "avg": 75.36,
+          "max": 85.0,
+          "min": 0.0
+        },
+        "sign_cpu_pct": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "sys_cpu_pct": {
+          "avg": 49.1,
+          "max": 55.3,
+          "min": 21.1
+        },
+        "app_rss_mb": {
+          "avg": 30.99,
+          "max": 31.6,
+          "min": 28.2
+        },
+        "k6_rss_mb": {
+          "avg": 635.26,
+          "max": 674.1,
+          "min": 382.3
+        },
+        "pg_conns_total": {
+          "avg": 73.58,
+          "max": 81.0,
+          "min": 67.0
+        },
+        "pg_conns_app": {
+          "avg": 73.58,
+          "max": 81.0,
+          "min": 67.0
+        },
+        "app_active": {
+          "avg": 0.59,
+          "max": 4.0,
+          "min": 0.0
+        },
+        "app_idle": {
+          "avg": 72.99,
+          "max": 81.0,
+          "min": 67.0
+        },
+        "app_idle_tx": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "lock_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "lwlock_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "io_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "active_wait": {
+          "avg": 0.49,
+          "max": 3.0,
+          "min": 0.0
+        },
+        "slow_active": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "mem_available_mb": {
+          "avg": 7953.28,
+          "max": 8231.9,
+          "min": 7882.0
+        },
+        "load1": {
+          "avg": 5.39,
+          "max": 6.93,
+          "min": 3.68
+        },
+        "xact_commit_per_s": 11327.23,
+        "xact_commit_delta": 2039164,
+        "xact_rollback_per_s": 0.0,
+        "xact_rollback_delta": 0,
+        "tup_inserted_per_s": 0.0,
+        "tup_inserted_delta": 0,
+        "tup_updated_per_s": 0.0,
+        "tup_updated_delta": 0,
+        "tup_deleted_per_s": 0.0,
+        "tup_deleted_delta": 0,
+        "blks_hit_per_s": 145353.75,
+        "blks_hit_delta": 26167035,
+        "blks_read_per_s": 0.0,
+        "blks_read_delta": 0,
+        "temp_bytes_per_s": 0.0,
+        "temp_bytes_delta": 0,
+        "deadlocks_per_s": 0.0,
+        "deadlocks_delta": 0,
+        "conflicts_per_s": 0.0,
+        "conflicts_delta": 0
+      },
+      "resource_phase": "steady"
+    },
+    {
+      "scenario": "read",
+      "vus": 300,
+      "label": "Read 300",
+      "triggered": true,
+      "trigger_reasons": [
+        "app_db_error",
+        "warmup_threshold_or_error"
+      ],
+      "watchdog_triggers": [
+        {
+          "reason": "app_db_error",
+          "evidence": "2026-12-26T12:57:53.276732Z ERROR shop_infra::product::service: database error error=pool timed out while waiting for an open connection",
+          "at": "2026-12-26T12:57:53.984953+00:00"
+        }
+      ],
+      "steady_ran": false,
+      "steady_skipped": true,
+      "measured_phase": "warmup",
+      "duration_s": 12.48,
+      "phase_exits": [
+        105
+      ],
+      "phases": [
+        {
+          "phase": "warmup",
+          "wall_s": 16.33,
+          "exit_code": 105,
+          "aborted_by_watchdog": "app_db_error",
+          "threshold_hits": []
+        }
+      ],
+      "warmup": {
+        "requests": 2856,
+        "duration_s": 12.48,
+        "qps": 228.93,
+        "error_rate": 0.051471,
+        "errors": 147,
+        "status_2xx": 2806,
+        "status_4xx": 0,
+        "status_5xx": 50,
+        "network_errors": 0,
+        "body_invalid": 97,
+        "latency_ms": {
+          "avg": 531.654,
+          "med": 2.418,
+          "p(90)": 26.676,
+          "p(95)": 10005.261,
+          "p(99)": 10033.358,
+          "max": 10053.437
+        },
+        "endpoints": {
+          "home": {
+            "requests": 286,
+            "qps": 22.92,
+            "errors": 18,
+            "latency_ms": {
+              "avg": 638.669,
+              "med": 3.711,
+              "p(90)": 38.394,
+              "p(95)": 10012.64,
+              "p(99)": 10038.208
+            }
+          },
+          "list": {
+            "requests": 849,
+            "qps": 68.05,
+            "errors": 35,
+            "latency_ms": {
+              "avg": 417.982,
+              "med": 2.286,
+              "p(90)": 20.605,
+              "p(95)": 37.702,
+              "p(99)": 10029.405
+            }
+          },
+          "detail": {
+            "requests": 1721,
+            "qps": 137.95,
+            "errors": 94,
+            "latency_ms": {
+              "avg": 569.947,
+              "med": 2.251,
+              "p(90)": 27.097,
+              "p(95)": 10007.249,
+              "p(99)": 10033.911
+            }
+          }
+        }
+      },
+      "steady": null,
+      "measured": {
+        "requests": 2856,
+        "duration_s": 12.48,
+        "qps": 228.93,
+        "error_rate": 0.051471,
+        "errors": 147,
+        "status_2xx": 2806,
+        "status_4xx": 0,
+        "status_5xx": 50,
+        "network_errors": 0,
+        "body_invalid": 97,
+        "latency_ms": {
+          "avg": 531.654,
+          "med": 2.418,
+          "p(90)": 26.676,
+          "p(95)": 10005.261,
+          "p(99)": 10033.358,
+          "max": 10053.437
+        },
+        "endpoints": {
+          "home": {
+            "requests": 286,
+            "qps": 22.92,
+            "errors": 18,
+            "latency_ms": {
+              "avg": 638.669,
+              "med": 3.711,
+              "p(90)": 38.394,
+              "p(95)": 10012.64,
+              "p(99)": 10038.208
+            }
+          },
+          "list": {
+            "requests": 849,
+            "qps": 68.05,
+            "errors": 35,
+            "latency_ms": {
+              "avg": 417.982,
+              "med": 2.286,
+              "p(90)": 20.605,
+              "p(95)": 37.702,
+              "p(99)": 10029.405
+            }
+          },
+          "detail": {
+            "requests": 1721,
+            "qps": 137.95,
+            "errors": 94,
+            "latency_ms": {
+              "avg": 569.947,
+              "med": 2.251,
+              "p(90)": 27.097,
+              "p(95)": 10007.249,
+              "p(99)": 10033.911
+            }
+          }
+        }
+      },
+      "buckets": [
+        {
+          "index": 0,
+          "start_s": 0,
+          "count": 2706,
+          "errors": 0,
+          "per_s": 270.6,
+          "error_rate": 0.0,
+          "p95": 26.678,
+          "p99": 38.042,
+          "avg": 5.467
+        },
+        {
+          "index": 1,
+          "start_s": 10,
+          "count": 150,
+          "errors": 147,
+          "per_s": 15.0,
+          "error_rate": 0.98,
+          "p95": 10039.43,
+          "p99": 10046.802,
+          "avg": 10024.076
+        }
+      ],
+      "resources": {
+        "app_cpu_pct": {
+          "avg": 9.19,
+          "max": 60.0,
+          "min": 0.0
+        },
+        "pg_cpu_pct": {
+          "avg": 8.06,
+          "max": 56.5,
+          "min": 0.0
+        },
+        "k6_cpu_pct": {
+          "avg": 11.25,
+          "max": 83.0,
+          "min": 0.0
+        },
+        "sign_cpu_pct": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "sys_cpu_pct": {
+          "avg": 15.1,
+          "max": 63.1,
+          "min": 0.6
+        },
+        "app_rss_mb": {
+          "avg": 52.9,
+          "max": 58.3,
+          "min": 30.8
+        },
+        "k6_rss_mb": {
+          "avg": 1319.3,
+          "max": 1340.8,
+          "min": 1175.1
+        },
+        "pg_conns_total": {
+          "avg": 99.25,
+          "max": 100.0,
+          "min": 94.0
+        },
+        "pg_conns_app": {
+          "avg": 99.25,
+          "max": 100.0,
+          "min": 94.0
+        },
+        "app_active": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "app_idle": {
+          "avg": 99.25,
+          "max": 100.0,
+          "min": 94.0
+        },
+        "app_idle_tx": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "lock_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "lwlock_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "io_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "active_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "slow_active": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "mem_available_mb": {
+          "avg": 7126.11,
+          "max": 7321.4,
+          "min": 7082.5
+        },
+        "load1": {
+          "avg": 6.42,
+          "max": 6.92,
+          "min": 5.86
+        },
+        "xact_commit_per_s": 1233.06,
+        "xact_commit_delta": 17264,
+        "xact_rollback_per_s": 0.0,
+        "xact_rollback_delta": 0,
+        "tup_inserted_per_s": 0.0,
+        "tup_inserted_delta": 0,
+        "tup_updated_per_s": 0.0,
+        "tup_updated_delta": 0,
+        "tup_deleted_per_s": 0.0,
+        "tup_deleted_delta": 0,
+        "blks_hit_per_s": 15891.35,
+        "blks_hit_delta": 222493,
+        "blks_read_per_s": 0.0,
+        "blks_read_delta": 0,
+        "temp_bytes_per_s": 0.0,
+        "temp_bytes_delta": 0,
+        "deadlocks_per_s": 0.0,
+        "deadlocks_delta": 0,
+        "conflicts_per_s": 0.0,
+        "conflicts_delta": 0
+      },
+      "resource_phase": "warmup"
+    },
+    {
+      "scenario": "read",
+      "vus": 500,
+      "label": "Read 500",
+      "triggered": true,
+      "trigger_reasons": [
+        "app_db_error",
+        "warmup_threshold_or_error"
+      ],
+      "watchdog_triggers": [
+        {
+          "reason": "app_db_error",
+          "evidence": "2026-12-26T12:58:10.873201Z ERROR shop_infra::product::service: database error error=pool timed out while waiting for an open connection",
+          "at": "2026-12-26T12:58:12.721819+00:00"
+        }
+      ],
+      "steady_ran": false,
+      "steady_skipped": true,
+      "measured_phase": "warmup",
+      "duration_s": 13.49,
+      "phase_exits": [
+        105
+      ],
+      "phases": [
+        {
+          "phase": "warmup",
+          "wall_s": 16.98,
+          "exit_code": 105,
+          "aborted_by_watchdog": "app_db_error",
+          "threshold_hits": []
+        }
+      ],
+      "warmup": {
+        "requests": 4122,
+        "duration_s": 13.49,
+        "qps": 305.58,
+        "error_rate": 0.094614,
+        "errors": 390,
+        "status_2xx": 3832,
+        "status_4xx": 0,
+        "status_5xx": 290,
+        "network_errors": 0,
+        "body_invalid": 100,
+        "latency_ms": {
+          "avg": 954.246,
+          "med": 3.03,
+          "p(90)": 47.706,
+          "p(95)": 10013.694,
+          "p(99)": 10049.423,
+          "max": 10084.58
+        },
+        "endpoints": {
+          "home": {
+            "requests": 416,
+            "qps": 30.84,
+            "errors": 45,
+            "latency_ms": {
+              "avg": 1093.547,
+              "med": 4.941,
+              "p(90)": 10000.965,
+              "p(95)": 10021.283,
+              "p(99)": 10056.194
+            }
+          },
+          "list": {
+            "requests": 1226,
+            "qps": 90.89,
+            "errors": 111,
+            "latency_ms": {
+              "avg": 912.387,
+              "med": 2.733,
+              "p(90)": 29.98,
+              "p(95)": 10008.192,
+              "p(99)": 10047.23
+            }
+          },
+          "detail": {
+            "requests": 2480,
+            "qps": 183.85,
+            "errors": 234,
+            "latency_ms": {
+              "avg": 951.572,
+              "med": 2.871,
+              "p(90)": 39.375,
+              "p(95)": 10015.876,
+              "p(99)": 10047.93
+            }
+          }
+        }
+      },
+      "steady": null,
+      "measured": {
+        "requests": 4122,
+        "duration_s": 13.49,
+        "qps": 305.58,
+        "error_rate": 0.094614,
+        "errors": 390,
+        "status_2xx": 3832,
+        "status_4xx": 0,
+        "status_5xx": 290,
+        "network_errors": 0,
+        "body_invalid": 100,
+        "latency_ms": {
+          "avg": 954.246,
+          "med": 3.03,
+          "p(90)": 47.706,
+          "p(95)": 10013.694,
+          "p(99)": 10049.423,
+          "max": 10084.58
+        },
+        "endpoints": {
+          "home": {
+            "requests": 416,
+            "qps": 30.84,
+            "errors": 45,
+            "latency_ms": {
+              "avg": 1093.547,
+              "med": 4.941,
+              "p(90)": 10000.965,
+              "p(95)": 10021.283,
+              "p(99)": 10056.194
+            }
+          },
+          "list": {
+            "requests": 1226,
+            "qps": 90.89,
+            "errors": 111,
+            "latency_ms": {
+              "avg": 912.387,
+              "med": 2.733,
+              "p(90)": 29.98,
+              "p(95)": 10008.192,
+              "p(99)": 10047.23
+            }
+          },
+          "detail": {
+            "requests": 2480,
+            "qps": 183.85,
+            "errors": 234,
+            "latency_ms": {
+              "avg": 951.572,
+              "med": 2.871,
+              "p(90)": 39.375,
+              "p(95)": 10015.876,
+              "p(99)": 10047.93
+            }
+          }
+        }
+      },
+      "buckets": [
+        {
+          "index": 0,
+          "start_s": 0,
+          "count": 3732,
+          "errors": 0,
+          "per_s": 373.2,
+          "error_rate": 0.0,
+          "p95": 27.972,
+          "p99": 40.767,
+          "avg": 6.734
+        },
+        {
+          "index": 1,
+          "start_s": 10,
+          "count": 390,
+          "errors": 390,
+          "per_s": 39.0,
+          "error_rate": 1.0,
+          "p95": 10056.881,
+          "p99": 10077.333,
+          "avg": 10021.203
+        }
+      ],
+      "resources": {
+        "app_cpu_pct": {
+          "avg": 11.75,
+          "max": 75.5,
+          "min": 0.0
+        },
+        "pg_cpu_pct": {
+          "avg": 9.81,
+          "max": 70.5,
+          "min": 0.0
+        },
+        "k6_cpu_pct": {
+          "avg": 27.94,
+          "max": 204.5,
+          "min": 0.0
+        },
+        "sign_cpu_pct": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "sys_cpu_pct": {
+          "avg": 21.98,
+          "max": 78.1,
+          "min": 0.5
+        },
+        "app_rss_mb": {
+          "avg": 76.38,
+          "max": 83.9,
+          "min": 51.7
+        },
+        "k6_rss_mb": {
+          "avg": 1945.92,
+          "max": 2011.6,
+          "min": 1488.9
+        },
+        "pg_conns_total": {
+          "avg": 99.25,
+          "max": 100.0,
+          "min": 94.0
+        },
+        "pg_conns_app": {
+          "avg": 99.25,
+          "max": 100.0,
+          "min": 94.0
+        },
+        "app_active": {
+          "avg": 0.25,
+          "max": 2.0,
+          "min": 0.0
+        },
+        "app_idle": {
+          "avg": 99.0,
+          "max": 100.0,
+          "min": 94.0
+        },
+        "app_idle_tx": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "lock_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "lwlock_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "io_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "active_wait": {
+          "avg": 0.12,
+          "max": 1.0,
+          "min": 0.0
+        },
+        "slow_active": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "mem_available_mb": {
+          "avg": 6483.38,
+          "max": 6996.7,
+          "min": 6381.0
+        },
+        "load1": {
+          "avg": 5.27,
+          "max": 5.71,
+          "min": 4.83
+        },
+        "xact_commit_per_s": 1658.38,
+        "xact_commit_delta": 23219,
+        "xact_rollback_per_s": 0.0,
+        "xact_rollback_delta": 0,
+        "tup_inserted_per_s": 0.0,
+        "tup_inserted_delta": 0,
+        "tup_updated_per_s": 0.0,
+        "tup_updated_delta": 0,
+        "tup_deleted_per_s": 0.0,
+        "tup_deleted_delta": 0,
+        "blks_hit_per_s": 22340.0,
+        "blks_hit_delta": 312783,
+        "blks_read_per_s": 0.0,
+        "blks_read_delta": 0,
+        "temp_bytes_per_s": 0.0,
+        "temp_bytes_delta": 0,
+        "deadlocks_per_s": 0.0,
+        "deadlocks_delta": 0,
+        "conflicts_per_s": 0.0,
+        "conflicts_delta": 0
+      },
+      "resource_phase": "warmup"
+    },
+    {
+      "scenario": "write",
+      "vus": 100,
+      "label": "Write 100",
+      "triggered": false,
+      "trigger_reasons": [],
+      "watchdog_triggers": [],
+      "steady_ran": true,
+      "steady_skipped": false,
+      "measured_phase": "steady",
+      "duration_s": 180.33,
+      "phase_exits": [
+        0,
+        0
+      ],
+      "phases": [
+        {
+          "phase": "warmup",
+          "wall_s": 33.05,
+          "exit_code": 0,
+          "aborted_by_watchdog": null,
+          "threshold_hits": []
+        },
+        {
+          "phase": "steady",
+          "wall_s": 183.13,
+          "exit_code": 0,
+          "aborted_by_watchdog": null,
+          "threshold_hits": []
+        }
+      ],
+      "warmup": {
+        "iterations": 7983,
+        "success": 7983,
+        "fail": 0,
+        "duration_s": 30.32,
+        "orders_per_s": 263.26,
+        "success_per_s": 263.26,
+        "error_rate": 0.0,
+        "failures": {
+          "order_4xx": 0,
+          "order_5xx": 0,
+          "order_network": 0,
+          "order_body": 0,
+          "sign_sidecar": 0,
+          "notify_4xx": 0,
+          "notify_5xx": 0,
+          "notify_network": 0,
+          "notify_body": 0,
+          "notify_anomaly": 0
+        },
+        "latency_ms": {
+          "order": {
+            "avg": 25.805,
+            "med": 21.192,
+            "p(90)": 42.918,
+            "p(95)": 58.514,
+            "p(99)": 129.28,
+            "max": 301.126
+          },
+          "notify": {
+            "avg": 29.161,
+            "med": 24.191,
+            "p(90)": 49.414,
+            "p(95)": 67.162,
+            "p(99)": 132.787,
+            "max": 327.101
+          },
+          "sign": {
+            "avg": 3.478,
+            "med": 2.0,
+            "p(90)": 7.0,
+            "p(95)": 10.0,
+            "p(99)": 17.0,
+            "max": 35.0
+          },
+          "chain": {
+            "avg": 59.001,
+            "med": 51.0,
+            "p(90)": 95.0,
+            "p(95)": 128.9,
+            "p(99)": 282.18,
+            "max": 530.0
+          },
+          "sut": {
+            "avg": 54.966,
+            "med": 47.468,
+            "p(90)": 89.736,
+            "p(95)": 120.747,
+            "p(99)": 272.987,
+            "max": 522.964
+          }
+        }
+      },
+      "steady": {
+        "iterations": 50330,
+        "success": 50330,
+        "fail": 0,
+        "duration_s": 180.33,
+        "orders_per_s": 279.09,
+        "success_per_s": 279.09,
+        "error_rate": 0.0,
+        "failures": {
+          "order_4xx": 0,
+          "order_5xx": 0,
+          "order_network": 0,
+          "order_body": 0,
+          "sign_sidecar": 0,
+          "notify_4xx": 0,
+          "notify_5xx": 0,
+          "notify_network": 0,
+          "notify_body": 0,
+          "notify_anomaly": 0
+        },
+        "latency_ms": {
+          "order": {
+            "avg": 23.594,
+            "med": 21.468,
+            "p(90)": 39.687,
+            "p(95)": 46.949,
+            "p(99)": 67.428,
+            "max": 154.728
+          },
+          "notify": {
+            "avg": 26.865,
+            "med": 24.52,
+            "p(90)": 44.95,
+            "p(95)": 52.809,
+            "p(99)": 73.095,
+            "max": 169.577
+          },
+          "sign": {
+            "avg": 3.286,
+            "med": 2.0,
+            "p(90)": 7.0,
+            "p(95)": 9.0,
+            "p(99)": 17.0,
+            "max": 48.0
+          },
+          "chain": {
+            "avg": 54.28,
+            "med": 51.0,
+            "p(90)": 87.0,
+            "p(95)": 101.0,
+            "p(99)": 137.0,
+            "max": 286.0
+          },
+          "sut": {
+            "avg": 50.459,
+            "med": 47.714,
+            "p(90)": 80.664,
+            "p(95)": 93.931,
+            "p(99)": 127.915,
+            "max": 273.357
+          }
+        }
+      },
+      "measured": {
+        "iterations": 50330,
+        "success": 50330,
+        "fail": 0,
+        "duration_s": 180.33,
+        "orders_per_s": 279.09,
+        "success_per_s": 279.09,
+        "error_rate": 0.0,
+        "failures": {
+          "order_4xx": 0,
+          "order_5xx": 0,
+          "order_network": 0,
+          "order_body": 0,
+          "sign_sidecar": 0,
+          "notify_4xx": 0,
+          "notify_5xx": 0,
+          "notify_network": 0,
+          "notify_body": 0,
+          "notify_anomaly": 0
+        },
+        "latency_ms": {
+          "order": {
+            "avg": 23.594,
+            "med": 21.468,
+            "p(90)": 39.687,
+            "p(95)": 46.949,
+            "p(99)": 67.428,
+            "max": 154.728
+          },
+          "notify": {
+            "avg": 26.865,
+            "med": 24.52,
+            "p(90)": 44.95,
+            "p(95)": 52.809,
+            "p(99)": 73.095,
+            "max": 169.577
+          },
+          "sign": {
+            "avg": 3.286,
+            "med": 2.0,
+            "p(90)": 7.0,
+            "p(95)": 9.0,
+            "p(99)": 17.0,
+            "max": 48.0
+          },
+          "chain": {
+            "avg": 54.28,
+            "med": 51.0,
+            "p(90)": 87.0,
+            "p(95)": 101.0,
+            "p(99)": 137.0,
+            "max": 286.0
+          },
+          "sut": {
+            "avg": 50.459,
+            "med": 47.714,
+            "p(90)": 80.664,
+            "p(95)": 93.931,
+            "p(99)": 127.915,
+            "max": 273.357
+          }
+        }
+      },
+      "buckets": [
+        {
+          "index": 0,
+          "start_s": 0,
+          "count": 2448,
+          "errors": 0,
+          "per_s": 244.8,
+          "error_rate": 0.0,
+          "p95": 74.0,
+          "p99": 100.0,
+          "avg": 42.292
+        },
+        {
+          "index": 1,
+          "start_s": 10,
+          "count": 2760,
+          "errors": 0,
+          "per_s": 276.0,
+          "error_rate": 0.0,
+          "p95": 103.0,
+          "p99": 120.41,
+          "avg": 61.754
+        },
+        {
+          "index": 2,
+          "start_s": 20,
+          "count": 2819,
+          "errors": 0,
+          "per_s": 281.9,
+          "error_rate": 0.0,
+          "p95": 106.0,
+          "p99": 141.82,
+          "avg": 54.095
+        },
+        {
+          "index": 3,
+          "start_s": 30,
+          "count": 2739,
+          "errors": 0,
+          "per_s": 273.9,
+          "error_rate": 0.0,
+          "p95": 140.0,
+          "p99": 250.0,
+          "avg": 64.042
+        },
+        {
+          "index": 4,
+          "start_s": 40,
+          "count": 2892,
+          "errors": 0,
+          "per_s": 289.2,
+          "error_rate": 0.0,
+          "p95": 80.0,
+          "p99": 102.0,
+          "avg": 45.313
+        },
+        {
+          "index": 5,
+          "start_s": 50,
+          "count": 2802,
+          "errors": 0,
+          "per_s": 280.2,
+          "error_rate": 0.0,
+          "p95": 98.0,
+          "p99": 113.0,
+          "avg": 56.104
+        },
+        {
+          "index": 6,
+          "start_s": 60,
+          "count": 2757,
+          "errors": 0,
+          "per_s": 275.7,
+          "error_rate": 0.0,
+          "p95": 124.0,
+          "p99": 147.0,
+          "avg": 62.43
+        },
+        {
+          "index": 7,
+          "start_s": 70,
+          "count": 2768,
+          "errors": 0,
+          "per_s": 276.8,
+          "error_rate": 0.0,
+          "p95": 117.0,
+          "p99": 152.0,
+          "avg": 59.323
+        },
+        {
+          "index": 8,
+          "start_s": 80,
+          "count": 2807,
+          "errors": 0,
+          "per_s": 280.7,
+          "error_rate": 0.0,
+          "p95": 96.0,
+          "p99": 105.0,
+          "avg": 56.098
+        },
+        {
+          "index": 9,
+          "start_s": 90,
+          "count": 2799,
+          "errors": 0,
+          "per_s": 279.9,
+          "error_rate": 0.0,
+          "p95": 105.0,
+          "p99": 129.0,
+          "avg": 55.689
+        },
+        {
+          "index": 10,
+          "start_s": 100,
+          "count": 2822,
+          "errors": 0,
+          "per_s": 282.2,
+          "error_rate": 0.0,
+          "p95": 97.0,
+          "p99": 121.0,
+          "avg": 54.049
+        },
+        {
+          "index": 11,
+          "start_s": 110,
+          "count": 2804,
+          "errors": 0,
+          "per_s": 280.4,
+          "error_rate": 0.0,
+          "p95": 99.0,
+          "p99": 129.94,
+          "avg": 56.116
+        },
+        {
+          "index": 12,
+          "start_s": 120,
+          "count": 2896,
+          "errors": 0,
+          "per_s": 289.6,
+          "error_rate": 0.0,
+          "p95": 66.0,
+          "p99": 77.0,
+          "avg": 44.413
+        },
+        {
+          "index": 13,
+          "start_s": 130,
+          "count": 2826,
+          "errors": 0,
+          "per_s": 282.6,
+          "error_rate": 0.0,
+          "p95": 86.0,
+          "p99": 126.0,
+          "avg": 53.521
+        },
+        {
+          "index": 14,
+          "start_s": 140,
+          "count": 2843,
+          "errors": 0,
+          "per_s": 284.3,
+          "error_rate": 0.0,
+          "p95": 80.0,
+          "p99": 95.0,
+          "avg": 50.42
+        },
+        {
+          "index": 15,
+          "start_s": 150,
+          "count": 2782,
+          "errors": 0,
+          "per_s": 278.2,
+          "error_rate": 0.0,
+          "p95": 123.0,
+          "p99": 165.38,
+          "avg": 58.692
+        },
+        {
+          "index": 16,
+          "start_s": 160,
+          "count": 2823,
+          "errors": 0,
+          "per_s": 282.3,
+          "error_rate": 0.0,
+          "p95": 98.0,
+          "p99": 131.0,
+          "avg": 53.413
+        },
+        {
+          "index": 17,
+          "start_s": 170,
+          "count": 2859,
+          "errors": 0,
+          "per_s": 285.9,
+          "error_rate": 0.0,
+          "p95": 90.0,
+          "p99": 112.0,
+          "avg": 49.384
+        },
+        {
+          "index": 18,
+          "start_s": 180,
+          "count": 84,
+          "errors": 0,
+          "per_s": 8.4,
+          "error_rate": 0.0,
+          "p95": 62.0,
+          "p99": 66.17,
+          "avg": 44.75
+        }
+      ],
+      "resources": {
+        "app_cpu_pct": {
+          "avg": 85.44,
+          "max": 98.0,
+          "min": 1.5
+        },
+        "pg_cpu_pct": {
+          "avg": 159.33,
+          "max": 226.0,
+          "min": 0.5
+        },
+        "k6_cpu_pct": {
+          "avg": 30.34,
+          "max": 43.5,
+          "min": 0.0
+        },
+        "sign_cpu_pct": {
+          "avg": 30.51,
+          "max": 35.0,
+          "min": 0.0
+        },
+        "sys_cpu_pct": {
+          "avg": 64.49,
+          "max": 77.8,
+          "min": 3.6
+        },
+        "app_rss_mb": {
+          "avg": 39.91,
+          "max": 40.3,
+          "min": 39.6
+        },
+        "k6_rss_mb": {
+          "avg": 582.21,
+          "max": 615.3,
+          "min": 0.0
+        },
+        "pg_conns_total": {
+          "avg": 100.03,
+          "max": 101.0,
+          "min": 100.0
+        },
+        "pg_conns_app": {
+          "avg": 100.0,
+          "max": 100.0,
+          "min": 100.0
+        },
+        "app_active": {
+          "avg": 5.5,
+          "max": 30.0,
+          "min": 0.0
+        },
+        "app_idle": {
+          "avg": 85.75,
+          "max": 100.0,
+          "min": 42.0
+        },
+        "app_idle_tx": {
+          "avg": 8.75,
+          "max": 46.0,
+          "min": 0.0
+        },
+        "lock_wait": {
+          "avg": 0.01,
+          "max": 1.0,
+          "min": 0.0
+        },
+        "lwlock_wait": {
+          "avg": 3.42,
+          "max": 24.0,
+          "min": 0.0
+        },
+        "io_wait": {
+          "avg": 0.78,
+          "max": 3.0,
+          "min": 0.0
+        },
+        "active_wait": {
+          "avg": 4.97,
+          "max": 30.0,
+          "min": 0.0
+        },
+        "slow_active": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "mem_available_mb": {
+          "avg": 7469.92,
+          "max": 7883.1,
+          "min": 7280.8
+        },
+        "load1": {
+          "avg": 8.21,
+          "max": 10.8,
+          "min": 6.15
+        },
+        "xact_commit_per_s": 7457.44,
+        "xact_commit_delta": 1357702,
+        "xact_rollback_per_s": 0.0,
+        "xact_rollback_delta": 0,
+        "tup_inserted_per_s": 4135.88,
+        "tup_inserted_delta": 752979,
+        "tup_updated_per_s": 2484.48,
+        "tup_updated_delta": 452325,
+        "tup_deleted_per_s": 0.1,
+        "tup_deleted_delta": 18,
+        "blks_hit_per_s": 127783.12,
+        "blks_hit_delta": 23264199,
+        "blks_read_per_s": 0.0,
+        "blks_read_delta": 0,
+        "temp_bytes_per_s": 0.0,
+        "temp_bytes_delta": 0,
+        "deadlocks_per_s": 0.0,
+        "deadlocks_delta": 0,
+        "conflicts_per_s": 0.0,
+        "conflicts_delta": 0
+      },
+      "resource_phase": "steady"
+    },
+    {
+      "scenario": "write",
+      "vus": 300,
+      "label": "Write 300",
+      "triggered": true,
+      "trigger_reasons": [
+        "app_db_error",
+        "warmup_threshold_or_error"
+      ],
+      "watchdog_triggers": [
+        {
+          "reason": "app_db_error",
+          "evidence": "2026-12-26T13:06:36.990877Z ERROR shop_infra::order::service: order database error error=pool timed out while waiting for an open connection",
+          "at": "2026-12-26T13:06:37.077711+00:00"
+        }
+      ],
+      "steady_ran": false,
+      "steady_skipped": true,
+      "measured_phase": "warmup",
+      "duration_s": 16.5,
+      "phase_exits": [
+        105
+      ],
+      "phases": [
+        {
+          "phase": "warmup",
+          "wall_s": 21.06,
+          "exit_code": 105,
+          "aborted_by_watchdog": "app_db_error",
+          "threshold_hits": []
+        }
+      ],
+      "warmup": {
+        "iterations": 2034,
+        "success": 1905,
+        "fail": 129,
+        "duration_s": 16.5,
+        "orders_per_s": 123.27,
+        "success_per_s": 115.45,
+        "error_rate": 0.063422,
+        "failures": {
+          "order_4xx": 0,
+          "order_5xx": 111,
+          "order_network": 0,
+          "order_body": 0,
+          "sign_sidecar": 0,
+          "notify_4xx": 0,
+          "notify_5xx": 0,
+          "notify_network": 0,
+          "notify_body": 0,
+          "notify_anomaly": 18
+        },
+        "latency_ms": {
+          "order": {
+            "avg": 766.811,
+            "med": 282.065,
+            "p(90)": 377.47,
+            "p(95)": 10148.948,
+            "p(99)": 10563.547,
+            "max": 10648.351
+          },
+          "notify": {
+            "avg": 278.634,
+            "med": 211.059,
+            "p(90)": 255.234,
+            "p(95)": 283.124,
+            "p(99)": 581.869,
+            "max": 10536.25
+          },
+          "sign": {
+            "avg": 5.241,
+            "med": 3.0,
+            "p(90)": 11.0,
+            "p(95)": 18.0,
+            "p(99)": 26.0,
+            "max": 36.0
+          },
+          "chain": {
+            "avg": 1045.823,
+            "med": 509.0,
+            "p(90)": 635.0,
+            "p(95)": 10215.35,
+            "p(99)": 10643.67,
+            "max": 10832.0
+          },
+          "sut": {
+            "avg": 1040.098,
+            "med": 504.016,
+            "p(90)": 630.669,
+            "p(95)": 10215.297,
+            "p(99)": 10643.696,
+            "max": 10826.851
+          }
+        }
+      },
+      "steady": null,
+      "measured": {
+        "iterations": 2034,
+        "success": 1905,
+        "fail": 129,
+        "duration_s": 16.5,
+        "orders_per_s": 123.27,
+        "success_per_s": 115.45,
+        "error_rate": 0.063422,
+        "failures": {
+          "order_4xx": 0,
+          "order_5xx": 111,
+          "order_network": 0,
+          "order_body": 0,
+          "sign_sidecar": 0,
+          "notify_4xx": 0,
+          "notify_5xx": 0,
+          "notify_network": 0,
+          "notify_body": 0,
+          "notify_anomaly": 18
+        },
+        "latency_ms": {
+          "order": {
+            "avg": 766.811,
+            "med": 282.065,
+            "p(90)": 377.47,
+            "p(95)": 10148.948,
+            "p(99)": 10563.547,
+            "max": 10648.351
+          },
+          "notify": {
+            "avg": 278.634,
+            "med": 211.059,
+            "p(90)": 255.234,
+            "p(95)": 283.124,
+            "p(99)": 581.869,
+            "max": 10536.25
+          },
+          "sign": {
+            "avg": 5.241,
+            "med": 3.0,
+            "p(90)": 11.0,
+            "p(95)": 18.0,
+            "p(99)": 26.0,
+            "max": 36.0
+          },
+          "chain": {
+            "avg": 1045.823,
+            "med": 509.0,
+            "p(90)": 635.0,
+            "p(95)": 10215.35,
+            "p(99)": 10643.67,
+            "max": 10832.0
+          },
+          "sut": {
+            "avg": 1040.098,
+            "med": 504.016,
+            "p(90)": 630.669,
+            "p(95)": 10215.297,
+            "p(99)": 10643.696,
+            "max": 10826.851
+          }
+        }
+      },
+      "buckets": [
+        {
+          "index": 0,
+          "start_s": 0,
+          "count": 1905,
+          "errors": 0,
+          "per_s": 190.5,
+          "error_rate": 0.0,
+          "p95": 630.0,
+          "p99": 862.88,
+          "avg": 412.614
+        },
+        {
+          "index": 1,
+          "start_s": 10,
+          "count": 129,
+          "errors": 129,
+          "per_s": 12.9,
+          "error_rate": 1.0,
+          "p95": 10781.4,
+          "p99": 10829.0,
+          "avg": 10396.698
+        }
+      ],
+      "resources": {
+        "app_cpu_pct": {
+          "avg": 30.26,
+          "max": 104.0,
+          "min": 0.0
+        },
+        "pg_cpu_pct": {
+          "avg": 59.18,
+          "max": 206.0,
+          "min": 0.0
+        },
+        "k6_cpu_pct": {
+          "avg": 10.37,
+          "max": 35.2,
+          "min": 0.0
+        },
+        "sign_cpu_pct": {
+          "avg": 10.87,
+          "max": 38.0,
+          "min": 0.0
+        },
+        "sys_cpu_pct": {
+          "avg": 30.67,
+          "max": 79.2,
+          "min": 0.9
+        },
+        "app_rss_mb": {
+          "avg": 65.85,
+          "max": 70.5,
+          "min": 40.0
+        },
+        "k6_rss_mb": {
+          "avg": 1243.4,
+          "max": 1244.3,
+          "min": 1241.0
+        },
+        "pg_conns_total": {
+          "avg": 99.3,
+          "max": 100.0,
+          "min": 94.0
+        },
+        "pg_conns_app": {
+          "avg": 99.3,
+          "max": 100.0,
+          "min": 94.0
+        },
+        "app_active": {
+          "avg": 1.4,
+          "max": 6.0,
+          "min": 0.0
+        },
+        "app_idle": {
+          "avg": 26.4,
+          "max": 94.0,
+          "min": 0.0
+        },
+        "app_idle_tx": {
+          "avg": 71.5,
+          "max": 100.0,
+          "min": 0.0
+        },
+        "lock_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "lwlock_wait": {
+          "avg": 0.6,
+          "max": 5.0,
+          "min": 0.0
+        },
+        "io_wait": {
+          "avg": 0.2,
+          "max": 1.0,
+          "min": 0.0
+        },
+        "active_wait": {
+          "avg": 1.3,
+          "max": 6.0,
+          "min": 0.0
+        },
+        "slow_active": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "mem_available_mb": {
+          "avg": 6591.99,
+          "max": 6649.6,
+          "min": 6566.2
+        },
+        "load1": {
+          "avg": 10.39,
+          "max": 11.62,
+          "min": 9.05
+        },
+        "xact_commit_per_s": 2989.18,
+        "xact_commit_delta": 53861,
+        "xact_rollback_per_s": 5.55,
+        "xact_rollback_delta": 100,
+        "tup_inserted_per_s": 1641.85,
+        "tup_inserted_delta": 29584,
+        "tup_updated_per_s": 990.75,
+        "tup_updated_delta": 17852,
+        "tup_deleted_per_s": 0.0,
+        "tup_deleted_delta": 0,
+        "blks_hit_per_s": 57009.77,
+        "blks_hit_delta": 1027241,
+        "blks_read_per_s": 0.0,
+        "blks_read_delta": 0,
+        "temp_bytes_per_s": 0.0,
+        "temp_bytes_delta": 0,
+        "deadlocks_per_s": 0.0,
+        "deadlocks_delta": 0,
+        "conflicts_per_s": 0.0,
+        "conflicts_delta": 0
+      },
+      "resource_phase": "warmup"
+    },
+    {
+      "scenario": "write",
+      "vus": 500,
+      "label": "Write 500",
+      "triggered": true,
+      "trigger_reasons": [
+        "app_db_error",
+        "warmup_threshold_or_error"
+      ],
+      "watchdog_triggers": [
+        {
+          "reason": "app_db_error",
+          "evidence": "2026-12-26T13:06:55.921508Z ERROR shop_infra::order::service: order database error error=pool timed out while waiting for an open connection",
+          "at": "2026-12-26T13:06:56.736405+00:00"
+        }
+      ],
+      "steady_ran": false,
+      "steady_skipped": true,
+      "measured_phase": "warmup",
+      "duration_s": 13.33,
+      "phase_exits": [
+        105
+      ],
+      "phases": [
+        {
+          "phase": "warmup",
+          "wall_s": 17.69,
+          "exit_code": 105,
+          "aborted_by_watchdog": "app_db_error",
+          "threshold_hits": []
+        }
+      ],
+      "warmup": {
+        "iterations": 429,
+        "success": 11,
+        "fail": 418,
+        "duration_s": 13.33,
+        "orders_per_s": 32.19,
+        "success_per_s": 0.83,
+        "error_rate": 0.974359,
+        "failures": {
+          "order_4xx": 0,
+          "order_5xx": 396,
+          "order_network": 0,
+          "order_body": 0,
+          "sign_sidecar": 0,
+          "notify_4xx": 0,
+          "notify_5xx": 22,
+          "notify_network": 0,
+          "notify_body": 0,
+          "notify_anomaly": 0
+        },
+        "latency_ms": {
+          "order": {
+            "avg": 10407.76,
+            "med": 10857.063,
+            "p(90)": 12048.987,
+            "p(95)": 12249.062,
+            "p(99)": 12374.163,
+            "max": 12579.015
+          },
+          "notify": {
+            "avg": 10608.762,
+            "med": 10008.735,
+            "p(90)": 11834.503,
+            "p(95)": 11862.319,
+            "p(99)": 11917.882,
+            "max": 11926.422
+          },
+          "sign": {
+            "avg": 9.356,
+            "med": 6.0,
+            "p(90)": 17.0,
+            "p(95)": 27.75,
+            "p(99)": 61.43,
+            "max": 73.0
+          },
+          "chain": {
+            "avg": 11207.135,
+            "med": 11149.0,
+            "p(90)": 12326.6,
+            "p(95)": 12405.6,
+            "p(99)": 12853.12,
+            "max": 12958.0
+          },
+          "sut": {
+            "avg": 11206.459,
+            "med": 11148.671,
+            "p(90)": 12321.073,
+            "p(95)": 12399.071,
+            "p(99)": 12849.426,
+            "max": 12942.893
+          }
+        }
+      },
+      "steady": null,
+      "measured": {
+        "iterations": 429,
+        "success": 11,
+        "fail": 418,
+        "duration_s": 13.33,
+        "orders_per_s": 32.19,
+        "success_per_s": 0.83,
+        "error_rate": 0.974359,
+        "failures": {
+          "order_4xx": 0,
+          "order_5xx": 396,
+          "order_network": 0,
+          "order_body": 0,
+          "sign_sidecar": 0,
+          "notify_4xx": 0,
+          "notify_5xx": 22,
+          "notify_network": 0,
+          "notify_body": 0,
+          "notify_anomaly": 0
+        },
+        "latency_ms": {
+          "order": {
+            "avg": 10407.76,
+            "med": 10857.063,
+            "p(90)": 12048.987,
+            "p(95)": 12249.062,
+            "p(99)": 12374.163,
+            "max": 12579.015
+          },
+          "notify": {
+            "avg": 10608.762,
+            "med": 10008.735,
+            "p(90)": 11834.503,
+            "p(95)": 11862.319,
+            "p(99)": 11917.882,
+            "max": 11926.422
+          },
+          "sign": {
+            "avg": 9.356,
+            "med": 6.0,
+            "p(90)": 17.0,
+            "p(95)": 27.75,
+            "p(99)": 61.43,
+            "max": 73.0
+          },
+          "chain": {
+            "avg": 11207.135,
+            "med": 11149.0,
+            "p(90)": 12326.6,
+            "p(95)": 12405.6,
+            "p(99)": 12853.12,
+            "max": 12958.0
+          },
+          "sut": {
+            "avg": 11206.459,
+            "med": 11148.671,
+            "p(90)": 12321.073,
+            "p(95)": 12399.071,
+            "p(99)": 12849.426,
+            "max": 12942.893
+          }
+        }
+      },
+      "buckets": [
+        {
+          "index": 0,
+          "start_s": 0,
+          "count": 0,
+          "errors": 0,
+          "per_s": 0.0,
+          "error_rate": 0.0,
+          "p95": 0.0,
+          "p99": 0.0,
+          "avg": 0.0
+        },
+        {
+          "index": 1,
+          "start_s": 10,
+          "count": 429,
+          "errors": 418,
+          "per_s": 42.9,
+          "error_rate": 0.974359,
+          "p95": 12405.6,
+          "p99": 12853.12,
+          "avg": 11207.135
+        }
+      ],
+      "resources": {
+        "app_cpu_pct": {
+          "avg": 3.56,
+          "max": 15.0,
+          "min": 0.0
+        },
+        "pg_cpu_pct": {
+          "avg": 10.44,
+          "max": 63.5,
+          "min": 0.0
+        },
+        "k6_cpu_pct": {
+          "avg": 18.94,
+          "max": 135.0,
+          "min": 0.0
+        },
+        "sign_cpu_pct": {
+          "avg": 0.69,
+          "max": 3.5,
+          "min": 0.0
+        },
+        "sys_cpu_pct": {
+          "avg": 20.32,
+          "max": 78.3,
+          "min": 0.8
+        },
+        "app_rss_mb": {
+          "avg": 88.45,
+          "max": 97.0,
+          "min": 60.6
+        },
+        "k6_rss_mb": {
+          "avg": 1867.43,
+          "max": 1939.8,
+          "min": 1536.2
+        },
+        "pg_conns_total": {
+          "avg": 99.38,
+          "max": 101.0,
+          "min": 94.0
+        },
+        "pg_conns_app": {
+          "avg": 99.25,
+          "max": 100.0,
+          "min": 94.0
+        },
+        "app_active": {
+          "avg": 3.75,
+          "max": 30.0,
+          "min": 0.0
+        },
+        "app_idle": {
+          "avg": 11.75,
+          "max": 94.0,
+          "min": 0.0
+        },
+        "app_idle_tx": {
+          "avg": 83.75,
+          "max": 100.0,
+          "min": 0.0
+        },
+        "lock_wait": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "lwlock_wait": {
+          "avg": 3.62,
+          "max": 29.0,
+          "min": 0.0
+        },
+        "io_wait": {
+          "avg": 0.12,
+          "max": 1.0,
+          "min": 0.0
+        },
+        "active_wait": {
+          "avg": 3.75,
+          "max": 30.0,
+          "min": 0.0
+        },
+        "slow_active": {
+          "avg": 0.0,
+          "max": 0.0,
+          "min": 0.0
+        },
+        "mem_available_mb": {
+          "avg": 5938.1,
+          "max": 6325.6,
+          "min": 5838.3
+        },
+        "load1": {
+          "avg": 8.14,
+          "max": 9.05,
+          "min": 7.47
+        },
+        "xact_commit_per_s": 127.49,
+        "xact_commit_delta": 1785,
+        "xact_rollback_per_s": 7.43,
+        "xact_rollback_delta": 104,
+        "tup_inserted_per_s": 20.0,
+        "tup_inserted_delta": 280,
+        "tup_updated_per_s": 31.5,
+        "tup_updated_delta": 441,
+        "tup_deleted_per_s": 1.0,
+        "tup_deleted_delta": 14,
+        "blks_hit_per_s": 6334.53,
+        "blks_hit_delta": 88692,
+        "blks_read_per_s": 0.0,
+        "blks_read_delta": 0,
+        "temp_bytes_per_s": 0.0,
+        "temp_bytes_delta": 0,
+        "deadlocks_per_s": 0.0,
+        "deadlocks_delta": 0,
+        "conflicts_per_s": 0.0,
+        "conflicts_delta": 0
+      },
+      "resource_phase": "warmup"
+    }
+  ],
+  "seed": {
+    "run_tag": "pmy4exe0b",
+    "products": 500,
+    "skus": 2000,
+    "users": 1000,
+    "home_page_id": 1,
+    "home_version": 2,
+    "initial_stock": 100000,
+    "seeded_at": "2026-12-26T12:45:54.373Z"
+  },
+  "reconciliation": {
+    "generated_at": "2026-12-26T13:09:51.945398+00:00",
+    "passed": false,
+    "failures": [
+      "paid_orders_missing_deduct",
+      "paid_orders_missing_marketing_side_effect",
+      "order_ledger_docs_without_order",
+      "paid_qty_vs_deduct_qty_mismatch_per_sku"
+    ],
+    "checks": [
+      {
+        "check": "inventory_on_hand_negative",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "inventory_locked_negative",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "inventory_locked_gt_on_hand",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "ledger_continuity_breaks",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "balance_vs_latest_ledger_mismatch",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "on_hand_vs_seed_and_deduct_mismatch",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "locked_vs_order_ledger_mismatch",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "order_no_duplicates",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "create_idem_duplicates",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "payment_txn_duplicates",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "orders_non_conforming_order_no",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "paid_orders_without_success_payment",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "payment_amount_mismatch",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "payment_without_order",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "paid_orders_missing_lock",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "paid_orders_missing_deduct",
+        "value": 55,
+        "pass": false
+      },
+      {
+        "check": "paid_orders_missing_marketing_side_effect",
+        "value": 81,
+        "pass": false
+      },
+      {
+        "check": "paid_orders_with_unlock",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "pending_orders_lock_deduct_anomaly",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "cancelled_orders_release_anomaly",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "order_ledger_docs_without_order",
+        "value": 17,
+        "pass": false
+      },
+      {
+        "check": "deduct_ledger_without_success_payment",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "paid_qty_vs_deduct_qty_mismatch_per_sku",
+        "value": 45,
+        "pass": false
+      },
+      {
+        "check": "refunded_amount_vs_success_refund_sum_mismatch",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "refunded_orders_not_fully_refunded",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "refund_without_order_or_after_sale_bad",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "inventory_release_failed_anomalies",
+        "value": 0,
+        "pass": true
+      },
+      {
+        "check": "open_anomalies_total",
+        "value": 0,
+        "pass": true
+      }
+    ],
+    "facts": {
+      "orders_by_status": [
+        [
+          "cancelled",
+          5
+        ],
+        [
+          "paid",
+          62214
+        ],
+        [
+          "pending_pay",
+          55
+        ],
+        [
+          "refunded",
+          2
+        ]
+      ],
+      "payments_by_status": [
+        [
+          "success",
+          62216
+        ]
+      ],
+      "ledger_by_biz_type": [
+        [
+          "deduct",
+          62161,
+          -62161
+        ],
+        [
+          "in",
+          2000,
+          198002000
+        ],
+        [
+          "initial",
+          2000,
+          1998000
+        ],
+        [
+          "lock",
+          62293,
+          62293
+        ],
+        [
+          "unlock",
+          5,
+          -5
+        ]
+      ],
+      "order_doc_ledger_by_biz_type": [
+        [
+          "deduct",
+          62161,
+          -62161
+        ],
+        [
+          "lock",
+          62293,
+          62293
+        ],
+        [
+          "unlock",
+          5,
+          -5
+        ]
+      ],
+      "refunds_by_status": [
+        [
+          "success",
+          2,
+          28730
+        ]
+      ],
+      "after_sales_by_status": [
+        [
+          "completed",
+          2,
+          28730
+        ]
+      ],
+      "anomalies_by_type": [],
+      "inventory_totals": [
+        [
+          2000,
+          199937839,
+          127,
+          99388,
+          99999,
+          0,
+          5
+        ]
+      ],
+      "pending_pay_orders_locked_qty": [
+        [
+          55,
+          55
+        ]
+      ],
+      "paid_orders_missing_deduct_totals": [
+        [
+          55,
+          55
+        ]
+      ],
+      "orphan_lock_ledger_rows": [
+        [
+          17,
+          17
+        ]
+      ],
+      "pre_abort_window_paid_missing_deduct": [
+        [
+          0
+        ]
+      ],
+      "pre_abort_window_paid_missing_growth": [
+        [
+          0
+        ]
+      ],
+      "pre_abort_window_orphan_locks": [
+        [
+          0
+        ]
+      ],
+      "deduct_qty_total": [
+        [
+          62161
+        ]
+      ],
+      "order_qty_total_paid": [
+        [
+          62216
+        ]
+      ],
+      "users_total": [
+        [
+          1000
+        ]
+      ],
+      "products_on_sale": [
+        [
+          500
+        ]
+      ]
+    }
+  },
+  "functional_checks": {
+    "started_at": "2026-12-26T13:07:29.878527+00:00",
+    "cancel_checks": [
+      {
+        "i": 0,
+        "order_create_status": 200,
+        "sku_id": 2011,
+        "before": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "after_lock": {
+          "on_hand": 99989,
+          "locked": 1
+        },
+        "order_no": "HP2026122600062432",
+        "cancel_status": 200,
+        "after_cancel": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "order_status_after": "cancelled",
+        "ledger": [
+          {
+            "biz_type": "lock",
+            "sku_id": 2011,
+            "change_qty": 1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 0,
+            "locked_after": 1
+          },
+          {
+            "biz_type": "unlock",
+            "sku_id": 2011,
+            "change_qty": -1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 1,
+            "locked_after": 0
+          }
+        ],
+        "pass": true
+      },
+      {
+        "i": 1,
+        "order_create_status": 200,
+        "sku_id": 2011,
+        "before": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "after_lock": {
+          "on_hand": 99989,
+          "locked": 1
+        },
+        "order_no": "HP2026122600062433",
+        "cancel_status": 200,
+        "after_cancel": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "order_status_after": "cancelled",
+        "ledger": [
+          {
+            "biz_type": "lock",
+            "sku_id": 2011,
+            "change_qty": 1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 0,
+            "locked_after": 1
+          },
+          {
+            "biz_type": "unlock",
+            "sku_id": 2011,
+            "change_qty": -1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 1,
+            "locked_after": 0
+          }
+        ],
+        "pass": true
+      },
+      {
+        "i": 2,
+        "order_create_status": 200,
+        "sku_id": 2011,
+        "before": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "after_lock": {
+          "on_hand": 99989,
+          "locked": 1
+        },
+        "order_no": "HP2026122600062434",
+        "cancel_status": 200,
+        "after_cancel": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "order_status_after": "cancelled",
+        "ledger": [
+          {
+            "biz_type": "lock",
+            "sku_id": 2011,
+            "change_qty": 1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 0,
+            "locked_after": 1
+          },
+          {
+            "biz_type": "unlock",
+            "sku_id": 2011,
+            "change_qty": -1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 1,
+            "locked_after": 0
+          }
+        ],
+        "pass": true
+      },
+      {
+        "i": 3,
+        "order_create_status": 200,
+        "sku_id": 2011,
+        "before": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "after_lock": {
+          "on_hand": 99989,
+          "locked": 1
+        },
+        "order_no": "HP2026122600062435",
+        "cancel_status": 200,
+        "after_cancel": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "order_status_after": "cancelled",
+        "ledger": [
+          {
+            "biz_type": "lock",
+            "sku_id": 2011,
+            "change_qty": 1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 0,
+            "locked_after": 1
+          },
+          {
+            "biz_type": "unlock",
+            "sku_id": 2011,
+            "change_qty": -1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 1,
+            "locked_after": 0
+          }
+        ],
+        "pass": true
+      },
+      {
+        "i": 4,
+        "order_create_status": 200,
+        "sku_id": 2011,
+        "before": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "after_lock": {
+          "on_hand": 99989,
+          "locked": 1
+        },
+        "order_no": "HP2026122600062436",
+        "cancel_status": 200,
+        "after_cancel": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "order_status_after": "cancelled",
+        "ledger": [
+          {
+            "biz_type": "lock",
+            "sku_id": 2011,
+            "change_qty": 1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 0,
+            "locked_after": 1
+          },
+          {
+            "biz_type": "unlock",
+            "sku_id": 2011,
+            "change_qty": -1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 1,
+            "locked_after": 0
+          }
+        ],
+        "pass": true
+      }
+    ],
+    "refund_checks": [
+      {
+        "i": 0,
+        "sku_id": 1987,
+        "before": {
+          "on_hand": 99990,
+          "locked": 0
+        },
+        "order_create_status": 200,
+        "sign_status": 200,
+        "notify_status": 200,
+        "notify_body": {
+          "result": "success",
+          "order_no": "HP2026122600062437",
+          "transaction_id": "TFNC17982904498660",
+          "order_status": "paid"
+        },
+        "after_pay": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "ship_status": 200,
+        "confirm_status": 200,
+        "confirm_order_status": "completed",
+        "after_sale_status": 200,
+        "after_sale": {
+          "id": 1,
+          "after_sale_no": "AS20261226000001",
+          "status": "pending",
+          "amount": 14365,
+          "type": "refund_only"
+        },
+        "approve_status": 200,
+        "approve_body": {
+          "id": 1,
+          "status": "completed",
+          "amount": 14365
+        },
+        "final_order": {
+          "status": "refunded",
+          "pay_amount": 14365,
+          "refunded_amount": 14365
+        },
+        "refunds": [
+          {
+            "id": 1,
+            "refund_no": "AS20261226000001",
+            "after_sale_id": 1,
+            "amount": 14365,
+            "status": "success",
+            "idempotency_key": "refund:AS20261226000001",
+            "refunded_at": "2026-12-26T13:07:30.058259Z",
+            "fail_reason": null,
+            "created_at": "2026-12-26T13:07:30.054297Z"
+          }
+        ],
+        "after_refund": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "ledger": [
+          {
+            "biz_type": "lock",
+            "sku_id": 1987,
+            "change_qty": 1,
+            "on_hand_before": 99990,
+            "on_hand_after": 99990,
+            "locked_before": 0,
+            "locked_after": 1
+          },
+          {
+            "biz_type": "deduct",
+            "sku_id": 1987,
+            "change_qty": -1,
+            "on_hand_before": 99990,
+            "on_hand_after": 99989,
+            "locked_before": 1,
+            "locked_after": 0
+          }
+        ],
+        "pass": true
+      },
+      {
+        "i": 1,
+        "sku_id": 1987,
+        "before": {
+          "on_hand": 99989,
+          "locked": 0
+        },
+        "order_create_status": 200,
+        "sign_status": 200,
+        "notify_status": 200,
+        "notify_body": {
+          "result": "success",
+          "order_no": "HP2026122600062438",
+          "transaction_id": "TFNC17982904498661",
+          "order_status": "paid"
+        },
+        "after_pay": {
+          "on_hand": 99988,
+          "locked": 0
+        },
+        "ship_status": 200,
+        "confirm_status": 200,
+        "confirm_order_status": "completed",
+        "after_sale_status": 200,
+        "after_sale": {
+          "id": 2,
+          "after_sale_no": "AS20261226000002",
+          "status": "pending",
+          "amount": 14365,
+          "type": "refund_only"
+        },
+        "approve_status": 200,
+        "approve_body": {
+          "id": 2,
+          "status": "completed",
+          "amount": 14365
+        },
+        "final_order": {
+          "status": "refunded",
+          "pay_amount": 14365,
+          "refunded_amount": 14365
+        },
+        "refunds": [
+          {
+            "id": 2,
+            "refund_no": "AS20261226000002",
+            "after_sale_id": 2,
+            "amount": 14365,
+            "status": "success",
+            "idempotency_key": "refund:AS20261226000002",
+            "refunded_at": "2026-12-26T13:07:30.128134Z",
+            "fail_reason": null,
+            "created_at": "2026-12-26T13:07:30.125337Z"
+          }
+        ],
+        "after_refund": {
+          "on_hand": 99988,
+          "locked": 0
+        },
+        "ledger": [
+          {
+            "biz_type": "lock",
+            "sku_id": 1987,
+            "change_qty": 1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99989,
+            "locked_before": 0,
+            "locked_after": 1
+          },
+          {
+            "biz_type": "deduct",
+            "sku_id": 1987,
+            "change_qty": -1,
+            "on_hand_before": 99989,
+            "on_hand_after": 99988,
+            "locked_before": 1,
+            "locked_after": 0
+          }
+        ],
+        "pass": true
+      }
+    ],
+    "passed": true,
+    "failures": [],
+    "finished_at": "2026-12-26T13:07:30.150717+00:00"
+  }
+}

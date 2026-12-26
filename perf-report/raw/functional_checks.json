@@ -1,0 +1,377 @@
+{
+  "started_at": "2026-12-26T13:07:29.878527+00:00",
+  "cancel_checks": [
+    {
+      "i": 0,
+      "order_create_status": 200,
+      "sku_id": 2011,
+      "before": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "after_lock": {
+        "on_hand": 99989,
+        "locked": 1
+      },
+      "order_no": "HP2026122600062432",
+      "cancel_status": 200,
+      "after_cancel": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "order_status_after": "cancelled",
+      "ledger": [
+        {
+          "biz_type": "lock",
+          "sku_id": 2011,
+          "change_qty": 1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 0,
+          "locked_after": 1
+        },
+        {
+          "biz_type": "unlock",
+          "sku_id": 2011,
+          "change_qty": -1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 1,
+          "locked_after": 0
+        }
+      ],
+      "pass": true
+    },
+    {
+      "i": 1,
+      "order_create_status": 200,
+      "sku_id": 2011,
+      "before": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "after_lock": {
+        "on_hand": 99989,
+        "locked": 1
+      },
+      "order_no": "HP2026122600062433",
+      "cancel_status": 200,
+      "after_cancel": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "order_status_after": "cancelled",
+      "ledger": [
+        {
+          "biz_type": "lock",
+          "sku_id": 2011,
+          "change_qty": 1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 0,
+          "locked_after": 1
+        },
+        {
+          "biz_type": "unlock",
+          "sku_id": 2011,
+          "change_qty": -1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 1,
+          "locked_after": 0
+        }
+      ],
+      "pass": true
+    },
+    {
+      "i": 2,
+      "order_create_status": 200,
+      "sku_id": 2011,
+      "before": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "after_lock": {
+        "on_hand": 99989,
+        "locked": 1
+      },
+      "order_no": "HP2026122600062434",
+      "cancel_status": 200,
+      "after_cancel": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "order_status_after": "cancelled",
+      "ledger": [
+        {
+          "biz_type": "lock",
+          "sku_id": 2011,
+          "change_qty": 1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 0,
+          "locked_after": 1
+        },
+        {
+          "biz_type": "unlock",
+          "sku_id": 2011,
+          "change_qty": -1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 1,
+          "locked_after": 0
+        }
+      ],
+      "pass": true
+    },
+    {
+      "i": 3,
+      "order_create_status": 200,
+      "sku_id": 2011,
+      "before": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "after_lock": {
+        "on_hand": 99989,
+        "locked": 1
+      },
+      "order_no": "HP2026122600062435",
+      "cancel_status": 200,
+      "after_cancel": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "order_status_after": "cancelled",
+      "ledger": [
+        {
+          "biz_type": "lock",
+          "sku_id": 2011,
+          "change_qty": 1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 0,
+          "locked_after": 1
+        },
+        {
+          "biz_type": "unlock",
+          "sku_id": 2011,
+          "change_qty": -1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 1,
+          "locked_after": 0
+        }
+      ],
+      "pass": true
+    },
+    {
+      "i": 4,
+      "order_create_status": 200,
+      "sku_id": 2011,
+      "before": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "after_lock": {
+        "on_hand": 99989,
+        "locked": 1
+      },
+      "order_no": "HP2026122600062436",
+      "cancel_status": 200,
+      "after_cancel": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "order_status_after": "cancelled",
+      "ledger": [
+        {
+          "biz_type": "lock",
+          "sku_id": 2011,
+          "change_qty": 1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 0,
+          "locked_after": 1
+        },
+        {
+          "biz_type": "unlock",
+          "sku_id": 2011,
+          "change_qty": -1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 1,
+          "locked_after": 0
+        }
+      ],
+      "pass": true
+    }
+  ],
+  "refund_checks": [
+    {
+      "i": 0,
+      "sku_id": 1987,
+      "before": {
+        "on_hand": 99990,
+        "locked": 0
+      },
+      "order_create_status": 200,
+      "sign_status": 200,
+      "notify_status": 200,
+      "notify_body": {
+        "result": "success",
+        "order_no": "HP2026122600062437",
+        "transaction_id": "TFNC17982904498660",
+        "order_status": "paid"
+      },
+      "after_pay": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "ship_status": 200,
+      "confirm_status": 200,
+      "confirm_order_status": "completed",
+      "after_sale_status": 200,
+      "after_sale": {
+        "id": 1,
+        "after_sale_no": "AS20261226000001",
+        "status": "pending",
+        "amount": 14365,
+        "type": "refund_only"
+      },
+      "approve_status": 200,
+      "approve_body": {
+        "id": 1,
+        "status": "completed",
+        "amount": 14365
+      },
+      "final_order": {
+        "status": "refunded",
+        "pay_amount": 14365,
+        "refunded_amount": 14365
+      },
+      "refunds": [
+        {
+          "id": 1,
+          "refund_no": "AS20261226000001",
+          "after_sale_id": 1,
+          "amount": 14365,
+          "status": "success",
+          "idempotency_key": "refund:AS20261226000001",
+          "refunded_at": "2026-12-26T13:07:30.058259Z",
+          "fail_reason": null,
+          "created_at": "2026-12-26T13:07:30.054297Z"
+        }
+      ],
+      "after_refund": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "ledger": [
+        {
+          "biz_type": "lock",
+          "sku_id": 1987,
+          "change_qty": 1,
+          "on_hand_before": 99990,
+          "on_hand_after": 99990,
+          "locked_before": 0,
+          "locked_after": 1
+        },
+        {
+          "biz_type": "deduct",
+          "sku_id": 1987,
+          "change_qty": -1,
+          "on_hand_before": 99990,
+          "on_hand_after": 99989,
+          "locked_before": 1,
+          "locked_after": 0
+        }
+      ],
+      "pass": true
+    },
+    {
+      "i": 1,
+      "sku_id": 1987,
+      "before": {
+        "on_hand": 99989,
+        "locked": 0
+      },
+      "order_create_status": 200,
+      "sign_status": 200,
+      "notify_status": 200,
+      "notify_body": {
+        "result": "success",
+        "order_no": "HP2026122600062438",
+        "transaction_id": "TFNC17982904498661",
+        "order_status": "paid"
+      },
+      "after_pay": {
+        "on_hand": 99988,
+        "locked": 0
+      },
+      "ship_status": 200,
+      "confirm_status": 200,
+      "confirm_order_status": "completed",
+      "after_sale_status": 200,
+      "after_sale": {
+        "id": 2,
+        "after_sale_no": "AS20261226000002",
+        "status": "pending",
+        "amount": 14365,
+        "type": "refund_only"
+      },
+      "approve_status": 200,
+      "approve_body": {
+        "id": 2,
+        "status": "completed",
+        "amount": 14365
+      },
+      "final_order": {
+        "status": "refunded",
+        "pay_amount": 14365,
+        "refunded_amount": 14365
+      },
+      "refunds": [
+        {
+          "id": 2,
+          "refund_no": "AS20261226000002",
+          "after_sale_id": 2,
+          "amount": 14365,
+          "status": "success",
+          "idempotency_key": "refund:AS20261226000002",
+          "refunded_at": "2026-12-26T13:07:30.128134Z",
+          "fail_reason": null,
+          "created_at": "2026-12-26T13:07:30.125337Z"
+        }
+      ],
+      "after_refund": {
+        "on_hand": 99988,
+        "locked": 0
+      },
+      "ledger": [
+        {
+          "biz_type": "lock",
+          "sku_id": 1987,
+          "change_qty": 1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99989,
+          "locked_before": 0,
+          "locked_after": 1
+        },
+        {
+          "biz_type": "deduct",
+          "sku_id": 1987,
+          "change_qty": -1,
+          "on_hand_before": 99989,
+          "on_hand_after": 99988,
+          "locked_before": 1,
+          "locked_after": 0
+        }
+      ],
+      "pass": true
+    }
+  ],
+  "passed": true,
+  "failures": [],
+  "finished_at": "2026-12-26T13:07:30.150717+00:00"
+}
