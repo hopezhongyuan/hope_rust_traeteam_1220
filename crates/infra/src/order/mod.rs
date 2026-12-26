@@ -17,10 +17,11 @@ use sqlx::PgPool;
 use crate::inventory::InventoryService;
 
 pub use gateways::{
-    commission_gateway_from_env, inventory_contract_gateway, marketing_gateway_from_env,
-    marketing_gateway_with_service, InventoryContractGateway, MockCommissionGateway,
-    MockMarketingGateway, NoDistributorResolver, TracingOrderAlertGateway,
+    commission_gateway_from_env, inventory_contract_gateway, marketing_adapter_is_internal,
+    marketing_gateway_from_env, marketing_gateway_with_service, InventoryContractGateway,
+    MockCommissionGateway, MockMarketingGateway, NoDistributorResolver, TracingOrderAlertGateway,
 };
+pub use payment::SideEffectCompensationResult;
 pub use service::{OrderService, OrderServiceDeps};
 pub use wechat_pay::{payment_gateway_from_env, MockWechatPayGateway, RealWechatPayGateway};
 
@@ -38,7 +39,8 @@ pub fn order_service_with(
         pool,
         operation_log,
         clock,
-        inventory: inventory_contract_gateway(inventory_service),
+        inventory_service,
+        marketing_internal: None,
         payment: payment_gateway_from_env(),
         marketing,
         commission,
@@ -54,7 +56,6 @@ pub fn order_service_from_env(
     clock: Arc<dyn Clock>,
     inventory_service: Arc<InventoryService>,
 ) -> OrderService {
-    let inventory = inventory_contract_gateway(inventory_service);
     let payment = payment_gateway_from_env();
     let marketing = marketing_gateway_from_env();
     let commission = commission_gateway_from_env();
@@ -65,7 +66,8 @@ pub fn order_service_from_env(
         pool,
         operation_log,
         clock,
-        inventory,
+        inventory_service,
+        marketing_internal: None,
         payment,
         marketing,
         commission,

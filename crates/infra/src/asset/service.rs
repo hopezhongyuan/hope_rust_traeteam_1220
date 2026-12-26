@@ -1600,6 +1600,33 @@ impl AssetService {
         old_refs: &[(i64, String)],
         new_refs: &[(i64, String)],
     ) -> Result<(), AppError> {
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        self.sync_references_on(
+            &mut tx,
+            module,
+            target_type,
+            target_id,
+            target_no,
+            old_refs,
+            new_refs,
+        )
+        .await?;
+        tx.commit().await.map_err(Self::db_error)?;
+        Ok(())
+    }
+
+    /// 在调用方连接/事务上同步素材引用，不自行开事务/提交，保证与业务单据原子。
+    #[allow(clippy::too_many_arguments)]
+    pub async fn sync_references_on(
+        &self,
+        conn: &mut PgConnection,
+        module: &str,
+        target_type: &str,
+        target_id: i64,
+        target_no: Option<String>,
+        old_refs: &[(i64, String)],
+        new_refs: &[(i64, String)],
+    ) -> Result<(), AppError> {
         let old_set: HashSet<(i64, String)> = old_refs.iter().cloned().collect();
         let new_set: HashSet<(i64, String)> = new_refs.iter().cloned().collect();
         let removed: Vec<(i64, String)> = old_set.difference(&new_set).cloned().collect();
@@ -1618,12 +1645,11 @@ impl AssetService {
         asset_ids.sort_unstable();
         asset_ids.dedup();
         let now = self.now();
-        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
         let locked: Vec<(i64, String)> = sqlx::query_as(
             "SELECT id, status FROM asset WHERE id = ANY($1) ORDER BY id FOR UPDATE",
         )
         .bind(&asset_ids)
-        .fetch_all(&mut *tx)
+        .fetch_all(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         let status_map: HashMap<i64, String> = locked.into_iter().collect();
@@ -1656,7 +1682,7 @@ impl AssetService {
             .bind(target_type)
             .bind(target_id)
             .bind(field)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *conn)
             .await
             .map_err(Self::db_error)?;
             if deleted.is_some() {
@@ -1671,7 +1697,7 @@ impl AssetService {
                 .bind(asset_id)
                 .bind(delta)
                 .bind(now)
-                .execute(&mut *tx)
+                .execute(&mut *conn)
                 .await
                 .map_err(Self::db_error)?;
             }
@@ -1690,7 +1716,7 @@ impl AssetService {
             .bind(&target_no)
             .bind(field)
             .bind(now)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *conn)
             .await
             .map_err(Self::db_error)?;
             if inserted.is_some() {
@@ -1704,16 +1730,25 @@ impl AssetService {
             .bind(asset_id)
             .bind(delta)
             .bind(now)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await
             .map_err(Self::db_error)?;
         }
-        tx.commit().await.map_err(Self::db_error)?;
         Ok(())
     }
 
     pub async fn resolve_assets(
         &self,
+        asset_ids: &[i64],
+    ) -> Result<HashMap<i64, shop_domain::product::AssetInfo>, AppError> {
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        self.resolve_assets_on(&mut conn, asset_ids).await
+    }
+
+    /// 在调用方连接/事务上解析素材，避免持连接再取连接。
+    pub async fn resolve_assets_on(
+        &self,
+        conn: &mut PgConnection,
         asset_ids: &[i64],
     ) -> Result<HashMap<i64, shop_domain::product::AssetInfo>, AppError> {
         let mut out = HashMap::new();
@@ -1724,7 +1759,7 @@ impl AssetService {
             "SELECT id, url, width, height, bytes, mime, status FROM asset WHERE id = ANY($1)",
         )
         .bind(asset_ids)
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         for (id, url, width, height, bytes, mime, status) in rows {

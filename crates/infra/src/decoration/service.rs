@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::{json, Map, Value};
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgConnection, PgPool};
 
 use shop_domain::decoration::*;
 use shop_domain::product::{
@@ -13,6 +13,7 @@ use shop_domain::product::{
 };
 use shop_domain::settings::RequestMeta;
 
+use crate::asset::AssetService;
 use crate::cache::cache_from_env;
 
 const DEFAULT_PAGE_CACHE_TTL: u64 = 120;
@@ -96,6 +97,7 @@ pub(crate) struct PreparedBlocks {
 pub struct DecorationService {
     pub(crate) pool: PgPool,
     pub(crate) assets: Arc<dyn AssetGateway>,
+    pub(crate) asset_service: Option<Arc<AssetService>>,
     pub(crate) coupons: Arc<dyn CouponGateway>,
     pub(crate) operation_log: Arc<dyn OperationLogGateway>,
     pub(crate) clock: Arc<dyn Clock>,
@@ -116,11 +118,18 @@ impl DecorationService {
         Self {
             pool: deps.pool,
             assets: deps.assets,
+            asset_service: None,
             coupons: deps.coupons,
             operation_log: deps.operation_log,
             clock: deps.clock,
             cache: deps.cache,
         }
+    }
+
+    /// 注入同库 05 素材服务：事务内引用同步/素材解析复用调用方连接，避免持连接再取连接。
+    pub fn with_asset_service(mut self, service: Arc<AssetService>) -> Self {
+        self.asset_service = Some(service);
+        self
     }
 
     pub fn from_parts(
@@ -187,6 +196,59 @@ impl DecorationService {
                     AppError::service_unavailable("ASSET_SERVICE_ERROR", "05 素材服务调用失败")
                 }
             },
+        }
+    }
+
+    async fn resolve_assets_on(
+        &self,
+        conn: &mut PgConnection,
+        asset_ids: &[i64],
+    ) -> Result<HashMap<i64, AssetInfo>, AppError> {
+        if let Some(service) = &self.asset_service {
+            service.resolve_assets_on(conn, asset_ids).await
+        } else {
+            self.assets
+                .resolve(asset_ids)
+                .await
+                .map_err(Self::map_asset_error)
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn sync_refs_on(
+        &self,
+        conn: &mut PgConnection,
+        module: &'static str,
+        target_type: &'static str,
+        target_id: i64,
+        target_no: Option<String>,
+        old_refs: &[(i64, String)],
+        new_refs: &[(i64, String)],
+    ) -> Result<(), AppError> {
+        if let Some(service) = &self.asset_service {
+            service
+                .sync_references_on(
+                    conn,
+                    module,
+                    target_type,
+                    target_id,
+                    target_no,
+                    old_refs,
+                    new_refs,
+                )
+                .await
+        } else {
+            self.assets
+                .sync_references(
+                    module,
+                    target_type,
+                    target_id,
+                    target_no,
+                    old_refs,
+                    new_refs,
+                )
+                .await
+                .map_err(Self::map_asset_error)
         }
     }
 
@@ -625,7 +687,7 @@ impl DecorationService {
         .await
         .map_err(Self::db_error)?;
         replace_page_blocks(&mut tx, page_id, &new_blocks, now).await?;
-        self.sync_page_refs(page_id, &new_name, &old_refs, &new_refs)
+        self.sync_page_refs_on(&mut tx, page_id, &new_name, &old_refs, &new_refs)
             .await?;
         if let Err(err) = tx.commit().await {
             let _ = self
@@ -716,7 +778,7 @@ impl DecorationService {
         .execute(&mut *tx)
         .await
         .map_err(Self::db_error)?;
-        self.sync_page_refs(page_id, &locked.name, &old_refs, &[])
+        self.sync_page_refs_on(&mut tx, page_id, &locked.name, &old_refs, &[])
             .await?;
         if let Err(err) = tx.commit().await {
             let _ = self
@@ -921,7 +983,12 @@ impl DecorationService {
             None => Vec::new(),
         };
         let prepared = self
-            .prepare_blocks(&draft_blocks, ValidationStage::Publish, Some(page_id))
+            .prepare_blocks_on(
+                &mut tx,
+                &draft_blocks,
+                ValidationStage::Publish,
+                Some(page_id),
+            )
             .await?;
         let final_blocks = prepared.blocks;
         let theme = self.load_theme_row(&mut tx).await?;
@@ -991,7 +1058,7 @@ impl DecorationService {
             collect_block_asset_refs(&old_published_blocks),
         );
         let new_refs = collect_block_asset_refs(&final_blocks);
-        self.sync_page_refs(page_id, &page.name, &old_refs, &new_refs)
+        self.sync_page_refs_on(&mut tx, page_id, &page.name, &old_refs, &new_refs)
             .await?;
         if let Err(err) = tx.commit().await {
             let _ = self
@@ -1233,7 +1300,7 @@ impl DecorationService {
             collect_block_asset_refs(&old_published_blocks),
         );
         let new_refs = collect_block_asset_refs(&target_blocks);
-        self.sync_page_refs(page_id, &page.name, &old_refs, &new_refs)
+        self.sync_page_refs_on(&mut tx, page_id, &page.name, &old_refs, &new_refs)
             .await?;
         if let Err(err) = tx.commit().await {
             let _ = self
@@ -1348,6 +1415,18 @@ impl DecorationService {
         stage: ValidationStage,
         context_page_id: Option<i64>,
     ) -> Result<PreparedBlocks, AppError> {
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        self.prepare_blocks_on(&mut conn, blocks, stage, context_page_id)
+            .await
+    }
+
+    pub(crate) async fn prepare_blocks_on(
+        &self,
+        conn: &mut PgConnection,
+        blocks: &[Value],
+        stage: ValidationStage,
+        context_page_id: Option<i64>,
+    ) -> Result<PreparedBlocks, AppError> {
         let normalized = normalize_blocks(blocks, stage)?;
         let mut out_blocks = normalized.blocks;
         let asset_refs = collect_block_asset_refs(&out_blocks);
@@ -1355,11 +1434,7 @@ impl DecorationService {
             let mut ids: Vec<i64> = asset_refs.iter().map(|(id, _)| *id).collect();
             ids.sort_unstable();
             ids.dedup();
-            let map = self
-                .assets
-                .resolve(&ids)
-                .await
-                .map_err(Self::map_asset_error)?;
+            let map = self.resolve_assets_on(conn, &ids).await?;
             for id in &ids {
                 match map.get(id) {
                     None => {
@@ -1379,13 +1454,14 @@ impl DecorationService {
             }
             enrich_asset_urls(&mut out_blocks, &map);
         }
-        self.validate_block_refs(&mut out_blocks, stage, context_page_id)
+        self.validate_block_refs_on(conn, &mut out_blocks, stage, context_page_id)
             .await?;
         Ok(PreparedBlocks { blocks: out_blocks })
     }
 
-    async fn validate_block_refs(
+    async fn validate_block_refs_on(
         &self,
+        conn: &mut PgConnection,
         blocks: &mut [Value],
         stage: ValidationStage,
         context_page_id: Option<i64>,
@@ -1442,7 +1518,7 @@ impl DecorationService {
                 "SELECT id FROM product WHERE id = ANY($1) AND deleted_at IS NULL",
             )
             .bind(&product_ids)
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *conn)
             .await
             .map_err(Self::db_error)?;
             let found_set: HashSet<i64> = found.into_iter().collect();
@@ -1461,7 +1537,7 @@ impl DecorationService {
                 "SELECT id, name FROM category WHERE id = ANY($1) AND deleted_at IS NULL",
             )
             .bind(&category_ids)
-            .fetch_all(&self.pool)
+            .fetch_all(&mut *conn)
             .await
             .map_err(Self::db_error)?;
             for (id, name) in rows {
@@ -1490,7 +1566,7 @@ impl DecorationService {
                      AND deleted_at IS NULL",
                 )
                 .bind(ids)
-                .fetch_one(&self.pool)
+                .fetch_one(&mut *conn)
                 .await
                 .map_err(Self::db_error)?;
                 if live == 0 {
@@ -1510,7 +1586,7 @@ impl DecorationService {
                      AND status = 'on_sale' AND deleted_at IS NULL",
                 )
                 .bind(category_id)
-                .fetch_one(&self.pool)
+                .fetch_one(&mut *conn)
                 .await
                 .map_err(Self::db_error)?;
                 if live == 0 {
@@ -1576,15 +1652,16 @@ impl DecorationService {
         // 校验区块跳转链接
         for block in blocks.iter() {
             if let Some(link) = block.get("props").and_then(|p| p.get("link")) {
-                self.validate_link_target(link, stage, context_page_id, false)
+                self.validate_link_target_on(conn, link, stage, context_page_id, false)
                     .await?;
             }
         }
         Ok(())
     }
 
-    pub(crate) async fn validate_link_target(
+    pub(crate) async fn validate_link_target_on(
         &self,
+        conn: &mut PgConnection,
         link: &Value,
         stage: ValidationStage,
         context_page_id: Option<i64>,
@@ -1606,7 +1683,7 @@ impl DecorationService {
                 let row: Option<(String, Option<DateTime<Utc>>)> =
                     sqlx::query_as("SELECT status, deleted_at FROM micro_page WHERE id = $1")
                         .bind(id)
-                        .fetch_optional(&self.pool)
+                        .fetch_optional(&mut *conn)
                         .await
                         .map_err(Self::db_error)?;
                 let Some((status, deleted_at)) = row else {
@@ -1636,7 +1713,7 @@ impl DecorationService {
                 let row: Option<(String, Option<DateTime<Utc>>)> =
                     sqlx::query_as("SELECT status, deleted_at FROM product WHERE id = $1")
                         .bind(id)
-                        .fetch_optional(&self.pool)
+                        .fetch_optional(&mut *conn)
                         .await
                         .map_err(Self::db_error)?;
                 let Some((status, deleted_at)) = row else {
@@ -1659,7 +1736,7 @@ impl DecorationService {
                 let row: Option<(i16, Option<DateTime<Utc>>)> =
                     sqlx::query_as("SELECT status, deleted_at FROM category WHERE id = $1")
                         .bind(id)
-                        .fetch_optional(&self.pool)
+                        .fetch_optional(&mut *conn)
                         .await
                         .map_err(Self::db_error)?;
                 let Some((status, deleted_at)) = row else {
@@ -1701,6 +1778,63 @@ impl DecorationService {
             )
             .await
             .map_err(Self::map_asset_error)
+    }
+
+    pub(crate) async fn sync_page_refs_on(
+        &self,
+        conn: &mut PgConnection,
+        page_id: i64,
+        page_name: &str,
+        old_refs: &[(i64, String)],
+        new_refs: &[(i64, String)],
+    ) -> Result<(), AppError> {
+        self.sync_refs_on(
+            conn,
+            "decoration",
+            "page",
+            page_id,
+            Some(trim_to(page_name, 32)),
+            old_refs,
+            new_refs,
+        )
+        .await
+    }
+
+    async fn sync_nav_refs_on(
+        &self,
+        conn: &mut PgConnection,
+        old_refs: &[(i64, String)],
+        new_refs: &[(i64, String)],
+    ) -> Result<(), AppError> {
+        self.sync_refs_on(
+            conn,
+            "decoration",
+            "nav",
+            1,
+            Some("底部导航".to_string()),
+            old_refs,
+            new_refs,
+        )
+        .await
+    }
+
+    async fn sync_shop_refs_on(
+        &self,
+        conn: &mut PgConnection,
+        shop_name: &str,
+        old_refs: &[(i64, String)],
+        new_refs: &[(i64, String)],
+    ) -> Result<(), AppError> {
+        self.sync_refs_on(
+            conn,
+            "decoration",
+            "shop",
+            1,
+            Some(trim_to(shop_name, 32)),
+            old_refs,
+            new_refs,
+        )
+        .await
     }
 
     // ---------------- 底部导航 ----------------
@@ -1763,17 +1897,23 @@ impl DecorationService {
         raw_items: &[Value],
         stage: ValidationStage,
     ) -> Result<NormalizedNav, AppError> {
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        self.prepare_nav_items_on(&mut conn, raw_items, stage).await
+    }
+
+    pub(crate) async fn prepare_nav_items_on(
+        &self,
+        conn: &mut PgConnection,
+        raw_items: &[Value],
+        stage: ValidationStage,
+    ) -> Result<NormalizedNav, AppError> {
         let mut normalized = normalize_nav_items(raw_items, stage)?;
         let refs = normalized.asset_refs.clone();
         if !refs.is_empty() {
             let mut ids: Vec<i64> = refs.iter().map(|(id, _)| *id).collect();
             ids.sort_unstable();
             ids.dedup();
-            let map = self
-                .assets
-                .resolve(&ids)
-                .await
-                .map_err(Self::map_asset_error)?;
+            let map = self.resolve_assets_on(conn, &ids).await?;
             for id in &ids {
                 match map.get(id) {
                     None => {
@@ -1803,7 +1943,7 @@ impl DecorationService {
         }
         for item in &normalized.items {
             if let Some(link) = item.get("link") {
-                self.validate_link_target(link, ValidationStage::Publish, None, true)
+                self.validate_link_target_on(conn, link, ValidationStage::Publish, None, true)
                     .await?;
             }
         }
@@ -1861,7 +2001,7 @@ impl DecorationService {
             normalized.asset_refs.clone(),
             collect_nav_asset_refs(&old_published_items),
         );
-        sync_nav_refs(&self.assets, &old_refs, &new_refs).await?;
+        self.sync_nav_refs_on(&mut tx, &old_refs, &new_refs).await?;
         if let Err(err) = tx.commit().await {
             let _ = sync_nav_refs(&self.assets, &new_refs, &old_refs).await;
             return Err(Self::db_error(err));
@@ -1933,7 +2073,7 @@ impl DecorationService {
             ));
         }
         let normalized = self
-            .prepare_nav_items(&source_items, ValidationStage::Publish)
+            .prepare_nav_items_on(&mut tx, &source_items, ValidationStage::Publish)
             .await?;
         let new_items = Value::Array(normalized.items.clone());
         let old_draft_items = extract_blocks(Some(&row.items));
@@ -1972,7 +2112,7 @@ impl DecorationService {
         .execute(&mut *tx)
         .await
         .map_err(Self::db_error)?;
-        sync_nav_refs(&self.assets, &old_refs, &new_refs).await?;
+        self.sync_nav_refs_on(&mut tx, &old_refs, &new_refs).await?;
         if let Err(err) = tx.commit().await {
             let _ = sync_nav_refs(&self.assets, &new_refs, &old_refs).await;
             return Err(Self::db_error(err));
@@ -2255,11 +2395,7 @@ impl DecorationService {
                     "logo_asset_id 需为正整数",
                 ));
             }
-            let map = self
-                .assets
-                .resolve(&[asset_id])
-                .await
-                .map_err(Self::map_asset_error)?;
+            let map = self.resolve_assets_on(&mut tx, &[asset_id]).await?;
             let Some(info) = map.get(&asset_id) else {
                 return Err(AppError::not_found(
                     "ASSET_NOT_FOUND",
@@ -2315,7 +2451,8 @@ impl DecorationService {
         let new_refs: Vec<(i64, String)> = logo_asset_id
             .map(|id| vec![(id, "logo".to_string())])
             .unwrap_or_default();
-        sync_shop_refs(&self.assets, &name, &old_refs, &new_refs).await?;
+        self.sync_shop_refs_on(&mut tx, &name, &old_refs, &new_refs)
+            .await?;
         if let Err(err) = tx.commit().await {
             let _ = sync_shop_refs(&self.assets, &name, &new_refs, &old_refs).await;
             return Err(Self::db_error(err));

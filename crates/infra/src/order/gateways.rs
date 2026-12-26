@@ -467,6 +467,19 @@ pub fn marketing_gateway_with_service(
     }
 }
 
+/// 当前 MARKETING_ADAPTER 是否走进程内真实 10 营销服务（下单报价可复用订单事务连接）。
+pub fn marketing_adapter_is_internal() -> bool {
+    let adapter = std::env::var("MARKETING_ADAPTER")
+        .unwrap_or_else(|_| "internal".to_string())
+        .trim()
+        .to_ascii_lowercase();
+    match adapter.as_str() {
+        "http" => false,
+        "mock" if env_mock_allowed() => false,
+        _ => true,
+    }
+}
+
 pub fn commission_gateway_from_env() -> Arc<dyn CommissionGateway> {
     let adapter = std::env::var("COMMISSION_ADAPTER")
         .unwrap_or_else(|_| "http".to_string())

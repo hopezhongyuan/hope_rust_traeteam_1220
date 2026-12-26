@@ -320,6 +320,29 @@ impl MarketingService {
             .map_err(Self::map_asset_error)
     }
 
+    async fn sync_topic_refs_on(
+        &self,
+        conn: &mut PgConnection,
+        topic_id: i64,
+        old_refs: &[(i64, String)],
+        new_refs: &[(i64, String)],
+    ) -> Result<(), AppError> {
+        if let Some(service) = &self.realtime_assets {
+            return service
+                .sync_references_on(
+                    conn,
+                    "community",
+                    "topic",
+                    topic_id,
+                    None,
+                    old_refs,
+                    new_refs,
+                )
+                .await;
+        }
+        self.sync_topic_refs(topic_id, old_refs, new_refs).await
+    }
+
     async fn fetch_topic_row(
         &self,
         conn: &mut PgConnection,
@@ -575,7 +598,10 @@ impl MarketingService {
         )
         .await?;
         let new_refs = topic_refs(&prepared.asset_ids);
-        if let Err(err) = self.sync_topic_refs(row.0, &[], &new_refs).await {
+        if let Err(err) = self
+            .sync_topic_refs_on(&mut tx, row.0, &[], &new_refs)
+            .await
+        {
             tx.rollback().await.ok();
             let _ = self.sync_topic_refs(row.0, &new_refs, &[]).await;
             return Err(err);
@@ -672,7 +698,10 @@ impl MarketingService {
         )
         .await?;
         let new_refs = topic_refs(&prepared.asset_ids);
-        if let Err(err) = self.sync_topic_refs(row.0, &[], &new_refs).await {
+        if let Err(err) = self
+            .sync_topic_refs_on(&mut tx, row.0, &[], &new_refs)
+            .await
+        {
             tx.rollback().await.ok();
             let _ = self.sync_topic_refs(row.0, &new_refs, &[]).await;
             return Err(err);

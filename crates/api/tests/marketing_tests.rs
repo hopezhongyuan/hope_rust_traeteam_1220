@@ -16,7 +16,7 @@ use serde_json::{json, Value};
 use shop_domain::decoration::CouponGateway;
 use shop_domain::order::*;
 use shop_infra::marketing::MarketingCouponGateway;
-use shop_infra::order::{inventory_contract_gateway, OrderService, OrderServiceDeps};
+use shop_infra::order::{OrderService, OrderServiceDeps};
 use shop_infra::settings::SqlOperationLogGateway;
 use tower::ServiceExt;
 
@@ -358,7 +358,8 @@ fn real_marketing_order_router(env: &TestEnv) -> Router {
         pool: env.pool.clone(),
         operation_log: Arc::new(SqlOperationLogGateway::new(env.pool.clone())),
         clock: env.clock.clone(),
-        inventory: inventory_contract_gateway(env.inventory_service.clone()),
+        inventory_service: env.inventory_service.clone(),
+        marketing_internal: Some(env.marketing_service.clone()),
         payment: env.payment_gateway.clone(),
         marketing: Arc::new(shop_infra::marketing::MarketingContractGateway::new(
             env.marketing_service.clone(),
@@ -3829,5 +3830,115 @@ async fn mkt_decoration_gateway_auth_and_migration_reversible() {
     .unwrap();
     assert!(inserted > 4, "重新 up 后等级自增序列可用");
 
+    env.cleanup().await;
+}
+
+// =========================================================================
+// 03 压测过载修复回归：小连接池下并发下单 + 进程内真实 10 报价不再池饥饿
+// =========================================================================
+
+#[tokio::test]
+async fn mkt_order_concurrent_create_real_gateway_with_pool_five_no_pool_timeout() {
+    if !require_env() {
+        return;
+    }
+    let env = setup_env().await.unwrap();
+    let router = real_marketing_order_router(&env);
+    let root = create_category(&env, &uniq("并发根类"), None).await;
+    let leaf = create_category(&env, &uniq("并发叶类"), Some(root)).await;
+    let (_product_id, sku_id) = create_publishable_product(
+        &env,
+        &uniq("并发测试商品"),
+        &uniq("CSPU-"),
+        leaf,
+        &uniq("CSKU-"),
+        1000,
+    )
+    .await;
+    seed_inventory(&env, sku_id, 50).await;
+    let (token, _user_id) = mp_login_user(&env, "mkt-concurrent", "13900007901").await;
+    let (status, address) = req_on_router(
+        &env,
+        &router,
+        Method::POST,
+        "/mp/addresses",
+        None,
+        Some(&token),
+        Some(json!({
+            "receiver": "并发用户", "phone": "13900007901", "province": "浙江省",
+            "city": "杭州市", "district": "西湖区", "detail": "文三路 90 号", "is_default": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{address}");
+    let address_id = address["id"].as_i64().unwrap();
+
+    // 测试连接池上限为 5；20 并发下单同时复用同一事务连接完成报价/锁库存/建单。
+    let mut set = tokio::task::JoinSet::new();
+    for i in 0..20 {
+        let router = router.clone();
+        let token = token.clone();
+        let body = json!({
+            "sku_id": sku_id,
+            "qty": 1,
+            "address_id": address_id,
+            "nonce": format!("mkt-pool5-{i}"),
+        })
+        .to_string();
+        set.spawn(async move {
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri("/mp/orders")
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap();
+            let response = router.oneshot(request).await.unwrap();
+            let status = response.status();
+            let bytes = response.into_body().collect().await.unwrap().to_bytes();
+            (status, String::from_utf8_lossy(&bytes).to_string())
+        });
+    }
+    let results = tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        let mut out = Vec::new();
+        while let Some(joined) = set.join_next().await {
+            out.push(joined.unwrap());
+        }
+        out
+    })
+    .await
+    .expect("concurrent order creation must not deadlock/exhaust the 5-connection pool");
+    for (status, body) in &results {
+        assert_eq!(*status, StatusCode::OK, "concurrent create failed: {body}");
+    }
+
+    let (on_hand, locked): (i32, i32) =
+        sqlx::query_as("SELECT on_hand, locked FROM inventory_balance WHERE sku_id = $1")
+            .bind(sku_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!((on_hand, locked), (50, 20));
+    let lock_ledgers: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory_ledger WHERE sku_id = $1 AND biz_type = 'lock'",
+    )
+    .bind(sku_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(lock_ledgers, 20);
+    let orphans: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory_ledger l WHERE l.biz_type = 'lock' \
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.order_no = l.doc_no)",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(orphans, 0);
+    let orders: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(orders, 20);
     env.cleanup().await;
 }

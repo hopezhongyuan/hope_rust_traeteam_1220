@@ -168,7 +168,7 @@ impl ProductService {
             .image
             .ok_or_else(|| AppError::validation("image", "新分类必须上传分类图"))?;
         let resolved = self
-            .resolve_images(&[image_input], true)
+            .resolve_images_on(&mut tx, &[image_input], true)
             .await?
             .into_iter()
             .next()
@@ -195,7 +195,8 @@ impl ProductService {
             .asset_id
             .map(|id| vec![(id, "image".to_string())])
             .unwrap_or_default();
-        self.sync_asset_references(
+        self.sync_asset_references_on(
+            &mut tx,
             "category",
             "category",
             created.id,
@@ -258,7 +259,7 @@ impl ProductService {
             .unwrap_or_default();
         if let Some(image_input) = req.image {
             let resolved: ResolvedImage = self
-                .resolve_images(&[image_input], true)
+                .resolve_images_on(&mut tx, &[image_input], true)
                 .await?
                 .into_iter()
                 .next()
@@ -291,7 +292,8 @@ impl ProductService {
             .await
             .map_err(Self::db_error)?;
 
-        self.sync_asset_references(
+        self.sync_asset_references_on(
+            &mut tx,
             "category",
             "category",
             category_id,
@@ -442,7 +444,8 @@ impl ProductService {
             .image_asset_id
             .map(|id| vec![(id, "image".to_string())])
             .unwrap_or_default();
-        self.sync_asset_references(
+        self.sync_asset_references_on(
+            &mut tx,
             "category",
             "category",
             category_id,
@@ -477,6 +480,7 @@ impl ProductService {
                 }
             }
             Err(err) => {
+                let _ = tx.rollback().await;
                 self.rollback_asset_references(
                     "category",
                     "category",

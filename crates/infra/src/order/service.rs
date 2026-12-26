@@ -4,13 +4,17 @@ use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
-use sqlx::{PgConnection, PgPool};
+use sqlx::{Connection, PgConnection, PgPool};
 
+use shop_domain::inventory::InternalStockRequest;
 use shop_domain::order::*;
 use shop_domain::product::{
     shanghai_date, AppError, Clock, OperationLogEntry, OperationLogGateway,
 };
 use shop_domain::settings::{sanitize_log_value, RequestMeta};
+
+use crate::inventory::InventoryService;
+use crate::marketing::MarketingService;
 
 use super::model::*;
 
@@ -18,7 +22,8 @@ pub struct OrderServiceDeps {
     pub pool: PgPool,
     pub operation_log: Arc<dyn OperationLogGateway>,
     pub clock: Arc<dyn Clock>,
-    pub inventory: Arc<dyn OrderInventoryGateway>,
+    pub inventory_service: Arc<InventoryService>,
+    pub marketing_internal: Option<Arc<MarketingService>>,
     pub payment: Arc<dyn PaymentGateway>,
     pub marketing: Arc<dyn MarketingGateway>,
     pub commission: Arc<dyn CommissionGateway>,
@@ -30,7 +35,8 @@ pub struct OrderService {
     pub(crate) pool: PgPool,
     pub(crate) operation_log: Arc<dyn OperationLogGateway>,
     pub(crate) clock: Arc<dyn Clock>,
-    pub(crate) inventory: Arc<dyn OrderInventoryGateway>,
+    pub(crate) inventory_service: Arc<InventoryService>,
+    pub(crate) marketing_internal: Option<Arc<MarketingService>>,
     pub(crate) payment: Arc<dyn PaymentGateway>,
     pub(crate) marketing: Arc<dyn MarketingGateway>,
     pub(crate) commission: Arc<dyn CommissionGateway>,
@@ -44,12 +50,34 @@ impl OrderService {
             pool: deps.pool,
             operation_log: deps.operation_log,
             clock: deps.clock,
-            inventory: deps.inventory,
+            inventory_service: deps.inventory_service,
+            marketing_internal: deps.marketing_internal,
             payment: deps.payment,
             marketing: deps.marketing,
             commission: deps.commission,
             distributor: deps.distributor,
             alert: deps.alert,
+        }
+    }
+
+    /// 注入进程内 10 营销服务：下单报价复用订单事务连接，禁止持事务再取连接。
+    pub fn with_marketing_internal(mut self, service: Option<Arc<MarketingService>>) -> Self {
+        self.marketing_internal = service;
+        self
+    }
+
+    pub(crate) fn inventory_request(biz_no: &str, sku_id: i64, qty: i32) -> InternalStockRequest {
+        InternalStockRequest {
+            biz_no: biz_no.to_string(),
+            sku_id,
+            qty,
+            idempotency_key: None,
+        }
+    }
+
+    pub(crate) async fn record_inventory_logs(&self, logs: Vec<OperationLogEntry>) {
+        for log in logs {
+            self.inventory_service.record_operation_log(log).await;
         }
     }
 
@@ -579,10 +607,14 @@ impl OrderService {
         let buyer_note = validate_buyer_note(req.buyer_note.as_deref())?;
         let create_key = create_idempotency_key(user_id, req.sku_id, &nonce);
         let now = self.now();
-        // 06 条款同意门禁：存在当前条款版本且用户未同意时限制下单（浏览不受限）。
-        crate::decoration::ensure_terms_accepted(&self.pool, user_id).await?;
+        // 分销员解析为外部/只读适配，先于主事务完成，避免持事务连接再取连接。
+        let distributor_id = self.distributor.resolve_distributor(user_id).await?;
 
-        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        // 单连接贯穿本请求：条款门禁 -> 发号/报价/锁库存/建单/明细/日志 -> 提交，全程不二次取连接。
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        // 06 条款同意门禁：存在当前条款版本且用户未同意时限制下单（浏览不受限）。
+        crate::decoration::ensure_terms_accepted_on(&mut conn, user_id).await?;
+        let mut tx = conn.begin().await.map_err(Self::db_error)?;
         let advisory_key = format!("order:create:{create_key}");
         sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
             .bind(&advisory_key)
@@ -591,6 +623,7 @@ impl OrderService {
             .map_err(Self::db_error)?;
         if let Some(existing) = Self::fetch_order_by_create_key(&mut tx, &create_key).await? {
             tx.commit().await.map_err(Self::db_error)?;
+            drop(conn);
             return self.build_order_detail(existing.id, false).await;
         }
 
@@ -645,21 +678,7 @@ impl OrderService {
             .map_err(Self::db_error)?
             .unwrap_or_else(|| "用户".to_string());
 
-        let distributor_id = match self.distributor.resolve_distributor(user_id).await {
-            Ok(value) => value,
-            Err(err) => {
-                tx.rollback().await.ok();
-                return Err(err);
-            }
-        };
-
-        let order_no = match Self::next_doc_no(&mut tx, "HP", 8, now).await {
-            Ok(value) => value,
-            Err(err) => {
-                tx.rollback().await.ok();
-                return Err(err);
-            }
-        };
+        let order_no = Self::next_doc_no(&mut tx, "HP", 8, now).await?;
 
         let quote_request = MarketingQuoteRequest {
             idempotency_key: format!("quote:{order_no}"),
@@ -684,7 +703,12 @@ impl OrderService {
                 detail: address.detail.clone(),
             },
         };
-        let quote = match self.marketing.quote(quote_request).await {
+        // 进程内 10 营销报价复用订单事务连接；外部 HTTP/模拟适配不占连接。
+        let quote = match &self.marketing_internal {
+            Some(service) => service.quote_contract_on(&mut tx, quote_request).await,
+            None => self.marketing.quote(quote_request).await,
+        };
+        let quote = match quote {
             Ok(value) => value,
             Err(err) => {
                 tx.rollback().await.ok();
@@ -697,9 +721,25 @@ impl OrderService {
         }
         let coupon_instance_id = quote.coupon_instance_id.or(req.coupon_instance_id);
 
-        if let Err(err) = self.inventory.lock(&order_no, sku.sku_id, qty).await {
-            tx.rollback().await.ok();
-            return Err(err);
+        // 锁定库存与订单单据同一事务：任一步失败/客户端超时连接断开均整体回滚，无无主锁定流水。
+        let lock_outcome = match self
+            .inventory_service
+            .lock_stock_on(
+                &mut tx,
+                None,
+                Self::inventory_request(&order_no, sku.sku_id, qty),
+            )
+            .await
+        {
+            Ok(outcome) => outcome,
+            Err(err) => {
+                tx.rollback().await.ok();
+                return Err(err);
+            }
+        };
+        let mut inventory_logs = Vec::new();
+        if let Some(log) = lock_outcome.log {
+            inventory_logs.push(log);
         }
 
         let inserted = sqlx::query_as::<_, OrderRow>(&format!(
@@ -729,7 +769,6 @@ impl OrderService {
             Ok(order) => order,
             Err(err) => {
                 tx.rollback().await.ok();
-                let _ = self.inventory.release(&order_no, sku.sku_id, qty).await;
                 if Self::is_unique_violation(&err, "uk_orders_create_idem") {
                     return Err(AppError::conflict("IDEMPOTENCY_CONFLICT", "重复提交订单"));
                 }
@@ -759,7 +798,6 @@ impl OrderService {
         .await;
         if let Err(err) = item_insert {
             tx.rollback().await.ok();
-            let _ = self.inventory.release(&order_no, sku.sku_id, qty).await;
             return Err(Self::db_error(err));
         }
 
@@ -780,7 +818,6 @@ impl OrderService {
         .await;
         if let Err(err) = address_insert {
             tx.rollback().await.ok();
-            let _ = self.inventory.release(&order_no, sku.sku_id, qty).await;
             return Err(Self::db_error(err));
         }
 
@@ -805,11 +842,12 @@ impl OrderService {
         .await
         {
             tx.rollback().await.ok();
-            let _ = self.inventory.release(&order_no, sku.sku_id, qty).await;
             return Err(err);
         }
 
         tx.commit().await.map_err(Self::db_error)?;
+        drop(conn);
+        self.record_inventory_logs(inventory_logs).await;
         self.build_order_detail(order.id, false).await
     }
 
@@ -1129,6 +1167,7 @@ impl OrderService {
                 "仅待支付订单可由用户取消",
             ));
         }
+        let items = Self::load_order_items(&mut tx, order.id).await?;
         let updated: Option<OrderRow> = sqlx::query_as::<_, OrderRow>(&format!(
             "UPDATE orders SET status = 'cancelled', close_reason = 'user', cancelled_at = $2, updated_at = $2 \
              WHERE id = $1 AND status = 'pending_pay' RETURNING {ORDER_COLUMNS}"
@@ -1157,9 +1196,24 @@ impl OrderService {
             now,
         )
         .await?;
+        // 取消状态与释放锁定同事务：任一失败整体回滚，避免已取消未释放/无主锁定。
+        let mut inventory_logs = Vec::new();
+        for item in &items {
+            let outcome = self
+                .inventory_service
+                .release_stock_on(
+                    &mut tx,
+                    None,
+                    Self::inventory_request(&order.order_no, item.sku_id, item.qty),
+                )
+                .await?;
+            if let Some(log) = outcome.log {
+                inventory_logs.push(log);
+            }
+        }
         tx.commit().await.map_err(Self::db_error)?;
+        self.record_inventory_logs(inventory_logs).await;
         order = updated;
-        self.release_order_stock_with_retry(&order).await;
         self.build_order_detail(order.id, false).await
     }
 
@@ -1225,63 +1279,6 @@ impl OrderService {
         .await?;
         tx.commit().await.map_err(Self::db_error)?;
         self.build_order_detail(updated.id, false).await
-    }
-
-    /// 调用 08 release（幂等键 `release:{order_no}:{sku_id}`），失败重试 3 次并告警。
-    /// 返回是否所有明细行均释放成功。
-    pub(crate) async fn release_order_stock_with_retry(&self, order: &OrderRow) -> bool {
-        let mut conn = match self.pool.acquire().await {
-            Ok(conn) => conn,
-            Err(err) => {
-                tracing::error!(error = %err, "acquire conn for release failed");
-                return false;
-            }
-        };
-        let items = match Self::load_order_items(&mut conn, order.id).await {
-            Ok(items) => items,
-            Err(err) => {
-                tracing::error!(error = %err, "load items for release failed");
-                return false;
-            }
-        };
-        drop(conn);
-        let mut all_ok = true;
-        for item in items {
-            let mut last_error: Option<AppError> = None;
-            let mut released = false;
-            for _ in 0..RETRY_ATTEMPTS {
-                match self
-                    .inventory
-                    .release(&order.order_no, item.sku_id, item.qty)
-                    .await
-                {
-                    Ok(()) => {
-                        released = true;
-                        break;
-                    }
-                    Err(err) => last_error = Some(err),
-                }
-            }
-            if !released {
-                all_ok = false;
-                let detail = json!({
-                    "order_no": order.order_no,
-                    "sku_id": item.sku_id,
-                    "qty": item.qty,
-                    "error": last_error.as_ref().map(|err| err.message.clone()),
-                });
-                self.record_anomaly_on_pool(
-                    "inventory_release_failed",
-                    Some(&order.order_no),
-                    None,
-                    None,
-                    detail,
-                    "open",
-                )
-                .await;
-            }
-        }
-        all_ok
     }
 }
 

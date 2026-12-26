@@ -1,8 +1,11 @@
 //! 03 订单支付链路：JSAPI 预支付、支付回调判定与幂等、支付成功副作用（08 扣减 / 10 paid / 04 快照）、
 //! 退款执行与完成后的 10 refund / 04 回冲通知、异常退款记录。
 
+use std::collections::HashMap;
+
+use chrono::{DateTime, Utc};
 use serde_json::json;
-use sqlx::FromRow;
+use sqlx::{Connection, FromRow, PgConnection};
 
 use shop_domain::order::*;
 use shop_domain::product::AppError;
@@ -41,6 +44,34 @@ fn cancelled_order_paid_response(
 
 pub(crate) struct PaidEffectsOutcome {
     pub anomaly: Option<String>,
+}
+
+#[derive(Debug, Clone, FromRow)]
+struct SideEffectTaskRow {
+    id: i64,
+    order_id: i64,
+    order_no: String,
+    task_type: String,
+    attempts: i32,
+}
+
+#[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+pub struct SideEffectCompensationResult {
+    pub processed: usize,
+    pub succeeded: usize,
+    pub failed: usize,
+}
+
+enum SideEffectOrderUpdate {
+    MarketingPaid {
+        points: i32,
+    },
+    CommissionSnapshot {
+        l1_bps: i32,
+        l1_amount: i32,
+        l2_bps: i32,
+        l2_amount: i32,
+    },
 }
 
 impl OrderService {
@@ -412,6 +443,55 @@ impl OrderService {
                     }
                     Err(err) => return Err(Self::db_error(err)),
                 }
+                // 08 扣减与「订单置已支付 + 支付流水」同一事务：扣减失败整体回滚，订单保持待支付，
+                // 微信重复回调按幂等重试，彻底消除已支付未扣减的长期分裂。
+                let items = Self::load_order_items(&mut tx, order.id).await?;
+                let mut inventory_logs = Vec::new();
+                for item in &items {
+                    match self
+                        .inventory_service
+                        .deduct_stock_on(
+                            &mut tx,
+                            None,
+                            Self::inventory_request(&order.order_no, item.sku_id, item.qty),
+                        )
+                        .await
+                    {
+                        Ok(outcome) => {
+                            if let Some(log) = outcome.log {
+                                inventory_logs.push(log);
+                            }
+                        }
+                        Err(err) => {
+                            tx.rollback().await.ok();
+                            tracing::error!(
+                                error = %err,
+                                order_no = %order.order_no,
+                                sku_id = item.sku_id,
+                                "payment deduct stock failed, payment rolled back for idempotent retry"
+                            );
+                            self.record_anomaly_on_pool(
+                                "inventory_deduct_failed",
+                                Some(&order.order_no),
+                                Some(&event.transaction_id),
+                                None,
+                                json!({
+                                    "order_no": order.order_no,
+                                    "sku_id": item.sku_id,
+                                    "qty": item.qty,
+                                    "error": err.message,
+                                    "note": "payment callback rolled back; await idempotent retry",
+                                }),
+                                "open",
+                            )
+                            .await;
+                            return Err(err);
+                        }
+                    }
+                }
+                // 10 营销入账 / 04 佣金快照的可重试补偿任务与支付事务一同落库，提交后立即尝试；
+                // 进程崩溃或下游失败时由定时任务按退避重试，保证最终一致且可观测。
+                Self::ensure_side_effect_tasks_on(&mut tx, order.id, &order.order_no, now).await?;
                 Self::insert_order_log(
                     &mut tx,
                     order.id,
@@ -430,6 +510,7 @@ impl OrderService {
                 )
                 .await?;
                 tx.commit().await.map_err(Self::db_error)?;
+                self.record_inventory_logs(inventory_logs).await;
                 let effects = self.drive_paid_side_effects(&updated).await;
                 Ok(PaymentNotifyResponse {
                     result: "success".to_string(),
@@ -590,10 +671,286 @@ impl OrderService {
 
     // ---------------- 支付成功副作用 ----------------
 
+    async fn ensure_side_effect_tasks_on(
+        conn: &mut PgConnection,
+        order_id: i64,
+        order_no: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(), AppError> {
+        for task_type in ["marketing_paid", "commission_snapshot"] {
+            sqlx::query(
+                "INSERT INTO order_side_effect_task \
+                 (order_id, order_no, task_type, created_at, updated_at) \
+                 VALUES ($1, $2, $3, $4, $4) \
+                 ON CONFLICT (order_no, task_type) DO NOTHING",
+            )
+            .bind(order_id)
+            .bind(order_no)
+            .bind(task_type)
+            .bind(now)
+            .execute(&mut *conn)
+            .await
+            .map_err(Self::db_error)?;
+        }
+        Ok(())
+    }
+
+    async fn load_side_effect_tasks_on(
+        conn: &mut PgConnection,
+        order_id: i64,
+    ) -> Result<HashMap<String, SideEffectTaskRow>, AppError> {
+        let rows: Vec<SideEffectTaskRow> = sqlx::query_as(
+            "SELECT id, order_id, order_no, task_type, attempts \
+             FROM order_side_effect_task WHERE order_id = $1 ORDER BY id ASC",
+        )
+        .bind(order_id)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(Self::db_error)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| (row.task_type.clone(), row))
+            .collect())
+    }
+
+    async fn complete_side_effect_task_on(
+        &self,
+        order_id: i64,
+        task_id: i64,
+        now: DateTime<Utc>,
+        order_update: SideEffectOrderUpdate,
+    ) -> Result<(), AppError> {
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        let mut tx = conn.begin().await.map_err(Self::db_error)?;
+        match order_update {
+            SideEffectOrderUpdate::MarketingPaid { points } => {
+                sqlx::query("UPDATE orders SET point_awarded = $2, updated_at = $3 WHERE id = $1")
+                    .bind(order_id)
+                    .bind(points)
+                    .bind(now)
+                    .execute(&mut *tx)
+                    .await
+                    .map_err(Self::db_error)?;
+            }
+            SideEffectOrderUpdate::CommissionSnapshot {
+                l1_bps,
+                l1_amount,
+                l2_bps,
+                l2_amount,
+            } => {
+                sqlx::query(
+                    "UPDATE orders SET l1_bps = $2, l1_amount = $3, l2_bps = $4, l2_amount = $5, \
+                            updated_at = $6 WHERE id = $1",
+                )
+                .bind(order_id)
+                .bind(l1_bps)
+                .bind(l1_amount)
+                .bind(l2_bps)
+                .bind(l2_amount)
+                .bind(now)
+                .execute(&mut *tx)
+                .await
+                .map_err(Self::db_error)?;
+            }
+        }
+        sqlx::query(
+            "UPDATE order_side_effect_task \
+             SET status = 'completed', attempts = attempts + 1, last_error = NULL, \
+                 next_retry_at = $2, updated_at = $2, completed_at = $2 \
+             WHERE id = $1",
+        )
+        .bind(task_id)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        tx.commit().await.map_err(Self::db_error)?;
+        Ok(())
+    }
+
+    async fn record_side_effect_task_failure(
+        &self,
+        task: &SideEffectTaskRow,
+        anomaly_kind: &str,
+        detail: serde_json::Value,
+        now: DateTime<Utc>,
+    ) {
+        let attempts = task.attempts.saturating_add(1);
+        let shift = (attempts.clamp(1, 6) as u32) - 1;
+        let backoff_secs = 30i64.saturating_mul(1i64 << shift).min(1800);
+        let next_retry_at = now + chrono::Duration::seconds(backoff_secs);
+        let err_text: Option<String> = detail
+            .get("error")
+            .and_then(|value| value.as_str())
+            .map(|value| value.chars().take(500).collect());
+        if let Ok(mut conn) = self.pool.acquire().await {
+            if let Err(err) = sqlx::query(
+                "UPDATE order_side_effect_task \
+                 SET status = 'pending', attempts = $2, last_error = $3, next_retry_at = $4, updated_at = $5 \
+                 WHERE id = $1",
+            )
+            .bind(task.id)
+            .bind(attempts)
+            .bind(&err_text)
+            .bind(next_retry_at)
+            .bind(now)
+            .execute(&mut *conn)
+            .await
+            {
+                tracing::error!(error = %err, task_id = task.id, "update side effect task failure failed");
+            }
+        }
+        tracing::error!(
+            order_no = %task.order_no,
+            task_type = %task.task_type,
+            attempts,
+            next_retry_at = %next_retry_at,
+            "side effect task failed, scheduled for retry"
+        );
+        self.record_anomaly_on_pool(
+            anomaly_kind,
+            Some(&task.order_no),
+            None,
+            None,
+            detail,
+            "open",
+        )
+        .await;
+    }
+
+    /// 执行单个支付成功副作用任务；成功返回 true，失败写回待重试并告警返回 false。
+    async fn execute_side_effect_task(
+        &self,
+        task: &SideEffectTaskRow,
+        order: &OrderRow,
+        now: DateTime<Utc>,
+    ) -> bool {
+        match task.task_type.as_str() {
+            "marketing_paid" => {
+                let paid_req = MarketingPaidRequest {
+                    idempotency_key: format!("paid:{}", order.order_no),
+                    order_no: order.order_no.clone(),
+                    user_id: order.user_id,
+                    pay_amount: order.pay_amount,
+                    distributor_id: order.distributor_id,
+                };
+                let mut paid_result: Option<MarketingPaidResult> = None;
+                let mut last_err: Option<AppError> = None;
+                for _ in 0..RETRY_ATTEMPTS {
+                    match self.marketing.paid(paid_req.clone()).await {
+                        Ok(result) => {
+                            paid_result = Some(result);
+                            break;
+                        }
+                        Err(err) => last_err = Some(err),
+                    }
+                }
+                match paid_result {
+                    Some(result) => {
+                        let points = result.points_awarded.max(0);
+                        match self
+                            .complete_side_effect_task_on(
+                                order.id,
+                                task.id,
+                                now,
+                                SideEffectOrderUpdate::MarketingPaid { points },
+                            )
+                            .await
+                        {
+                            Ok(()) => true,
+                            Err(err) => {
+                                tracing::error!(error = %err, order_no = %task.order_no, "complete marketing paid task failed");
+                                false
+                            }
+                        }
+                    }
+                    None => {
+                        let detail = json!({
+                            "order_no": order.order_no,
+                            "pay_amount": order.pay_amount,
+                            "error": last_err.as_ref().map(|err| err.message.clone()),
+                            "attempts": task.attempts + 1,
+                        });
+                        self.record_side_effect_task_failure(
+                            task,
+                            "marketing_paid_failed",
+                            detail,
+                            now,
+                        )
+                        .await;
+                        false
+                    }
+                }
+            }
+            "commission_snapshot" => {
+                let snapshot_req = CommissionSnapshotRequest {
+                    idempotency_key: format!("snapshot:{}", order.order_no),
+                    order_no: order.order_no.clone(),
+                    user_id: order.user_id,
+                    pay_amount: order.pay_amount,
+                    distributor_id: order.distributor_id,
+                    product_id: None,
+                };
+                let mut snapshot: Option<CommissionSnapshot> = None;
+                let mut last_err: Option<AppError> = None;
+                for _ in 0..RETRY_ATTEMPTS {
+                    match self.commission.snapshot(snapshot_req.clone()).await {
+                        Ok(result) => {
+                            snapshot = Some(result);
+                            break;
+                        }
+                        Err(err) => last_err = Some(err),
+                    }
+                }
+                match snapshot {
+                    Some(snapshot) => match self
+                        .complete_side_effect_task_on(
+                            order.id,
+                            task.id,
+                            now,
+                            SideEffectOrderUpdate::CommissionSnapshot {
+                                l1_bps: snapshot.l1_bps.clamp(0, 10_000),
+                                l1_amount: snapshot.l1_amount.max(0),
+                                l2_bps: snapshot.l2_bps.clamp(0, 10_000),
+                                l2_amount: snapshot.l2_amount.max(0),
+                            },
+                        )
+                        .await
+                    {
+                        Ok(()) => true,
+                        Err(err) => {
+                            tracing::error!(error = %err, order_no = %task.order_no, "complete commission snapshot task failed");
+                            false
+                        }
+                    },
+                    None => {
+                        let detail = json!({
+                            "order_no": order.order_no,
+                            "pay_amount": order.pay_amount,
+                            "error": last_err.as_ref().map(|err| err.message.clone()),
+                            "attempts": task.attempts + 1,
+                        });
+                        self.record_side_effect_task_failure(
+                            task,
+                            "commission_snapshot_failed",
+                            detail,
+                            now,
+                        )
+                        .await;
+                        false
+                    }
+                }
+            }
+            other => {
+                tracing::error!(order_no = %task.order_no, task_type = other, "unknown side effect task type");
+                false
+            }
+        }
+    }
+
     pub(crate) async fn drive_paid_side_effects(&self, order: &OrderRow) -> PaidEffectsOutcome {
-        let mut all_ok = true;
         let now = self.now();
-        let items = {
+        let tasks = {
             let mut conn = match self.pool.acquire().await {
                 Ok(conn) => conn,
                 Err(err) => {
@@ -603,159 +960,33 @@ impl OrderService {
                     };
                 }
             };
-            Self::load_order_items(&mut conn, order.id)
-                .await
-                .unwrap_or_default()
-        };
-
-        // 1) 08 扣减（幂等键 deduct:{order_no}:{sku_id}）
-        for item in &items {
-            let mut ok = false;
-            let mut last_err: Option<AppError> = None;
-            for _ in 0..RETRY_ATTEMPTS {
-                match self
-                    .inventory
-                    .deduct(&order.order_no, item.sku_id, item.qty)
-                    .await
-                {
-                    Ok(()) => {
-                        ok = true;
-                        break;
-                    }
-                    Err(err) => last_err = Some(err),
-                }
+            if let Err(err) =
+                Self::ensure_side_effect_tasks_on(&mut conn, order.id, &order.order_no, now).await
+            {
+                tracing::error!(error = %err, order_no = %order.order_no, "ensure side effect tasks failed");
+                return PaidEffectsOutcome {
+                    anomaly: Some("side_effect_failed".to_string()),
+                };
             }
-            if !ok {
-                all_ok = false;
-                let detail = json!({
-                    "order_no": order.order_no,
-                    "sku_id": item.sku_id,
-                    "qty": item.qty,
-                    "error": last_err.as_ref().map(|err| err.message.clone()),
-                });
-                self.record_anomaly_on_pool(
-                    "inventory_deduct_failed",
-                    Some(&order.order_no),
-                    None,
-                    None,
-                    detail,
-                    "open",
-                )
-                .await;
-            }
-        }
-
-        // 2) 10 paid（幂等键 paid:{order_no}），返回 points_awarded 写入 orders.point_awarded
-        let paid_req = MarketingPaidRequest {
-            idempotency_key: format!("paid:{}", order.order_no),
-            order_no: order.order_no.clone(),
-            user_id: order.user_id,
-            pay_amount: order.pay_amount,
-            distributor_id: order.distributor_id,
-        };
-        let mut paid_result: Option<MarketingPaidResult> = None;
-        let mut last_paid_err: Option<AppError> = None;
-        for _ in 0..RETRY_ATTEMPTS {
-            match self.marketing.paid(paid_req.clone()).await {
-                Ok(result) => {
-                    paid_result = Some(result);
-                    break;
-                }
-                Err(err) => last_paid_err = Some(err),
-            }
-        }
-        match paid_result {
-            Some(result) => {
-                let points = result.points_awarded.max(0);
-                if let Err(err) = sqlx::query(
-                    "UPDATE orders SET point_awarded = $2, updated_at = $3 WHERE id = $1",
-                )
-                .bind(order.id)
-                .bind(points)
-                .bind(now)
-                .execute(&self.pool)
-                .await
-                {
+            match Self::load_side_effect_tasks_on(&mut conn, order.id).await {
+                Ok(tasks) => tasks,
+                Err(err) => {
+                    tracing::error!(error = %err, order_no = %order.order_no, "load side effect tasks failed");
                     return PaidEffectsOutcome {
-                        anomaly: Some(Self::db_error(err).code),
+                        anomaly: Some("side_effect_failed".to_string()),
                     };
                 }
             }
-            None => {
-                all_ok = false;
-                let detail = json!({
-                    "order_no": order.order_no,
-                    "pay_amount": order.pay_amount,
-                    "error": last_paid_err.as_ref().map(|err| err.message.clone()),
-                });
-                self.record_anomaly_on_pool(
-                    "marketing_paid_failed",
-                    Some(&order.order_no),
-                    None,
-                    None,
-                    detail,
-                    "open",
-                )
-                .await;
-            }
-        }
-
-        // 3) 04 佣金快照（03 不自行计算，只保存 04 回写的两级快照）
-        let snapshot_req = CommissionSnapshotRequest {
-            idempotency_key: format!("snapshot:{}", order.order_no),
-            order_no: order.order_no.clone(),
-            user_id: order.user_id,
-            pay_amount: order.pay_amount,
-            distributor_id: order.distributor_id,
-            product_id: None,
         };
-        let mut snapshot: Option<CommissionSnapshot> = None;
-        let mut last_snapshot_err: Option<AppError> = None;
-        for _ in 0..RETRY_ATTEMPTS {
-            match self.commission.snapshot(snapshot_req.clone()).await {
-                Ok(result) => {
-                    snapshot = Some(result);
-                    break;
-                }
-                Err(err) => last_snapshot_err = Some(err),
-            }
-        }
-        match snapshot {
-            Some(snapshot) => {
-                if let Err(err) = sqlx::query(
-                    "UPDATE orders SET l1_bps = $2, l1_amount = $3, l2_bps = $4, l2_amount = $5, \
-                            updated_at = $6 WHERE id = $1",
-                )
-                .bind(order.id)
-                .bind(snapshot.l1_bps.clamp(0, 10_000))
-                .bind(snapshot.l1_amount.max(0))
-                .bind(snapshot.l2_bps.clamp(0, 10_000))
-                .bind(snapshot.l2_amount.max(0))
-                .bind(now)
-                .execute(&self.pool)
-                .await
-                {
-                    return PaidEffectsOutcome {
-                        anomaly: Some(Self::db_error(err).code),
-                    };
-                }
-            }
-            None => {
+
+        let mut all_ok = true;
+        for task_type in ["marketing_paid", "commission_snapshot"] {
+            let Some(task) = tasks.get(task_type) else {
                 all_ok = false;
-                let detail = json!({
-                    "order_no": order.order_no,
-                    "pay_amount": order.pay_amount,
-                    "error": last_snapshot_err.as_ref().map(|err| err.message.clone()),
-                });
-                self.record_anomaly_on_pool(
-                    "commission_snapshot_failed",
-                    Some(&order.order_no),
-                    None,
-                    None,
-                    detail,
-                    "open",
-                )
-                .await;
+                continue;
+            };
+            if !self.execute_side_effect_task(task, order, now).await {
+                all_ok = false;
             }
         }
 
@@ -779,6 +1010,61 @@ impl OrderService {
         PaidEffectsOutcome {
             anomaly: (!all_ok).then(|| "side_effect_failed".to_string()),
         }
+    }
+
+    /// 定时补偿：扫描到期的支付成功副作用任务并重试（10 营销入账 / 04 佣金快照）。
+    pub async fn process_side_effect_compensations(
+        &self,
+        now: DateTime<Utc>,
+    ) -> Result<SideEffectCompensationResult, AppError> {
+        let tasks: Vec<SideEffectTaskRow> = {
+            let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+            sqlx::query_as(
+                "SELECT id, order_id, order_no, task_type, attempts \
+                 FROM order_side_effect_task \
+                 WHERE status = 'pending' AND next_retry_at <= $1 \
+                 ORDER BY id ASC LIMIT 50",
+            )
+            .bind(now)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(Self::db_error)?
+        };
+        let mut result = SideEffectCompensationResult::default();
+        for task in tasks {
+            let order = {
+                let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+                Self::fetch_order_by_id(&mut conn, task.order_id).await?
+            };
+            result.processed += 1;
+            match order {
+                Some(order)
+                    if order.paid_at.is_some() && order.status != ORDER_STATUS_PENDING_PAY =>
+                {
+                    if self.execute_side_effect_task(&task, &order, now).await {
+                        result.succeeded += 1;
+                    } else {
+                        result.failed += 1;
+                    }
+                }
+                _ => {
+                    if let Ok(mut conn) = self.pool.acquire().await {
+                        let _ = sqlx::query(
+                            "UPDATE order_side_effect_task \
+                             SET status = 'completed', last_error = 'order_not_paid', \
+                                 updated_at = $2, completed_at = $2 \
+                             WHERE id = $1 AND status = 'pending'",
+                        )
+                        .bind(task.id)
+                        .bind(now)
+                        .execute(&mut *conn)
+                        .await;
+                    }
+                    result.failed += 1;
+                }
+            }
+        }
+        Ok(result)
     }
 
     // ---------------- 退款执行（原路退款 + 完成落库 + 10 refund + 04 回冲） ----------------

@@ -23,6 +23,7 @@ use shop_domain::product::{
 };
 use shop_domain::settings::RequestMeta;
 
+use crate::asset::AssetService;
 use crate::user::UserService;
 
 pub use gateway::{MarketingContractGateway, MarketingCouponGateway};
@@ -38,6 +39,7 @@ pub struct MarketingServiceDeps {
 pub struct MarketingService {
     pub(crate) pool: PgPool,
     pub(crate) assets: Arc<dyn AssetGateway>,
+    pub(crate) realtime_assets: Option<Arc<AssetService>>,
     pub(crate) users: Arc<UserService>,
     pub(crate) operation_log: Arc<dyn OperationLogGateway>,
     pub(crate) clock: Arc<dyn Clock>,
@@ -48,10 +50,17 @@ impl MarketingService {
         Self {
             pool: deps.pool,
             assets: deps.assets,
+            realtime_assets: None,
             users: deps.users,
             operation_log: deps.operation_log,
             clock: deps.clock,
         }
+    }
+
+    /// 注入同库 05 素材服务：社区话题引用同步复用调用方事务连接，避免持连接再取连接。
+    pub fn with_realtime_assets(mut self, service: Arc<AssetService>) -> Self {
+        self.realtime_assets = Some(service);
+        self
     }
 
     pub fn pool(&self) -> &PgPool {

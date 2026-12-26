@@ -47,14 +47,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         clock.clone(),
     ));
     let asset_gateway = Arc::new(SqlAssetGateway::new(asset_service.clone()));
-    let service = Arc::new(ProductService::new(
-        pool,
-        inventory_gateway,
-        asset_gateway,
-        Arc::new(UnconnectedNotificationGateway),
-        operation_log.clone(),
-        clock.clone(),
-    ));
+    let service = Arc::new(
+        ProductService::new(
+            pool,
+            inventory_gateway,
+            asset_gateway,
+            Arc::new(UnconnectedNotificationGateway),
+            operation_log.clone(),
+            clock.clone(),
+        )
+        .with_realtime_inventory(inventory_service.clone())
+        .with_realtime_assets(asset_service.clone()),
+    );
     let state = AppState::new_with_services(
         service.clone(),
         inventory_service.clone(),
@@ -115,6 +119,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .await
             {
                 tracing::error!(error = %err, "order scheduler tick failed");
+            }
+        }
+    });
+
+    // 03 支付成功副作用补偿：每 10 秒重试到期的 10 营销入账 / 04 佣金快照任务。
+    let side_effect_worker = order_service.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(10));
+        loop {
+            interval.tick().await;
+            match side_effect_worker
+                .process_side_effect_compensations(chrono::Utc::now())
+                .await
+            {
+                Ok(report) if report.failed > 0 => {
+                    tracing::error!(
+                        processed = report.processed,
+                        succeeded = report.succeeded,
+                        failed = report.failed,
+                        "order side effect compensation tick had failures"
+                    );
+                }
+                Ok(_) => {}
+                Err(err) => {
+                    tracing::error!(error = %err, "order side effect compensation tick failed");
+                }
             }
         }
     });

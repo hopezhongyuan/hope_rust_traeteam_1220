@@ -139,7 +139,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 ## 4. 配置与密钥
 
 - 配置样例：[.env.example](.env.example)，仅占位符；`.env` 及 `.env.*`（除 `.env.example`）已忽略。
-- 新增可选连接池参数：`DATABASE_MAX_CONNECTIONS`（默认 10）、`DATABASE_ACQUIRE_TIMEOUT_SECS`（默认 5）、`DATABASE_CONNECT_TIMEOUT_SECS`（默认 5）。
+- 连接池参数（§18）：`DATABASE_MAX_CONNECTIONS`（默认 10，clamp 1–64）、`DATABASE_ACQUIRE_TIMEOUT_SECS`（默认 3，clamp 1–30）、`DATABASE_CONNECT_TIMEOUT_SECS`（默认 5，clamp 1–30）。
 - 09 设置配置：`PHONE_ENCRYPTION_KEY`（手机号密文 AES-256-GCM 密钥，生产必配）、`SERVICE_API_TOKEN`（内部接口静态服务凭证，未配置时内部接口 503）、可选 Argon2id 参数 `PASSWORD_HASH_MEMORY_KIB`（默认 19456）、`PASSWORD_HASH_ITERATIONS`（默认 2）、`PASSWORD_HASH_PARALLELISM`（默认 1）。
 - 05 OSS 配置：`OSS_ENDPOINT`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 必填（缺一即视为未配置，上传接口返回 503 `OSS_NOT_CONFIGURED`）；可选 `OSS_PUBLIC_BASE_URL`（原图公开访问基地址，默认由 bucket + endpoint 构造）、`OSS_REQUEST_TIMEOUT_SECS`（默认 10）。
 - 03 订单配置：`WECHAT_PAY_ADAPTER`（`real` 默认 / `mock` 仅非生产生效）、`WECHAT_PAY_MCH_ID`、`WECHAT_PAY_APP_ID`（缺省回退 `WECHAT_APP_ID`）、`WECHAT_PAY_MCH_SERIAL_NO`、`WECHAT_PAY_PRIVATE_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_API_V3_KEY`（32 字节）、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_NOTIFY_URL`、`WECHAT_PAY_API_BASE`（默认 `https://api.mch.weixin.qq.com`）、`WECHAT_PAY_REQUEST_TIMEOUT_SECS`（默认 10）；`MARKETING_ADAPTER`（缺省 `internal` 走进程内真实 10 网关；`http` 调 `MARKETING_API_BASE` 的 `/internal/marketing/*`；`mock` 仅非生产生效，缺省当作 `internal`）/ `MARKETING_API_BASE` / `MARKETING_REQUEST_TIMEOUT_SECS`、`COMMISSION_ADAPTER` / `COMMISSION_API_BASE` / `COMMISSION_REQUEST_TIMEOUT_SECS`（默认 `http`，`mock` 仅非生产生效，HTTP 适配沿用 `SERVICE_API_TOKEN`）。10 营销补充表与接口见 §16。
@@ -1258,3 +1258,67 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
   - `analytics_migration_up_down_is_reversible`：07 迁移独立时间戳 up/down 可逆（表、索引、序列增删与业务表保留、恢复后可写可查）。
 - 新增 domain 单元测试 7 项（`shop-domain::analytics::tests`）：`shanghai_day_bounds_are_fixed_utc_plus_eight`、`natural_month_boundaries_work_across_year`、`range_validation_rejects_reversed_and_overlong`、`rate_and_average_rounding_is_half_up`、`proportional_allocation_preserves_total`、`expected_latest_stat_date_respects_0230_boundary`、`scope_filter_json_roundtrip`。
 - 自检命令（2026-12-25，本地 PostgreSQL 17.12 `127.0.0.1:55440` 独立库）：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 全量 **457 项**全部通过（既有 425 项零回退 + 07 集成 25 项 + 07 domain 单测 7 项）；e2e（全新隔离库 `hope_e2e07` 迁移 + 种子超管 + `seed-demo` + 05 素材 + 本地 OSS 替身 + `WECHAT_ADAPTER/PAY/COMMISSION/DISTRIBUTION_WECHAT=mock` + `MARKETING_ADAPTER=internal`，后端二进制为本次含 07 的构建）`npm run test:e2e` **186 项**全部通过（pass=186, fail=0，零回退；含 07 数据分析前端 35 项，其中 ANL-E-02 已实测仅 `analytics:read` 访问导出列表返回真实 403）。未改冻结文档、未触碰 1224/1221、未发布、未自验放行。
+
+## 18. 压测过载修复（连接池重入、支付-库存一致性、无主锁定与营销入账补偿）
+
+### 18.1 根因
+
+压测报告（06，`/home/trae/perf-20261226/report.md`；对象 `main = c6e1cfa`）：读 100 并发 1,883.8 QPS / P95 4.33ms / 错误率 0，写 100 并发 279.1 链/s / P95 101ms / 错误率 0；300/500 并发在预热阶段即中止，应用连接池 `pool timed out`、错误率 5.15%–97.44%、P95 10–12.4s。中止窗口遗留 55 笔已支付未扣减库存、17 笔无主锁定流水、81 笔已支付缺营销入账（100 并发稳定窗口三项均为 0）；硬约束未破（无负库存、无超卖、订单号唯一、取消释放与退款核对通过）。
+
+1. **持有连接/事务时再次申请连接（池饥饿主因）**：各模块共享同一个 `PgPool`，读路径与下单/取消/支付/商品写路径在已持有 `PoolConnection` 或已开启事务时，调用兄弟服务/网关/辅助方法再次 `pool.acquire()`/`begin()`。连接池耗尽时每个持有者都在等待第二连接且无人释放，形成互等，直到 `acquire_timeout` 报 `pool timed out`；并发越高越必然在预热阶段触发。典型重入路径：商品读/写中获取库存/素材、装修素材解析与引用同步、营销内部报价/社区素材同步、订单创建中的分销员解析/营销报价/锁库/订单详情读取、库存操作日志与订单日志落库、支付/退款中的库存调用。
+2. **库存锁与单据跨事务**：下单「先锁库再插单」、取消「先改状态再释放」分属不同连接/事务；客户端超时断开或进程中断时留下已锁定库存但无有效订单（17 笔无主锁定）。
+3. **支付状态与库存扣减分裂**：支付回调先提交「订单置已支付 + 支付流水」，再另取连接扣减库存；扣减失败仅记日志/异常（55 笔已支付未扣减）。
+4. **支付后营销入账/佣金快照仅日志**：支付成功后的 10 营销入账与 04 佣金快照失败只记录日志/异常，无重试任务或补偿 worker（81 笔已支付缺营销入账）。
+
+### 18.2 修复口径
+
+**A. 同一请求/事务复用同一连接，禁止持 `tx`/连接时再 `pool.get`**
+
+- **连接池**（[db.rs](crates/infra/src/db.rs)）：`DbConfig::from_env` 可配置 `DATABASE_MAX_CONNECTIONS`（默认 10，clamp 1–64，超限 warn）、`DATABASE_ACQUIRE_TIMEOUT_SECS`（默认 3，clamp 1–30）、`DATABASE_CONNECT_TIMEOUT_SECS`（默认 5，clamp 1–30）；`create_pool` 使用 `max_connections`、`acquire_timeout`、`test_before_acquire(true)` 与 `connect_timeout`（超时映射 `PoolTimedOut`）。默认上限保持 10，不靠放大连接池掩盖重入根因。
+- **库存内部契约**（[internal.rs](crates/infra/src/inventory/internal.rs)）：提供 `available_stock_on` / `lock_stock_on` / `deduct_stock_on` / `release_stock_on` / `initial_stock_trusted_on` 等 `&mut PgConnection` 版本，同幂等键使用 `pg_advisory_xact_lock` 串行并支持 replay；返回 `StockInternalOutcome { response, log }`，库存流水/操作日志不在方法内另取连接，由调用方在提交后经 `record_inventory_logs` / `InventoryService::record_operation_log` 写入。公共 `lock_stock/deduct_stock/release_stock/initial_stock/initial_stock_trusted` 自开事务并提交后写日志，保持原对外行为。
+- **素材/营销/装修/社区/条款**：`AssetService::sync_references_on` / `resolve_assets_on`；`MarketingService::internal_quote_on` 与 `quote_contract_on(&mut tx, req)`（报价、会员折扣率、券校验同连接）；`DecorationService::with_asset_service` + `prepare_blocks_on` / `validate_block_refs_on` / `validate_link_target_on` / `prepare_nav_items_on` / `sync_page_refs_on` / `sync_nav_refs_on` / `sync_shop_refs_on`；`MarketingService::with_realtime_assets` + 社区 `sync_topic_refs_on`；`decoration::terms::ensure_terms_accepted_on` 等条款门禁 `_on` 版本。
+- **商品**（[service.rs](crates/infra/src/product/service.rs)、[catalog.rs](crates/infra/src/product/catalog.rs)、[mp.rs](crates/infra/src/product/mp.rs)、[category.rs](crates/infra/src/product/category.rs)）：`ProductService::with_realtime_inventory` / `with_realtime_assets`；商品读接口同一连接查询库存并解析素材（`fetch_stock_on` / `resolve_images_on`）；商品创建/更新将素材引用同步、初始入库、商品写入置于同一事务，失败 rollback（仅对测试替身补偿）；删除与分类创建/更新/删除同连接处理素材引用与初始库存。
+- **订单创建**（[service.rs](crates/infra/src/order/service.rs) `mp_create_order`）：分销员解析移至主事务前；获取单个 `PoolConnection`，`ensure_terms_accepted_on` 门禁 → `conn.begin()` → advisory 锁/查重/SKU/地址/昵称/发号 → `quote_contract_on(&mut tx)` → `lock_stock_on(&mut tx)` → 写入订单/明细/地址/日志 → commit；任一步失败整体 rollback。commit 后先释放连接（`drop(conn)`）再写库存流水与读取订单详情（避免提交后仍持连接再取连接）。
+- **订单取消/支付/退款**：所有库存调用改为当前事务内 `_on`；库存日志统一在事务提交后写；订单读与退款/物流等路径不再在持连接时调用其他取池方法。
+- **接线**（[state.rs](crates/api/src/state.rs)、[shop-api.rs](crates/api/src/bin/shop-api.rs)）：生产入口为商品、装修、营销、订单注入真实库存/素材/内部营销服务（`ProductService::with_realtime_inventory/with_realtime_assets`、`DecorationService::with_asset_service`、`MarketingService::with_realtime_assets`、`OrderService::with_marketing_internal`，由 `marketing_adapter_is_internal()` 判定）；测试替身场景保持显式注入的 Fake/Unconnected 路径。
+
+**B. 支付「订单置已支付 + 支付流水 + 库存扣减」同事务**
+
+- [payment.rs](crates/infra/src/order/payment.rs) `handle_payment_notify` 的 `pending_pay` 分支：同一事务内写入 `payment`、加载订单明细并逐项 `deduct_stock_on(&mut tx, ...)`；任一扣减失败立即整体 rollback（订单保持 `pending_pay`、无支付流水、无扣减流水），写 `order_anomaly`（`type='inventory_deduct_failed'`，状态 `open`）并向微信返回错误，由其按幂等重试；成功后提交，再写库存流水并驱动支付成功副作用。幂等重放（`uk_payment_txn`/`uk_payment_idem`/`uk_payment_order_success`）校验后返回 `idempotent_success` 并确保副作用任务已落库/驱动。取消订单重复支付（`cancelled_order_paid`）保持原自动退款/人工异常流程。
+- 故障注入用例：`ord_e_24_payment_deduct_failure_rolls_back_paid_and_retries_idempotently`（破坏 `locked` 使扣减失败 → 断言待支付、无 payment、无扣减流水、营销未调用、异常落库；恢复后同 `transaction_id` 重试成功且仅一笔 payment/一次扣减）。
+
+**C. 库存锁与单据原子化（失败/超时/取消必释放）**
+
+- **下单**：锁库与订单/明细/地址/日志同一事务，失败、客户端超时断开或进程中断均整体回滚，不产生无主锁定。
+- **用户取消**（`mp_cancel_order`）：待支付订单状态更新、取消日志、逐项 `release_stock_on` 同一事务；释放失败整体回滚并记 `inventory_release_failed` 异常，订单保持待支付可重试；重复取消幂等。已删除原先「提交后再释放 + `release_order_stock_with_retry`」的两段式实现。
+- **后台取消待支付**（[admin.rs](crates/infra/src/order/admin.rs)）与**超时取消**（[scheduler.rs](crates/infra/src/order/scheduler.rs) `run_timeout_cancel`）：同样在单事务内完成状态更新、日志与逐项释放；释放失败回滚、计数 `failed`、写 `inventory_release_failed` 异常，下一轮重试。
+- 用例：`ord_e_26_create_failure_after_lock_rolls_back_order_and_lock_atomically`（触发器使 `order_item` 插入失败 → 无订单、无 lock 流水、余额不变；恢复后同 nonce 重试成功）；`ord_e_27_cancel_release_atomic_with_status_and_timeout_retry`（用户取消与超时取消释放失败均回滚、恢复后成功）；`ord_e_28_concurrent_timeout_cancel_and_user_cancel_release_once`（并发用户取消与超时取消竞争，每单恰一条取消日志与一次 unlock、无孤儿）；`ord_e_29_client_timeout_aborted_creates_leave_no_orphan_lock_and_pool_recovers`（`pg_sleep` 触发器 + 40ms 客户端超时并发 12 → 无孤儿锁定、锁定余额与订单一致、连接池恢复）；`mkt_order_concurrent_create_real_gateway_with_pool_five_no_pool_timeout`（池上限 5、20 并发真实内部报价下单全部成功、无池超时）。
+
+**D. 支付后 10 营销入账/佣金快照：持久任务 + 退避重试 + 定时补偿 + 可观测**
+
+- 新迁移：[20261226230000_order_side_effect_task.up.sql](migrations/20261226230000_order_side_effect_task.up.sql) / [down.sql](migrations/20261226230000_order_side_effect_task.down.sql)。新表 `order_side_effect_task`：`id`、`order_id`（FK `orders`）、`order_no`、`task_type`（`marketing_paid` / `commission_snapshot`）、`status`（`pending` / `completed`）、`attempts`、`next_retry_at`、`last_error`、`payload`、`created_at/updated_at/completed_at`，唯一约束 `(order_no, task_type)`，索引 `(status, next_retry_at, id)`。回滚删除索引与表，不影响订单主表；与订单迁移一并验证 up → down → up。
+- **落任务**：`pending_pay` 支付成功事务内 `ensure_side_effect_tasks_on(&mut tx, ...)` 写入两项任务（`ON CONFLICT DO NOTHING`），随订单置已支付一起提交；提交后 `drive_paid_side_effects` 立即执行（幂等重放也会补齐任务并驱动）。
+- **执行与重试**：`marketing.paid`（幂等键 `paid:{order_no}`）与 `commission.snapshot`（`snapshot:{order_no}`）每次驱动最多 3 次（`RETRY_ATTEMPTS`）尝试；成功在短事务内回写订单 `point_awarded` 或 `l1_bps/l1_amount/l2_bps/l2_amount`，同时任务置 `completed`、`completed_at`、清空 `last_error`；失败累计 `attempts`、按 `30s × 2^(min(attempts,6)-1)`（上限 1800s）设置 `next_retry_at`、写 `last_error`（500 字截断）、保持 `pending`，记录 `order_anomaly`（`marketing_paid_failed` / `commission_snapshot_failed`）与 error 告警日志，并写订单日志 `side_effect_failed`、回调响应携带 `anomaly=side_effect_failed`。
+- **补偿 worker**：`OrderService::process_side_effect_compensations(now)` 扫描 `status='pending' AND next_retry_at <= now`（`ORDER BY id LIMIT 50`）逐项重试，返回 `SideEffectCompensationResult { processed, succeeded, failed }`；若订单已非已支付则关闭任务（`order_not_paid`）。[shop-api.rs](crates/api/src/bin/shop-api.rs) 每 10s 触发一次，失败/异常记录 error 日志。
+- 用例：`ord_e_25_marketing_paid_failure_creates_retry_task_and_recovers`（`FakeMarketingState::set_paid_failing(true)` 注入失败 → 支付回调成功且同事务扣减、`marketing_paid` 保持 `pending` 且 `attempts>=1`、`commission_snapshot` 完成、异常/告警落库；恢复后以 `now+120s` 执行补偿 `processed=1/succeeded=1`、营销入账恰一次、积分回写、任务完成，再次扫描 `processed=0`）。
+
+### 18.3 兼容性与边界
+
+- 零新增外部依赖与密钥；未改冻结文档（`docs/product/`）、未改 06 压测脚本、未触碰 1224/1221，未做发布。
+- 支付回调仍以微信重复通知作为扣减失败时的重试来源（整体回滚后返回非 2xx）；若微信重试窗口耗尽仍失败，保留 `inventory_deduct_failed` 异常供对账处理。
+- 支付后副作用任务为「至少一次」驱动、下游按幂等键去重（`paid:{order_no}` / `snapshot:{order_no}`）；`completed` 后不再扫描。
+- 历史压测库遗留（55/17/81 三批数据）属旧版本中止窗口产物，本次修复不自动改写历史数据，需运维按对账流程处理（已记入 [PROJECT.md](PROJECT.md) §7 待决策）。
+- 压测阶段未部署 Redis（缓存/限流未接入该链路）、压测器与支付签名同机争用 4 vCPU 属压测环境限制，本次未改动（记入 [PROJECT.md](PROJECT.md) §7）。
+
+### 18.4 验证与证据（2026-12-26，本地隔离环境）
+
+- **静态检查**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- **工作区测试**：`cargo test --workspace -- --test-threads=4`（本地 PostgreSQL 17.12 `127.0.0.1:55433/hope_test`，隔离 schema）**465 项全部通过、0 失败**（既有 457 项零回退 + 新增 `ord_e_24`..`ord_e_29` 6 项 + `mkt_order_concurrent_create_real_gateway_with_pool_five_no_pool_timeout` 1 项 + `db::tests::default_pool_bounds_are_reasonable` 1 项；`order_migration_up_down_is_reversible` 已同步覆盖新增迁移回退顺序）。
+- **前端 e2e**：隔离库 `hope_e2e03`（最新迁移 + 种子超管 + `e2e/seed-demo.mjs` + 经 05 真实上传流程写入 8 张 800×800 PNG 素材 + 本地 OSS 替身 + `WECHAT_ADAPTER/PAY/COMMISSION/DISTRIBUTION_WECHAT=mock` + `MARKETING_ADAPTER=internal`，后端二进制含本次全部改动）执行 `npm run test:e2e`：**186 项全部通过（passed=186, failed=0，EXIT=0）**，零回退；e2e 期间后端日志无 `pool timed out` / `database error` / panic。
+- **压测复现（06 脚本 `read_test.js` / `write_test.js` / `reconcile.py`，未修改脚本）**：本地独立 PG 17 库 `hope_perf`，debug 构建 `shop-api`，**`DATABASE_MAX_CONNECTIONS=5` + 默认 `DATABASE_ACQUIRE_TIMEOUT_SECS=3`**（不放大连接池），每项 5s 预热 + 15s 稳态、`ABORT=1`（错误率 ≥5% 或 P95 ≥5s 中止）：
+  - 读 100 并发稳态：12,990 次 / 15.11s = 859.5 QPS，错误 0，P95 8.08ms / P99 20.64ms / max 94.23ms（预热 3,402 次 0 错误）。
+  - 读 300 并发稳态：23,895 次 / 15.20s = 1,572.5 QPS，错误 0，P95 265.13ms / P99 345.11ms / max 744.53ms（预热 7,412 次 0 错误）。
+  - 写 100 并发稳态：2,190/2,190 链成功（141.2 链/s），错误率 0，链 P95 521ms / P99 563ms，下单 P95 240.14ms、回调 P95 287.36ms（预热 712/712）。
+  - 写 300 并发稳态：2,323/2,323 链成功（143.1 链/s），错误率 0，链 P95 1,930.9ms / P99 1,999ms，下单 P95 937.66ms、回调 P95 1,104.81ms（预热 874/874）。
+  - 服务日志 `pool timed out` = 0、ERROR/WARN = 0；06 `reconcile.py` 输出 `{"passed": true, "failures": [], "checks": 28}`，其中 `paid_orders_missing_deduct=0`、`order_ledger_docs_without_order=0`、`paid_orders_missing_marketing_side_effect=0`、`open_anomalies_total=0`、`inventory_release_failed_anomalies=0`，三类不一致均为 0。
+  - 说明：debug 构建在本地单机（4 vCPU，压测器与签名同机）下吞吐低于发布版基线；本轮目标是验证「小连接池 100/300 并发不再池超时、三类不一致为 0」，不是容量达标结论；连接池上限 10/硬上限 64 与生产数据库连接数配比另按部署规格核定。

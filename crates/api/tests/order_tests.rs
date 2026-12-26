@@ -3437,7 +3437,17 @@ async fn order_migration_down_then_up_reversible() {
     let up =
         std::fs::read_to_string(migrations_dir.join("20261225150000_create_order_module.up.sql"))
             .unwrap();
+    let new_down = std::fs::read_to_string(
+        migrations_dir.join("20261226230000_order_side_effect_task.down.sql"),
+    )
+    .unwrap();
+    let new_up = std::fs::read_to_string(
+        migrations_dir.join("20261226230000_order_side_effect_task.up.sql"),
+    )
+    .unwrap();
     let mut conn = env.pool.acquire().await.unwrap();
+    // 新迁移先回滚，模拟按版本逆序降级。
+    sqlx::raw_sql(&new_down).execute(&mut *conn).await.unwrap();
     sqlx::raw_sql(&down).execute(&mut *conn).await.unwrap();
     for table in [
         "order_doc_seq",
@@ -3468,8 +3478,10 @@ async fn order_migration_down_then_up_reversible() {
     assert!(fn_reg.is_none());
 
     sqlx::raw_sql(&up).execute(&mut *conn).await.unwrap();
+    sqlx::raw_sql(&new_up).execute(&mut *conn).await.unwrap();
     for table in [
         "orders",
+        "order_side_effect_task",
         "after_sale",
         "payment",
         "order_log",
@@ -3488,5 +3500,601 @@ async fn order_migration_down_then_up_reversible() {
             .await
             .unwrap();
     assert!(fn_reg.is_some());
+    env.cleanup().await;
+}
+
+// =========================================================================
+// 压测过载修复回归（03）：支付原子扣减 / 营销入账补偿 / 锁与单据原子 / 超时取消
+// =========================================================================
+
+#[tokio::test]
+async fn ord_e_24_payment_deduct_failure_rolls_back_paid_and_retries_idempotently() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 1990, 10).await;
+    let (token, _user_id, address_id) = new_user_with_address(&env, "ord-e24", "13800002401").await;
+    let order = order_ok(&env, &token, sku_id, 2, address_id).await;
+    let order_id = order["id"].as_i64().unwrap();
+    let order_no = order["order_no"].as_str().unwrap().to_string();
+    let pay_amount = order["pay_amount"].as_i64().unwrap() as i32;
+    assert_eq!(balance_of(&env, sku_id).await, (10, 2));
+
+    // 故障注入：破坏 locked，令支付事务内扣减失败。
+    sqlx::query("UPDATE inventory_balance SET locked = 1 WHERE sku_id = $1")
+        .bind(sku_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let txid = "4200000000000000000000002424";
+    let (status, body) = notify_paid(&env, txid, &order_no, pay_amount).await;
+    assert_ne!(
+        status,
+        StatusCode::OK,
+        "deduct failure must fail callback: {body}"
+    );
+
+    // 订单状态、支付流水、扣减流水全部随事务回滚，保持待支付可幂等重试。
+    let order_status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = $1")
+        .bind(order_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(order_status, "pending_pay");
+    let payment_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM payment WHERE order_id = $1")
+        .bind(order_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(payment_count, 0);
+    assert_eq!(ledger_count(&env, sku_id, "deduct", &order_no).await, 0);
+    assert_eq!(balance_of(&env, sku_id).await, (10, 1));
+    assert_eq!(env.marketing.paid_call_count(), 0);
+    assert_eq!(env.commission.snapshot_call_count(), 0);
+    assert!(env
+        .order_alert
+        .anomaly_kinds()
+        .iter()
+        .any(|kind| kind == "inventory_deduct_failed"));
+    let anomaly_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM order_anomaly WHERE order_no = $1 AND type = 'inventory_deduct_failed'",
+    )
+    .bind(&order_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert!(anomaly_count >= 1);
+
+    // 修复后同一微信流水号幂等重试成功。
+    sqlx::query("UPDATE inventory_balance SET locked = 2 WHERE sku_id = $1")
+        .bind(sku_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, body) = notify_paid(&env, txid, &order_no, pay_amount).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["result"], "success");
+    let order_status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = $1")
+        .bind(order_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(order_status, "paid");
+    let payment_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM payment WHERE order_id = $1")
+        .bind(order_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(payment_count, 1);
+    assert_eq!(ledger_count(&env, sku_id, "deduct", &order_no).await, 1);
+    assert_eq!(balance_of(&env, sku_id).await, (8, 0));
+    assert_eq!(env.marketing.paid_effective_count(), 1);
+    let pending_tasks: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM order_side_effect_task WHERE order_no = $1 AND status = 'pending'",
+    )
+    .bind(&order_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(pending_tasks, 0);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ord_e_25_marketing_paid_failure_creates_retry_task_and_recovers() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 9900, 5).await;
+    let (token, _user_id, address_id) = new_user_with_address(&env, "ord-e25", "13800002501").await;
+    let order = order_ok(&env, &token, sku_id, 2, address_id).await;
+    let order_id = order["id"].as_i64().unwrap();
+    let order_no = order["order_no"].as_str().unwrap().to_string();
+    let pay_amount = order["pay_amount"].as_i64().unwrap() as i32;
+
+    env.marketing.set_paid_failing(true);
+    let (status, body) =
+        notify_paid(&env, "4200000000000000000000002525", &order_no, pay_amount).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "payment callback should succeed: {body}"
+    );
+    assert_eq!(body["result"], "success");
+    assert_eq!(body["order_status"], "paid");
+
+    // 已支付与库存扣减同事务落地，不因营销入账失败分裂。
+    assert_eq!(ledger_count(&env, sku_id, "deduct", &order_no).await, 1);
+    assert_eq!(balance_of(&env, sku_id).await, (3, 0));
+    let (order_status, points): (String, i32) =
+        sqlx::query_as("SELECT status, point_awarded FROM orders WHERE id = $1")
+            .bind(order_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(order_status, "paid");
+    assert_eq!(points, 0);
+
+    // 10 营销入账失败落待重试任务并告警；04 佣金快照成功。
+    let (marketing_status, marketing_attempts): (String, i32) = sqlx::query_as(
+        "SELECT status, attempts FROM order_side_effect_task \
+         WHERE order_no = $1 AND task_type = 'marketing_paid'",
+    )
+    .bind(&order_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(marketing_status, "pending");
+    assert!(marketing_attempts >= 1);
+    let commission_status: String = sqlx::query_scalar(
+        "SELECT status FROM order_side_effect_task \
+         WHERE order_no = $1 AND task_type = 'commission_snapshot'",
+    )
+    .bind(&order_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(commission_status, "completed");
+    assert_eq!(env.marketing.paid_effective_count(), 0);
+    assert!(env
+        .order_alert
+        .anomaly_kinds()
+        .iter()
+        .any(|kind| kind == "marketing_paid_failed"));
+    let anomaly_count: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM order_anomaly WHERE order_no = $1 AND type = 'marketing_paid_failed'",
+    )
+    .bind(&order_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert!(anomaly_count >= 1);
+
+    // 下游恢复后定时补偿重试成功：营销入账入账一次、订单积分回写、任务完成。
+    env.marketing.set_paid_failing(false);
+    let now = fixed_now() + Duration::seconds(120);
+    let report = env
+        .order
+        .process_side_effect_compensations(now)
+        .await
+        .unwrap();
+    assert_eq!(report.processed, 1, "{report:?}");
+    assert_eq!(report.succeeded, 1, "{report:?}");
+    assert_eq!(report.failed, 0, "{report:?}");
+    assert_eq!(env.marketing.paid_effective_count(), 1);
+    let (order_status_after, points_after): (String, i32) =
+        sqlx::query_as("SELECT status, point_awarded FROM orders WHERE id = $1")
+            .bind(order_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(order_status_after, "paid");
+    assert!(points_after > 0);
+    let (marketing_status_after, marketing_attempts_after): (String, i32) = sqlx::query_as(
+        "SELECT status, attempts FROM order_side_effect_task \
+         WHERE order_no = $1 AND task_type = 'marketing_paid'",
+    )
+    .bind(&order_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(marketing_status_after, "completed");
+    assert!(marketing_attempts_after >= 2);
+
+    let second = env
+        .order
+        .process_side_effect_compensations(now + Duration::seconds(1))
+        .await
+        .unwrap();
+    assert_eq!(second.processed, 0, "{second:?}");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ord_e_26_create_failure_after_lock_rolls_back_order_and_lock_atomically() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 1000, 5).await;
+    let (token, user_id, address_id) = new_user_with_address(&env, "ord-e26", "13800002601").await;
+
+    sqlx::raw_sql(
+        r#"CREATE OR REPLACE FUNCTION fail_order_item_e26() RETURNS trigger AS $$
+           BEGIN RAISE EXCEPTION 'injected_order_item_failure'; END $$ LANGUAGE plpgsql;"#,
+    )
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "CREATE TRIGGER trg_fail_order_item_e26 BEFORE INSERT ON order_item \
+         FOR EACH ROW EXECUTE FUNCTION fail_order_item_e26()",
+    )
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    let (status, body) = submit_order(
+        &env,
+        &token,
+        sku_id,
+        2,
+        address_id,
+        None,
+        Some("e26-fail-nonce"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{body}");
+
+    let orders: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(orders, 0, "order insert must roll back");
+    let locks: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory_ledger WHERE sku_id = $1 AND biz_type = 'lock'",
+    )
+    .bind(sku_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(locks, 0, "lock ledger must roll back with order tx");
+    assert_eq!(balance_of(&env, sku_id).await, (5, 0));
+
+    sqlx::raw_sql("DROP TRIGGER trg_fail_order_item_e26 ON order_item")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, body) = submit_order(
+        &env,
+        &token,
+        sku_id,
+        2,
+        address_id,
+        None,
+        Some("e26-fail-nonce"),
+    )
+    .await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "retry after rollback should succeed: {body}"
+    );
+    assert_eq!(balance_of(&env, sku_id).await, (5, 2));
+    assert_eq!(
+        ledger_count(&env, sku_id, "lock", body["order_no"].as_str().unwrap()).await,
+        1
+    );
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ord_e_27_cancel_release_atomic_with_status_and_timeout_retry() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 1000, 5).await;
+    let (token, _user_id, address_id) = new_user_with_address(&env, "ord-e27", "13800002701").await;
+    let order = order_ok(&env, &token, sku_id, 2, address_id).await;
+    let order_id = order["id"].as_i64().unwrap();
+    let order_no = order["order_no"].as_str().unwrap().to_string();
+
+    // 故障注入：破坏 locked 使用户取消时释放失败 -> 取消状态与日志一起回滚。
+    sqlx::query("UPDATE inventory_balance SET locked = 1 WHERE sku_id = $1")
+        .bind(sku_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, body) = mp_authed(
+        &env,
+        Method::POST,
+        &format!("/mp/orders/{order_id}/cancel"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{body}");
+    let order_status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = $1")
+        .bind(order_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(order_status, "pending_pay");
+    assert_eq!(ledger_count(&env, sku_id, "unlock", &order_no).await, 0);
+
+    // 恢复后用户取消成功且只释放一次。
+    sqlx::query("UPDATE inventory_balance SET locked = 2 WHERE sku_id = $1")
+        .bind(sku_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, body) = mp_authed(
+        &env,
+        Method::POST,
+        &format!("/mp/orders/{order_id}/cancel"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["status"], "cancelled");
+    assert_eq!(balance_of(&env, sku_id).await, (5, 0));
+    assert_eq!(ledger_count(&env, sku_id, "unlock", &order_no).await, 1);
+
+    // 超时取消失败同样整体回滚，修复后下次重试成功。
+    let timeout_order = order_ok(&env, &token, sku_id, 2, address_id).await;
+    let timeout_order_id = timeout_order["id"].as_i64().unwrap();
+    let timeout_order_no = timeout_order["order_no"].as_str().unwrap().to_string();
+    set_order_timestamps(
+        &env,
+        timeout_order_id,
+        Some(fixed_now() - Duration::minutes(30)),
+        None,
+        None,
+    )
+    .await;
+    sqlx::query("UPDATE inventory_balance SET locked = 1 WHERE sku_id = $1")
+        .bind(sku_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let failed = env.order.run_timeout_cancel(fixed_now()).await.unwrap();
+    assert_eq!(failed.failed, 1, "{failed:?}");
+    assert_eq!(failed.cancelled, 0, "{failed:?}");
+    let timeout_status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = $1")
+        .bind(timeout_order_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(timeout_status, "pending_pay");
+    assert_eq!(
+        ledger_count(&env, sku_id, "unlock", &timeout_order_no).await,
+        0
+    );
+
+    sqlx::query("UPDATE inventory_balance SET locked = 2 WHERE sku_id = $1")
+        .bind(sku_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let retried = env.order.run_timeout_cancel(fixed_now()).await.unwrap();
+    assert_eq!(retried.cancelled, 1, "{retried:?}");
+    assert_eq!(retried.released, 1, "{retried:?}");
+    assert_eq!(retried.failed, 0, "{retried:?}");
+    assert_eq!(balance_of(&env, sku_id).await, (5, 0));
+    assert_eq!(
+        ledger_count(&env, sku_id, "unlock", &timeout_order_no).await,
+        1
+    );
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ord_e_28_concurrent_timeout_cancel_and_user_cancel_release_once() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 1000, 20).await;
+    let (token, _user_id, address_id) = new_user_with_address(&env, "ord-e28", "13800002801").await;
+    let mut orders = Vec::new();
+    for _ in 0..5 {
+        let order = order_ok(&env, &token, sku_id, 1, address_id).await;
+        let order_id = order["id"].as_i64().unwrap();
+        let order_no = order["order_no"].as_str().unwrap().to_string();
+        set_order_timestamps(
+            &env,
+            order_id,
+            Some(fixed_now() - Duration::minutes(30)),
+            None,
+            None,
+        )
+        .await;
+        orders.push((order_id, order_no));
+    }
+    assert_eq!(balance_of(&env, sku_id).await, (20, 5));
+
+    let user_cancel = async {
+        let mut statuses = Vec::new();
+        for (order_id, _) in &orders {
+            let (status, _) = mp_authed(
+                &env,
+                Method::POST,
+                &format!("/mp/orders/{order_id}/cancel"),
+                &token,
+                None,
+            )
+            .await;
+            statuses.push(status);
+        }
+        statuses
+    };
+    let timeout_cancel = async { env.order.run_timeout_cancel(fixed_now()).await.unwrap() };
+    let (statuses, timeout_result) = tokio::join!(user_cancel, timeout_cancel);
+    assert!(statuses
+        .iter()
+        .all(|status| *status == StatusCode::OK || *status == StatusCode::CONFLICT));
+    assert_eq!(timeout_result.failed, 0, "{timeout_result:?}");
+    assert_eq!(
+        timeout_result.cancelled + timeout_result.released,
+        timeout_result.cancelled * 2,
+        "cancelled must equal released: {timeout_result:?}"
+    );
+
+    for (order_id, order_no) in &orders {
+        let status: String = sqlx::query_scalar("SELECT status FROM orders WHERE id = $1")
+            .bind(order_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+        assert_eq!(status, "cancelled");
+        assert_eq!(ledger_count(&env, sku_id, "unlock", order_no).await, 1);
+        let logs: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM order_log WHERE order_id = $1 AND action IN ('cancel', 'timeout_cancel')",
+        )
+        .bind(order_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+        assert_eq!(logs, 1, "exactly one cancel path wins for {order_no}");
+        let orphans: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM inventory_ledger l WHERE l.biz_type IN ('lock', 'unlock') \
+             AND l.doc_no = $1 AND l.biz_type = 'unlock' \
+             AND NOT EXISTS (SELECT 1 FROM inventory_ledger r WHERE r.doc_no = $1 AND r.biz_type = 'lock')",
+        )
+        .bind(order_no)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+        assert_eq!(orphans, 0);
+    }
+    assert_eq!(balance_of(&env, sku_id).await, (20, 0));
+    let orphans_total: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory_ledger l WHERE l.biz_type = 'lock' \
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.order_no = l.doc_no)",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(orphans_total, 0);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ord_e_29_client_timeout_aborted_creates_leave_no_orphan_lock_and_pool_recovers() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_product_id, sku_id) = setup_product(&env, 1000, 100).await;
+    let (token, user_id, address_id) = new_user_with_address(&env, "ord-e29", "13800002901").await;
+
+    // 注入慢触发器模拟客户端在锁库存后超时断开（handler future 被取消）。
+    sqlx::raw_sql(
+        r#"CREATE OR REPLACE FUNCTION slow_order_item_e29() RETURNS trigger AS $$
+           BEGIN PERFORM pg_sleep(0.05); RETURN NEW; END $$ LANGUAGE plpgsql;"#,
+    )
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    sqlx::raw_sql(
+        "CREATE TRIGGER trg_slow_order_item_e29 BEFORE INSERT ON order_item \
+         FOR EACH ROW EXECUTE FUNCTION slow_order_item_e29()",
+    )
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    let mut set = tokio::task::JoinSet::new();
+    for i in 0..12 {
+        let router = env.router.clone();
+        let token = token.clone();
+        let body = json!({
+            "sku_id": sku_id,
+            "qty": 1,
+            "address_id": address_id,
+            "nonce": format!("e29-nonce-{i}"),
+        })
+        .to_string();
+        set.spawn(async move {
+            let request = Request::builder()
+                .method(Method::POST)
+                .uri("/mp/orders")
+                .header("authorization", format!("Bearer {token}"))
+                .header("content-type", "application/json")
+                .body(Body::from(body))
+                .unwrap();
+            let fut = router.oneshot(request);
+            tokio::time::timeout(std::time::Duration::from_millis(40), fut)
+                .await
+                .is_err()
+        });
+    }
+    let mut timed_out = 0;
+    while let Some(joined) = set.join_next().await {
+        if joined.unwrap() {
+            timed_out += 1;
+        }
+    }
+    assert!(
+        timed_out > 0,
+        "expected client timeouts to abort in-flight creates"
+    );
+    tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+    sqlx::raw_sql("DROP TRIGGER trg_slow_order_item_e29 ON order_item")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
+    let orders: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM orders WHERE user_id = $1")
+        .bind(user_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    let locks: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory_ledger WHERE sku_id = $1 AND biz_type = 'lock'",
+    )
+    .bind(sku_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let orphans: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory_ledger l WHERE l.biz_type = 'lock' \
+         AND NOT EXISTS (SELECT 1 FROM orders o WHERE o.order_no = l.doc_no)",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        orphans, 0,
+        "aborted client requests must not leave orphan locks"
+    );
+    assert_eq!(
+        locks, orders,
+        "every committed lock belongs to a committed order"
+    );
+    assert_eq!(
+        balance_of(&env, sku_id).await,
+        (100, orders as i32),
+        "locked must match pending_pay orders"
+    );
+
+    // 连接池未残留事务/死锁，触发器移除后正常下单成功。
+    let (status, body) = submit_order(
+        &env,
+        &token,
+        sku_id,
+        1,
+        address_id,
+        None,
+        Some("e29-after-recover"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(balance_of(&env, sku_id).await, (100, orders as i32 + 1));
     env.cleanup().await;
 }

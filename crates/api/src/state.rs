@@ -11,7 +11,9 @@ use shop_infra::distribution::{
 };
 use shop_infra::inventory::InventoryService;
 use shop_infra::marketing::{MarketingCouponGateway, MarketingService, MarketingServiceDeps};
-use shop_infra::order::{marketing_gateway_with_service, order_service_with, OrderService};
+use shop_infra::order::{
+    marketing_adapter_is_internal, marketing_gateway_with_service, order_service_with, OrderService,
+};
 use shop_infra::oss::RealOssGateway;
 use shop_infra::product::{ProductService, SystemClock};
 use shop_infra::settings::SqlOperationLogGateway;
@@ -75,34 +77,48 @@ impl AppState {
             clock.clone(),
             users.clone(),
         ));
-        let marketing = Arc::new(MarketingService::new(MarketingServiceDeps {
-            pool: pool.clone(),
-            assets: sql_assets.clone(),
-            users: users.clone(),
-            operation_log: operation_log.clone(),
-            clock: clock.clone(),
-        }));
-        let decoration = Arc::new(DecorationService::from_parts_with_coupons(
-            pool.clone(),
-            sql_assets,
-            Arc::new(MarketingCouponGateway::new(marketing.clone())),
-            operation_log.clone(),
-            clock.clone(),
-        ));
+        let marketing = Arc::new(
+            MarketingService::new(MarketingServiceDeps {
+                pool: pool.clone(),
+                assets: sql_assets.clone(),
+                users: users.clone(),
+                operation_log: operation_log.clone(),
+                clock: clock.clone(),
+            })
+            .with_realtime_assets(assets.clone()),
+        );
+        let decoration = Arc::new(
+            DecorationService::from_parts_with_coupons(
+                pool.clone(),
+                sql_assets,
+                Arc::new(MarketingCouponGateway::new(marketing.clone())),
+                operation_log.clone(),
+                clock.clone(),
+            )
+            .with_asset_service(assets.clone()),
+        );
         let analytics = Arc::new(AnalyticsService::new(AnalyticsServiceDeps::from_env(
             pool.clone(),
             operation_log.clone(),
             clock.clone(),
         )));
-        let order = Arc::new(order_service_with(
-            pool.clone(),
-            operation_log,
-            clock,
-            inventory.clone(),
-            Arc::new(DistributionCommissionGateway::new(distribution.clone())),
-            Arc::new(SqlDistributorResolver::new(pool)),
-            marketing_gateway_with_service(marketing.clone()),
-        ));
+        let marketing_internal = if marketing_adapter_is_internal() {
+            Some(marketing.clone())
+        } else {
+            None
+        };
+        let order = Arc::new(
+            order_service_with(
+                pool.clone(),
+                operation_log,
+                clock,
+                inventory.clone(),
+                Arc::new(DistributionCommissionGateway::new(distribution.clone())),
+                Arc::new(SqlDistributorResolver::new(pool)),
+                marketing_gateway_with_service(marketing.clone()),
+            )
+            .with_marketing_internal(marketing_internal),
+        );
         Self {
             service,
             inventory,

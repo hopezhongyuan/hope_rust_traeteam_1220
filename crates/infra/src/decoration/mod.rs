@@ -5,6 +5,6 @@ pub mod terms;
 
 pub use service::{DecorationService, DecorationServiceDeps};
 pub use terms::{
-    apply_login_terms, ensure_terms_accepted, load_current_terms_meta, pending_terms_for_user,
-    CurrentTermsMeta,
+    apply_login_terms, ensure_terms_accepted, ensure_terms_accepted_on, load_current_terms_meta,
+    pending_terms_for_user, CurrentTermsMeta,
 };

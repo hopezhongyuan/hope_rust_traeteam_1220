@@ -186,6 +186,52 @@ impl MarketingService {
         &self,
         req: InternalQuoteRequest,
     ) -> Result<InternalQuoteResponse, AppError> {
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        self.internal_quote_on(&mut conn, req).await
+    }
+
+    /// 03 订单内部契约：在订单事务连接上完成营销报价，禁止持事务再取连接。
+    pub async fn quote_contract_on(
+        &self,
+        conn: &mut PgConnection,
+        request: shop_domain::order::MarketingQuoteRequest,
+    ) -> Result<shop_domain::order::MarketingQuoteResult, AppError> {
+        let internal = InternalQuoteRequest {
+            idempotency_key: request.idempotency_key,
+            order_no: request.order_no,
+            user_id: request.user_id,
+            items: request
+                .items
+                .into_iter()
+                .map(|item| InternalQuoteItem {
+                    sku_id: item.sku_id,
+                    product_id: item.product_id,
+                    product_name: Some(item.product_name),
+                    qty: item.qty,
+                    unit_price_cents: item.unit_price_cents,
+                    item_amount_cents: item.item_amount_cents,
+                    exclude_member_discount: item.exclude_member_discount,
+                })
+                .collect(),
+            coupon_instance_id: request.coupon_instance_id,
+            coupon_instance_ids: None,
+            address: None,
+        };
+        let response = self.internal_quote_on(conn, internal).await?;
+        Ok(shop_domain::order::MarketingQuoteResult {
+            item_amount: response.item_amount,
+            member_discount_amount: response.member_discount_amount,
+            coupon_discount_amount: response.coupon_discount_amount,
+            pay_amount: response.pay_amount,
+            coupon_instance_id: response.coupon_instance_id,
+        })
+    }
+
+    pub async fn internal_quote_on(
+        &self,
+        conn: &mut PgConnection,
+        req: InternalQuoteRequest,
+    ) -> Result<InternalQuoteResponse, AppError> {
         let idempotency_key = validate_idempotency_key("idempotency_key", &req.idempotency_key)?;
         let order_no = validate_order_no(&req.order_no)?;
         if req.user_id <= 0 {
@@ -217,7 +263,7 @@ impl MarketingService {
         }
 
         // 幂等：同一幂等键或同一订单号已报价则返回原结果；键与订单号不一致视为冲突。
-        if let Some(existing) = self.load_quote(&order_no, &idempotency_key).await? {
+        if let Some(existing) = Self::load_quote_on(conn, &order_no, &idempotency_key).await? {
             return self.quote_replay(existing, &order_no, &idempotency_key);
         }
 
@@ -248,7 +294,7 @@ impl MarketingService {
         let user_exists: bool =
             sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM \"user\" WHERE id = $1)")
                 .bind(req.user_id)
-                .fetch_one(&self.pool)
+                .fetch_one(&mut *conn)
                 .await
                 .map_err(Self::db_error)?;
         if !user_exists {
@@ -258,7 +304,7 @@ impl MarketingService {
         let now = self.now();
 
         // 会员等级与折扣率（读取 10 自身成长账户；未建立成长账户的用户按最低启用等级）。
-        let discount_rate = self.member_discount_rate(req.user_id).await?;
+        let discount_rate = self.member_discount_rate_on(conn, req.user_id).await?;
         let member_discount_amount =
             compute_member_discount(participating, item_amount, discount_rate);
         let discounted = item_amount - member_discount_amount as i64;
@@ -268,7 +314,7 @@ impl MarketingService {
             None => (discounted.max(1) as i32, 0),
             Some(coupon_id) => {
                 let (coupon_amount, threshold) = self
-                    .validate_coupon_for_quote(coupon_id, req.user_id, item_amount, now)
+                    .validate_coupon_for_quote_on(conn, coupon_id, req.user_id, item_amount, now)
                     .await?;
                 let (pay, discount) = compute_coupon_settlement(discounted, coupon_amount);
                 if item_amount < threshold as i64 {
@@ -307,12 +353,12 @@ impl MarketingService {
         .bind(response.coupon_discount_amount)
         .bind(response.pay_amount)
         .bind(now)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         if inserted.is_none() {
             // 并发同订单 / 同幂等键报价：读取已落库结果并校验一致。
-            if let Some(existing) = self.load_quote(&order_no, &idempotency_key).await? {
+            if let Some(existing) = Self::load_quote_on(conn, &order_no, &idempotency_key).await? {
                 return self.quote_replay(existing, &order_no, &idempotency_key);
             }
             return Err(AppError::conflict(
@@ -323,8 +369,8 @@ impl MarketingService {
         Ok(response)
     }
 
-    async fn load_quote(
-        &self,
+    async fn load_quote_on(
+        conn: &mut PgConnection,
         order_no: &str,
         idempotency_key: &str,
     ) -> Result<Option<MarketingQuoteRow>, AppError> {
@@ -335,7 +381,7 @@ impl MarketingService {
         )
         .bind(order_no)
         .bind(idempotency_key)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)
     }
@@ -361,7 +407,11 @@ impl MarketingService {
         })
     }
 
-    async fn member_discount_rate(&self, user_id: i64) -> Result<i32, AppError> {
+    async fn member_discount_rate_on(
+        &self,
+        conn: &mut PgConnection,
+        user_id: i64,
+    ) -> Result<i32, AppError> {
         let level: Option<MemberLevelRow> = sqlx::query_as(&format!(
             "SELECT {cols} FROM member_level WHERE id = COALESCE(\
                 (SELECT level_id FROM growth_account WHERE user_id = $1),\
@@ -370,7 +420,7 @@ impl MarketingService {
             cols = LEVEL_COLUMNS
         ))
         .bind(user_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         if let Some(level) = level {
@@ -383,14 +433,15 @@ impl MarketingService {
             "SELECT discount_rate FROM member_level WHERE status = 'enabled' \
              ORDER BY threshold ASC, id ASC LIMIT 1",
         )
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         Ok(fallback.unwrap_or(10_000))
     }
 
-    async fn validate_coupon_for_quote(
+    async fn validate_coupon_for_quote_on(
         &self,
+        conn: &mut PgConnection,
         coupon_id: i64,
         user_id: i64,
         item_amount: i64,
@@ -401,7 +452,7 @@ impl MarketingService {
              used_at, created_at, updated_at FROM coupon_instance WHERE id = $1",
         )
         .bind(coupon_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         let Some(instance) = row else {
@@ -427,7 +478,7 @@ impl MarketingService {
             )
             .bind(coupon_id)
             .bind(now)
-            .execute(&self.pool)
+            .execute(&mut *conn)
             .await;
             return Err(coupon_expired_error());
         }
@@ -442,7 +493,7 @@ impl MarketingService {
             TEMPLATE_COLUMNS
         ))
         .bind(instance.template_id)
-        .fetch_optional(&self.pool)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         let Some(template) = template else {

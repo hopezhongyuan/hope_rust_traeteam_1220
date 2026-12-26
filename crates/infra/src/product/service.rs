@@ -5,6 +5,8 @@ use shop_domain::product::*;
 use sqlx::{PgConnection, PgPool};
 
 use super::model::*;
+use crate::asset::AssetService;
+use crate::inventory::InventoryService;
 
 #[derive(Debug, Clone)]
 pub(crate) struct ResolvedImage {
@@ -29,6 +31,8 @@ pub struct ProductService {
     pub(crate) pool: PgPool,
     pub(crate) inventory: Arc<dyn InventoryGateway>,
     pub(crate) assets: Arc<dyn AssetGateway>,
+    pub(crate) realtime_inventory: Option<Arc<InventoryService>>,
+    pub(crate) realtime_assets: Option<Arc<AssetService>>,
     pub(crate) notifications: Arc<dyn NotificationGateway>,
     pub(crate) operation_log: Arc<dyn OperationLogGateway>,
     pub(crate) clock: Arc<dyn Clock>,
@@ -47,10 +51,24 @@ impl ProductService {
             pool,
             inventory,
             assets,
+            realtime_inventory: None,
+            realtime_assets: None,
             notifications,
             operation_log,
             clock,
         }
+    }
+
+    /// 注入同库 08 库存服务：读取/初始入库复用调用方连接/事务，避免持连接再取连接。
+    pub fn with_realtime_inventory(mut self, service: Arc<InventoryService>) -> Self {
+        self.realtime_inventory = Some(service);
+        self
+    }
+
+    /// 注入同库 05 素材服务：解析/引用同步复用调用方连接/事务，避免持连接再取连接。
+    pub fn with_realtime_assets(mut self, service: Arc<AssetService>) -> Self {
+        self.realtime_assets = Some(service);
+        self
     }
 
     pub(crate) fn now(&self) -> chrono::DateTime<chrono::Utc> {
@@ -138,8 +156,44 @@ impl ProductService {
         }
     }
 
+    async fn resolve_assets_map(
+        &self,
+        conn: Option<&mut PgConnection>,
+        asset_ids: &[i64],
+    ) -> Result<HashMap<i64, AssetInfo>, AppError> {
+        if let Some(service) = &self.realtime_assets {
+            if let Some(conn) = conn {
+                return service.resolve_assets_on(conn, asset_ids).await;
+            }
+            let mut owned = self.pool.acquire().await.map_err(Self::db_error)?;
+            return service.resolve_assets_on(&mut owned, asset_ids).await;
+        }
+        self.assets
+            .resolve(asset_ids)
+            .await
+            .map_err(Self::asset_gateway_error)
+    }
+
     pub(crate) async fn resolve_images(
         &self,
+        inputs: &[ImageInput],
+        category: bool,
+    ) -> Result<Vec<ResolvedImage>, AppError> {
+        self.resolve_images_with(None, inputs, category).await
+    }
+
+    pub(crate) async fn resolve_images_on(
+        &self,
+        conn: &mut PgConnection,
+        inputs: &[ImageInput],
+        category: bool,
+    ) -> Result<Vec<ResolvedImage>, AppError> {
+        self.resolve_images_with(Some(conn), inputs, category).await
+    }
+
+    async fn resolve_images_with(
+        &self,
+        conn: Option<&mut PgConnection>,
         inputs: &[ImageInput],
         category: bool,
     ) -> Result<Vec<ResolvedImage>, AppError> {
@@ -149,11 +203,7 @@ impl ProductService {
         let asset_ids: Vec<i64> = inputs.iter().filter_map(|i| i.asset_id).collect();
         let mut resolved_assets = HashMap::new();
         if !asset_ids.is_empty() {
-            resolved_assets = self
-                .assets
-                .resolve(&asset_ids)
-                .await
-                .map_err(Self::asset_gateway_error)?;
+            resolved_assets = self.resolve_assets_map(conn, &asset_ids).await?;
         }
         let mut out = Vec::with_capacity(inputs.len());
         for input in inputs {
@@ -209,8 +259,10 @@ impl ProductService {
         Ok(out)
     }
 
-    pub(crate) async fn sync_asset_references(
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) async fn sync_asset_references_on(
         &self,
+        conn: &mut PgConnection,
         module: &'static str,
         target_type: &'static str,
         target_id: i64,
@@ -218,6 +270,19 @@ impl ProductService {
         old_refs: &[(i64, String)],
         new_refs: &[(i64, String)],
     ) -> Result<(), AppError> {
+        if let Some(service) = &self.realtime_assets {
+            return service
+                .sync_references_on(
+                    conn,
+                    module,
+                    target_type,
+                    target_id,
+                    target_no,
+                    old_refs,
+                    new_refs,
+                )
+                .await;
+        }
         self.assets
             .sync_references(
                 module,
@@ -284,6 +349,68 @@ impl ProductService {
                 }
             }
         }
+    }
+
+    pub(crate) async fn fetch_stock_on(
+        &self,
+        conn: &mut PgConnection,
+        sku_ids: &[i64],
+    ) -> StockSnapshot {
+        if let Some(service) = &self.realtime_inventory {
+            if sku_ids.is_empty() {
+                return StockSnapshot {
+                    connected: true,
+                    map: HashMap::new(),
+                };
+            }
+            return match service.available_stock_on(conn, sku_ids).await {
+                Ok(map) => StockSnapshot {
+                    connected: true,
+                    map,
+                },
+                Err(err) => {
+                    tracing::warn!(error = %err, "inventory available_stock_on failed");
+                    StockSnapshot {
+                        connected: false,
+                        map: HashMap::new(),
+                    }
+                }
+            };
+        }
+        self.fetch_stock(sku_ids).await
+    }
+
+    pub(crate) async fn submit_initial_stock_on(
+        &self,
+        conn: &mut PgConnection,
+        product_id: i64,
+        newly_initial: &[(i64, i32)],
+    ) -> Result<Vec<OperationLogEntry>, AppError> {
+        let mut logs = Vec::new();
+        for (sku_id, qty) in newly_initial {
+            if *qty <= 0 {
+                continue;
+            }
+            if let Some(service) = &self.realtime_inventory {
+                let (_response, log) = service
+                    .initial_stock_trusted_on(conn, product_id, *sku_id, *qty)
+                    .await?;
+                if let Some(log) = log {
+                    logs.push(log);
+                }
+                continue;
+            }
+            let item = InitialStockItem {
+                product_id,
+                sku_id: *sku_id,
+                qty: *qty,
+                idempotency_key: format!("initial:{product_id}"),
+            };
+            self.inventory.initial_stock(item).await.map_err(|err| {
+                Self::gateway_error(err, "INVENTORY_NOT_CONNECTED", "08 库存服务")
+            })?;
+        }
+        Ok(logs)
     }
 
     pub(crate) async fn record_operation_log(&self, entry: OperationLogEntry) {

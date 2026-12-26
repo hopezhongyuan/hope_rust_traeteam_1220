@@ -1,10 +1,17 @@
+use std::collections::HashMap;
+
 use serde_json::json;
 use shop_domain::inventory::*;
 use shop_domain::product::{AppError, OperationLogEntry};
-use sqlx::{PgConnection, Postgres};
+use sqlx::PgConnection;
 
 use super::model::{LedgerRow, StockInOrderRow};
 use super::service::{InventoryService, NewLedger};
+
+pub struct StockInternalOutcome {
+    pub response: InternalStockResponse,
+    pub log: Option<OperationLogEntry>,
+}
 
 impl InventoryService {
     fn ledger_stock_response(ledger: &LedgerRow) -> InternalStockResponse {
@@ -49,35 +56,55 @@ impl InventoryService {
         Ok(expected)
     }
 
+    async fn lock_idempotency_key(conn: &mut PgConnection, key: &str) -> Result<(), AppError> {
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtext($1)::bigint)")
+            .bind(key)
+            .execute(&mut *conn)
+            .await
+            .map_err(Self::db_error)?;
+        Ok(())
+    }
+
     async fn replay_internal_ledger(
-        tx: &mut sqlx::Transaction<'_, Postgres>,
+        conn: &mut PgConnection,
         key: &str,
     ) -> Result<Option<InternalStockResponse>, AppError> {
-        if let Some(existing) = Self::load_ledger_by_key(&mut *tx, key).await? {
+        if let Some(existing) = Self::load_ledger_by_key(conn, key).await? {
             return Ok(Some(Self::ledger_stock_response(&existing)));
         }
         Ok(None)
     }
 
-    async fn replay_after_unique_conflict(
+    /// 查询可用库存：在调用方连接/事务上执行，避免持连接再取连接。
+    pub async fn available_stock_on(
         &self,
-        key: &str,
-    ) -> Result<InternalStockResponse, AppError> {
-        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
-        if let Some(existing) = Self::load_ledger_by_key(&mut conn, key).await? {
-            return Ok(Self::ledger_stock_response(&existing));
+        conn: &mut PgConnection,
+        sku_ids: &[i64],
+    ) -> Result<HashMap<i64, i64>, AppError> {
+        if sku_ids.is_empty() {
+            return Ok(HashMap::new());
         }
-        Err(AppError::conflict(
-            "IDEMPOTENCY_CONFLICT",
-            "幂等键冲突，请重试或查询原结果",
-        ))
+        let rows: Vec<(i64, i32, i32)> = sqlx::query_as(
+            "SELECT sku_id, on_hand, locked FROM inventory_balance WHERE sku_id = ANY($1)",
+        )
+        .bind(sku_ids)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(Self::db_error)?;
+        let mut map: HashMap<i64, i64> = sku_ids.iter().map(|id| (*id, 0)).collect();
+        for (sku_id, on_hand, locked) in rows {
+            map.insert(sku_id, i64::from((on_hand - locked).max(0)));
+        }
+        Ok(map)
     }
 
-    pub async fn lock_stock(
+    /// 在调用方事务/连接上锁库存：不自行开事务、不提交、不写操作日志；明细流水随调用方事务原子提交或回滚。
+    pub async fn lock_stock_on(
         &self,
+        conn: &mut PgConnection,
         operator_id: Option<i64>,
         req: InternalStockRequest,
-    ) -> Result<InternalStockResponse, AppError> {
+    ) -> Result<StockInternalOutcome, AppError> {
         let biz_no = validate_biz_no(&req.biz_no)?;
         validate_internal_qty(req.qty)?;
         let key = Self::resolve_internal_key(
@@ -87,11 +114,14 @@ impl InventoryService {
             req.idempotency_key.as_deref(),
         )?;
         let now = self.now();
-        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
-        if let Some(replayed) = Self::replay_internal_ledger(&mut tx, &key).await? {
-            return Ok(replayed);
+        Self::lock_idempotency_key(conn, &key).await?;
+        if let Some(replayed) = Self::replay_internal_ledger(conn, &key).await? {
+            return Ok(StockInternalOutcome {
+                response: replayed,
+                log: None,
+            });
         }
-        Self::ensure_active_sku(&mut tx, req.sku_id).await?;
+        Self::ensure_active_sku(conn, req.sku_id).await?;
         let updated: Option<(i32, i32)> = sqlx::query_as(
             "UPDATE inventory_balance \
              SET locked = locked + $2, version = version + 1, updated_at = $3 \
@@ -101,14 +131,17 @@ impl InventoryService {
         .bind(req.sku_id)
         .bind(req.qty)
         .bind(now)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         let Some((on_hand, locked_after)) = updated else {
-            if let Some(replayed) = Self::replay_internal_ledger(&mut tx, &key).await? {
-                return Ok(replayed);
+            if let Some(replayed) = Self::replay_internal_ledger(conn, &key).await? {
+                return Ok(StockInternalOutcome {
+                    response: replayed,
+                    log: None,
+                });
             }
-            let balance = Self::load_balance(&mut tx, req.sku_id).await?;
+            let balance = Self::load_balance(conn, req.sku_id).await?;
             let available = balance
                 .map(|row| (row.on_hand - row.locked).max(0))
                 .unwrap_or(0);
@@ -116,8 +149,8 @@ impl InventoryService {
         };
         let locked_before = locked_after - req.qty;
         let (operator_id_db, operator_name) = Self::system_operator(operator_id);
-        let ledger = match Self::insert_ledger(
-            &mut tx,
+        let ledger = Self::insert_ledger(
+            conn,
             NewLedger {
                 sku_id: req.sku_id,
                 biz_type: "lock",
@@ -135,17 +168,9 @@ impl InventoryService {
             },
         )
         .await
-        {
-            Ok(ledger) => ledger,
-            Err(err) if Self::is_unique_violation(&err, "uk_inventory_ledger_idem") => {
-                tx.rollback().await.map_err(Self::db_error)?;
-                return self.replay_after_unique_conflict(&key).await;
-            }
-            Err(err) => return Err(Self::db_error(err)),
-        };
-        tx.commit().await.map_err(Self::db_error)?;
+        .map_err(Self::db_error)?;
         let response = Self::ledger_stock_response(&ledger);
-        self.record_operation_log(OperationLogEntry {
+        let log = OperationLogEntry {
             operator_id: operator_id.unwrap_or(0),
             module: "inventory",
             action: "inventory.lock".to_string(),
@@ -160,16 +185,34 @@ impl InventoryService {
                 "on_hand": ledger.on_hand_after,
                 "locked": ledger.locked_after,
             })),
+        };
+        Ok(StockInternalOutcome {
+            response,
+            log: Some(log),
         })
-        .await;
-        Ok(response)
     }
 
-    pub async fn deduct_stock(
+    pub async fn lock_stock(
         &self,
         operator_id: Option<i64>,
         req: InternalStockRequest,
     ) -> Result<InternalStockResponse, AppError> {
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        let outcome = self.lock_stock_on(&mut tx, operator_id, req).await?;
+        tx.commit().await.map_err(Self::db_error)?;
+        if let Some(log) = outcome.log {
+            self.record_operation_log(log).await;
+        }
+        Ok(outcome.response)
+    }
+
+    /// 在调用方事务/连接上扣减已锁定库存；明细流水随调用方事务原子提交或回滚。
+    pub async fn deduct_stock_on(
+        &self,
+        conn: &mut PgConnection,
+        operator_id: Option<i64>,
+        req: InternalStockRequest,
+    ) -> Result<StockInternalOutcome, AppError> {
         let biz_no = validate_biz_no(&req.biz_no)?;
         validate_internal_qty(req.qty)?;
         let key = Self::resolve_internal_key(
@@ -181,13 +224,16 @@ impl InventoryService {
         let lock_key = format!("lock:{biz_no}:{}", req.sku_id);
         let release_key = format!("release:{biz_no}:{}", req.sku_id);
         let now = self.now();
-        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
-        if let Some(replayed) = Self::replay_internal_ledger(&mut tx, &key).await? {
-            return Ok(replayed);
+        Self::lock_idempotency_key(conn, &key).await?;
+        if let Some(replayed) = Self::replay_internal_ledger(conn, &key).await? {
+            return Ok(StockInternalOutcome {
+                response: replayed,
+                log: None,
+            });
         }
-        Self::ensure_active_sku(&mut tx, req.sku_id).await?;
-        let lock_ledger = Self::load_ledger_by_key(&mut tx, &lock_key).await?;
-        let released = Self::load_ledger_by_key(&mut tx, &release_key)
+        Self::ensure_active_sku(conn, req.sku_id).await?;
+        let lock_ledger = Self::load_ledger_by_key(conn, &lock_key).await?;
+        let released = Self::load_ledger_by_key(conn, &release_key)
             .await?
             .is_some();
         let locked_for_biz = lock_ledger
@@ -212,14 +258,17 @@ impl InventoryService {
         .bind(req.sku_id)
         .bind(req.qty)
         .bind(now)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         let Some((on_hand_after, locked_after)) = updated else {
-            if let Some(replayed) = Self::replay_internal_ledger(&mut tx, &key).await? {
-                return Ok(replayed);
+            if let Some(replayed) = Self::replay_internal_ledger(conn, &key).await? {
+                return Ok(StockInternalOutcome {
+                    response: replayed,
+                    log: None,
+                });
             }
-            let balance = Self::load_balance(&mut tx, req.sku_id).await?;
+            let balance = Self::load_balance(conn, req.sku_id).await?;
             let available = balance
                 .map(|row| (row.on_hand - row.locked).max(0))
                 .unwrap_or(0);
@@ -228,8 +277,8 @@ impl InventoryService {
         let on_hand_before = on_hand_after + req.qty;
         let locked_before = locked_after + req.qty;
         let (operator_id_db, operator_name) = Self::system_operator(operator_id);
-        let ledger = match Self::insert_ledger(
-            &mut tx,
+        let ledger = Self::insert_ledger(
+            conn,
             NewLedger {
                 sku_id: req.sku_id,
                 biz_type: "deduct",
@@ -247,17 +296,9 @@ impl InventoryService {
             },
         )
         .await
-        {
-            Ok(ledger) => ledger,
-            Err(err) if Self::is_unique_violation(&err, "uk_inventory_ledger_idem") => {
-                tx.rollback().await.map_err(Self::db_error)?;
-                return self.replay_after_unique_conflict(&key).await;
-            }
-            Err(err) => return Err(Self::db_error(err)),
-        };
-        tx.commit().await.map_err(Self::db_error)?;
+        .map_err(Self::db_error)?;
         let response = Self::ledger_stock_response(&ledger);
-        self.record_operation_log(OperationLogEntry {
+        let log = OperationLogEntry {
             operator_id: operator_id.unwrap_or(0),
             module: "inventory",
             action: "inventory.deduct".to_string(),
@@ -272,16 +313,34 @@ impl InventoryService {
                 "on_hand": ledger.on_hand_after,
                 "locked": ledger.locked_after,
             })),
+        };
+        Ok(StockInternalOutcome {
+            response,
+            log: Some(log),
         })
-        .await;
-        Ok(response)
     }
 
-    pub async fn release_stock(
+    pub async fn deduct_stock(
         &self,
         operator_id: Option<i64>,
         req: InternalStockRequest,
     ) -> Result<InternalStockResponse, AppError> {
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        let outcome = self.deduct_stock_on(&mut tx, operator_id, req).await?;
+        tx.commit().await.map_err(Self::db_error)?;
+        if let Some(log) = outcome.log {
+            self.record_operation_log(log).await;
+        }
+        Ok(outcome.response)
+    }
+
+    /// 在调用方事务/连接上释放锁定库存；明细流水随调用方事务原子提交或回滚。
+    pub async fn release_stock_on(
+        &self,
+        conn: &mut PgConnection,
+        operator_id: Option<i64>,
+        req: InternalStockRequest,
+    ) -> Result<StockInternalOutcome, AppError> {
         let biz_no = validate_biz_no(&req.biz_no)?;
         validate_internal_qty(req.qty)?;
         let key = Self::resolve_internal_key(
@@ -293,15 +352,16 @@ impl InventoryService {
         let lock_key = format!("lock:{biz_no}:{}", req.sku_id);
         let deduct_key = format!("deduct:{biz_no}:{}", req.sku_id);
         let now = self.now();
-        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
-        if let Some(replayed) = Self::replay_internal_ledger(&mut tx, &key).await? {
-            return Ok(replayed);
+        Self::lock_idempotency_key(conn, &key).await?;
+        if let Some(replayed) = Self::replay_internal_ledger(conn, &key).await? {
+            return Ok(StockInternalOutcome {
+                response: replayed,
+                log: None,
+            });
         }
-        Self::ensure_active_sku(&mut tx, req.sku_id).await?;
-        let lock_ledger = Self::load_ledger_by_key(&mut tx, &lock_key).await?;
-        let deducted = Self::load_ledger_by_key(&mut tx, &deduct_key)
-            .await?
-            .is_some();
+        Self::ensure_active_sku(conn, req.sku_id).await?;
+        let lock_ledger = Self::load_ledger_by_key(conn, &lock_key).await?;
+        let deducted = Self::load_ledger_by_key(conn, &deduct_key).await?.is_some();
         let locked_for_biz = lock_ledger
             .as_ref()
             .filter(|_| !deducted)
@@ -323,14 +383,17 @@ impl InventoryService {
         .bind(req.sku_id)
         .bind(req.qty)
         .bind(now)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         let Some((on_hand, locked_after)) = updated else {
-            if let Some(replayed) = Self::replay_internal_ledger(&mut tx, &key).await? {
-                return Ok(replayed);
+            if let Some(replayed) = Self::replay_internal_ledger(conn, &key).await? {
+                return Ok(StockInternalOutcome {
+                    response: replayed,
+                    log: None,
+                });
             }
-            let balance = Self::load_balance(&mut tx, req.sku_id).await?;
+            let balance = Self::load_balance(conn, req.sku_id).await?;
             let available = balance
                 .map(|row| (row.on_hand - row.locked).max(0))
                 .unwrap_or(0);
@@ -338,8 +401,8 @@ impl InventoryService {
         };
         let locked_before = locked_after + req.qty;
         let (operator_id_db, operator_name) = Self::system_operator(operator_id);
-        let ledger = match Self::insert_ledger(
-            &mut tx,
+        let ledger = Self::insert_ledger(
+            conn,
             NewLedger {
                 sku_id: req.sku_id,
                 biz_type: "unlock",
@@ -357,17 +420,9 @@ impl InventoryService {
             },
         )
         .await
-        {
-            Ok(ledger) => ledger,
-            Err(err) if Self::is_unique_violation(&err, "uk_inventory_ledger_idem") => {
-                tx.rollback().await.map_err(Self::db_error)?;
-                return self.replay_after_unique_conflict(&key).await;
-            }
-            Err(err) => return Err(Self::db_error(err)),
-        };
-        tx.commit().await.map_err(Self::db_error)?;
+        .map_err(Self::db_error)?;
         let response = Self::ledger_stock_response(&ledger);
-        self.record_operation_log(OperationLogEntry {
+        let log = OperationLogEntry {
             operator_id: operator_id.unwrap_or(0),
             module: "inventory",
             action: "inventory.release".to_string(),
@@ -382,9 +437,25 @@ impl InventoryService {
                 "on_hand": ledger.on_hand_after,
                 "locked": ledger.locked_after,
             })),
+        };
+        Ok(StockInternalOutcome {
+            response,
+            log: Some(log),
         })
-        .await;
-        Ok(response)
+    }
+
+    pub async fn release_stock(
+        &self,
+        operator_id: Option<i64>,
+        req: InternalStockRequest,
+    ) -> Result<InternalStockResponse, AppError> {
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        let outcome = self.release_stock_on(&mut tx, operator_id, req).await?;
+        tx.commit().await.map_err(Self::db_error)?;
+        if let Some(log) = outcome.log {
+            self.record_operation_log(log).await;
+        }
+        Ok(outcome.response)
     }
 
     /// 初始入库（带 SKU 校验，供内部 HTTP 接口使用）。
@@ -425,8 +496,21 @@ impl InventoryService {
                 "SKU 不属于该商品",
             ));
         }
-        self.apply_initial_stock_tx(tx, req.product_id, req.sku_id, req.qty, operator_id, now)
-            .await
+        let (response, log) = self
+            .apply_initial_stock_on(
+                &mut tx,
+                req.product_id,
+                req.sku_id,
+                req.qty,
+                operator_id,
+                now,
+            )
+            .await?;
+        tx.commit().await.map_err(Self::db_error)?;
+        if let Some(log) = log {
+            self.record_operation_log(log).await;
+        }
+        Ok(response)
     }
 
     /// 初始入库（供 01 进程内 InventoryGateway 调用）：SKU 归属由 01 在进入前校验。
@@ -440,7 +524,28 @@ impl InventoryService {
         let now = self.now();
         let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
         Self::acquire_initial_lock(&mut tx, product_id).await?;
-        self.apply_initial_stock_tx(tx, product_id, sku_id, qty, None, now)
+        let (response, log) = self
+            .apply_initial_stock_on(&mut tx, product_id, sku_id, qty, None, now)
+            .await?;
+        tx.commit().await.map_err(Self::db_error)?;
+        if let Some(log) = log {
+            self.record_operation_log(log).await;
+        }
+        Ok(response)
+    }
+
+    /// 初始入库（同连接事务版本，供 01 商品创建/更新事务内调用）。
+    pub async fn initial_stock_trusted_on(
+        &self,
+        conn: &mut PgConnection,
+        product_id: i64,
+        sku_id: i64,
+        qty: i32,
+    ) -> Result<(InitialStockResponse, Option<OperationLogEntry>), AppError> {
+        validate_internal_qty(qty)?;
+        let now = self.now();
+        Self::acquire_initial_lock(conn, product_id).await?;
+        self.apply_initial_stock_on(conn, product_id, sku_id, qty, None, now)
             .await
     }
 
@@ -457,28 +562,29 @@ impl InventoryService {
         Ok(())
     }
 
-    async fn apply_initial_stock_tx(
+    #[allow(clippy::too_many_arguments)]
+    async fn apply_initial_stock_on(
         &self,
-        mut tx: sqlx::Transaction<'_, Postgres>,
+        conn: &mut PgConnection,
         product_id: i64,
         sku_id: i64,
         qty: i32,
         operator_id: Option<i64>,
         now: chrono::DateTime<chrono::Utc>,
-    ) -> Result<InitialStockResponse, AppError> {
+    ) -> Result<(InitialStockResponse, Option<OperationLogEntry>), AppError> {
         let existing_order = sqlx::query_as::<_, StockInOrderRow>(
             "SELECT id, doc_no, status, source_type, source_id, remark, item_count, total_qty, \
                     created_by, submitted_at, created_at \
              FROM stock_in_order WHERE source_type = 'initial' AND source_id = $1 FOR UPDATE",
         )
         .bind(product_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         let order = match existing_order {
             Some(order) => order,
             None => {
-                let doc_no = Self::next_doc_no(&mut tx, "RK", now).await?;
+                let doc_no = Self::next_doc_no(conn, "RK", now).await?;
                 let created_by = operator_id.unwrap_or(0);
                 sqlx::query_as::<_, StockInOrderRow>(
                     "INSERT INTO stock_in_order \
@@ -492,7 +598,7 @@ impl InventoryService {
                 .bind(product_id)
                 .bind(created_by)
                 .bind(now)
-                .fetch_one(&mut *tx)
+                .fetch_one(&mut *conn)
                 .await
                 .map_err(Self::db_error)?
             }
@@ -503,32 +609,34 @@ impl InventoryService {
         )
         .bind(order.id)
         .bind(sku_id)
-        .fetch_optional(&mut *tx)
+        .fetch_optional(&mut *conn)
         .await
         .map_err(Self::db_error)?
         {
-            let ledger = Self::load_ledger_by_key(&mut tx, &ledger_key)
+            let ledger = Self::load_ledger_by_key(conn, &ledger_key)
                 .await?
                 .ok_or_else(|| AppError::internal("初始入库流水缺失"))?;
-            tx.commit().await.map_err(Self::db_error)?;
-            return Ok(InitialStockResponse {
-                product_id,
-                sku_id,
-                qty: existing_qty,
-                on_hand: ledger.on_hand_after,
-                locked: ledger.locked_after,
-                available: ledger.on_hand_after - ledger.locked_after,
-                ledger_id: ledger.id,
-                doc_no: ledger.doc_no,
-                order_id: order.id,
-            });
+            return Ok((
+                InitialStockResponse {
+                    product_id,
+                    sku_id,
+                    qty: existing_qty,
+                    on_hand: ledger.on_hand_after,
+                    locked: ledger.locked_after,
+                    available: ledger.on_hand_after - ledger.locked_after,
+                    ledger_id: ledger.id,
+                    doc_no: ledger.doc_no,
+                    order_id: order.id,
+                },
+                None,
+            ));
         }
 
         sqlx::query("INSERT INTO stock_in_item (order_id, sku_id, qty, remark) VALUES ($1, $2, $3, '初始库存')")
             .bind(order.id)
             .bind(sku_id)
             .bind(qty)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await
             .map_err(Self::db_error)?;
         let updated_order = sqlx::query_as::<_, StockInOrderRow>(
@@ -540,12 +648,12 @@ impl InventoryService {
         )
         .bind(order.id)
         .bind(qty)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *conn)
         .await
         .map_err(Self::db_error)?;
 
-        Self::ensure_balance_row(&mut tx, sku_id, now).await?;
-        let balance = Self::load_balance_for_update(&mut tx, sku_id)
+        Self::ensure_balance_row(conn, sku_id, now).await?;
+        let balance = Self::load_balance_for_update(conn, sku_id)
             .await?
             .ok_or_else(|| AppError::internal("库存余额行创建失败"))?;
         let on_hand_after = balance
@@ -559,12 +667,12 @@ impl InventoryService {
         .bind(sku_id)
         .bind(on_hand_after)
         .bind(now)
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await
         .map_err(Self::db_error)?;
         let (operator_id_db, operator_name) = Self::system_operator(operator_id);
         let ledger = Self::insert_ledger(
-            &mut tx,
+            conn,
             NewLedger {
                 sku_id,
                 biz_type: "initial",
@@ -583,8 +691,7 @@ impl InventoryService {
         )
         .await
         .map_err(Self::db_error)?;
-        tx.commit().await.map_err(Self::db_error)?;
-        self.record_operation_log(OperationLogEntry {
+        let log = OperationLogEntry {
             operator_id: operator_id.unwrap_or(0),
             module: "inventory",
             action: "inventory.initial_stock".to_string(),
@@ -599,18 +706,20 @@ impl InventoryService {
                 "on_hand": on_hand_after,
                 "ledger_id": ledger.id,
             })),
-        })
-        .await;
-        Ok(InitialStockResponse {
-            product_id,
-            sku_id,
-            qty,
-            on_hand: on_hand_after,
-            locked: ledger.locked_after,
-            available: on_hand_after - ledger.locked_after,
-            ledger_id: ledger.id,
-            doc_no: updated_order.doc_no,
-            order_id: updated_order.id,
-        })
+        };
+        Ok((
+            InitialStockResponse {
+                product_id,
+                sku_id,
+                qty,
+                on_hand: on_hand_after,
+                locked: ledger.locked_after,
+                available: on_hand_after - ledger.locked_after,
+                ledger_id: ledger.id,
+                doc_no: updated_order.doc_no,
+                order_id: updated_order.id,
+            },
+            Some(log),
+        ))
     }
 }

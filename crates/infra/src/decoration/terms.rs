@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::{FromRow, PgPool};
+use sqlx::{FromRow, PgConnection, PgPool};
 
 use shop_domain::decoration::*;
 use shop_domain::product::{AppError, OperationLogEntry};
@@ -121,11 +121,21 @@ impl CurrentTermsMeta {
 }
 
 pub async fn load_current_terms_meta(pool: &PgPool) -> Result<CurrentTermsMeta, AppError> {
+    let mut conn = pool.acquire().await.map_err(|err| {
+        tracing::error!(error = %err, "acquire conn for terms meta failed");
+        AppError::internal("数据库操作失败")
+    })?;
+    load_current_terms_meta_on(&mut conn).await
+}
+
+pub async fn load_current_terms_meta_on(
+    conn: &mut PgConnection,
+) -> Result<CurrentTermsMeta, AppError> {
     let rows: Vec<(String, i64, String)> = sqlx::query_as(
         "SELECT doc_type, id, version_no FROM terms_version WHERE status = 'current' \
          ORDER BY CASE doc_type WHEN 'agreement' THEN 0 ELSE 1 END, id DESC",
     )
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await
     .map_err(|err| {
         tracing::error!(error = %err, "load current terms meta failed");
@@ -145,7 +155,18 @@ pub async fn load_current_terms_meta(pool: &PgPool) -> Result<CurrentTermsMeta, 
 
 /// 返回用户尚未同意的当前文档类型（无当前版本时为空）。
 pub async fn pending_terms_for_user(pool: &PgPool, user_id: i64) -> Result<Vec<String>, AppError> {
-    let meta = load_current_terms_meta(pool).await?;
+    let mut conn = pool.acquire().await.map_err(|err| {
+        tracing::error!(error = %err, "acquire conn for terms pending failed");
+        AppError::internal("数据库操作失败")
+    })?;
+    pending_terms_for_user_on(&mut conn, user_id).await
+}
+
+pub async fn pending_terms_for_user_on(
+    conn: &mut PgConnection,
+    user_id: i64,
+) -> Result<Vec<String>, AppError> {
+    let meta = load_current_terms_meta_on(&mut *conn).await?;
     if meta.is_empty() {
         return Ok(Vec::new());
     }
@@ -155,7 +176,7 @@ pub async fn pending_terms_for_user(pool: &PgPool, user_id: i64) -> Result<Vec<S
     )
     .bind(user_id)
     .bind(&ids)
-    .fetch_all(pool)
+    .fetch_all(&mut *conn)
     .await
     .map_err(|err| {
         tracing::error!(error = %err, "load user consents failed");
@@ -174,6 +195,18 @@ pub async fn pending_terms_for_user(pool: &PgPool, user_id: i64) -> Result<Vec<S
 /// 未同意当前全部条款时拒绝核心操作（下单/领券），无当前条款时不限制。
 pub async fn ensure_terms_accepted(pool: &PgPool, user_id: i64) -> Result<(), AppError> {
     let pending = pending_terms_for_user(pool, user_id).await?;
+    ensure_terms_pending(pending)
+}
+
+pub async fn ensure_terms_accepted_on(
+    conn: &mut PgConnection,
+    user_id: i64,
+) -> Result<(), AppError> {
+    let pending = pending_terms_for_user_on(conn, user_id).await?;
+    ensure_terms_pending(pending)
+}
+
+fn ensure_terms_pending(pending: Vec<String>) -> Result<(), AppError> {
     if pending.is_empty() {
         return Ok(());
     }

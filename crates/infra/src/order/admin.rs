@@ -496,13 +496,14 @@ impl OrderService {
         .fetch_optional(&mut *tx)
         .await
         .map_err(Self::db_error)?;
-        let Some(updated) = updated else {
+        let Some(_updated) = updated else {
             return Err(AppError::conflict(
                 "ORDER_NOT_CANCELABLE",
                 "订单状态已变化，无法取消",
             ));
         };
         if previous_status == ORDER_STATUS_PENDING_PAY {
+            let items = Self::load_order_items(&mut tx, order.id).await?;
             Self::insert_order_log(
                 &mut tx,
                 order.id,
@@ -520,8 +521,22 @@ impl OrderService {
                 now,
             )
             .await?;
+            let mut inventory_logs = Vec::new();
+            for item in &items {
+                let outcome = self
+                    .inventory_service
+                    .release_stock_on(
+                        &mut tx,
+                        None,
+                        Self::inventory_request(&order.order_no, item.sku_id, item.qty),
+                    )
+                    .await?;
+                if let Some(log) = outcome.log {
+                    inventory_logs.push(log);
+                }
+            }
             tx.commit().await.map_err(Self::db_error)?;
-            self.release_order_stock_with_retry(&updated).await;
+            self.record_inventory_logs(inventory_logs).await;
             self.record_admin_action(
                 actor,
                 "order.cancel",

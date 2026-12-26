@@ -276,7 +276,7 @@ impl ProductService {
                 })
                 .collect();
             if !stock_check_ids.is_empty() {
-                let stock = self.fetch_stock(&stock_check_ids).await;
+                let stock = self.fetch_stock_on(&mut *conn, &stock_check_ids).await;
                 if !stock.connected {
                     return Err(AppError::service_unavailable(
                         "INVENTORY_NOT_CONNECTED",
@@ -479,28 +479,6 @@ impl ProductService {
             .map_err(Self::db_error)?;
         }
         Ok(newly_initial)
-    }
-
-    async fn submit_initial_stock(
-        &self,
-        product_id: i64,
-        newly_initial: &[(i64, i32)],
-    ) -> Result<(), AppError> {
-        for (sku_id, qty) in newly_initial {
-            if *qty <= 0 {
-                continue;
-            }
-            let item = InitialStockItem {
-                product_id,
-                sku_id: *sku_id,
-                qty: *qty,
-                idempotency_key: format!("initial:{product_id}"),
-            };
-            self.inventory.initial_stock(item).await.map_err(|err| {
-                Self::gateway_error(err, "INVENTORY_NOT_CONNECTED", "08 库存服务")
-            })?;
-        }
-        Ok(())
     }
 
     async fn refresh_product_aggregates(
@@ -708,49 +686,56 @@ impl ProductService {
             product.main_image_asset_id,
             &Self::parse_optional_i64_vec(&product.image_asset_ids),
         );
-        self.sync_asset_references(
+        let product_no = product
+            .spu_code
+            .clone()
+            .or_else(|| Some(product.name.clone()));
+        self.sync_asset_references_on(
+            &mut tx,
             "product",
             "spu",
             product.id,
-            product
-                .spu_code
-                .clone()
-                .or_else(|| Some(product.name.clone())),
+            product_no.clone(),
             &[],
             &new_refs,
         )
         .await?;
-        // 初始入库放在外部素材校验之后、事务提交之前：失败时 01 事务回滚；
-        // 真实 08 网关不读取未提交的 01 SKU 行（仅写 08 库存表），避免跨连接可见性问题。
-        if let Err(err) = self.submit_initial_stock(product.id, &newly_initial).await {
+        // 初始入库与商品、素材引用共用同一事务/连接：任一步失败连同锁定流水原子回滚。
+        let initial_logs = match self
+            .submit_initial_stock_on(&mut tx, product.id, &newly_initial)
+            .await
+        {
+            Ok(logs) => logs,
+            Err(err) => {
+                let _ = tx.rollback().await;
+                self.rollback_asset_references(
+                    "product",
+                    "spu",
+                    product.id,
+                    product_no,
+                    &new_refs,
+                    &[],
+                )
+                .await;
+                return Err(err);
+            }
+        };
+        if let Err(err) = tx.commit().await.map_err(Self::db_error) {
             self.rollback_asset_references(
                 "product",
                 "spu",
                 product.id,
-                product
-                    .spu_code
-                    .clone()
-                    .or_else(|| Some(product.name.clone())),
+                product_no,
                 &new_refs,
                 &[],
             )
             .await;
             return Err(err);
         }
-        if let Err(err) = tx.commit().await.map_err(Self::db_error) {
-            self.rollback_asset_references(
-                "product",
-                "spu",
-                product.id,
-                product
-                    .spu_code
-                    .clone()
-                    .or_else(|| Some(product.name.clone())),
-                &new_refs,
-                &[],
-            )
-            .await;
-            return Err(err);
+        if let Some(service) = &self.realtime_inventory {
+            for log in initial_logs {
+                service.record_operation_log(log).await;
+            }
         }
 
         self.record_operation_log(OperationLogEntry {
@@ -946,47 +931,45 @@ impl ProductService {
             updated.main_image_asset_id,
             &Self::parse_optional_i64_vec(&updated.image_asset_ids),
         );
-        self.sync_asset_references(
+        let updated_no = updated
+            .spu_code
+            .clone()
+            .or_else(|| Some(updated.name.clone()));
+        self.sync_asset_references_on(
+            &mut tx,
             "product",
             "spu",
             product_id,
-            updated
-                .spu_code
-                .clone()
-                .or_else(|| Some(updated.name.clone())),
+            updated_no.clone(),
             &old_refs,
             &new_refs,
         )
         .await?;
-        if let Err(err) = self.submit_initial_stock(product_id, &newly_initial).await {
+        let initial_logs = match self
+            .submit_initial_stock_on(&mut tx, product_id, &newly_initial)
+            .await
+        {
+            Ok(logs) => logs,
+            Err(err) => {
+                let _ = tx.rollback().await;
+                self.rollback_asset_references(
+                    "product", "spu", product_id, updated_no, &old_refs, &new_refs,
+                )
+                .await;
+                return Err(err);
+            }
+        };
+        if let Err(err) = tx.commit().await.map_err(Self::db_error) {
             self.rollback_asset_references(
-                "product",
-                "spu",
-                product_id,
-                updated
-                    .spu_code
-                    .clone()
-                    .or_else(|| Some(updated.name.clone())),
-                &old_refs,
-                &new_refs,
+                "product", "spu", product_id, updated_no, &old_refs, &new_refs,
             )
             .await;
             return Err(err);
         }
-        if let Err(err) = tx.commit().await.map_err(Self::db_error) {
-            self.rollback_asset_references(
-                "product",
-                "spu",
-                product_id,
-                updated
-                    .spu_code
-                    .clone()
-                    .or_else(|| Some(updated.name.clone())),
-                &old_refs,
-                &new_refs,
-            )
-            .await;
-            return Err(err);
+        if let Some(service) = &self.realtime_inventory {
+            for log in initial_logs {
+                service.record_operation_log(log).await;
+            }
         }
 
         self.record_operation_log(OperationLogEntry {
@@ -1104,7 +1087,8 @@ impl ProductService {
             before.main_image_asset_id,
             &Self::parse_optional_i64_vec(&before.image_asset_ids),
         );
-        self.sync_asset_references(
+        self.sync_asset_references_on(
+            &mut tx,
             "product",
             "spu",
             product_id,
@@ -1145,6 +1129,7 @@ impl ProductService {
                 }
             }
             Err(err) => {
+                let _ = tx.rollback().await;
                 self.rollback_asset_references(
                     "product",
                     "spu",
@@ -1189,7 +1174,7 @@ impl ProductService {
         let skus = Self::load_active_skus(&mut conn, product_id).await?;
         let relations = Self::load_sku_relations(&mut conn, product_id).await?;
         let sku_ids: Vec<i64> = skus.iter().map(|sku| sku.id).collect();
-        let stock = self.fetch_stock(&sku_ids).await;
+        let stock = self.fetch_stock_on(&mut conn, &sku_ids).await;
         let (stock_total, sold_out) = Self::sku_stock_summary(&sku_ids, &stock);
         let spec_groups = Self::build_spec_groups(&groups, &relations, &stock);
         let sku_dtos = Self::build_admin_sku_dtos(&skus, &relations, &stock);
@@ -1362,7 +1347,7 @@ impl ProductService {
                 all_sku_ids.push(sku_id);
             }
         }
-        let stock = self.fetch_stock(&all_sku_ids).await;
+        let stock = self.fetch_stock_on(&mut conn, &all_sku_ids).await;
 
         let items = products
             .into_iter()
@@ -1515,7 +1500,7 @@ impl ProductService {
         let active_skus = Self::load_active_skus(&mut tx, product_id).await?;
         let relations = Self::load_sku_relations(&mut tx, product_id).await?;
         let sku_ids: Vec<i64> = active_skus.iter().map(|sku| sku.id).collect();
-        let stock: StockSnapshot = self.fetch_stock(&sku_ids).await;
+        let stock: StockSnapshot = self.fetch_stock_on(&mut tx, &sku_ids).await;
         let items = Self::build_admin_sku_dtos(&active_skus, &relations, &stock);
         tx.commit().await.map_err(Self::db_error)?;
 

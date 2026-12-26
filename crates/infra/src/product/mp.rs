@@ -126,7 +126,7 @@ impl ProductService {
                 .map_err(Self::db_error)?
             };
             let all_sku_ids: Vec<i64> = price_rows.iter().map(|(id, _, _)| *id).collect();
-            let all_stock = self.fetch_stock(&all_sku_ids).await;
+            let all_stock = self.fetch_stock_on(&mut conn, &all_sku_ids).await;
             let mut sellable_min: HashMap<i64, i32> = HashMap::new();
             if all_stock.connected {
                 for (sku_id, product_id, price) in &price_rows {
@@ -225,7 +225,7 @@ impl ProductService {
         }
         let stock = match preloaded_stock {
             Some(stock) => stock,
-            None => self.fetch_stock(&all_sku_ids).await,
+            None => self.fetch_stock_on(&mut conn, &all_sku_ids).await,
         };
 
         let items = products
@@ -299,7 +299,7 @@ impl ProductService {
         let skus = Self::load_active_skus(&mut conn, product_id).await?;
         let relations = Self::load_sku_relations(&mut conn, product_id).await?;
         let sku_ids: Vec<i64> = skus.iter().map(|sku| sku.id).collect();
-        let stock = self.fetch_stock(&sku_ids).await;
+        let stock = self.fetch_stock_on(&mut conn, &sku_ids).await;
         let (stock_total, _) = Self::sku_stock_summary(&sku_ids, &stock);
         let spec_groups = Self::build_spec_groups(&groups, &relations, &stock);
 

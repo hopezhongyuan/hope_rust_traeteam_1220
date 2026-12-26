@@ -28,9 +28,7 @@ use shop_infra::distribution::{
 };
 use shop_infra::inventory::{InventoryService, SqlInventoryGateway};
 use shop_infra::marketing::{MarketingService, MarketingServiceDeps};
-use shop_infra::order::{
-    inventory_contract_gateway, MockWechatPayGateway, OrderService, OrderServiceDeps,
-};
+use shop_infra::order::{MockWechatPayGateway, OrderService, OrderServiceDeps};
 use shop_infra::product::ProductService;
 use shop_infra::settings::{hash_phone, hash_token, sha256_hex, SqlOperationLogGateway};
 use shop_infra::user::{MockWechatGateway, UserService};
@@ -440,6 +438,7 @@ pub struct FakeMarketingState {
     pub quote_calls: Vec<MarketingQuoteRequest>,
     pub paid_calls: Vec<MarketingPaidRequest>,
     pub paid_effective: HashMap<String, MarketingPaidResult>,
+    pub paid_failing: bool,
     pub refund_calls: Vec<MarketingRefundRequest>,
     pub refund_effective: HashMap<String, MarketingRefundRequest>,
 }
@@ -459,6 +458,10 @@ impl FakeMarketing {
 
     pub fn set_points_awarded(&self, points: i32) {
         self.inner.lock().unwrap().points_override = Some(points);
+    }
+
+    pub fn set_paid_failing(&self, failing: bool) {
+        self.inner.lock().unwrap().paid_failing = failing;
     }
 
     pub fn quote_call_count(&self) -> usize {
@@ -520,6 +523,12 @@ impl MarketingGateway for FakeMarketing {
     async fn paid(&self, request: MarketingPaidRequest) -> Result<MarketingPaidResult, AppError> {
         let mut state = self.inner.lock().unwrap();
         state.paid_calls.push(request.clone());
+        if state.paid_failing {
+            return Err(AppError::service_unavailable(
+                "MARKETING_PAID_UNAVAILABLE",
+                "注入营销入账失败",
+            ));
+        }
         if let Some(existing) = state.paid_effective.get(&request.idempotency_key) {
             let mut cloned = existing.clone();
             cloned.idempotent = Some(true);
@@ -964,14 +973,21 @@ impl TestEnv {
         } else {
             assets.clone()
         };
-        let service = Arc::new(ProductService::new(
+        let mut product_service = ProductService::new(
             pool.clone(),
             gateway,
             asset_gateway,
             notifications.clone(),
             operation_log.clone(),
             clock.clone(),
-        ));
+        );
+        if use_real_inventory {
+            product_service = product_service.with_realtime_inventory(inventory_service.clone());
+        }
+        if use_real_assets {
+            product_service = product_service.with_realtime_assets(asset_service.clone());
+        }
+        let service = Arc::new(product_service);
         let users = Arc::new(UserService::new(
             pool.clone(),
             oss.clone(),
@@ -988,7 +1004,8 @@ impl TestEnv {
             pool: pool.clone(),
             operation_log: order_operation_log,
             clock: clock.clone(),
-            inventory: inventory_contract_gateway(inventory_service.clone()),
+            inventory_service: inventory_service.clone(),
+            marketing_internal: None,
             payment: payment_gateway.clone(),
             marketing: marketing.clone(),
             commission: commission.clone(),
@@ -1005,22 +1022,29 @@ impl TestEnv {
             share: distribution_share.clone(),
             alert: distribution_alert.clone(),
         }));
-        let decoration = Arc::new(DecorationService::new(DecorationServiceDeps {
-            pool: pool.clone(),
-            assets: Arc::new(SqlAssetGateway::new(asset_service.clone())),
-            coupons: Arc::new(shop_domain::decoration::UnconnectedCouponGateway),
-            operation_log: Arc::new(SqlOperationLogGateway::new(pool.clone())),
-            clock: clock.clone(),
-            cache: Arc::new(NoopCache),
-        }));
+        let decoration = Arc::new(
+            DecorationService::new(DecorationServiceDeps {
+                pool: pool.clone(),
+                assets: Arc::new(SqlAssetGateway::new(asset_service.clone())),
+                coupons: Arc::new(shop_domain::decoration::UnconnectedCouponGateway),
+                operation_log: Arc::new(SqlOperationLogGateway::new(pool.clone())),
+                clock: clock.clone(),
+                cache: Arc::new(NoopCache),
+            })
+            .with_asset_service(asset_service.clone()),
+        );
         let marketing_clock = Arc::new(MutableClock::new(fixed_now()));
-        let marketing_service = Arc::new(MarketingService::new(MarketingServiceDeps {
+        let mut marketing_impl = MarketingService::new(MarketingServiceDeps {
             pool: pool.clone(),
             assets: assets.clone(),
             users: users.clone(),
             operation_log: Arc::new(SqlOperationLogGateway::new(pool.clone())),
             clock: marketing_clock.clone(),
-        }));
+        });
+        if use_real_assets {
+            marketing_impl = marketing_impl.with_realtime_assets(asset_service.clone());
+        }
+        let marketing_service = Arc::new(marketing_impl);
         let analytics_clock = Arc::new(MutableClock::new(fixed_now()));
         let analytics_cache = Arc::new(MemoryCache::new());
         let analytics_alerts = Arc::new(FakeAnalyticsAlert::default());
@@ -1088,14 +1112,17 @@ impl TestEnv {
         cache: Arc<dyn DecorationCache>,
         coupons: Arc<dyn CouponGateway>,
     ) {
-        let decoration = Arc::new(DecorationService::new(DecorationServiceDeps {
-            pool: self.pool.clone(),
-            assets: Arc::new(SqlAssetGateway::new(self.asset_service.clone())),
-            coupons,
-            operation_log: Arc::new(SqlOperationLogGateway::new(self.pool.clone())),
-            clock: self.clock.clone(),
-            cache,
-        }));
+        let decoration = Arc::new(
+            DecorationService::new(DecorationServiceDeps {
+                pool: self.pool.clone(),
+                assets: Arc::new(SqlAssetGateway::new(self.asset_service.clone())),
+                coupons,
+                operation_log: Arc::new(SqlOperationLogGateway::new(self.pool.clone())),
+                clock: self.clock.clone(),
+                cache,
+            })
+            .with_asset_service(self.asset_service.clone()),
+        );
         let state = AppState::new_with_services(
             self.service.clone(),
             self.inventory_service.clone(),

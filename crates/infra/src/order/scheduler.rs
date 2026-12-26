@@ -46,6 +46,7 @@ impl OrderService {
                 tx.rollback().await.ok();
                 continue;
             };
+            let items = Self::load_order_items(&mut tx, order.id).await?;
             Self::insert_order_log(
                 &mut tx,
                 order.id,
@@ -63,13 +64,58 @@ impl OrderService {
                 now,
             )
             .await?;
-            tx.commit().await.map_err(Self::db_error)?;
-            result.cancelled += 1;
-            if self.release_order_stock_with_retry(&updated).await {
-                result.released += 1;
-            } else {
-                result.failed += 1;
+            // 超时取消与释放锁定同事务：释放失败则取消回滚，订单保持待支付等待下次重试。
+            let mut inventory_logs = Vec::new();
+            let mut release_error: Option<AppError> = None;
+            for item in &items {
+                match self
+                    .inventory_service
+                    .release_stock_on(
+                        &mut tx,
+                        None,
+                        Self::inventory_request(&order.order_no, item.sku_id, item.qty),
+                    )
+                    .await
+                {
+                    Ok(outcome) => {
+                        if let Some(log) = outcome.log {
+                            inventory_logs.push(log);
+                        }
+                    }
+                    Err(err) => {
+                        release_error = Some(err);
+                        break;
+                    }
+                }
             }
+            if let Some(err) = release_error {
+                tx.rollback().await.ok();
+                result.failed += 1;
+                tracing::error!(
+                    error = %err,
+                    order_no = %order.order_no,
+                    "timeout cancel release stock failed, cancellation rolled back"
+                );
+                self.record_anomaly_on_pool(
+                    "inventory_release_failed",
+                    Some(&order.order_no),
+                    None,
+                    None,
+                    json!({
+                        "order_no": order.order_no,
+                        "error": err.message,
+                        "note": "timeout cancel rolled back for atomic lock/release retry",
+                    }),
+                    "open",
+                )
+                .await;
+                continue;
+            }
+            tx.commit().await.map_err(Self::db_error)?;
+            self.record_inventory_logs(inventory_logs).await;
+            result.cancelled += 1;
+            result.released += 1;
+            let _ = updated;
         }
         Ok(result)
     }
