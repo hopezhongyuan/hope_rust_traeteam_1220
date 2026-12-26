@@ -1,0 +1,351 @@
+{
+  "generated_at": "2026-12-26T14:44:14.572276+00:00",
+  "passed": true,
+  "failures": [],
+  "checks": [
+    {
+      "check": "inventory_on_hand_negative",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "inventory_locked_negative",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "inventory_locked_gt_on_hand",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "ledger_continuity_breaks",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "balance_vs_latest_ledger_mismatch",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "on_hand_vs_seed_and_deduct_mismatch",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "locked_vs_order_ledger_mismatch",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "order_no_duplicates",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "create_idem_duplicates",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "payment_txn_duplicates",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "orders_non_conforming_order_no",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_orders_without_success_payment",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "payment_amount_mismatch",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "payment_without_order",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_orders_missing_lock",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_orders_missing_deduct",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_orders_missing_marketing_side_effect",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_orders_with_unlock",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "pending_orders_lock_deduct_anomaly",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "cancelled_orders_release_anomaly",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "order_ledger_docs_without_order",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "deduct_ledger_without_success_payment",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_qty_vs_deduct_qty_mismatch_per_sku",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "refunded_amount_vs_success_refund_sum_mismatch",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "refunded_orders_not_fully_refunded",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "refund_without_order_or_after_sale_bad",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "inventory_release_failed_anomalies",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "open_anomalies_total",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "side_effect_task_pending",
+      "value": 0,
+      "pass": true
+    },
+    {
+      "check": "paid_orders_missing_side_effect_tasks",
+      "value": 0,
+      "pass": true
+    }
+  ],
+  "facts": {
+    "orders_by_status": [
+      [
+        "cancelled",
+        5
+      ],
+      [
+        "paid",
+        122562
+      ],
+      [
+        "refunded",
+        2
+      ]
+    ],
+    "payments_by_status": [
+      [
+        "success",
+        122564
+      ]
+    ],
+    "ledger_by_biz_type": [
+      [
+        "deduct",
+        122564,
+        -122564
+      ],
+      [
+        "in",
+        2000,
+        198002000
+      ],
+      [
+        "initial",
+        2000,
+        1998000
+      ],
+      [
+        "lock",
+        122569,
+        122569
+      ],
+      [
+        "unlock",
+        5,
+        -5
+      ]
+    ],
+    "order_doc_ledger_by_biz_type": [
+      [
+        "deduct",
+        122564,
+        -122564
+      ],
+      [
+        "lock",
+        122569,
+        122569
+      ],
+      [
+        "unlock",
+        5,
+        -5
+      ]
+    ],
+    "refunds_by_status": [
+      [
+        "success",
+        2,
+        28730
+      ]
+    ],
+    "after_sales_by_status": [
+      [
+        "completed",
+        2,
+        28730
+      ]
+    ],
+    "anomalies_by_type": [],
+    "inventory_totals": [
+      [
+        2000,
+        199877436,
+        0,
+        98852,
+        99992,
+        0,
+        0
+      ]
+    ],
+    "pending_pay_orders_locked_qty": [
+      [
+        0,
+        0
+      ]
+    ],
+    "paid_orders_missing_deduct_totals": [
+      [
+        0,
+        0
+      ]
+    ],
+    "orphan_lock_ledger_rows": [
+      [
+        0,
+        0
+      ]
+    ],
+    "pre_abort_window_paid_missing_deduct": [
+      [
+        0
+      ]
+    ],
+    "pre_abort_window_paid_missing_growth": [
+      [
+        0
+      ]
+    ],
+    "pre_abort_window_orphan_locks": [
+      [
+        0
+      ]
+    ],
+    "deduct_qty_total": [
+      [
+        122564
+      ]
+    ],
+    "order_qty_total_paid": [
+      [
+        122564
+      ]
+    ],
+    "users_total": [
+      [
+        1000
+      ]
+    ],
+    "products_on_sale": [
+      [
+        500
+      ]
+    ],
+    "side_effect_tasks_by_type_status": [
+      [
+        "commission_snapshot",
+        "completed",
+        122564,
+        123480,
+        0
+      ],
+      [
+        "marketing_paid",
+        "completed",
+        122564,
+        122984,
+        0
+      ]
+    ],
+    "side_effect_tasks_attempts_hist": [
+      [
+        1,
+        243792
+      ],
+      [
+        2,
+        1336
+      ]
+    ],
+    "anomalies_by_type_status": [],
+    "marketing_order_count": [
+      [
+        122564
+      ]
+    ],
+    "growth_ledger_count": [
+      [
+        122566
+      ]
+    ]
+  },
+  "pool_timed_out": {
+    "app_log_total": 0,
+    "per_tier_sum": 0,
+    "per_tier": {
+      "read_100": 0,
+      "read_300": 0,
+      "read_500": 0,
+      "write_100": 0,
+      "write_300": 0,
+      "write_500": 0
+    }
+  }
+}

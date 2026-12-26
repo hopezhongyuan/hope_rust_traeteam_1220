@@ -1,0 +1,27 @@
+export PGBIN=/home/trae/pg17/usr/lib/postgresql/17/bin
+export LD_LIBRARY_PATH=/home/trae/pg17/usr/lib/x86_64-linux-gnu:/home/trae/pg17/usr/lib/postgresql/17/lib
+export PSQL_BIN="$PGBIN/psql"
+export PGPASSWORD=perf2_pg_super
+export PG_ADMIN_URL='postgres://postgres:perf2_pg_super@127.0.0.1:55433/hope_perf2'
+export MIGRATION_DATABASE_URL='postgres://perf2_migrator:perf2_mig_pass@127.0.0.1:55433/hope_perf2'
+export DATABASE_URL='postgres://perf2_app:perf2_app_pass@127.0.0.1:55433/hope_perf2'
+export API_BASE='http://127.0.0.1:18510'
+export APP_BIND_ADDR='127.0.0.1:18510'
+export APP_ENV='development'
+export WECHAT_ADAPTER='mock'
+export WECHAT_PAY_ADAPTER='mock'
+export MARKETING_ADAPTER='internal'
+export COMMISSION_ADAPTER='mock'
+export DISTRIBUTION_WECHAT_ADAPTER='mock'
+export REDIS_URL='redis://127.0.0.1:16379/0'
+export REDIS_PORT='16379'
+export REDIS_CLI='/tmp/redis-root/usr/bin/redis-cli'
+export OSS_ENDPOINT='http://127.0.0.1:9'
+export OSS_BUCKET='local-perf-stub'
+export OSS_ACCESS_KEY_ID='local-placeholder'
+export OSS_ACCESS_KEY_SECRET='local-placeholder'
+export SERVICE_API_TOKEN='local-perf-service-token'
+export RUST_LOG='info'
+export PERF_VENV='/tmp/perf-venv/bin/python'
+export K6_BIN='/tmp/perf-tools/k6'
+unset DATABASE_MAX_CONNECTIONS DATABASE_ACQUIRE_TIMEOUT_SECS DATABASE_CONNECT_TIMEOUT_SECS
