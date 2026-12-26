@@ -57,7 +57,7 @@ impl MarketingService {
         }
     }
 
-    /// 注入同库 05 素材服务：社区话题引用同步复用调用方事务连接，避免持连接再取连接。
+    /// 注入同库 05 素材服务：社区话题与弹窗广告的引用同步复用调用方事务连接，避免持连接再取连接。
     pub fn with_realtime_assets(mut self, service: Arc<AssetService>) -> Self {
         self.realtime_assets = Some(service);
         self

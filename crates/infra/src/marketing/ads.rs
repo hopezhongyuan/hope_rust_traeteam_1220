@@ -2,6 +2,7 @@
 //! 按优先级取当前时段内跳转目标仍有效的启用广告，关闭即计次。
 
 use serde_json::json;
+use sqlx::PgConnection;
 
 use shop_domain::marketing::*;
 use shop_domain::product::AppError;
@@ -124,19 +125,23 @@ impl MarketingService {
         .map_err(Self::db_error)?;
         let new_refs = vec![(input.asset_id, "image".to_string())];
         if let Err(err) = self
-            .sync_ad_refs(row.id, Some(input.title.clone()), &[], &new_refs)
+            .sync_ad_refs_on(&mut tx, row.id, Some(input.title.clone()), &[], &new_refs)
             .await
         {
             tx.rollback().await.ok();
-            let _ = self
-                .sync_ad_refs(row.id, Some(input.title.clone()), &new_refs, &[])
-                .await;
+            if self.realtime_assets.is_none() {
+                let _ = self
+                    .sync_ad_refs(row.id, Some(input.title.clone()), &new_refs, &[])
+                    .await;
+            }
             return Err(err);
         }
         if let Err(err) = tx.commit().await {
-            let _ = self
-                .sync_ad_refs(row.id, Some(input.title.clone()), &new_refs, &[])
-                .await;
+            if self.realtime_assets.is_none() {
+                let _ = self
+                    .sync_ad_refs(row.id, Some(input.title.clone()), &new_refs, &[])
+                    .await;
+            }
             return Err(Self::db_error(err));
         }
         let item = row.into_item();
@@ -228,16 +233,23 @@ impl MarketingService {
         .map_err(Self::db_error)?
         .ok_or_else(|| AppError::not_found("AD_NOT_FOUND", "弹窗广告不存在"))?;
         if let Err(err) = self
-            .sync_ad_refs(id, Some(input.title.clone()), &old_refs, &new_refs)
+            .sync_ad_refs_on(&mut tx, id, Some(input.title.clone()), &old_refs, &new_refs)
             .await
         {
             tx.rollback().await.ok();
+            if self.realtime_assets.is_none() {
+                let _ = self
+                    .sync_ad_refs(id, Some(input.title.clone()), &new_refs, &old_refs)
+                    .await;
+            }
             return Err(err);
         }
         if let Err(err) = tx.commit().await {
-            let _ = self
-                .sync_ad_refs(id, Some(input.title.clone()), &new_refs, &old_refs)
-                .await;
+            if self.realtime_assets.is_none() {
+                let _ = self
+                    .sync_ad_refs(id, Some(input.title.clone()), &new_refs, &old_refs)
+                    .await;
+            }
             return Err(Self::db_error(err));
         }
         let item = row.into_item();
@@ -318,6 +330,27 @@ impl MarketingService {
                 old_refs,
                 new_refs,
             )
+            .await
+            .map_err(Self::map_asset_error)
+    }
+
+    /// 在调用方事务内同步广告素材引用（真实 05 服务同连接）；测试替身仍走内存网关。
+    async fn sync_ad_refs_on(
+        &self,
+        conn: &mut PgConnection,
+        id: i64,
+        title: Option<String>,
+        old_refs: &[(i64, String)],
+        new_refs: &[(i64, String)],
+    ) -> Result<(), AppError> {
+        let title = title.map(|value| truncate_chars(&value, 32));
+        if let Some(service) = &self.realtime_assets {
+            return service
+                .sync_references_on(conn, "marketing", "ad", id, title, old_refs, new_refs)
+                .await;
+        }
+        self.assets
+            .sync_references("marketing", "ad", id, title, old_refs, new_refs)
             .await
             .map_err(Self::map_asset_error)
     }

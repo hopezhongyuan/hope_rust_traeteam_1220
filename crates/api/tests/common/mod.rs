@@ -1034,9 +1034,14 @@ impl TestEnv {
             .with_asset_service(asset_service.clone()),
         );
         let marketing_clock = Arc::new(MutableClock::new(fixed_now()));
+        let marketing_assets: Arc<dyn AssetGateway> = if use_real_assets {
+            Arc::new(SqlAssetGateway::new(asset_service.clone()))
+        } else {
+            assets.clone()
+        };
         let mut marketing_impl = MarketingService::new(MarketingServiceDeps {
             pool: pool.clone(),
-            assets: assets.clone(),
+            assets: marketing_assets,
             users: users.clone(),
             operation_log: Arc::new(SqlOperationLogGateway::new(pool.clone())),
             clock: marketing_clock.clone(),
