@@ -3944,87 +3944,75 @@ async fn mkt_order_concurrent_create_real_gateway_with_pool_five_no_pool_timeout
 }
 
 // =========================================================================
-// 05 复核回归：池=5 + 20 并发 + 0.5s 素材引用延迟，创建/更新弹窗广告不再池超时
+// 05 复核回归（OBS-PERF-05 / OBS-PERF-08）：池=5 + 默认 3s 获取超时下的广告并发
 // =========================================================================
 
-#[tokio::test]
-async fn mkt_ad_concurrent_create_update_pool_five_slow_asset_refs_no_pool_timeout() {
-    if !require_env() {
-        return;
-    }
-    let env = TestEnv::new_with_real_assets().await.unwrap();
-    let mut asset_ids = Vec::new();
-    for name in ["ad-a.png", "ad-b.png"] {
+async fn seed_ad_test_assets(env: &TestEnv, count: usize) -> Vec<i64> {
+    let mut ids = Vec::with_capacity(count);
+    for idx in 0..count {
         let key = uniq("ad-key-");
         let asset_id: i64 = sqlx::query_scalar(
             "INSERT INTO asset (name, object_key, url, mime, ext, bytes, width, height, \
              ref_count, uploaded_by, status) \
              VALUES ($1, $2, $3, 'image/png', 'png', 1024, 800, 800, 0, 1, 'active') RETURNING id",
         )
-        .bind(name)
+        .bind(format!("ad-asset-{idx}.png"))
         .bind(&key)
         .bind(format!("https://oss.test/{key}.png"))
         .fetch_one(&env.pool)
         .await
         .unwrap();
-        asset_ids.push(asset_id);
+        ids.push(asset_id);
     }
-    let asset_a = asset_ids[0];
-    let asset_b = asset_ids[1];
-    let product_id = seed_ad_product(&env, &uniq("广告并发商品"), "on_sale").await;
+    ids
+}
 
-    // 预置一条广告（asset_a），随后并发更新它到 asset_b；另并发创建 10 条引用 asset_a 的广告。
-    let baseline_body = ad_body("并发基线广告", asset_a, &product_id.to_string(), 1);
-    let (status, baseline) = mkt_req(
-        &env,
+async fn install_asset_ref_delay_trigger(env: &TestEnv, name: &str, delay_ms: u32) {
+    let create_fn = format!(
+        "CREATE OR REPLACE FUNCTION {name}() RETURNS trigger AS $$ \
+         BEGIN PERFORM pg_sleep({delay_ms}::double precision / 1000.0); RETURN NEW; END; $$ \
+         LANGUAGE plpgsql"
+    );
+    sqlx::query(&create_fn).execute(&env.pool).await.unwrap();
+    let create_trigger = format!(
+        "CREATE TRIGGER {name} BEFORE INSERT ON asset_reference \
+         FOR EACH ROW EXECUTE FUNCTION {name}()"
+    );
+    sqlx::query(&create_trigger)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+}
+
+async fn create_ad_ok(
+    env: &TestEnv,
+    title: &str,
+    asset_id: i64,
+    product_id: i64,
+    priority: i32,
+) -> i64 {
+    let (status, body) = mkt_req(
+        env,
         Method::POST,
         "/admin/marketing/ads",
         MKT_CONFIG,
-        Some(baseline_body),
+        Some(ad_body(title, asset_id, &product_id.to_string(), priority)),
     )
     .await;
-    assert_eq!(status, StatusCode::OK, "{baseline}");
-    let baseline_id = baseline["id"].as_i64().unwrap();
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body["id"].as_i64().unwrap()
+}
 
-    // 模拟 05 素材引用写入耗时 0.5s：旧实现会在外层事务持连接时再申请连接，池=5 下 20 并发互相等待直至 pool timed out。
-    sqlx::query(
-        "CREATE OR REPLACE FUNCTION slow_asset_reference_e31() RETURNS trigger AS $$ \
-         BEGIN PERFORM pg_sleep(0.5); RETURN NEW; END; $$ LANGUAGE plpgsql",
-    )
-    .execute(&env.pool)
-    .await
-    .unwrap();
-    sqlx::query(
-        "CREATE TRIGGER slow_asset_reference_e31 BEFORE INSERT ON asset_reference \
-         FOR EACH ROW EXECUTE FUNCTION slow_asset_reference_e31()",
-    )
-    .execute(&env.pool)
-    .await
-    .unwrap();
-
+async fn run_ad_concurrent_requests(
+    env: &TestEnv,
+    ops: Vec<(Method, String, Value)>,
+    timeout_secs: u64,
+) -> Vec<(StatusCode, String)> {
     let token = env.auth_token(MKT_OPS, MKT_CONFIG).await;
     let mut set = tokio::task::JoinSet::new();
-    for i in 0..20 {
+    for (method, uri, body) in ops {
         let router = env.router.clone();
         let token = token.clone();
-        let (method, uri, body) = if i < 10 {
-            (
-                Method::POST,
-                "/admin/marketing/ads".to_string(),
-                ad_body(
-                    &format!("并发广告{i}"),
-                    asset_a,
-                    &product_id.to_string(),
-                    i + 2,
-                ),
-            )
-        } else {
-            (
-                Method::PATCH,
-                format!("/admin/marketing/ads/{baseline_id}"),
-                json!({ "title": format!("并发更新{i}"), "asset_id": asset_b }),
-            )
-        };
         set.spawn(async move {
             let request = Request::builder()
                 .method(method)
@@ -4039,7 +4027,7 @@ async fn mkt_ad_concurrent_create_update_pool_five_slow_asset_refs_no_pool_timeo
             (status, String::from_utf8_lossy(&bytes).to_string())
         });
     }
-    let results = tokio::time::timeout(std::time::Duration::from_secs(25), async {
+    tokio::time::timeout(std::time::Duration::from_secs(timeout_secs), async {
         let mut out = Vec::new();
         while let Some(joined) = set.join_next().await {
             out.push(joined.unwrap());
@@ -4047,12 +4035,133 @@ async fn mkt_ad_concurrent_create_update_pool_five_slow_asset_refs_no_pool_timeo
         out
     })
     .await
-    .expect("concurrent ad create/update must not deadlock/exhaust the 5-connection pool");
+    .expect("concurrent ad requests must not deadlock/hang the 5-connection pool")
+}
+
+#[tokio::test]
+async fn mkt_ad_concurrent_pool_five_independent_assets_no_nesting_timeout() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new_with_real_assets().await.unwrap();
+    // 20 个独立素材：10 个给并发新建，10 个给 10 条基线广告（并发标题更新，不触碰共享素材行）。
+    let assets = seed_ad_test_assets(&env, 20).await;
+    let product_id = seed_ad_product(&env, &uniq("广告独立素材商品"), "on_sale").await;
+    let mut baseline_ids = Vec::new();
+    for i in 0..10 {
+        baseline_ids
+            .push(create_ad_ok(&env, &format!("独立基线{i}"), assets[10 + i], product_id, 1).await);
+    }
+    let mut ops = Vec::new();
+    for (i, &asset_id) in assets.iter().take(10).enumerate() {
+        ops.push((
+            Method::POST,
+            "/admin/marketing/ads".to_string(),
+            ad_body(
+                &format!("独立创建{i}"),
+                asset_id,
+                &product_id.to_string(),
+                i as i32 + 2,
+            ),
+        ));
+    }
+    for (i, ad_id) in baseline_ids.iter().enumerate() {
+        ops.push((
+            Method::PATCH,
+            format!("/admin/marketing/ads/{ad_id}"),
+            json!({ "title": format!("独立更新{i}") }),
+        ));
+    }
+    let results = run_ad_concurrent_requests(&env, ops, 25).await;
     for (status, body) in &results {
         assert_eq!(
             *status,
             StatusCode::OK,
-            "concurrent ad write failed: {body}"
+            "concurrent independent ad write failed: {body}"
+        );
+    }
+
+    let ads: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM ad_config")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(ads, 20, "10 条基线 + 10 条并发新建");
+    let refs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM asset_reference \
+         WHERE module = 'marketing' AND target_type = 'ad' AND field = 'image'",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(refs, 20, "20 条广告各 1 条素材引用");
+    let dangling: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM asset_reference r \
+         WHERE r.module = 'marketing' AND r.target_type = 'ad' \
+           AND NOT EXISTS (SELECT 1 FROM ad_config a WHERE a.id = r.target_id)",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(dangling, 0, "无孤儿引用");
+    let wrong_counts: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM asset WHERE id = ANY($1) AND ref_count <> 1")
+            .bind(&assets)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(wrong_counts, 0, "20 个独立素材引用计数均为 1");
+    for (i, ad_id) in baseline_ids.iter().enumerate() {
+        let ref_asset: i64 = sqlx::query_scalar(
+            "SELECT asset_id FROM asset_reference \
+             WHERE module = 'marketing' AND target_type = 'ad' AND target_id = $1 AND field = 'image'",
+        )
+        .bind(ad_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+        assert_eq!(ref_asset, assets[10 + i], "标题更新不改变素材引用");
+    }
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn mkt_ad_concurrent_pool_five_shared_asset_50ms_delay_no_timeout() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new_with_real_assets().await.unwrap();
+    let assets = seed_ad_test_assets(&env, 2).await;
+    let (asset_a, asset_b) = (assets[0], assets[1]);
+    let product_id = seed_ad_product(&env, &uniq("广告共享素材商品"), "on_sale").await;
+    let baseline_id = create_ad_ok(&env, "共享基线广告", asset_a, product_id, 1).await;
+    // 50ms 贴近真实毫秒级引用延迟：共享素材 A 行锁串行约 20×50ms≈1s，池=5、3s 获取超时下应 20/20 成功。
+    install_asset_ref_delay_trigger(&env, "asset_ref_delay_50ms", 50).await;
+    let mut ops = Vec::new();
+    for i in 0..10 {
+        ops.push((
+            Method::POST,
+            "/admin/marketing/ads".to_string(),
+            ad_body(
+                &format!("共享创建{i}"),
+                asset_a,
+                &product_id.to_string(),
+                i + 2,
+            ),
+        ));
+    }
+    for i in 0..10 {
+        ops.push((
+            Method::PATCH,
+            format!("/admin/marketing/ads/{baseline_id}"),
+            json!({ "title": format!("共享更新{i}"), "asset_id": asset_b }),
+        ));
+    }
+    let results = run_ad_concurrent_requests(&env, ops, 25).await;
+    for (status, body) in &results {
+        assert_eq!(
+            *status,
+            StatusCode::OK,
+            "50ms shared-asset concurrent ad write failed: {body}"
         );
     }
 
@@ -4092,5 +4201,92 @@ async fn mkt_ad_concurrent_create_update_pool_five_slow_asset_refs_no_pool_timeo
         .await
         .unwrap();
     assert_eq!((ref_a, ref_b), (10, 1), "素材引用计数与引用行一致");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn mkt_ad_concurrent_pool_five_shared_asset_500ms_extreme_delay_keeps_data_consistent() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new_with_real_assets().await.unwrap();
+    let assets = seed_ad_test_assets(&env, 1).await;
+    let asset_a = assets[0];
+    let product_id = seed_ad_product(&env, &uniq("广告极端延迟商品"), "on_sale").await;
+    // OBS-PERF-08 已知边界：共享素材行锁 + 0.5s 极端慢依赖 + 池=5 + 3s 获取超时允许出现池超时失败；
+    // 此用例不作 20/20 通过条件，只断言失败请求全部非 2xx、事务整体回滚、无脏数据且引用计数与成功数一致。
+    install_asset_ref_delay_trigger(&env, "asset_ref_delay_500ms", 500).await;
+    let mut ops = Vec::new();
+    for i in 0..20 {
+        ops.push((
+            Method::POST,
+            "/admin/marketing/ads".to_string(),
+            ad_body(
+                &format!("极端创建{i}"),
+                asset_a,
+                &product_id.to_string(),
+                i + 1,
+            ),
+        ));
+    }
+    let results = run_ad_concurrent_requests(&env, ops, 45).await;
+    let mut success_ids = Vec::new();
+    let mut failures = 0usize;
+    for (status, body) in &results {
+        if *status == StatusCode::OK {
+            let parsed: Value = serde_json::from_str(body).unwrap_or(Value::Null);
+            success_ids.push(parsed["id"].as_i64().expect("created ad id"));
+        } else {
+            assert!(
+                status.is_server_error(),
+                "unexpected failure status {status}: {body}"
+            );
+            failures += 1;
+        }
+    }
+    let success_count = success_ids.len() as i64;
+    assert!(success_count >= 1, "首个请求应在 3s 获取超时内成功");
+    assert_eq!(failures + success_ids.len(), 20);
+    success_ids.sort_unstable();
+    let db_ids: Vec<i64> = sqlx::query_scalar("SELECT id FROM ad_config ORDER BY id")
+        .fetch_all(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        db_ids, success_ids,
+        "成功请求的广告全部落库、失败事务整体回滚"
+    );
+    let refs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM asset_reference \
+         WHERE module = 'marketing' AND target_type = 'ad' AND field = 'image'",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(refs, success_count, "引用行数应与成功广告数一致");
+    let dangling: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM asset_reference r \
+         WHERE r.module = 'marketing' AND r.target_type = 'ad' \
+           AND NOT EXISTS (SELECT 1 FROM ad_config a WHERE a.id = r.target_id)",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(dangling, 0, "无孤儿引用");
+    let ref_count: i32 = sqlx::query_scalar("SELECT ref_count FROM asset WHERE id = $1")
+        .bind(asset_a)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(ref_count as i64, success_count, "ref_count 与成功数一致");
+    let wrong_image: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM ad_config \
+         WHERE asset_id <> $1 OR image_url NOT LIKE 'https://oss.test/%'",
+    )
+    .bind(asset_a)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(wrong_image, 0, "成功广告的素材与 URL 一致");
     env.cleanup().await;
 }

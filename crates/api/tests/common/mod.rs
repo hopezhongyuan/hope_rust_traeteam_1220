@@ -909,6 +909,8 @@ impl TestEnv {
         let schema_for_connect = schema.clone();
         let pool = PgPoolOptions::new()
             .max_connections(5)
+            // 与生产默认 DATABASE_ACQUIRE_TIMEOUT_SECS=3 对齐，避免用 sqlx 默认 30s 掩盖连接池排队超时。
+            .acquire_timeout(std::time::Duration::from_secs(3))
             .after_connect(move |conn, _meta| {
                 let sql = format!("SET search_path TO \"{schema_for_connect}\"");
                 Box::pin(async move {
