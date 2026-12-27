@@ -2040,3 +2040,63 @@ python3 /home/trae/05-cart-verify-20261227/timeout_verify.py
 - **边界与容量**：购物车 100 个 SKU 上限（第 101 项 `CART_LIMIT_EXCEEDED`）、单次删除 200 上限、失效项 `PATCH .../selected {selected:false}` 语义、多明细超 100 行未单独断言；并发死锁压力（多商品乱序/高并发）与性能压测（吞吐/P95/P99/长稳）未做。
 - **权限隔离**：迁移账号与运行账号最小权限分离未在本轮单独演练（隔离库由 postgres 单账号执行迁移与运行，仅验证隔离库与独立实例）。
 - **前端/小程序与下游**：购物车页面勾选/全选 UI、未登录本机暂存登录合并联调、04 佣金对多明细订单快照处理均未独立复验（本轮范围限定后端接口与库表）。
+
+## 11 购物车前端 / 每人限购 / D-11-01 / OBS-07-06 最后一轮独立复验（2026-12-27，main `650295f`）
+
+- **结论：7 项核对 6 项通过、1 项不通过（D-11-FINAL-01，低危、非阻断）。** 通过：小程序购物车 M1–M8（列表/空态/未登录/失效置灰/一键清理二次确认/左滑删除/服务端勾选持久化/改量乐观更新与失败回滚/结算栏合计与服务端一致）、游客本地暂存与登录合并（相加/库存与 99 及限购截断/失效不覆盖/`batch_id` 重放幂等/合并失败保留暂存不阻塞登录可重试）、多明细结算（确认页多行价格金额与券门槛、`items[]` 下单、事务清理已结算 SKU）、限购后台新建/编辑保存回显与列表列及 `GET/PUT/PATCH` 接口与小程序超限剩余可购提示、D-11-01 关闭、OBS-07-06 关闭。不通过：加购弹层（详情 M7 与列表多规格弹层 M8）数量上限只取 `min(库存, 99)`，未按限购较小值收紧（服务端 409 兜底并提示剩余可购，不产生超限数据，属前端体验/需求偏差）。
+- **基线与提交**：`main = 650295f47dd6b12eb840edc1c057aae646433c37`（= `origin/main`）。相对上一轮后端基线 `d898414` 新增 04 提交 `75589ef`（小程序购物车、后台每人限购字段/接口/列表列、OBS-07-06 收口、`e2e/cart11-verify.mjs`）与 03 提交 `4ad95b3`（D-11-01 `select-all` 修复 + 回归断言 + TECH §23.2 同步），以及合并 `a13eb57` / `650295f`。本轮未改业务代码/迁移/冻结文档，仅在 `QUALITY.md` 末尾追加本节。
+- **独立环境（不复用 03/04 结论）**：独立克隆 `/home/trae/05-cart-final-20261227/src`（`git clone` 后 `main=650295f` 全量历史）；独立 `npm ci`（204 包，`NPM_CI_EXIT=0`）；独立 `cargo build --workspace --bins --tests`（`CARGO_TARGET_DIR=/home/trae/05-cart-final-20261227/target`，EXIT=0）；独立 PostgreSQL 17.12 实例（数据目录 `/home/trae/05-cart-final-20261227/pgdata`，端口 **55481**，`qafinal_migrator`/`qafinal_app` 角色分离），三个独立库：`hopefinal_test`（Rust 测试）、`hopefinal_e2e`（e2e + UI 探针）、`hopefinal_probe`（后端黑盒探针，独立 `shop-api` 端口 **18941**，种子超管 `13800000001`）；e2e 服务 `shop-api` 8080 + `admin-web` 5173 + 小程序预览 5174 + 本地 OSS 替身 19030（`APP_ENV=development`、微信登录/支付/退款/分销适配 mock、营销 internal）。
+
+### 1. 逐项核对结果
+
+| 核对项 | 结果 | 独立证据（实测关键输出） |
+| --- | --- | --- |
+| 1. 小程序购物车 M1–M8（列表/空态/未登录/失效置灰/一键清理二次确认/左滑删除/勾选全选服务端持久化/改量乐观更新与失败回滚/结算栏与服务端一致） | **通过** | 全量 e2e 含 `cart11-verify` **21/21 通过**（`ALL E2E PASSED: 222 checks`，`fontViolations=0`）；自写 UI 探针 **32/34**（2 项失败同属第 2 项 D-11-FINAL-01）中本项相关 12 项全通过：M2 空态（「购物车还是空的」+「去逛逛」）；M1/M4 2 有效 + 1 下架失效（「失效商品 1 件」/「已下架」/失效不计合计 ¥347.00/默认全选，与 `GET /mp/cart` 的 `selected_amount_cents=34700`、`selected_qty=3` 一致）；取消单项后服务端 `selected=false` 且刷新保持 ¥178.00；全选恢复 `all_selected=true` ¥347.00；乐观改量（拦截 PATCH 延迟 900ms）请求返回前界面已 `qty 2→3`、合计 ¥436.00，响应后服务端持久化 `qty=3`；左滑 `translateX(-80px)` 露出删除 → 行移除、服务端无该 SKU、合计 ¥267.00；M5 弹层含「清理 1 件失效商品」「清理后不可恢复」、取消 0 请求不改数据、确认只删失效项且有效项与合计不变；e2e 另覆盖改量失败回滚（`cart_qty_fail` 回滚到 3 并提示重试）、删除失败恢复原行（`cart_remove_fail`）、首屏失败整页重试（`cart_load_fail`）、M3 未登录态与 50 款上限 |
+| 2. 加购入口：详情底栏与加购弹层（数量上限取库存、99、限购较小值）、列表卡片加购（单 SKU 直加/多规格弹层/售罄拦截不发请求） | **部分不通过（D-11-FINAL-01，低危）** | 通过：详情底栏「加入购物车」+「立即购买」、弹层默认 1 件且含双按钮、加购 2 件提示「已加入购物车」角标 2；库存 8 时弹层加至 8 加号置灰并提示「库存仅剩 8 件」（e2e M7）；列表单 SKU 直加 1 件不开弹层、请求体仅 `sku_id/qty`、多规格打开弹层、售罄按钮 `dis` 且 0 次加购请求、角标实时更新（e2e + 本探针）。不通过：限购 2、库存 50 的商品，详情加购弹层与列表多规格弹层点击加号数量 `1→2→3`、加号未置灰（副标题仍提示「每人限购 2 件」），见失败项表 |
+| 3. 游客与登录：未登录本地暂存、登录后自动合并、同 SKU 相加、超库存/99/限购截断、失效不覆盖服务端、`batch_id` 重放幂等、合并失败保留暂存可重试且不阻塞登录跳转 | **通过** | 后端探针合并组 **8/8**：同 SKU 3+2=5；库存 10 时 8+5=13→10；99 上限 98+3→99；限购 4 时 3+3→4（`merged_qty=5/clamped_qty=5/limit_clamped_qty=2` 与 TECH §23 口径一致）；本地失效（下架 + 不存在 SKU）不计入且服务端既有失效行仍 `qty=2`；同 `(user,batch_id)` 重放响应完全一致且不重复累加；不同用户同 `batch_id` 独立合并；请求内重复 SKU 先累加。e2e 另覆盖 `CART-N-12/13/14`、`CART-E-10` 合并失败保留暂存重试、`CART-N-11` 真实 mock 直登自动合并清空暂存。本探针：未登录加购仅写 `hope_cart_guest_v1`（qty=2，0 次服务端写请求）；在登录页注入 `cart_merge_fail` 后完成登录仍跳回购物车并显示「合并失败，点击重试」，本机暂存保留、服务端 0 行；恢复后点击重试成功写入 qty=2 且暂存清空 |
+| 4. 多明细结算：确认订单页多行价格与金额、券门槛、下单传 `items[]`、服务端事务清理已结算 SKU | **通过** | 本探针确认订单页：2 行明细 ¥89.00×2=¥178.00、¥169.00×1=¥169.00，商品金额 ¥347.00；满 ¥50 券显示「已满 ¥50.00」、满 ¥500 券显示「未达 ¥500.00 门槛」；选未达门槛券预估仍 ¥347.00 且预览「未达门槛」，选满 ¥50 减 ¥5 券预估 ¥342.00 并展示所选券。后端探针结算组 **15/15**：`items[]` 一单两行 `item_amount=34700/coupon_discount_amount=500/pay_amount=34200`；订单详情两行 `unit_price/qty/item_amount` 为 8900×2=17800、16900×1=16900；`marketing_quote` 该 `order_no` 仅 1 条且 34700/500/34200；`inventory_ledger` 两条 `lock` 流水 2/1；下单后购物车仅剩未勾选 SKU、`cart_clear_log.removed_count=2`；同 nonce 重放返回原单、库存不重复锁、重加购项不被误删、`clear_log` 仍 1 行；门槛不足（347<500 元）非 200 拒绝且不建单/不锁库/不清车；重复 SKU、qty 0/100 均 400；任一 SKU 库存不足 409 `INSUFFICIENT_STOCK` 整单回滚（不建单、不锁另一 SKU、不清车）。e2e `11 CART-CHK` 验证去结算带 `source=cart`、提交仅含 2 条已选 `items`、成功清理与 409 不删购物车 |
+| 5. 限购：后台新建/编辑保存「每人限购」并回显、列表列展示、`GET/PUT/PATCH` 接口、小程序超限提示剩余可购数 | **通过** | 后端探针限购后台组 **17/17**：新建携带 `purchase_limit=3` 回显 3；`GET /admin/products` 列表项返回 3；`GET /admin/products/{id}/purchase-limit` 返回 `product_id/purchase_limit=3/updated_at`；`PATCH`→5、`PUT`→7、`PATCH /admin/products/{id}`→4 并再次 GET 回显 4；`-1/10000/100000` 返回 400 `VALIDATION_ERROR` 且原值不变；`0` 与 `9999` 边界接受；无 `product:write` 的只读后台账号 `PUT/PATCH` 返回 403；新建 `purchase_limit=10000` 400 拦截。e2e `11 后台商品新建/编辑页…回填、整数校验保存及专用 GET/PUT/PATCH 接口联通` 与 `列表展示「每人限购」列` 通过。小程序超限：e2e 与探针均为 `409 PURCHASE_LIMIT_EXCEEDED` 文案「每人限购 2 件，剩余可购 0 件 / 2 件，请减少数量后再试」且无笼统「操作失败」；跨 SKU 累计、改量被拒保持原量、下单占用与取消释放（后端探针限购组 **11/11**）均通过 |
+| 6. D-11-01 关闭核验：`POST /mp/cart/select-all {"selected":false}` 的 `updated_count` 等于有效项数、失效行 `updated_at` 不变、失效项对外恒 `false` | **通过** | 后端探针 D-11-01 组 **9/9**：2 有效 + 1 失效（SKU 下架）时 `select-all {"selected":false}` 返回 200 `updated_count=2`、`selected=false`；库内失效行 `updated_at` 前后完全一致（`before == after`），有效行 `updated_at` 已刷新；`GET /mp/cart` 全部行 `selected=false` 且 `selected_qty=0`；再次取消全选仍 `updated_count=2` 且失效行 `updated_at` 仍不变；批量 `select {selected:false, sku_ids:[有效,失效]}` `updated_count=1` 且失效行未刷新；`select-all {selected:true}` `updated_count=2`、失效行 `updated_at` 不变且对外恒 `false`、`all_selected=true`。e2e `cart11-verify` 与 `cargo test`（`cart_tests` 新增断言）同向通过 |
+| 7. OBS-07-06 关闭核验：无 `analytics:read` 账号 403 页「返回数据总览」与「返回来源页」均不再打 overview、无循环；有读权限与非 analytics 403 行为正确 | **通过** | 独立浏览器探针 OBS 组 **13/13 通过**（e2e 另有 2 项 `OBS-07-06` 断言通过）：无读账号（`product:write`）与仅导出账号（`product:write+analytics:export`）访问 `#overview` 落入 `#403?...perm=analytics:read...from=/admin/analytics/overview...`；`forbidden-back-workbench=0`、`forbidden-back-source=0`，页面无「返回数据总览」「返回来源页」文案；进入 403 页仅首次路由产生 1 次 overview 403，落页后停留与点击卡片期间新增 overview 请求 **0** 次且保持 403 不跳转；有读账号（`product:write+analytics:read`）总览正常渲染，访问 `#exports` 落 403（`analytics:export`）显示「返回数据总览」且无「返回来源页」，点击后回到总览且 overview 仅新增 1 次成功请求（0→1）；非 analytics 403（缺 `user:read` 访问 `#user`）显示 `user:read` 与「返回工作台」，点击进入商品列表页并真实渲染，overview 请求 0 次 |
+
+### 2. 失败项、观察项与严重度
+
+| 编号 | 级别 | 是否阻断 | 复现与证据 | 建议 |
+| --- | --- | --- | --- | --- |
+| **D-11-FINAL-01** 加购弹层（详情 M7 / 列表多规格 M8）数量上限未取限购较小值 | 低 | 否 | 新建 `purchase_limit=2`、库存 50 的在售商品：已登录进入详情「加入购物车」弹层，连续点加号数量 `1→2→3`，加号未置灰（`plusDisabled=false`），弹层副标题仍为「库存 50 件 · 单件最多 99 件 · 每人限购 2 件」；多规格商品在商品列表弹层同样加到 3。证据：`data/probe-ui-final.json` → `details["M7_限购弹层上限"]={qtyBefore:1,qtyAfter1:2,qtyAfter2:3,plusDis:false}`、`details["M8_限购列表弹层上限"]={listQtyAfter:3}`，截图 `artifacts/screenshots/qa05final-m7-limit-sheet.png`、`qa05final-m8-limit-sheet.png`。代码位置：[detail.ts](miniprogram/src/pages/product/detail.ts#L147-L160) `sheetQtyMeta` 与 [list.ts](miniprogram/src/pages/product/list.ts#L273-L286) `computeAddQtyMeta` 的 `maxQty = min(stock, 99)` 未并入 `product.purchase_limit`。服务端仍兜底：点击加购返回 `409 PURCHASE_LIMIT_EXCEEDED` 且弹层提示「每人限购 2 件，剩余可购 2 件，请减少数量后再试」，不产生超限购物车/订单数据；e2e `M7` 原用例只覆盖库存上限与 409 提示，未覆盖限购收紧。 | 低危非阻断：将 `maxQty` 改为 `min(stock, 99, purchase_limit > 0 ? purchase_limit : 99)`（若可取得占用/其他 SKU 数量，再以剩余可购收紧），并在 `cart11-verify` 增加「限购 2、库存 50 时弹层加号最多到 2 并置灰」断言；购物车页步进器已正确取 `min(库存, 99, remaining_purchasable)`，可复用 `cartRowMaxQty` 口径 |
+
+- 其余核对项无失败；未发现越权、金额/库存/限购/券一致性问题，未发现敏感日志或接口契约回归。
+- **观察项（非阻断、非本轮引入）**：
+  - **O-11-FINAL-01**：`PUT/PATCH /admin/products/{id}/purchase-limit` 对非整数 JSON（`1.5`）由 Axum Json 提取器返回 `422` 纯文本而非 `400 VALIDATION_ERROR` JSON（值未写入、原值保持 4；整数越界 `-1/10000/100000` 返回 400 JSON）。属全局 Json 提取通用行为，建议后续统一映射为 400 业务错误体；不影响限购正确性。
+  - **O-11-FINAL-02**：非 analytics 403 页（如缺 `user:read` 从 `#user` 路由守卫进入）仍保留「返回来源页」按钮且 `from=/admin/user`，点击会再次命中同一守卫回到同一 403；属各模块通用既有行为（OBS-07-06 专项仅收敛 analytics），建议后续统一对「无权路由来源」隐藏或回落工作台。
+
+### 3. 用例数与证据命令
+
+- **按核对项：7 项 → 通过 6、不通过 1（D-11-FINAL-01，低危非阻断）。**
+- **按执行断言：共 1098 项 → 通过 1096、失败 2（同一缺陷 D-11-FINAL-01）** = 前端单测 166/166（25 文件）+ 静态检查 2/2（`typecheck` EXIT=0、`lint` EXIT=0）+ 全量 e2e 222/222（含 `cart11-verify` 21/21、`OBS-07-06` 2/2；`fontViolations=0`）+ 小程序生产构建与 dist 扫描 1/1（204 文件 `violations=0`）+ 后端黑盒探针 99/99（D-11-01 9/9、限购后台 17/17、限购占用释放 11/11、合并 8/8、多明细结算 15/15、鉴权隔离与限流 13/13、基础校验/失效/清理 25/25、环境夹具 1/1）+ 独立 UI 探针 32/34（2 失败均为同一 D-11-FINAL-01）+ Rust 全量 `cargo test --workspace --no-fail-fast` **574/574**（27 套件含 doc-tests，0 failed / 0 ignored，EXIT=0；独立快速库 `/tmp/qa05final-pgdata-fast` 端口 55482，日志 `40b-cargo-test-fast.log`，含 `cart_tests` 12 项）。
+- **证据目录**：`/home/trae/05-cart-final-20261227/`
+  - `logs/`：`00-npm-ci.log`、`01-cargo-build.log`、`03-initdb.log`~`16-seed-assets.log`、`40b-cargo-test-fast.log`（`574 passed; 0 failed; 0 ignored`）、`41-npm-test.log`、`42-e2e.log`（`ALL E2E PASSED: 222 checks`）、`43-npm-typecheck.log`、`44-npm-lint.log`、`45-mp-prod-build.log`、`45b-mp-scan.log`（`files=204, violations=0`）、`61`~`65`（探针库迁移/授权/种子/独立 API）、`70-probe-backend.log`（`99/99 passed`）、`71-probe-ui.log`（`32/34 passed`，2 失败）。
+  - `data/`：`e2e-results.json`（`passed=222, failed=0, fontViolations=[]`）、`probe-backend-final.json`（`99/99`）、`probe-ui-final.json`（`32/34`，含 `details["M7_限购弹层上限"]` 与 OBS 请求计数）。
+  - `artifacts/screenshots/`：`qa05final-obra-*.png`、`qa05final-nonanalytics-403-to-product.png`、`qa05final-m7-limit-sheet.png`、`qa05final-m8-limit-sheet.png` 等；`scripts/`：`env.sh`、`init_pg.sh`、`setup_dbs.sh`、`start_services.sh`、`run_e2e.sh`、`setup_probe_env.sh`、`probe_backend_final.py`、`probe_ui_final.mjs`；`src/`：独立克隆（`650295f`）；`pgdata/`：独立 PG 实例。
+- **复现命令**（隔离 PG 端口 55481；API 18941 为探针库 `hopefinal_probe`，8080/5173/5174 为 e2e 环境）：
+
+```bash
+# 1) 独立克隆 + 独立构建 + 独立库与全量 e2e（222 项 + fontViolations）
+cd /home/trae/05-cart-final-20261227/src
+npm ci && npm run typecheck && npm run lint && npm test
+bash /home/trae/05-cart-final-20261227/scripts/run_e2e.sh      # e2e 库 hopefinal_e2e，日志 logs/42-e2e.log
+MINIPROGRAM_API_BASE_URL=https://api.example.com npm run build --workspace=miniprogram
+
+# 2) 后端黑盒探针（独立库 hopefinal_probe / 独立 API 18941）
+bash /home/trae/05-cart-final-20261227/scripts/setup_probe_env.sh
+python3 /home/trae/05-cart-final-20261227/scripts/probe_backend_final.py   # 99/99
+# 3) 独立 UI 探针（OBS-07-06 + 小程序 M1–M8 + 加购弹层限购上限 + 确认页券门槛）
+node /home/trae/05-cart-final-20261227/scripts/probe_ui_final.mjs          # 32/34，失败 2 同属 D-11-FINAL-01
+```
+
+### 4. 未覆盖场景（不记为通过）
+
+- **微信开发者工具与真机**：小程序仅通过 375 预览壳（Vite + wx shim）与生产构建 `dist/` 静态扫描验证，未在微信开发者工具运行、未真机联调（`wx.requestPayment` 仅预览模拟弹窗）。
+- **真实支付与微信登录**：`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`DISTRIBUTION_WECHAT_ADAPTER=mock`、`COMMISSION_ADAPTER=mock`，真实微信登录/手机号解密、真实微信支付商户平台与回调、真实渠道退款/超时补偿未测。
+- **真实外部服务与多实例**：OSS 为本地 PostObject 替身（19030），Redis 未启动（写限流为单实例内存滑窗，多实例/共享计数未测）；未做并发/性能压测与长稳（吞吐、P95/P99）。
+- **浏览器兼容与极端边界**：仅 Chrome headless 1440×960 / 900×1050 预览；购物车 100 SKU 上限、单次删除 200 上限、合并超 100 条、4 并发限购竞争与多商品乱序死锁压力未在本轮重复实测（后端竞争与超时链路见上一节 03 独立复验记录，不作为本轮通过依据）。
