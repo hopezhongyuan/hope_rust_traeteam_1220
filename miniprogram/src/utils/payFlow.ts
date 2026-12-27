@@ -1,5 +1,4 @@
 import { fetchMpOrder, prepayMpOrder, type OrderDetail, type PrepayResponse } from '../api/order';
-import { MOCK_NOTIFY_BRIDGE_URL } from '../config';
 import { orderActionErrorText } from './order';
 
 export interface PayFlowResult {
@@ -31,25 +30,6 @@ function invokeRequestPayment(prepay: PrepayResponse): Promise<'success' | 'canc
         resolve(msg.includes('cancel') ? 'cancel' : 'fail');
       },
     });
-  });
-}
-
-/** 本地 mock 适配层：客户端调起“支付”成功后，触发带官方 v3 签名与加密的模拟回调桥，仍由后端验签入账。 */
-function bridgeMockNotify(prepay: PrepayResponse): Promise<boolean> {
-  return new Promise((resolve) => {
-    try {
-      wx.request({
-        url: MOCK_NOTIFY_BRIDGE_URL,
-        method: 'POST',
-        timeout: 10000,
-        header: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        data: { order_no: prepay.order_no, amount_cents: prepay.pay_amount },
-        success: (res) => resolve(res.statusCode >= 200 && res.statusCode < 300),
-        fail: () => resolve(false),
-      });
-    } catch {
-      resolve(false);
-    }
   });
 }
 
@@ -92,9 +72,7 @@ export async function runOrderPayFlow(orderRef: string | number): Promise<PayFlo
     return { outcome: 'fail', order: current, message: '支付调起失败或未完成，订单仍保留在待支付状态，可重新发起支付。', adapter: prepay.adapter };
   }
 
-  if (prepay.adapter === 'mock') {
-    await bridgeMockNotify(prepay);
-  }
+  // 异步支付回调由支付渠道投递；客户端只轮询服务端订单终态（浏览器预览的模拟回调在 preview 壳内模拟）。
   const settled = await pollOrderTerminal(orderRef, 8);
   if (settled && settled.status !== 'pending_pay' && settled.status !== 'cancelled') {
     return { outcome: 'paid', order: settled, message: '支付成功', adapter: prepay.adapter };

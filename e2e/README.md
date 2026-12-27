@@ -8,6 +8,28 @@
 
 ---
 
+## 小程序生产构建命令与地址 / mock 桥隔离（`miniprogram/dist/`）
+
+`miniprogram/dist/` 只作为**生产构建产物**（`project.config.json` 的 `miniprogramRoot`），必须显式注入后端地址；不再内置硬编码 `127.0.0.1:8080`：
+
+```bash
+# 单构建小程序生产 dist/
+MINIPROGRAM_API_BASE_URL="https://api.example.com" npm run build --workspace=miniprogram
+
+# 或一次构建 admin-web + 小程序生产 dist/
+MINIPROGRAM_API_BASE_URL="https://api.example.com" npm run build
+```
+
+变量与行为说明：
+
+- **`MINIPROGRAM_API_BASE_URL`（生产构建必填）**：小程序 API 基础地址，须为合法的 `http://` 或 `https://` 绝对 URL（生产/真机应使用已备案 HTTPS 域名）；不得以 `/` 以外形式拼接 query/hash，不得为 `127.x`、`localhost`、`::1` 回环地址，也不得指向本地 mock 桥路径。未提供或校验失败时，`scripts/build.mjs` 立即以非零码退出并清理未完成的 `dist/`，错误信息明确提示缺少 `MINIPROGRAM_API_BASE_URL`。
+- **地址注入方式**：`src/config.ts` 只声明编译期占位标识 `__MINIPROGRAM_API_BASE_URL__`；`scripts/build.mjs` 编译后把该标识替换为经校验的生产 URL 字面量写入 `dist/config.js`。
+- **开发/预览默认本地地址**：浏览器预览命令 `npm run dev:mp-preview`（或 `npm run dev --workspace=miniprogram`）由 `vite.preview.config.ts` 在内存编译中注入 `MINIPROGRAM_API_BASE_URL || API_PROXY_TARGET || http://127.0.0.1:8080`，不写入 `dist/`。原生微信开发者工具若直接加载 `dist/`，同样需传入一个非回环的开发域名执行上述生产构建命令。
+- **本地 mock 支付回调桥隔离**：模拟回调桥中间件仅存在于 `vite.preview.config.ts`；模拟微信确认支付后的回调触发逻辑仅存在于 `preview/main.ts`（捕获预览壳收到的 `/pay` mock 预支付响应后调用本地桥）。`src/utils/payFlow.ts` 只调用 `wx.requestPayment` 并轮询服务端订单终态，生产源码不引用桥 URL。
+- **构建后扫描断言**：每次生产构建自动执行 `miniprogram/scripts/scan-dist.mjs`（也可单独运行 `node miniprogram/scripts/scan-dist.mjs` 复扫现有 `dist/`），逐文件（含二进制 ASCII）检查 `127.0.0.1`、`localhost`（不区分大小写）、`__local-mock`、本地 mock 回调桥标识、mock 开关标识（如 `ENABLE_MOCK`/`USE_MOCK`/`MOCK_PAY_ENABLED`）和未替换占位标识；命中任意一项即打印命中文件与规则、清理 `dist/` 并以非零码退出。负向自检命令：`env -u MINIPROGRAM_API_BASE_URL npm run build --workspace=miniprogram`（预期失败）。
+
+---
+
 ## 1. 前置条件
 
 1. PostgreSQL 17 已启动，可执行 `psql`；Python 3.10+；依赖 `argon2-cffi` 与 `cryptography`（下方提供免安装临时环境的 `uv run` 命令，也可自行 `pip install argon2-cffi cryptography`）。
@@ -153,7 +175,7 @@ npm run test:e2e
 
 `e2e/verify.mjs` 在既有 **76 项**通过后继续执行 `e2e/order03-verify.mjs` 的 **19 项** 03 用例（合计 **95 项**）。其中 02 原「地址占位不跳转」断言在 03 地址簿上线后更新为「点击地址入口进入真实地址页并返回个人中心」，02 用例数不变。
 
-- 后端启动需 `WECHAT_ADAPTER=mock` 与 `WECHAT_PAY_ADAPTER=mock`（仅非生产生效）。支付在浏览器中调后端 `/pay` 获取真实 JSAPI 预支付参数并调用 `wx.requestPayment`（预览 `wxShim` 模拟弹窗结果），随后由本地 Vite 预览中间件 `/__local-mock/wechat-notify`（签名与加密实现见 `e2e/mock-wechat-notify.mjs`）构造符合官方 v3 协议的模拟回调，POST 到真实 `/mp/payments/wechat/notify` 验签入账。**这不是真实微信支付，小程序构建产物不包含该桥。**
+- 后端启动需 `WECHAT_ADAPTER=mock` 与 `WECHAT_PAY_ADAPTER=mock`（仅非生产生效）。支付在浏览器中调后端 `/pay` 获取真实 JSAPI 预支付参数并调用 `wx.requestPayment`（预览 `wxShim` 模拟弹窗结果），随后由预览壳 `preview/main.ts` 请求本地 Vite 预览中间件 `/__local-mock/wechat-notify`（签名与加密实现见 `e2e/mock-wechat-notify.mjs`）构造符合官方 v3 协议的模拟回调，POST 到真实 `/mp/payments/wechat/notify` 验签入账。**这不是真实微信支付；触发逻辑只在预览壳，中间件只在 Vite 预览配置，小程序生产源码与 `dist/` 构建产物均不包含该桥。**
 - 10 营销已实现：默认 `MARKETING_ADAPTER` 缺省（`internal`，进程内真实 10 网关）即可覆盖真实券创建/领取、券抵扣快照与 `COUPON_UNAVAILABLE` 409；`MARKETING_ADAPTER=http` 仅保留兼容外部/无状态 10 模拟 HTTP 服务（该模拟桩只识别固定假券 ID，不适用于真实券用例），`mock` 仅非生产无券路径。原 `order_no` 回滚复用导致旧 quote 缓存碰撞的后端风险已于 2026-12-25 修复，发号改为独立序列，口径见 TECH §13.5 第 18 条。04 佣金本地可用 `COMMISSION_ADAPTER=mock`。
 - 375 预览 03 深链：`#o1` 确认订单、`#o2` 支付结果、`#o3` 订单列表、`#o4` 订单详情、`#o5` 取消订单、`#o6` 售后申请、`#o7` 售后进度、`#o8` 地址簿，也可直接用 `#/pages/order/...` 完整路径。工具栏「模拟支付弹窗结果」可选用户确认支付 / 取消支付 / 调起失败；异常注入新增订单列表与订单详情请求失败。
 

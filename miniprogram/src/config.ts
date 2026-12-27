@@ -1,10 +1,13 @@
-/**
- * 微信小程序请求后端地址（本地联调默认 127.0.0.1:8080）。
- * 微信开发者工具需在「本地设置」勾选不校验合法域名；真机须使用已备案 HTTPS 域名。
- * 浏览器 WXML 模拟预览会通过 wx.request 适配层将请求转到同源代理。
- */
-export const API_BASE_URL = 'http://127.0.0.1:8080';
-export const REQUEST_TIMEOUT = 10000;
+declare const __MINIPROGRAM_API_BASE_URL__: string | undefined;
 
-/** 本地 Vite 预览的 mock 支付回调桥（仅 WECHAT_PAY_ADAPTER=mock 时调用；原生开发工具无此服务时自动回退轮询订单终态）。 */
-export const MOCK_NOTIFY_BRIDGE_URL = 'http://127.0.0.1:5174/__local-mock/wechat-notify';
+/**
+ * 小程序后端基础地址由构建期注入：
+ * - 生产 dist 构建：scripts/build.mjs 读取并校验 MINIPROGRAM_API_BASE_URL 后替换占位标识，禁止回环地址；
+ * - 浏览器预览：vite.preview.config.ts 通过 define 注入（默认本地联调地址），仅在内存编译生效；
+ * - 单元测试未注入时回退空串，由测试自行 mock 请求层。
+ */
+const injectedApiBaseUrl =
+  typeof __MINIPROGRAM_API_BASE_URL__ === 'string' ? __MINIPROGRAM_API_BASE_URL__ : '';
+
+export const API_BASE_URL = injectedApiBaseUrl;
+export const REQUEST_TIMEOUT = 10000;
