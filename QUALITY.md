@@ -1814,7 +1814,7 @@ F-01 回归测试：
 
 ## 09 平台参数后端独立验收（2026-12-27，main `9857eaa`）
 
-- **结论：后端通过（无阻断、无中/高风险缺陷；D-PLT-01 已由 `c7e4ff9` 修复并经第 5 节定向复验关闭；需求 v0.7 与 TECH §22 口径已在 `c7e4ff9` 对齐，O-PLT-01/02/07 随之关闭；余 O-PLT-03..06、08 低风险观察）。** 首轮（`9857eaa`）未采信开发自测，全部由独立隔离环境实跑取证：`main = 9857eaa` 独立编译、全新隔离 PG 17（端口 55445，迁移/应用账号分离）、`npm ci`、5 套自写独立探针（主接口/DB 45 项、启动校验 7 项、运行时 12 项、补充 6 项；真实 HTTP + 直查库 + 独立 Python AES-256-GCM 解密 + 本地假微信/假支付上游记录外发请求）。规格断言 38 条逐条结果见下表：**后端/接口/DB/运行时层全部有独立证据；UI 层因 `admin-web` 本提交未实现平台参数页面（`grep settings/platform` 0 命中），未覆盖，单列**。关键专项：① 库内密文篡改 + 同名 env 合法 → GET/自检/登录均 503 `PLATFORM_SECRET_DECRYPT_FAILED`、无任何字段数据、假上游 0 次请求、不回落 env；② 生产缺/非法 `CONFIG_ENCRYPTION_KEY` exit 1 且自建 TCP 探针 **0 次连接**（校验先于连库）；③ 同组非法值整组不落库（0 行/库快照不变），损坏行存在时保存 503 整组回滚且旧运行时快照保留（登录仍用旧 Secret），失败审计/应用日志/错误响应哨兵扫描 0 泄露；④ 写/删仅超管（只读账号 403 `SUPER_ADMIN_ONLY` + 失败审计），`platform:read` 仅看掩码 + 跑自检（按 TECH §22.2/CTO 口径），私钥 21 组查看/下载路径 404/405 无 PEM；⑤ 30/7 天预警、过期 400 阻止保存；13 项本地自检 + 3 项 `unverified`，禁用文案「已联通/已连接/联通成功/支付可用」在响应与平台源码 0 命中；⑥ 回归：`cargo test --workspace` **554 passed / 0 failed / 0 ignored（EXIT=0）**、`cargo fmt --all -- --check` 通过、`npm run test:e2e` **186 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 186 checks`，`failed=0`、`fontViolations=0`）**、权限树 **42 节点（10 菜单 + 32 子节点）**（API 与浏览器 UI 双证）。未改产品代码/迁移/其它文档，未推送，未发布。
+- **结论：后端通过（无阻断、无中/高风险缺陷；D-PLT-01 已由 `c7e4ff9` 修复并经第 5 节定向复验关闭；需求 v0.7 与 TECH §22 口径已在 `c7e4ff9` 对齐，O-PLT-01/02/07 随之关闭；余 O-PLT-03..06、08 低风险观察；O-PLT-08 前端页面已由 `dd6e61a` 合入并通过前端页面独立验收，见下节）。** 首轮（`9857eaa`）未采信开发自测，全部由独立隔离环境实跑取证：`main = 9857eaa` 独立编译、全新隔离 PG 17（端口 55445，迁移/应用账号分离）、`npm ci`、5 套自写独立探针（主接口/DB 45 项、启动校验 7 项、运行时 12 项、补充 6 项；真实 HTTP + 直查库 + 独立 Python AES-256-GCM 解密 + 本地假微信/假支付上游记录外发请求）。规格断言 38 条逐条结果见下表：**后端/接口/DB/运行时层全部有独立证据；UI 层因 `admin-web` 本提交未实现平台参数页面（`grep settings/platform` 0 命中），未覆盖，单列**。关键专项：① 库内密文篡改 + 同名 env 合法 → GET/自检/登录均 503 `PLATFORM_SECRET_DECRYPT_FAILED`、无任何字段数据、假上游 0 次请求、不回落 env；② 生产缺/非法 `CONFIG_ENCRYPTION_KEY` exit 1 且自建 TCP 探针 **0 次连接**（校验先于连库）；③ 同组非法值整组不落库（0 行/库快照不变），损坏行存在时保存 503 整组回滚且旧运行时快照保留（登录仍用旧 Secret），失败审计/应用日志/错误响应哨兵扫描 0 泄露；④ 写/删仅超管（只读账号 403 `SUPER_ADMIN_ONLY` + 失败审计），`platform:read` 仅看掩码 + 跑自检（按 TECH §22.2/CTO 口径），私钥 21 组查看/下载路径 404/405 无 PEM；⑤ 30/7 天预警、过期 400 阻止保存；13 项本地自检 + 3 项 `unverified`，禁用文案「已联通/已连接/联通成功/支付可用」在响应与平台源码 0 命中；⑥ 回归：`cargo test --workspace` **554 passed / 0 failed / 0 ignored（EXIT=0）**、`cargo fmt --all -- --check` 通过、`npm run test:e2e` **186 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 186 checks`，`failed=0`、`fontViolations=0`）**、权限树 **42 节点（10 菜单 + 32 子节点）**（API 与浏览器 UI 双证）。未改产品代码/迁移/其它文档，未推送，未发布。
 
 ### 独立环境与可复现性
 - 复核对象：`main = 9857eaa`（`9857eaa4dbb7969780305096080f4bf35917ec35`）；工作树仅追加本文件（`node_modules/`、`artifacts/` 为 gitignore 产物）。
@@ -1892,7 +1892,7 @@ F-01 回归测试：
 | O-PLT-05 | 低 | 否 | 输入宽松口径：`wechat_pay_notify_url` 允许 query（`?x=1` 实测 200）；Secret/APIv3 首尾空白 trim 后接受（实测 200 入库去空白）；内部空白/占位符拒绝 |
 | O-PLT-06 | 低 | 否 | 并发快照竞争：`PlatformConfigProvider::reload()` 独立连接读取后 `install_rows`，与写入提交后 `install_rows` 无互斥；并发 GET 旧行可能短暂覆盖新快照（下一请求/重载自愈） |
 | O-PLT-07 | 低 | 否（**已关闭**） | 首轮文档滞后：`PROGRESS.md` 记 09 平台参数 v0.6「待开发/未派工」、需求 §12 仍 v0.6；**`c7e4ff9` 已同步：PROGRESS 09 平台参数 v0.7「后端已验收通过、待前端验收」，需求 §12 合入 v0.7，TECH §22.4/§22.8 补 D-PLT-01 修复与 555 项测试口径** |
-| O-PLT-08 | 说明 | 否 | 本提交仅后端：`admin-web`/`miniprogram` 无平台参数页面/API 封装（`grep settings/platform` 0 命中），UI 层断言（页面展示、预警配色、按钮隐藏、上传弹层）未覆盖，待前端验收 |
+| O-PLT-08 | 说明 | 否（**已关闭，见下节**） | 首轮仅后端：`admin-web`/`miniprogram` 无平台参数页面/API 封装，UI 层断言未覆盖，待前端验收；**`dd6e61a` 已合入平台参数前端页面（`PlatformSettingsView.vue`/编辑与删除弹层/`api/platform.ts`），前端页面独立验收通过：e2e 196/0 + 独立 UI 探针 24 项 23 通过（唯一失败 D-PLT-02 低风险，见下节）** |
 
 **D-PLT-01（中，非阻断，已关闭）：预支付解密失败错误码被 `is_configured()` 吞为 `WECHAT_PAY_NOT_CONFIGURED`**
 - 位置：[wechat_pay.rs](crates/infra/src/order/wechat_pay.rs#L530-L536)（`is_configured()` 对 `load_runtime()` 用 `unwrap_or(false)` 吞掉 `PLATFORM_SECRET_DECRYPT_FAILED`）与 [payment.rs](crates/infra/src/order/payment.rs#L180-L195)（`mp_prepay` 先判 `is_configured()` 返回 503 `WECHAT_PAY_NOT_CONFIGURED`，未进入 `prepay_jsapi` 的 `load_runtime()?`）。
@@ -1925,3 +1925,113 @@ F-01 回归测试：
 - **状态更新**：D-PLT-01 关闭；O-PLT-01（需求/TECH 口径差异）、O-PLT-02（读 403 不写审计）、O-PLT-07（PROGRESS/需求文档滞后）随 `c7e4ff9` 文档对齐关闭；O-PLT-03（未知字段路径段入审计 object_id/label）、O-PLT-04（公钥 masked `--****--`）、O-PLT-05（notify query / trim 宽松）、O-PLT-06（reload 与写入安装快照无互斥）为低风险观察仍开放（不阻断）；O-PLT-08 前端平台参数页面仍未实现（UI 断言待前端验收）。
 - **未验证项**：同第 4 节（真实微信/微信支付/OSS/Redis、生产网关、真机、生产部署与密钥轮换、压测长稳；前端页面待前端验收）；本轮按要求未重跑全量 `cargo test --workspace`（555 项）与 `npm run test:e2e`（186 项）。
 - **证据补充**：`logs/50-cargo-build-c7e4ff9.log`、`logs/22-probe-runtime-c7e4ff9.log`、`logs/51-regression-dplt01.log`、`data/runtime-probe-report.json`（12/12）、`data/runtime-http-log.jsonl`；本文件副本 `/home/trae/qa-platform-docs/QUALITY.md`。
+
+---
+
+## 09 平台参数前端页面独立验收（2026-12-27，main `dd6e61a`，关闭 O-PLT-08）
+
+- **结论：前端页面通过（无阻断、无高/中风险缺陷；1 项低风险缺陷 D-PLT-02 建议改进；1 项环境前提说明 O-PLT-09）。** 未采信 04 自报：独立 `npm ci`（EXIT=0，204 包）、独立隔离环境复跑 `npm run test:e2e` **196 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 196 checks`，`failed=0`、`fontViolations=[]`）**、补充复跑 `npm test`（vitest）**148 passed / 148（23 文件）**；另在**全新库 `hope_plat_ui` + 自启独立 `shop-api`**（未复用 04/e2e 服务）上运行自写 Playwright UI 探针 `probe_ui_platform.mjs`：**24 项 23 通过 / 1 失败（=D-PLT-02 低风险）**，覆盖三组分区与掩码/来源徽标、状态机（未配置/部分配置/已配置/自检失败/主密钥故障）、手动自检 13+3（含 3 项 `unverified`）、私钥无查看/下载入口、证书 30/7 天预警与过期阻止、字段级错误定位、保存中/失败已回滚/结果待确认、删除确认词、非超管只读且可跑只读自检、越权 PUT/DELETE 403 + 失败审计、审计跳转 `module=platform` 且日志/应用日志不含明文。**首轮（`9857eaa`）标注「UI 未实现」的 38 条断言 UI 部分，本节逐条给出通过/部分/未覆盖清单（见下）；未改产品代码。**
+
+### 独立环境与可复现性
+- 复核对象：`main = dd6e61a`（`dd6e61a1ddbf2b7d19b8881f7e196f1c3bcdbd19`，`origin/main` 一致；新增 `admin-web/src/views/PlatformSettingsView.vue`、`components/settings/PlatformGroupEditModal.vue`、`PlatformDeleteModal.vue`、`api/platform.ts`、`utils/platform.ts`、`styles/platform.css`、`e2e/platform09-verify.mjs`，改动 `App.vue`/`router`/`session`/`client`/`SettingsLogView`/`utils/settings`）。工作树仅追加本文件。
+- 隔离环境：全新 PG 17.12（`/tmp/qa-platform-pgdata`，端口 55445，`qa_plat_migrator`/`qa_plat_app` 分离）；`cargo build --workspace --tests --bins` 于 `/tmp/qa-platform-target` 从零编译当前 main（EXIT=0，`logs/60-cargo-build-dd6e61a.log`）；`npm ci` 204 包（`logs/61-npm-ci.log`）。
+  - e2e 环境：全新 `hope_plat_e2e` + 种子超管 + `seed-demo` 31 商品 + 真实 05 上传 8 张素材（自写 OSS 替身 19030）+ 自启 `shop-api` 8080（`env-E2E.sh`，`APP_ENV=development` + mock 适配器 + README §8 平台 env 前提）+ 自启 admin-web 5173 / 小程序预览 5174。
+  - UI 探针环境：另起全新 `hope_plat_ui`（独立迁移 42 权限 + 种子超管）与**独立 `shop-api` 8080 进程**（`env-UI.sh`：`CONFIG_ENCRYPTION_KEY=33…33`，env 预置 `WECHAT_APP_ID=wxenvui000001`、`WECHAT_APP_SECRET`、`WECHAT_PAY_MCH_ID`、`WECHAT_PAY_MCH_SERIAL_NO`、`WECHAT_PAY_API_V3_KEY`、非法 `http://` 回调地址、无分享域名，用于同时呈现「已配置 / 部分配置 / 未配置 / 自检失败」状态机）；Chrome headless 1440×960（`--no-sandbox --no-proxy-server`）；探针自建角色/账号夹具（`platform:read` 只读账号与无权限账号）。
+- 证据：`/home/trae/qa-platform-evidence/`（`scripts/probe_ui_platform.mjs`、`scripts/env-UI.sh`、`logs/62-e2e-dd6e61a.log`、`logs/63-npm-test.log`、`logs/64-probe-ui.log`、`data/e2e-results-196.json`、`data/ui-probe-report.json`、`data/ui-log-scan.json`、`logs/api-UI.log`）；本文件副本 `/home/trae/qa-platform-docs/QUALITY.md`。
+
+### 1. 独立复跑结果
+- `npm ci`：EXIT=0（204 包，`logs/61-npm-ci.log`）。
+- `npm run test:e2e`：**196 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 196 checks`）**；`artifacts/e2e-results.json`：`passed=196`、`failed=0`、`fontViolations=[]`、`consoleErrors=6`（均为用例刻意触发的 409/403/404 业务响应）；其中 09 平台参数 10 项、03 用例 19 项零回退（`logs/62-e2e-dd6e61a.log`、`data/e2e-results-196.json`）。
+- 补充 `npm test`（vitest）：**23 files / 148 tests 全部通过（EXIT=0）**（`logs/63-npm-test.log`）。
+- **环境前提说明（O-PLT-09）**：首轮按旧 `env-E2E.sh`（平台 env 全空）运行在 platform09 首项断言失败「环境变量来源徽标异常：未配置」（此前 186 项已过）；`e2e/README.md §8` 已声明需为 `WECHAT_APP_ID`（`wxenvapp1234`）/`WECHAT_APP_SECRET`/`WECHAT_PAY_API_V3_KEY` 配置后端环境变量，按文档补齐后 196/0。属环境前提而非产品缺陷，但建议 CI/启动脚本显式预检或内置默认夹具，避免误判。
+
+### 2. 独立 UI 探针结果（24 项：23 通过 / 1 失败 = D-PLT-02）
+探针 `probe_ui_platform.mjs` 全部经真实浏览器 + 真实后端（`hope_plat_ui`）操作，路由拦截仅用于制造慢响应/断网/真实后端 400/500 场景（400 为修改请求体后由真实后端返回；500 为临时回收 DB 写权限触发真实 500），未伪造业务数据。通过项摘要：
+- **UI-N-01/02 通过**：3 组分区（微信小程序 2 / 微信支付 6 / 分享链接 1）共 9 行；初始状态机 `miniprogram=已配置 / pay=部分配置 / share=未配置`；来源徽标（环境变量/未配置）与掩码 `wx****0001`、`********`、`11****11`、`ENVU****AABB`、`http://env-ui.example.com/****` 正确；页面无 env 明文、无「已联通/已连接/联通成功/支付可用」；最近自检摘要卡含时间与「13 项本地规则 · 3 项未验证」；自检 13 项状态 ⊆ 通过/失败/预警，未验证 3 项（`MCH_KEY_MATCH`/`CREDENTIAL_VALIDITY`/`PUBLIC_REACHABILITY`，文案「未验证：…」）。
+- **UI-PRIVKEY-NO-ENTRY / UI-N-16-MODAL 通过**：总览私钥行 0 个按钮/链接、0 个 `a[download]`/下载/export 链接，行内仅说明「不可查看 / 下载」；编辑弹层私钥字段仅文件选择，无查看/复制/下载/导出入口，当前值「已上传 · 不回显 PEM」；总览与弹层 DOM 均无 `BEGIN PRIVATE KEY`/`BEGIN CERTIFICATE`；已上传私钥行显示「已上传 · 不可查看 · RSA 2048 位」。
+- **UI-N-12 通过**：超管手动自检提示「本地自检已完成：失败（13 项本地规则 + 3 项未验证）。本地校验不代表已在微信侧生效。」；版本/来源不变；未验证项 3 个且均带「未验证」徽标与「未验证：」文案。
+- **UI-STATE-SELFCHECK-FAIL 通过**：pay 组 6/6 已配置但 env 回调为 `http://`（`NOTIFY_URL_HTTPS` 失败）时，组状态正确显示「自检失败」。
+- **UI-N-04/05/06 通过**：UI 上传私钥（1024 位本地拦截「RSA 位数不得低于 2048 位」；2048 位显示 RSA 2048 位）+ 18 天证书（`.p12` 扩展名拦截、损坏证书拦截、18 天显示「30 天预警：剩余 17 天」+ serial `22223333444455556666777788889999`）+ 填 6 字段保存（高危二次确认）→ 状态 `saved`、弹层自检含 13+3、弹层不残留 Secret/APIv3 明文；总览出现黄色预警条「平台证书将在 17 天后过期 · 30 天预警」、pay 状态「已配置」、证书行显示 serial 与「30 天内过期」、私钥行「已上传 · 不可查看 · RSA 2048 位」。
+- **UI-N-07/08 通过**：替换 5 天证书显示「7 天预警：剩余 4 天」→ 保存成功；总览红色预警条「平台证书将在 4 天内过期，请立即更换 · 7 天预警」；仅证书变更（私钥 version/掩码不变），证书 serial 更新为 `33334444555566667777888899990000`。
+- **UI-N-05-VALID 通过**：合法长期证书本地徽标「证书有效期正常：剩余 364 天」，保存后总览行 serial `1A2B3C4D5E6F708192A3B4C5D6E7F809` + 「证书正常」，无任何预警条。
+- **UI-E-07/19 通过**：过期证书本地错误「平台证书已过期，禁止保存」→ `local_invalid`、PUT 次数未增、库内旧证书 serial 不变。
+- **UI-E-08/09/10 通过**：证书 >16KB「不能超过 16KB」、私钥冒充证书「须为可解析的 X.509 CERTIFICATE…」、私钥 >8KB「不能超过 8KB」、私钥 `.p12`「仅接受 .pem / .key」均字段级本地拦截且未发请求。
+- **UI-E-05-LOCAL / UI-E-05/11-SERVER400 通过**：本地非法 AppID 字段级错误 + `local_invalid` + 0 PUT 且输入框不回显明文；真实后端 400（修改请求体触发）→ 弹层 `rolled_back`、错误定位到 `wechat_app_id` 字段、错误码 `PLATFORM_FIELD_INVALID`、保留用户输入、库内配置不变。
+- **UI-N-03/HIGH-RISK 通过**：高危变更二次确认弹层含字段列表与影响说明；「返回修改」取消后来源仍 `env`（未写入）；确认提交后 `saved`、AppID 掩码 `wx****3456`、Secret `********`、来源「库内配置」、弹层不残留明文。
+- **UI-E-12 通过**：真实 500 `INTERNAL_ERROR`（临时回收 `platform_config` 写权限触发）→ `rolled_back` 横幅含「INTERNAL_ERROR」「已回滚」、输入保留、库内未写入。
+- **UI-SAVING/UNKNOWN 通过**：慢请求期间 `data-state=saving` 且保存/取消/关闭按钮全部禁用；断网中断 → `unknown`「结果待确认」+「读取最新配置核对」→ 点击后 `idle`「已重新读取服务端最新配置」，实际生效为慢请求提交值（`https://ui-slow.example.com/****`）。
+- **UI-N-10 通过**：分享组正常保存 `saved`、状态「已配置」、掩码 `https://ui-share.example.com/****`。
+- **UI-DELETE-CONFIRM 通过**：删除弹层未输入/错词「删除」禁用、正确确认词「确认删除」可删；删除 `wechat_app_id` 后回落 env 掩码 `wx****0001`；删除 `share_link_base` 后回落 missing、组状态「未配置」；删除私钥弹层提示「不会展示任何历史私钥内容」；产生 3 条 `platform.config_delete` 审计。
+- **UI-E-04-PARTIAL 通过**：缺私钥时仅保存回调地址 → `saved`、横幅「本地自检：失败」+「不回滚已提交保存」、弹层显示私钥 PEM 结构失败项、notify 已生效 `db`、私钥仍 `missing`。
+- **UI-E-15/MAINKEY 通过**：篡改 `wechat_app_secret` 密文后重进页面 → 红色「主密钥故障 · 库内密文解密失败」+「503 PLATFORM_SECRET_DECRYPT_FAILED」、字段表 0 行、三组状态卡「主密钥故障」、不展示 env 值或库内明文；恢复密文后点击「重新读取」恢复正常（secret `source=db`）。
+- **UI-N-09/AUDIT 通过**：保存带哨兵 Secret 后，平台审计 API 全量列表与 15 条详情、页面日志抽屉均不含哨兵 Secret、APIv3、私钥行、PEM、证书 serial（含 `2222…`/`3333…`/`1A2B…`）、密文 `v1:`；点击「平台参数审计」跳转 URL 含 `module=platform`，模块下拉选中 `platform`，显示「当前模块筛选：平台参数」chip，详情抽屉 `data-readonly=true`；应用日志 `api-UI.log` 哨兵扫描 0 泄露（`data/ui-log-scan.json`）。
+- **UI-N-11/E-02 通过**：`platform:read` 只读账号可见导航与只读横幅「只读视图」，编辑/删除/保存入口 0 个；可点击「重新自检」→ 13+3 项、未验证 3 项、不写审计（14→14）；API 越权 PUT/DELETE 均 403 `SUPER_ADMIN_ONLY`，失败审计 2 条 `result=0/error_code=SUPER_ADMIN_ONLY` 且不含提交值。
+- **UI-E-01 通过**：无 `platform:read` 账号菜单隐藏；深链 `#/admin/settings/platform` 进入 403 页并标明 `platform:read`；GET/POST self-check 均 403 `FORBIDDEN`。
+- **UI-LAYOUT/TEXT 通过**：1440 视口 `scrollWidth=1440/1440` 无横向溢出；`pageerror=0`；禁用文案 0 命中。
+- **UI-E-15-FIELDNAME 失败（=D-PLT-02，低）**：主密钥故障页未指明具体字段名。
+
+### 3. PLT-N-01..16 / PLT-E-01..22 中涉及 UI 的部分逐条核对
+
+| ID | UI 结果 | 说明（证据） |
+| --- | --- | --- |
+| PLT-N-01 | 通过 | 3 组 9 字段、来源徽标、敏感 `********`、非敏感部分掩码、最近自检时间、无禁用文案（UI-N-01/02） |
+| PLT-N-02 | 通过 | env 来源徽标「环境变量」、敏感仅掩码、不因库内无记录显示未配置（UI-N-01/02）；运行时 env 使用首轮已证 |
+| PLT-N-03 | 通过 | UI 修改小程序组保存成功、高危二次确认、横幅「保存成功并已热生效 · 本地自检：通过」、无联通文案、热生效（UI-N-03/HIGH-RISK + 首轮运行时/e2e） |
+| PLT-N-04 | 通过 | UI 填 6 字段（含私钥/证书文件）保存成功、来源变库内配置、证书 serial/有效期/位数展示（UI-N-04/05/06） |
+| PLT-N-05 | 通过 | 合法证书上传 → serial/有效期/剩余天数/「证书正常」、不回显 PEM、无下载入口（UI-N-05-VALID、UI-PRIVKEY-NO-ENTRY、UI-N-16-MODAL） |
+| PLT-N-06 | 通过 | 18 天证书黄色预警条「平台证书将在 17 天后过期」+「30 天预警」徽标，允许保存（UI-N-04/05/06；N=days_remaining，文案「天后过期」与需求「天内过期」措辞略异，语义一致） |
+| PLT-N-07 | 通过 | 5 天证书红色预警条「平台证书将在 4 天内过期，请立即更换」+「7 天预警」徽标，允许保存（UI-N-07/08） |
+| PLT-N-08 | 通过 | 仅替换证书保存：私钥 version/掩码不变，证书 serial/预警徽标更新，审计仅该字段（UI-N-07/08） |
+| PLT-N-09 | 通过 | 审计入口跳转带 `module=platform`、模块筛选选中、chip 提示、详情只读、日志/抽屉/应用日志无明文/密文/PEM/serial（UI-N-09/AUDIT、`ui-log-scan.json`） |
+| PLT-N-10 | 通过 | 分享组/回调地址 UI 保存即时生效、来源「库内配置」、掩码更新（UI-N-10、UI-E-04-PARTIAL）；version/updated_by_name 接口层首轮已证 |
+| PLT-N-11 | 通过 | 只读账号：只读横幅、无保存/上传/替换/删除入口、敏感仅掩码、可触发只读自检（UI-N-11/E-02） |
+| PLT-N-12 | 通过 | 手动自检（超管/只读）返回 13+3 含 3 项未验证、不改版本/来源、不写审计（UI-N-12、UI-N-11/E-02） |
+| PLT-N-13 | 不适用（无 UI 专属） | 生产启动/来源属后端；页面来源展示已由 N-01/N-02 覆盖，生产启动首轮已证 |
+| PLT-N-14 | 不适用（无 UI 专属） | 同上 |
+| PLT-N-15 | 部分/接口覆盖 | 前端不传 `version`、无并发冲突 UI（TECH §22 口径）；提交中按钮禁用防连点已证（UI-SAVING/UNKNOWN）；双超管并发接口层首轮已证 |
+| PLT-N-16 | 通过 | 私钥行/弹层无查看/复制/下载/导出入口与链接、无 PEM；证书仅元数据；下载端点 404/405 首轮已证（UI-PRIVKEY-NO-ENTRY、UI-N-16-MODAL） |
+| PLT-E-01 | 通过 | 无 `platform:read`：菜单隐藏、深链 403 页含 `platform:read`、GET/自检 403（UI-E-01） |
+| PLT-E-02 | 通过 | 只读账号无写入口；越权 PUT/DELETE 403 `SUPER_ADMIN_ONLY` + 失败审计无提交值；只读自检允许 200（UI-N-11/E-02） |
+| PLT-E-03 | 不适用（无 UI 专属） | 未登录由登录页拦截；8 组接口 401 首轮已证 |
+| PLT-E-04 | 通过 | 缺私钥仅保存回调地址：200 已生效 + 弹层「本地自检：失败」与「不回滚已提交保存」诊断（UI-E-04-PARTIAL） |
+| PLT-E-05 | 通过 | 本地格式错误字段级定位且 0 请求（UI-E-05-LOCAL）；真实后端 400 字段定位 + `rolled_back` + 保留输入（UI-E-05/11-SERVER400）；UI 过滤空值不提交空串；未知字段/跨组/非法组接口层首轮+e2e 已证 |
+| PLT-E-06 | 通过 | 伪造证书/私钥冒充证书本地字段级错误、不写元数据（UI-N-04/05/06、UI-E-08/09/10） |
+| PLT-E-07 | 通过 | 过期证书本地拦截 + `local_invalid` + 0 请求 + 旧证书不变（UI-E-07/19）；服务端 400 `PLATFORM_CERT_EXPIRED` 由 e2e 覆盖 |
+| PLT-E-08 | 通过 | 证书 >16KB、`.p12` 扩展名本地拦截（UI-E-08/09/10）；`.pfx`/`.zip` 同扩展名白名单；服务端内容判定首轮已证 |
+| PLT-E-09 | 通过 | 1024 位私钥、私钥冒充证书、损坏证书本地拦截（UI-N-04/05/06、UI-E-08/09/10）；私钥含 CERTIFICATE 规则同本地校验路径（e2e/接口已覆盖） |
+| PLT-E-10 | 通过 | 私钥 >8KB 本地拦截（UI-E-08/09/10） |
+| PLT-E-11 | 通过 | 真实 400/500 后 `rolled_back` + 字段错误 + 保留输入 + 重新同步（UI-E-05/11-SERVER400、UI-E-12）；损坏行 503 主密钥故障页（UI-E-15/MAINKEY） |
+| PLT-E-12 | 通过 | 真实 500 `INTERNAL_ERROR` 整组回滚、输入保留、库未写入（UI-E-12） |
+| PLT-E-13 | 部分/接口覆盖 | 并发接口层首轮已证；UI 保存中禁用防连点（UI-SAVING/UNKNOWN） |
+| PLT-E-14 | 通过（UI 部分） | 提交中按钮禁用防连点（UI-SAVING/UNKNOWN）；不伪造「只生效一次」（TECH 口径）；重复提交接口层首轮已证 |
+| PLT-E-15 | **部分通过（D-PLT-02）** | 红色主密钥故障 + 503 码、不展示字段数据、不回落 env、不显示为环境变量、恢复后重试（UI-E-15/MAINKEY 通过）；**未指明具体字段名（UI-E-15-FIELDNAME 失败，见 D-PLT-02）** |
+| PLT-E-16 | 不适用（无 UI 专属） | 生产启动校验，首轮已证 |
+| PLT-E-17 | 不适用（无 UI 专属） | 生产/非生产启动失败，首轮已证 |
+| PLT-E-18 | 通过 | 页面无任何私钥下载/复制/查看入口（UI-PRIVKEY-NO-ENTRY、UI-N-16-MODAL）；下载端点 404/405 首轮已证 |
+| PLT-E-19 | 通过（UI 部分） | 30/7 天预警徽标与预警条、过期本地阻止保存（UI-N-04/05/06、UI-N-07/08、UI-E-07/19）；精确等号边界由单测/接口首轮覆盖 |
+| PLT-E-20 | 通过（UI 部分） | 敏感字段留空不提交（`buildGroupSubmitValues`），仅保存非空字段、原值/版本不变（UI-N-07/08、UI-E-04-PARTIAL）；显式空串由接口/e2e 覆盖（UI 不发送空串） |
+| PLT-E-21 | 不适用（无 UI 专属） | 运行时预支付解密失败，首轮+定向复验已证 |
+| PLT-E-22 | 通过 | 弹层不残留明文、响应/审计/应用日志哨兵 0 泄露、成功响应仅证书/私钥元数据（UI-N-03/HIGH-RISK、UI-N-09/AUDIT、`ui-log-scan.json`） |
+
+未覆盖项：仅 PLT-E-03 / N-13 / N-14 / E-16 / E-17 / E-21 无 UI 专属断言（由接口/启动/运行时层首轮覆盖）；N-15 / E-13 并发接口层首轮覆盖，UI 仅验证提交中禁用；E-19 精确等号边界与 E-20 显式空串由单测/接口层覆盖。
+
+### 4. 缺陷与观察项（分级）
+
+| 编号 | 级别 | 是否阻断 | 摘要 |
+| --- | --- | --- | --- |
+| D-PLT-02 | 低 | 否 | PLT-E-15「页面红色错误指明字段名」未满足：主密钥故障页仅通用文案「无法解密数据库中的平台参数密文」+ 三组「主密钥故障」状态卡，未指明具体字段名/字段 key（后端 503 响应无 `field`）；其余（红色错误、503 码、不展示字段数据、不回落 env、不显示为环境变量、恢复重试）通过 |
+| O-PLT-09 | 低/说明 | 否 | `e2e/platform09-verify.mjs` 依赖 README §8 记录的后端 env 前提（`WECHAT_APP_ID=wxenvapp1234`、`WECHAT_APP_SECRET`、`WECHAT_PAY_API_V3_KEY`）；未设置时 `npm run test:e2e` 在 platform09 首项失败「环境变量来源徽标异常：未配置」（此前 186 项已过）；按文档补齐后 196/0。非产品缺陷，建议 CI/启动脚本预检或内置夹具 |
+| O-PLT-10 | 观察 | 否 | 文案措辞：N-06 预警条为「平台证书将在 N 天后过期」（N=days_remaining，18 天证书显示 17 天；需求写「N 天内过期」）；合法证书弹层徽标为「证书有效期正常：剩余 N 天」、总览徽标「证书正常」（N-05 期望「正常」状态）；语义一致，建议统一措辞 |
+| O-PLT-03..06 | 低 | 否 | 首轮后端观察仍开放（不阻断，本轮未变）：O-PLT-03 未知字段路径段入审计 object_id/label；O-PLT-04 公钥 masked `--****--`；O-PLT-05 notify query/trim 宽松；O-PLT-06 reload 与写入安装快照无互斥 |
+
+**D-PLT-02（低，非阻断，建议改进）：主密钥故障页未按 PLT-E-15 指明具体字段名**
+- 位置：[PlatformSettingsView.vue](admin-web/src/views/PlatformSettingsView.vue#L274-L298)（`platform-decrypt-error` 文案为通用「无法解密数据库中的平台参数密文」，三组状态卡仅显示「主密钥故障」）；后端 [service.rs](crates/infra/src/platform/service.rs#L54-L66) / [provider.rs](crates/infra/src/platform/provider.rs#L200-L205) 返回 503 `PLATFORM_SECRET_DECRYPT_FAILED` 不带 `field`。
+- 复现（`probe_ui_platform.mjs` → UI-E-15-FIELDNAME）：`UPDATE platform_config SET cipher_text='v1:00112233445566778899aabb:deadbeef00112233' WHERE field='wechat_app_secret'` → 刷新 `#platform` → 页面 `[data-testid="platform-decrypt-error"]` 文本不含 `wechat_app_secret` /「AppSecret」等任何字段标识；整页也无字段名。
+- 期望（v0.7 PLT-E-15 / §12.4.3）：红色错误指明字段名，不显示为「环境变量」。
+- 影响与建议：安全上 fail-closed（不展示字段数据、不回落 env、不显示为环境变量），但排障时无法从页面直接定位损坏字段；建议后端在 503 响应补充失败字段名（或前端提示排查路径/展示可定位信息，如按组提示并指引查看服务端日志）。不阻断发布。
+
+### 5. 未验证项与范围外
+- 真实微信小程序/微信支付/OSS/Redis、生产网关、真机小程序/微信开发者工具、生产部署与密钥轮换、压测长稳：未验证（同首轮）。
+- 浏览器兼容矩阵：仅 Chrome headless 1440×960，未测其他浏览器；小程序端无平台参数页面（仅 PC 后台）。
+- 本轮未重跑 `cargo test --workspace`（555 项，按任务聚焦前端页面验收；首轮 554 + D-PLT-01 定向复验 + 03 自报 555）；未改产品代码/迁移/其它文档。
+- 证据路径：`/home/trae/qa-platform-evidence/`：`scripts/probe_ui_platform.mjs`、`scripts/env-UI.sh`、`scripts/env-E2E.sh`；`logs/60-cargo-build-dd6e61a.log`、`logs/61-npm-ci.log`、`logs/62-e2e-dd6e61a.log`、`logs/63-npm-test.log`、`logs/64-probe-ui.log`、`logs/api-UI.log`；`data/e2e-results-196.json`、`data/ui-probe-report.json`、`data/ui-log-scan.json`；本文件副本 `/home/trae/qa-platform-docs/QUALITY.md`。
