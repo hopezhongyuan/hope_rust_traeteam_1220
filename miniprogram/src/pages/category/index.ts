@@ -1,4 +1,5 @@
 import { fetchMpCategories } from '../../api/request';
+import { getCartBadgeText } from '../../api/cart';
 import type { MpCategoryNode } from '../../types';
 
 function getStatusBarHeight(): number {
@@ -22,6 +23,7 @@ Page({
     nodes: [] as MpCategoryNode[],
     activeIndex: 0,
     activeNode: null as MpCategoryNode | null,
+    cartBadgeText: '',
   },
 
   firstLoaded: false,
@@ -33,6 +35,7 @@ Page({
 
   onShow() {
     if (this.firstLoaded) void this.loadCategories(true);
+    void getCartBadgeText().then((cartBadgeText) => this.setData({ cartBadgeText })).catch(() => {});
   },
 
   onPullDownRefresh() {
@@ -96,6 +99,10 @@ Page({
     if (tab === 'category') return;
     if (tab === 'home') {
       wx.reLaunch({ url: '/pages/index/index' });
+      return;
+    }
+    if (tab === 'cart') {
+      wx.reLaunch({ url: '/pages/cart/index' });
       return;
     }
     wx.showToast({ title: '该入口属未立项模块，本期仅开放分类与商品', icon: 'none' });

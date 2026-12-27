@@ -1,5 +1,6 @@
 import { mpLogin, requestWxLoginCode } from '../../api/user';
 import { fetchMpTermsCurrent } from '../../api/decoration';
+import { ensureGuestCartMerged } from '../../api/cart';
 import { MpApiError } from '../../api/request';
 import { saveSession } from '../../utils/session';
 import {
@@ -28,8 +29,15 @@ Page({
   },
 
   termsVersionsLoaded: false,
+  redirectUrl: '',
 
-  onLoad() {
+  onLoad(query: Record<string, string | undefined> = {}) {
+    const rawRedirect = query.redirect || '';
+    let decoded = rawRedirect;
+    try {
+      decoded = decodeURIComponent(rawRedirect);
+    } catch { /* keep raw */ }
+    this.redirectUrl = decoded.startsWith('/pages/') && !decoded.startsWith('/pages/login/index') ? decoded : '';
     this.setData({ statusBarHeight: getStatusBarHeight() });
     void this.loadTermsVersions();
   },
@@ -146,13 +154,19 @@ Page({
       if (res.status === 'authenticated' && res.token && res.user) {
         saveSession(res.token, res.expires_at || '', res.user);
         this.setData({ rebindVisible: false, termsGuideVisible: false });
+        // 登录成功后合并本机暂存购物车（失败保留本机暂存，由购物车页顶部条重试，不阻塞登录）
+        let mergeToast = '';
+        try {
+          const mergeRes = await ensureGuestCartMerged();
+          if (mergeRes.ok && mergeRes.attempted && mergeRes.message) mergeToast = mergeRes.message;
+        } catch { /* 合并失败保留暂存 */ }
+        if (mergeToast) wx.showToast({ title: mergeToast.slice(0, 26), icon: 'none', duration: 2600 });
         // 版本更新导致存在待同意文档时，登录后落到首页并弹出重新同意窗（DEC-N-09）
         if (res.terms_required) {
           wx.reLaunch({ url: '/pages/index/index' });
         } else {
-          wx.reLaunch({
-            url: res.is_new_user && res.user.need_profile ? '/pages/profile/setup' : '/pages/mine/index',
-          });
+          const fallback = res.is_new_user && res.user.need_profile ? '/pages/profile/setup' : '/pages/mine/index';
+          wx.reLaunch({ url: this.redirectUrl || fallback });
         }
       } else {
         this.setData({

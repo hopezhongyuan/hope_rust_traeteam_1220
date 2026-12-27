@@ -15,6 +15,20 @@ export function resolveForbiddenHomeTarget(input: {
   return input.canAnalyticsRead ? '/admin/analytics/overview' : null;
 }
 
+/** 403「返回来源页」安全目标：无 analytics:read 时不得指回会再次 403 的 overview。 */
+export function resolveForbiddenSourceTarget(input: {
+  from: string;
+  isAnalyticsContext: boolean;
+  canAnalyticsRead: boolean;
+  isExportDenied: boolean;
+}): string {
+  const from = input.from || '';
+  if (!from.startsWith('/admin/') || from.startsWith('/admin/403') || from === '/admin/login') return '';
+  if (input.isExportDenied && from.startsWith('/admin/analytics/exports')) return '';
+  if (input.isAnalyticsContext && !input.canAnalyticsRead && from.startsWith('/admin/analytics/overview')) return '';
+  return from;
+}
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const dayMs = 86_400_000;
 

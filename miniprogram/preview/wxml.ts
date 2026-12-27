@@ -290,6 +290,22 @@ function renderElementBody(node: WNode, scope: Scope, ctx: RenderContext, pathId
       triggerHandler(ctx.page, tapHandler, { type: 'tap', currentTarget: { dataset }, target: { dataset }, detail: {} });
     });
   }
+  const touchStart = node.attrs.bindtouchstart || node.attrs['bind:touchstart'];
+  const touchMove = node.attrs.bindtouchmove || node.attrs['bind:touchmove'];
+  const touchEnd = node.attrs.bindtouchend || node.attrs['bind:touchend'];
+  const fireTouch = (handler: string, ev: Event, type: string) => {
+    const te = ev as TouchEvent;
+    const raw = (te.touches && te.touches.length ? te.touches : te.changedTouches) || [];
+    const points = Array.from(raw as ArrayLike<{ clientX?: number; clientY?: number }>).map((t) => ({
+      clientX: Number(t.clientX || 0),
+      clientY: Number(t.clientY || 0),
+    }));
+    triggerHandler(ctx.page, handler, { type, touches: points, changedTouches: points, currentTarget: { dataset }, detail: {} });
+  };
+  if (touchStart) el.addEventListener('touchstart', (ev) => fireTouch(touchStart, ev, 'touchstart'), { passive: true });
+  if (touchMove) el.addEventListener('touchmove', (ev) => fireTouch(touchMove, ev, 'touchmove'), { passive: true });
+  if (touchEnd) el.addEventListener('touchend', (ev) => fireTouch(touchEnd, ev, 'touchend'), { passive: true });
+
   const inputHandler = bind('bindinput');
   if (inputHandler && (el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
     el.addEventListener('input', () => {

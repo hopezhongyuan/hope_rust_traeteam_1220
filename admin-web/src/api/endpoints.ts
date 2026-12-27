@@ -10,6 +10,7 @@ import type {
   ProductAdminListResponse,
   ProductCreateRequest,
   ProductUpdateRequest,
+  PurchaseLimitView,
   ScheduleRequest,
   ScheduleState,
   InventoryBalanceListResponse,
@@ -53,6 +54,10 @@ export const api = {
     apiRequest<ProductAdminDetail>('/admin/products', opts('POST', body)),
   updateProduct: (id: number, body: ProductUpdateRequest) =>
     apiRequest<ProductAdminDetail>(`/admin/products/${id}`, opts('PATCH', body)),
+  productPurchaseLimit: (id: number) =>
+    apiRequest<PurchaseLimitView>(`/admin/products/${id}/purchase-limit`),
+  updateProductPurchaseLimit: (id: number, purchaseLimit: number) =>
+    apiRequest<PurchaseLimitView>(`/admin/products/${id}/purchase-limit`, opts('PUT', { purchase_limit: purchaseLimit })),
   deleteProduct: (id: number) =>
     apiRequest<{ id: number; deleted: boolean }>(`/admin/products/${id}`, opts('DELETE')),
   publishProduct: (id: number) =>

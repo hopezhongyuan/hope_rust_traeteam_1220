@@ -1,5 +1,7 @@
 import { fetchMpAddresses, createMpOrder, type AddressView } from '../../api/order';
 import { fetchMyCoupons, type CouponInstanceItem } from '../../api/marketing';
+import { fetchMpCart } from '../../api/cart';
+import { normalizeCheckoutItems } from '../../utils/cart';
 import { fetchMpProductDetail } from '../../api/request';
 import type { MpProductDetail, MpSkuDto } from '../../types';
 import { getAccessToken } from '../../utils/session';
@@ -66,6 +68,22 @@ Page({
     skuId: 0,
     qty: 1,
     sku: null as ReturnType<typeof toSkuView> | null,
+    source: '',
+    cartMode: false,
+    cartItems: [] as Array<{ sku_id: number; qty: number }>,
+    cartLines: [] as Array<{
+      sku_id: number;
+      product_id: number;
+      name: string;
+      specText: string;
+      imageUrl: string;
+      unitPriceCents: number;
+      unitPriceText: string;
+      qty: number;
+      lineAmountText: string;
+      stockText: string;
+      invalidLabel: string;
+    }>,
     productName: '',
     itemAmountText: '¥0.00',
     estimatedPayText: '¥0.00',
@@ -95,6 +113,28 @@ Page({
   rawCoupons: [] as CouponInstanceItem[],
 
   onLoad(query: Record<string, string | undefined>) {
+    if (query.source === 'cart') {
+      const normalized = normalizeCheckoutItems(query.items);
+      this.setData({
+        statusBarHeight: getStatusBarHeight(),
+        source: 'cart',
+        cartMode: true,
+        cartItems: normalized.items,
+        nonce: makeNonce(),
+        selectedAddressId: Number(query.address_id || 0),
+      });
+      const initialCouponId = Number(query.coupon_instance_id || 0);
+      if (Number.isInteger(initialCouponId) && initialCouponId > 0) {
+        this.initialCouponId = initialCouponId;
+        this.setData({ couponText: String(initialCouponId) });
+      }
+      if (normalized.error) {
+        this.setData({ loading: false, errorKind: 'param', loadError: normalized.error });
+        return;
+      }
+      void this.loadAll(false);
+      return;
+    }
     const productId = Number(query.id || query.product_id || 0);
     const skuId = Number(query.sku_id || 0);
     const qty = Math.min(99, Math.max(1, Number(query.qty) || 1));
@@ -127,6 +167,57 @@ Page({
 
   async loadAll(silent: boolean) {
     if (!silent) this.setData({ loading: true, loadError: '', errorKind: '' });
+    if (this.data.cartMode) {
+      try {
+        const [cart, addrRes] = await Promise.all([
+          fetchMpCart({ page: 1, page_size: 100 }),
+          fetchMpAddresses(),
+        ]);
+        this.loadedOnce = true;
+        this.rawAddresses = addrRes.items;
+        const bySku = new Map(cart.items.map((i) => [i.sku_id, i]));
+        const lines = this.data.cartItems.map((entry) => {
+          const item = bySku.get(entry.sku_id);
+          const unit = item ? item.price_cents : 0;
+          const valid = Boolean(item && item.valid);
+          return {
+            sku_id: entry.sku_id,
+            product_id: item ? item.product_id : 0,
+            name: item ? item.product_name : '购物车商品已移除',
+            specText: item ? item.spec_text : '',
+            imageUrl: item ? item.image_url : '',
+            unitPriceCents: unit,
+            unitPriceText: formatMoney(unit),
+            qty: entry.qty,
+            lineAmountText: formatMoney(unit * entry.qty),
+            stockText: !item
+              ? '已不在购物车'
+              : valid
+                ? (item.available_stock > 0 ? `可用库存 ${item.available_stock} 件` : '已售罄')
+                : (item.invalid_label || '已失效'),
+            invalidLabel: valid ? '' : item ? item.invalid_label || '已失效' : '已移除',
+          };
+        });
+        this.applyAddressSelection(addrRes.items, this.data.selectedAddressId);
+        this.setData({
+          loading: false,
+          loadError: '',
+          errorKind: '',
+          cartLines: lines,
+          addressesCount: addrRes.items.length,
+        });
+        this.refreshAmounts();
+        void this.refreshMyCoupons();
+      } catch (err) {
+        const e = err as { statusCode?: number; code?: string };
+        this.setData({
+          loading: false,
+          errorKind: e?.statusCode === 401 ? 'unauthorized' : e?.code === 'ACCOUNT_DISABLED' ? 'disabled' : 'network',
+          loadError: orderActionErrorText(err, '购物车结算信息加载失败，请稍后重试'),
+        });
+      }
+      return;
+    }
     try {
       const [product, addrRes] = await Promise.all([
         fetchMpProductDetail(this.data.productId),
@@ -187,9 +278,15 @@ Page({
     }
   },
 
+  currentItemTotalCents(): number {
+    if (this.data.cartMode) {
+      return this.data.cartLines.reduce((sum, l) => sum + l.unitPriceCents * l.qty, 0);
+    }
+    return (this.data.sku ? this.data.sku.unitPriceCents : 0) * this.data.qty;
+  },
+
   refreshAmounts() {
-    const unit = this.data.sku ? this.data.sku.unitPriceCents : 0;
-    const total = unit * this.data.qty;
+    const total = this.currentItemTotalCents();
     const options = this.rawCoupons.map((c) => toCouponOption(c, total));
     const selected = options.find((o) => o.id === this.data.selectedCouponId);
     const discount = selected && selected.eligibleNow ? selected.amount : 0;
@@ -204,7 +301,7 @@ Page({
     if (!getAccessToken()) return;
     this.setData({ couponsLoading: true, couponsError: '' });
     try {
-      const itemAmount = this.data.sku ? this.data.sku.unitPriceCents * this.data.qty : 0;
+      const itemAmount = this.currentItemTotalCents();
       const res = await fetchMyCoupons('unused');
       this.rawCoupons = res.items;
       const options = res.items.map((c) => toCouponOption(c, itemAmount));
@@ -260,12 +357,13 @@ Page({
   },
 
   onMinusQty() {
-    if (this.data.qty <= 1) return;
+    if (this.data.cartMode || this.data.qty <= 1) return;
     this.setData({ qty: this.data.qty - 1, submitError: '' });
     this.refreshAmounts();
   },
 
   onPlusQty() {
+    if (this.data.cartMode) return;
     if (this.data.qty >= 99) {
       wx.showToast({ title: '单次购买数量上限为 99 件', icon: 'none' });
       return;
@@ -283,6 +381,13 @@ Page({
   },
 
   onChooseAddress() {
+    if (this.data.cartMode) {
+      const itemsParam = encodeURIComponent(JSON.stringify(this.data.cartItems));
+      wx.navigateTo({
+        url: `/pages/address/list?select=1&source=cart&items=${itemsParam}`,
+      });
+      return;
+    }
     if (!this.data.productId || !this.data.skuId) return;
     wx.navigateTo({
       url: `/pages/address/list?select=1&product_id=${this.data.productId}&sku_id=${this.data.skuId}&qty=${this.data.qty}`,
@@ -295,16 +400,32 @@ Page({
       this.setData({ submitError: '请先登录微信账号后再提交订单' });
       return;
     }
-    if (!this.data.skuId || !this.data.sku) {
-      this.setData({ submitError: '未找到可购买的 SKU，请返回商品详情重新选择规格' });
-      return;
+    if (this.data.cartMode) {
+      if (!this.data.cartLines.length || !this.data.cartItems.length) {
+        this.setData({ submitError: '没有可结算的商品明细，请返回购物车重新勾选' });
+        return;
+      }
+      const invalidLine = this.data.cartLines.find((l) => l.invalidLabel || l.qty < 1 || l.qty > 99);
+      if (invalidLine) {
+        this.setData({
+          submitError: invalidLine.invalidLabel
+            ? `商品「${invalidLine.name}」${invalidLine.invalidLabel}，请返回购物车移除后再结算`
+            : `商品「${invalidLine.name}」数量需为 1–99 的整数`,
+        });
+        return;
+      }
+    } else {
+      if (!this.data.skuId || !this.data.sku) {
+        this.setData({ submitError: '未找到可购买的 SKU，请返回商品详情重新选择规格' });
+        return;
+      }
     }
     if (!this.data.selectedAddressId) {
       this.setData({ submitError: '请选择收货地址后再提交订单（无地址请先新增）' });
       return;
     }
     const qty = Number(this.data.qty);
-    if (!Number.isInteger(qty) || qty < 1 || qty > 99) {
+    if (!this.data.cartMode && (!Number.isInteger(qty) || qty < 1 || qty > 99)) {
       this.setData({ submitError: '购买数量需为 1–99 的整数' });
       return;
     }
@@ -317,7 +438,9 @@ Page({
       }
       couponId = n;
     }
-    const signature = `${this.data.skuId}:${qty}:${this.data.selectedAddressId}:${couponId || 0}`;
+    const signature = this.data.cartMode
+      ? `cart:${this.data.cartItems.map((i) => `${i.sku_id}x${i.qty}`).join(',')}:${this.data.selectedAddressId}:${couponId || 0}`
+      : `${this.data.skuId}:${qty}:${this.data.selectedAddressId}:${couponId || 0}`;
     let nonce = this.data.nonce || makeNonce();
     if (signature !== this.lastNonceSignature) {
       if (this.lastNonceSignature) nonce = makeNonce();
@@ -333,14 +456,24 @@ Page({
           return;
         }
       }
-      const order = await createMpOrder({
-        sku_id: this.data.skuId,
-        qty,
-        address_id: this.data.selectedAddressId,
-        coupon_instance_id: couponId,
-        nonce,
-        buyer_note: this.data.buyerNote.trim() || undefined,
-      });
+      const order = await createMpOrder(
+        this.data.cartMode
+          ? {
+              items: this.data.cartItems.map((i) => ({ sku_id: i.sku_id, qty: i.qty })),
+              address_id: this.data.selectedAddressId,
+              coupon_instance_id: couponId,
+              nonce,
+              buyer_note: this.data.buyerNote.trim() || undefined,
+            }
+          : {
+              sku_id: this.data.skuId,
+              qty,
+              address_id: this.data.selectedAddressId,
+              coupon_instance_id: couponId,
+              nonce,
+              buyer_note: this.data.buyerNote.trim() || undefined,
+            },
+      );
       const payResult = await runOrderPayFlow(order.id);
       const mockFlag = payResult.adapter === 'mock' ? '&mock=1' : '';
       if (payResult.outcome === 'paid') {
@@ -363,6 +496,10 @@ Page({
       }
       this.setData({ submitError: orderActionErrorText(err, '提交订单失败，请稍后重试'), submitting: false });
       void this.refreshAddresses(true);
+      if (this.data.cartMode) {
+        void this.loadAll(true);
+        return;
+      }
       // 库存或商品状态可能变化，静默刷新 SKU 库存提示但保留表单
       try {
         const p = await fetchMpProductDetail(this.data.productId);

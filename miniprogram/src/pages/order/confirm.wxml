@@ -46,7 +46,24 @@
 
         <!-- 商品与 SKU -->
         <view class="o-card">
-          <view class="o-goods-row">
+          <view wx:if="{{cartMode}}" data-testid="confirm-cart-lines">
+            <view class="cart-confirm-head">来自购物车 · 已选 {{cartLines.length}} 款商品</view>
+            <view wx:for="{{cartLines}}" wx:key="sku_id" wx:for-item="line" class="cart-confirm-line" data-testid="confirm-cart-line-{{line.sku_id}}">
+              <image wx:if="{{line.imageUrl}}" class="o-goods-img" src="{{line.imageUrl}}" mode="aspectFill" />
+              <view wx:else class="o-goods-img o-goods-ph">1:1</view>
+              <view style="flex:1;min-width:0">
+                <view class="o-item-name">{{line.name}}</view>
+                <view class="o-muted-line">规格：{{line.specText}}</view>
+                <view class="o-muted-line num">{{line.stockText}}</view>
+                <view class="cart-confirm-foot">
+                  <text class="o-price num" data-testid="confirm-line-price-{{line.sku_id}}">{{line.unitPriceText}}</text>
+                  <text class="cart-confirm-qty num" data-testid="confirm-line-qty-{{line.sku_id}}">×{{line.qty}}</text>
+                  <text class="num" data-testid="confirm-line-amount-{{line.sku_id}}">{{line.lineAmountText}}</text>
+                </view>
+              </view>
+            </view>
+          </view>
+          <view wx:else class="o-goods-row">
             <image wx:if="{{sku.imageUrl}}" class="o-goods-img" src="{{sku.imageUrl}}" mode="aspectFill" />
             <view wx:else class="o-goods-img o-goods-ph">1:1</view>
             <view style="flex:1;min-width:0">

@@ -4,7 +4,7 @@ import Icon from '../components/Icon.vue';
 import { navigate, navigateFull, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { resolveForbiddenHomeTarget } from '../utils/analytics';
+import { resolveForbiddenHomeTarget, resolveForbiddenSourceTarget } from '../utils/analytics';
 
 const isInventoryContext = computed(() =>
   Boolean(route.query.perm?.startsWith('inventory:') || route.query.from?.startsWith('/admin/inventory')),
@@ -19,11 +19,14 @@ const backHomeTarget = computed(() => resolveForbiddenHomeTarget({
   canAnalyticsRead: session.hasPermission('analytics:read'),
 }));
 
-const safeFrom = computed(() => {
-  const from = route.query.from || '';
-  if (isExportDenied.value && from.startsWith('/admin/analytics/exports')) return '';
-  return from.startsWith('/admin/') && !from.startsWith('/admin/403') && from !== '/admin/login' ? from : '';
-});
+const safeFrom = computed(() =>
+  resolveForbiddenSourceTarget({
+    from: route.query.from || '',
+    isAnalyticsContext: isAnalyticsContext.value,
+    canAnalyticsRead: session.hasPermission('analytics:read'),
+    isExportDenied: isExportDenied.value,
+  }),
+);
 
 async function switchAccountLogin(defaultTarget: string): Promise<void> {
   await session.logout();
@@ -82,7 +85,7 @@ function backSource(): void {
         <p class="hint" style="margin:0 0 4px">权限说明：服务端按会话角色实时校验业务权限码（前端隐藏或禁用入口不替代服务端鉴权）；如需该权限，请联系超管调整角色权限后重试。</p>
         <div style="display:flex;gap:10px;justify-content:center;margin-top:22px;flex-wrap:wrap">
           <button v-if="backHomeTarget" type="button" class="btn btn-secondary" data-testid="forbidden-back-workbench" @click="backHome">{{ isAnalyticsContext ? '返回数据总览' : '返回工作台' }}</button>
-          <button v-if="safeFrom" type="button" class="btn btn-secondary" @click="backSource">返回来源页</button>
+          <button v-if="safeFrom" type="button" class="btn btn-secondary" data-testid="forbidden-back-source" @click="backSource">返回来源页</button>
           <button
             v-if="isInventoryContext"
             type="button"

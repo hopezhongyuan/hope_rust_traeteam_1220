@@ -23,6 +23,7 @@ import {
   isRichHtmlEmpty,
   isValidBusinessCode,
   yuanToCents,
+  parsePurchaseLimitInput,
 } from '../utils/format';
 import {
   MAX_SKU_COUNT,
@@ -51,6 +52,7 @@ const spuCode = ref('');
 const level1Id = ref('');
 const categoryId = ref('');
 const excludeMemberDiscount = ref(false);
+const purchaseLimitInput = ref('0');
 const mainImage = ref<ImageInput | null>(null);
 const images = ref<ImageInput[]>([]);
 const detailHtml = ref('');
@@ -242,7 +244,7 @@ function markDirty(): void {
   if (!hydrating) dirty.value = true;
 }
 
-watch([name, spuCode, level1Id, categoryId, excludeMemberDiscount, mainImage, images, detailHtml, specGroups, skuRows], markDirty, { deep: true });
+watch([name, spuCode, level1Id, categoryId, excludeMemberDiscount, purchaseLimitInput, mainImage, images, detailHtml, specGroups, skuRows], markDirty, { deep: true });
 
 function syncRichDom(): void {
   if (richBodyRef.value && richBodyRef.value.innerHTML !== detailHtml.value) {
@@ -276,6 +278,7 @@ function hydrateFromDetail(d: ProductAdminDetail): void {
   level1Id.value = cat?.parent_id ? String(cat.parent_id) : '';
   categoryId.value = d.category_id ? String(d.category_id) : '';
   excludeMemberDiscount.value = d.exclude_member_discount;
+  purchaseLimitInput.value = String(d.purchase_limit ?? 0);
   mainImage.value = d.main_image_url ? { url: d.main_image_url, asset_id: d.main_image_asset_id || undefined } : null;
   images.value = (d.image_urls || []).map((u, i) => ({ url: u, asset_id: d.image_asset_ids?.[i] || undefined }));
   detailHtml.value = d.detail_html || '';
@@ -339,6 +342,7 @@ function resetEmptyForm(): void {
   level1Id.value = '';
   categoryId.value = '';
   excludeMemberDiscount.value = false;
+  purchaseLimitInput.value = '0';
   mainImage.value = null;
   images.value = [];
   detailHtml.value = '';
@@ -570,6 +574,12 @@ function validateDraftClient(): string {
     return fieldErrors.spu_code;
   }
   delete fieldErrors.spu_code;
+  const pl = parsePurchaseLimitInput(purchaseLimitInput.value);
+  if (!pl.ok) {
+    fieldErrors.purchase_limit = pl.error;
+    return pl.error;
+  }
+  delete fieldErrors.purchase_limit;
   if (!specGroupsValid.value) return skuGroupsErrorText.value || '规格配置不合法';
 
   for (let i = 0; i < skuRows.value.length; i++) {
@@ -613,6 +623,7 @@ async function saveDraftCore(silentToast = false): Promise<ProductAdminDetail | 
         images: imagesPayload,
         detail_html: detailHtml.value,
         exclude_member_discount: excludeMemberDiscount.value,
+        purchase_limit: parsePurchaseLimitInput(purchaseLimitInput.value).value,
         spec_groups: specPayload,
         skus: skusPayload,
       };
@@ -630,6 +641,7 @@ async function saveDraftCore(silentToast = false): Promise<ProductAdminDetail | 
         images: imagesPayload,
         detail_html: detailHtml.value,
         exclude_member_discount: excludeMemberDiscount.value,
+        purchase_limit: parsePurchaseLimitInput(purchaseLimitInput.value).value,
         spec_groups: specsReadonly.value ? undefined : specPayload,
         skus: skusPayload,
       };
@@ -878,6 +890,13 @@ const scheduleSummary = computed(() => {
                 不参与会员折扣（默认参与）
               </label>
               <div class="field-hint">勾选后 10 会员折扣计算跳过该商品；草稿与编辑页可改</div>
+            </div>
+
+            <div class="field" data-field-anchor="purchase_limit">
+              <label for="purchase-limit-field">每人限购</label>
+              <input id="purchase-limit-field" v-model="purchaseLimitInput" class="input num" :class="{ 'is-error': fieldErrors.purchase_limit }" inputmode="numeric" maxlength="4" placeholder="0 表示不限" data-testid="purchase-limit-input" />
+              <div class="field-hint">0 表示不限；1–9999 为每人限购件数（按商品跨规格累计占用，退款成功后释放额度）</div>
+              <div v-if="fieldErrors.purchase_limit" class="field-error" data-testid="purchase-limit-error">{{ fieldErrors.purchase_limit }}</div>
             </div>
           </div>
         </div>

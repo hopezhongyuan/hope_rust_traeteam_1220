@@ -1,0 +1,212 @@
+<view class="page-root cart-root" data-testid="cart-page">
+  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+  <view class="mnav">
+    <text class="mnav-title">购物车</text>
+    <button wx:if="{{!isLoggedIn}}" class="cart-nav-login" bindtap="onGoLogin" data-testid="cart-nav-login">去登录</button>
+    <button wx:else class="cart-nav-refresh" bindtap="onRefreshTap" data-testid="cart-refresh-btn">刷新</button>
+  </view>
+
+  <!-- 合并与操作反馈条：空购物车或合并失败时也置顶展示，不被空态遮挡 -->
+  <view wx:if="{{mergeState === 'merging'}}" class="cart-banner" data-testid="cart-merge-banner">正在合并本机商品…</view>
+  <button wx:if="{{mergeState === 'failed'}}" class="cart-banner is-warn cart-banner-btn" bindtap="onRetryMerge" data-testid="cart-merge-retry">合并失败，点击重试</button>
+  <view wx:if="{{mergeNotice}}" class="cart-banner is-ok" data-testid="cart-merge-notice">
+    <text class="banner-text">{{mergeNotice}}</text>
+    <text class="banner-close" catchtap="onDismissMergeNotice">关闭</text>
+  </view>
+  <view wx:if="{{adjustNotice}}" class="cart-banner is-warn" data-testid="cart-adjust-notice">
+    <text class="banner-text">{{adjustNotice}}</text>
+    <text class="banner-close" catchtap="onDismissTip">关闭</text>
+  </view>
+  <view wx:if="{{actionTip}}" class="cart-banner {{actionTipKind === 'error' ? 'is-err' : 'is-info'}}" data-testid="cart-action-tip">
+    <text class="banner-text">{{actionTip}}</text>
+    <text class="banner-close" catchtap="onDismissTip">关闭</text>
+  </view>
+
+  <!-- 首次加载：3 行骨架 -->
+  <view wx:if="{{loading && !validRows.length && !invalidRows.length}}" class="cart-body" data-state="loading" data-testid="cart-loading">
+    <view class="cart-tip"><image class="tip-ico" src="/assets/icons/shield.svg" mode="aspectFit" /><text>全场包邮 · 优惠在确认订单页计算</text></view>
+    <view class="m-card cart-card">
+      <view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="cart-skel-row">
+        <view class="skeleton cart-skel-c"></view>
+        <view class="skeleton cart-skel-img"></view>
+        <view style="flex:1">
+          <view class="skeleton cart-skel-l1"></view>
+          <view class="skeleton cart-skel-l2"></view>
+          <view class="skeleton cart-skel-l3"></view>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 首次加载失败：整页失败态 -->
+  <view wx:elif="{{loadError && !validRows.length && !invalidRows.length}}" class="cart-body cart-state-body" data-state="error" data-testid="cart-load-error">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+    <view class="state-title">加载失败，点击重试</view>
+    <view class="state-desc">{{loadError}}</view>
+    <view class="state-actions">
+      <button class="btn-pill" bindtap="onRetryInitial" data-testid="cart-retry-btn">点击重试</button>
+      <button class="btn-pill btn-pill-outline" bindtap="onGoShopping" data-testid="cart-error-go-shop">去逛逛</button>
+    </view>
+  </view>
+
+  <!-- 空态（已登录空 / 未登录且暂存为空） -->
+  <view wx:elif="{{!validRows.length && !invalidRows.length}}" class="cart-body cart-empty-body" data-state="empty" data-testid="cart-empty">
+    <view class="cart-empty-icon"><image class="cart-empty-icon-img" src="/assets/icons/bag.svg" mode="aspectFit" /></view>
+    <view class="cart-empty-title">购物车还是空的</view>
+    <view class="cart-empty-sub">把喜欢的商品加入购物车；未登录也可先加购，登录后自动合并。</view>
+    <button class="btn-pill cart-go-btn" bindtap="onGoShopping" data-testid="cart-go-shop">去逛逛</button>
+    <view wx:if="{{!isLoggedIn}}" class="cart-empty-login-box">
+      <button class="cart-login-inline-btn" bindtap="onGoLogin" data-testid="cart-empty-login-btn">登录并合并</button>
+    </view>
+    <view class="cart-empty-note"><image class="note-lock" src="/assets/icons/lock.svg" mode="aspectFit" /><text>{{isLoggedIn ? '下拉刷新可同步最新价格与库存' : '未登录时本机最多暂存 50 款商品'}}</text></view>
+  </view>
+
+  <!-- 列表态（有效区 + 失效区） -->
+  <view wx:else class="cart-body" data-state="success">
+    <scroll-view scroll-y class="cart-scroll" bindscrolltolower="onLoadMore" lower-threshold="80">
+      <view class="cart-tip"><image class="tip-ico" src="/assets/icons/shield.svg" mode="aspectFit" /><text>全场包邮 · 优惠在确认订单页计算</text></view>
+
+      <!-- 未登录本机暂存毛玻璃提示条 -->
+      <view wx:if="{{!isLoggedIn}}" class="glass-note" data-testid="cart-guest-banner">
+        <view class="gn-ico"><image class="gn-ico-img" src="/assets/icons/lock.svg" mode="aspectFit" /></view>
+        <view style="flex:1;min-width:0">
+          <view class="gn-title">未登录 · 已在本机暂存 {{guestSkuCount}} 款</view>
+          <view class="gn-desc">登录后自动合并：同款数量相加，超出库存按可售数量保留，失效商品不合并只提示，价格以服务端为准。</view>
+          <button class="gn-btn" bindtap="onGoLogin" data-testid="cart-guest-login-btn">登录并合并</button>
+        </view>
+      </view>
+
+      <!-- 有效商品区 -->
+      <view wx:if="{{validRows.length}}" class="m-card cart-card" data-testid="cart-valid-card">
+        <view wx:for="{{validRows}}" wx:key="sku_id" wx:for-item="item" class="swipe-cell" data-testid="cart-swipe-cell-{{item.sku_id}}">
+          <view class="swipe-actions">
+            <button class="swipe-del-btn" data-sku-id="{{item.sku_id}}" catchtap="onDeleteRow" data-testid="cart-delete-{{item.sku_id}}">删除</button>
+          </view>
+          <view
+            class="ci swipe-row"
+            style="transform: translateX({{item.swipeX}}px);"
+            data-sku-id="{{item.sku_id}}"
+            bindtouchstart="onRowTouchStart"
+            bindtouchmove="onRowTouchMove"
+            bindtouchend="onRowTouchEnd"
+            data-testid="cart-row-{{item.sku_id}}"
+          >
+            <view class="cbox {{item.selected ? 'on' : ''}}" data-sku-id="{{item.sku_id}}" catchtap="onToggleSelect" data-testid="cart-select-{{item.sku_id}}" aria-label="勾选商品">
+              <image wx:if="{{item.selected}}" class="cbox-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
+            </view>
+            <image wx:if="{{item.image_url}}" class="ci-thumb" src="{{item.image_url}}" mode="aspectFill" catchtap="onOpenItemDetail" data-product-id="{{item.product_id}}" />
+            <view wx:else class="ci-thumb ci-thumb-ph" catchtap="onOpenItemDetail" data-product-id="{{item.product_id}}">1:1</view>
+            <view class="ci-main" catchtap="onOpenItemDetail" data-product-id="{{item.product_id}}">
+              <view class="ci-name">{{item.product_name}}</view>
+              <view class="ci-meta">
+                <text class="ci-spec">{{item.spec_text}}</text>
+                <text wx:if="{{item.limitText}}" class="ci-limit">{{item.limitText}}</text>
+              </view>
+              <view class="ci-foot">
+                <view>
+                  <text class="ci-price num">{{item.priceText}}</text>
+                  <text wx:if="{{item.refTag}}" class="ci-ref">{{item.refTag}}</text>
+                </view>
+                <view class="stepper">
+                  <button class="st-btn {{item.minusDisabled ? 'dis' : ''}}" aria-disabled="{{item.minusDisabled}}" data-sku-id="{{item.sku_id}}" catchtap="onMinusQty" data-testid="cart-minus-{{item.sku_id}}" aria-label="减少"><image class="st-ico" src="/assets/icons/minus-dark.svg" mode="aspectFit" /></button>
+                  <text class="st-val num" data-testid="cart-qty-{{item.sku_id}}">{{item.qty}}</text>
+                  <button class="st-btn {{item.plusDisabled ? 'dis' : ''}}" aria-disabled="{{item.plusDisabled}}" data-sku-id="{{item.sku_id}}" catchtap="onPlusQty" data-testid="cart-plus-{{item.sku_id}}" aria-label="增加"><image class="st-ico" src="/assets/icons/plus-dark.svg" mode="aspectFit" /></button>
+                </view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <!-- 失效商品区 -->
+      <block wx:if="{{invalidRows.length}}">
+        <view class="inv-head">
+          <text class="inv-title" data-testid="cart-invalid-count">失效商品 {{invalidRows.length}} 件</text>
+          <button class="inv-clear" bindtap="onOpenClearConfirm" data-testid="cart-clear-invalid-btn">一键清理</button>
+        </view>
+        <view class="m-card cart-card cart-invalid-card" data-testid="cart-invalid-card">
+          <view
+            wx:for="{{invalidRows}}"
+            wx:key="sku_id"
+            wx:for-item="item"
+            class="ci invalid"
+            data-product-id="{{item.product_id}}"
+            bindtap="onOpenItemDetail"
+            data-testid="cart-invalid-row-{{item.sku_id}}"
+          >
+            <view class="cbox dis" catchtap="onInvalidSelectTap" data-testid="cart-select-{{item.sku_id}}" aria-disabled="true"></view>
+            <image wx:if="{{item.image_url}}" class="ci-thumb" src="{{item.image_url}}" mode="aspectFill" />
+            <view wx:else class="ci-thumb ci-thumb-ph">1:1</view>
+            <view class="ci-main">
+              <view class="ci-name">{{item.product_name}}</view>
+              <view class="ci-meta">
+                <text class="ci-spec">{{item.spec_text}}</text>
+                <text class="inv-tag" data-testid="cart-invalid-tag-{{item.sku_id}}">{{item.invalid_label}}</text>
+              </view>
+              <view class="ci-foot">
+                <text class="ci-price num">{{item.priceText}}</text>
+                <text class="ci-static num">×{{item.qty}}</text>
+              </view>
+            </view>
+          </view>
+        </view>
+      </block>
+
+      <view class="cart-note" data-testid="cart-list-note">{{isLoggedIn ? '左滑商品行可删除；失效商品置灰不计入合计。价格与库存以服务端当前数据为准。' : '本机暂存仅用于未登录展示，不写入服务端；合计为参考金额，登录合并后按服务端当前价重算。'}}</view>
+      <view class="cart-more-slot">
+        <button wx:if="{{hasMore}}" class="cart-more-btn" bindtap="onLoadMore" data-testid="cart-load-more">{{loadingMore ? '加载中…' : '上拉加载更多'}}</button>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 底部结算栏（毛玻璃，Tab 之上） -->
+  <view wx:if="{{loading || validRows.length || invalidRows.length}}" class="m-cartbar" data-testid="cart-bottom-bar">
+    <button class="allsel" bindtap="onToggleSelectAll" data-testid="cart-select-all">
+      <view class="cbox mini {{allSelected ? 'on' : ''}}">
+        <image wx:if="{{allSelected}}" class="cbox-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
+      </view>
+      <text>全选</text>
+    </button>
+    <view class="csum">
+      <view class="csum-line"><text class="csum-k">合计</text><text class="csum-amt num" data-testid="cart-summary-amount">{{summaryAmountText}}</text></view>
+      <view class="csum-sub">已选 <text class="num" data-testid="cart-summary-qty">{{summarySelectedQty}}</text> 件 · {{isLoggedIn ? '不含优惠' : '参考价'}}</view>
+    </view>
+    <button
+      wx:if="{{isLoggedIn}}"
+      class="m-pay {{summarySelectedQty === 0 ? 'off' : ''}}"
+      aria-disabled="{{summarySelectedQty === 0}}"
+      bindtap="onCheckout"
+      data-testid="cart-checkout-btn"
+    >去结算 ({{summarySelectedQty}})</button>
+    <button wx:else class="m-pay dark" bindtap="onCheckout" data-testid="cart-guest-checkout-btn">登录后结算</button>
+  </view>
+
+  <!-- 底部 Tab -->
+  <view class="mtab cart-tab">
+    <view class="mtab-item" data-tab="home" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/home.svg" mode="aspectFit" /><text>首页</text></view>
+    <view class="mtab-item" data-tab="category" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/grid.svg" mode="aspectFit" /><text>分类</text></view>
+    <view class="mtab-item is-active" data-tab="cart" bindtap="onTabTap">
+      <view class="mtab-ico"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text wx:if="{{cartBadgeText}}" class="cart-badge" data-testid="cart-tab-badge">{{cartBadgeText}}</text></view>
+      <text>购物车</text>
+    </view>
+    <view class="mtab-item" data-tab="mine" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/user.svg" mode="aspectFit" /><text>我的</text></view>
+  </view>
+
+  <!-- M5 一键清理二次确认弹层 -->
+  <view wx:if="{{clearConfirmVisible}}" class="cart-alert-mask" data-testid="cart-clear-mask"></view>
+  <view wx:if="{{clearConfirmVisible}}" class="cart-alert" role="dialog" aria-label="一键清理确认" data-testid="cart-clear-dialog">
+    <view class="cart-alert-ico"><image class="cart-alert-ico-img" src="/assets/icons/trash.svg" mode="aspectFit" /></view>
+    <view class="cart-alert-t" data-testid="cart-clear-title">清理 {{invalidRows.length}} 件失效商品？</view>
+    <view class="cart-alert-d">清理后不可恢复；有效商品与勾选不受影响。</view>
+    <view class="cart-alert-items">
+      <view wx:for="{{invalidRows}}" wx:key="sku_id" wx:for-item="inv" class="cart-alert-row">
+        <text class="cart-alert-name">{{inv.product_name}} · {{inv.spec_text}}</text>
+        <text class="cart-alert-meta">{{inv.invalid_label}} ×{{inv.qty}}</text>
+      </view>
+    </view>
+    <view class="cart-alert-foot">
+      <button class="cart-alert-btn" bindtap="onCancelClear" data-testid="cart-clear-cancel">取消</button>
+      <button class="cart-alert-btn danger" bindtap="onConfirmClear" data-testid="cart-clear-confirm">{{clearBusy ? '清理中…' : '清理'}}</button>
+    </view>
+  </view>
+</view>

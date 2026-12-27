@@ -271,8 +271,9 @@ export interface AfterSaleListResponse {
 }
 
 export interface OrderCreatePayload {
-  sku_id: number;
-  qty: number;
+  sku_id?: number;
+  qty?: number;
+  items?: Array<{ sku_id: number; qty: number }>;
   address_id: number;
   coupon_instance_id?: number;
   nonce: string;

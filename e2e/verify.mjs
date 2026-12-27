@@ -16,6 +16,7 @@ import { runDecoration06E2e } from './decoration06-verify.mjs';
 import { runMarketing10E2e } from './marketing10-verify.mjs';
 import { runAnalytics07E2e } from './analytics07-verify.mjs';
 import { runPlatform09E2e } from './platform09-verify.mjs';
+import { runCart11E2e } from './cart11-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -1263,6 +1264,27 @@ async function main() {
     uniquePhone,
     auditVisual,
     shootAdmin,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
+
+  await runCart11E2e({
+    browser,
+    API,
+    ADMIN,
+    MP_PREVIEW,
+    pass,
+    assert,
+    apiFetch,
+    apiJson,
+    rawLogin,
+    refreshAdminToken,
+    uiLoginOnCurrentPage,
+    createReadyAccount,
+    uniquePhone,
+    auditVisual,
+    shootAdmin,
+    shootPhone,
     ADMIN_PHONE,
     ADMIN_PASSWORD,
   });

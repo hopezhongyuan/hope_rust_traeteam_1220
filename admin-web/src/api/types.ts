@@ -66,6 +66,7 @@ export interface ProductCreateRequest {
   exclude_member_discount?: boolean;
   spec_groups?: SpecGroupInput[];
   skus?: SkuInput[];
+  purchase_limit?: number;
 }
 
 export interface ProductUpdateRequest {
@@ -79,6 +80,7 @@ export interface ProductUpdateRequest {
   exclude_member_discount?: boolean;
   spec_groups?: SpecGroupInput[];
   skus?: SkuInput[];
+  purchase_limit?: number;
 }
 
 export interface SpecValueDto {
@@ -119,6 +121,7 @@ export interface ProductAdminListItem {
   main_image_url: string | null;
   main_image_asset_id: number | null;
   exclude_member_discount: boolean;
+  purchase_limit?: number;
   price_min_cents: number | null;
   price_max_cents: number | null;
   price_display: string | null;
@@ -148,6 +151,12 @@ export interface ProductAdminDetail extends ProductAdminListItem {
   specs_readonly: boolean;
   spec_groups: SpecGroupDto[];
   skus: SkuAdminDto[];
+}
+
+export interface PurchaseLimitView {
+  product_id: number;
+  purchase_limit: number;
+  updated_at: string;
 }
 
 export interface ProductAdminListResponse {

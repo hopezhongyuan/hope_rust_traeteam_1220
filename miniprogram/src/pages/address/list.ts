@@ -51,10 +51,14 @@ Page({
   productId: '',
   skuId: '',
   qty: 1,
+  source: '',
+  cartItems: '',
 
   onLoad(query: Record<string, string | undefined>) {
     this.productId = query.product_id || query.id || '';
     this.skuId = query.sku_id || '';
+    this.source = query.source || '';
+    this.cartItems = query.items || '';
     this.qty = Math.max(1, Number(query.qty) || 1);
     const selectMode = query.select === '1' || query.from === 'confirm';
     this.setData({ statusBarHeight: getStatusBarHeight(), selectMode });
@@ -241,12 +245,18 @@ Page({
   onPickAddress(e: WechatMiniprogram.CustomEvent<{ id: number }>) {
     if (!this.data.selectMode) return;
     const id = Number(e.currentTarget.dataset.id);
-    const params = [
-      `id=${encodeURIComponent(this.productId)}`,
-      `sku_id=${encodeURIComponent(this.skuId)}`,
-      `qty=${this.qty}`,
-      `address_id=${id}`,
-    ].join('&');
+    const params = this.source === 'cart'
+      ? [
+          `source=cart`,
+          `items=${encodeURIComponent(this.cartItems)}`,
+          `address_id=${id}`,
+        ].join('&')
+      : [
+          `id=${encodeURIComponent(this.productId)}`,
+          `sku_id=${encodeURIComponent(this.skuId)}`,
+          `qty=${this.qty}`,
+          `address_id=${id}`,
+        ].join('&');
     wx.redirectTo({ url: `/pages/order/confirm?${params}` });
   },
 });

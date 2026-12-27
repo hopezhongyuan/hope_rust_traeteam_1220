@@ -16,6 +16,7 @@ import distShareWxss from '../src/pages/distribution/share.wxss?raw';
 import homeWxss from '../src/pages/index/index.wxss?raw';
 import shopWxss from '../src/pages/shop/index.wxss?raw';
 import termsWxss from '../src/pages/terms/index.wxss?raw';
+import cartWxss from '../src/pages/cart/index.wxss?raw';
 import marketingWxss from '../src/styles/marketing.wxss?raw';
 import { parseWxml, renderWxmlToFragment, type WNode } from './wxml';
 
@@ -24,6 +25,7 @@ const ROUTES = {
   shop: 'pages/shop/index',
   terms: 'pages/terms/index',
   category: 'pages/category/index',
+  cart: 'pages/cart/index',
   list: 'pages/product/list',
   detail: 'pages/product/detail',
   login: 'pages/login/index',
@@ -76,7 +78,8 @@ let importingRoute = '';
   stack.map((entry) => ({ route: entry.route, options: entry.query, data: entry.instance.data }));
 
 // 预览层故障注入（仅作用于预览 wx.request 适配器，不改产品代码）
-let faultMode: 'none' | 'next_fail' | 'page2_fail' | 'detail_fail' | 'offline' | 'me_fail' | 'ledger_p2_fail' | 'orders_fail' | 'order_detail_fail' | 'dist_center_fail' | 'dist_team_fail' | 'dist_commissions_fail' | 'dist_commissions_p2_fail' | 'dist_withdrawals_fail' | 'dist_share_fail' | 'member_center_fail' | 'coupon_center_fail' | 'community_list_fail' | 'exchange_goods_fail' = 'none';
+type FaultMode = 'none' | 'next_fail' | 'page2_fail' | 'detail_fail' | 'offline' | 'me_fail' | 'ledger_p2_fail' | 'orders_fail' | 'order_detail_fail' | 'dist_center_fail' | 'dist_team_fail' | 'dist_commissions_fail' | 'dist_commissions_p2_fail' | 'dist_withdrawals_fail' | 'dist_share_fail' | 'member_center_fail' | 'coupon_center_fail' | 'community_list_fail' | 'exchange_goods_fail' | 'cart_load_fail' | 'cart_qty_fail' | 'cart_remove_fail' | 'cart_merge_fail' | 'cart_add_fail' | 'cart_select_fail' | 'cart_clear_fail';
+let faultMode: FaultMode = 'none';
 let fixtureSoldOut = false;
 let lastWrittenHash = '';
 
@@ -397,7 +400,14 @@ const wxShim = {
       (faultMode === 'member_center_fail' && u.pathname === '/api/member/center') ||
       (faultMode === 'coupon_center_fail' && u.pathname === '/api/coupons/center') ||
       (faultMode === 'community_list_fail' && method === 'GET' && u.pathname === '/api/community/topics') ||
-      (faultMode === 'exchange_goods_fail' && u.pathname === '/api/points/goods');
+      (faultMode === 'exchange_goods_fail' && u.pathname === '/api/points/goods') ||
+      (faultMode === 'cart_load_fail' && method === 'GET' && u.pathname === '/mp/cart') ||
+      (faultMode === 'cart_qty_fail' && method === 'PATCH' && /^\/mp\/cart\/items\/\d+$/.test(u.pathname)) ||
+      (faultMode === 'cart_remove_fail' && method === 'POST' && u.pathname === '/mp/cart/items/remove') ||
+      (faultMode === 'cart_merge_fail' && method === 'POST' && u.pathname === '/mp/cart/merge') ||
+      (faultMode === 'cart_add_fail' && method === 'POST' && u.pathname === '/mp/cart/items') ||
+      (faultMode === 'cart_select_fail' && ((method === 'PATCH' && u.pathname.endsWith('/selected')) || (method === 'POST' && u.pathname === '/mp/cart/select-all'))) ||
+      (faultMode === 'cart_clear_fail' && method === 'POST' && u.pathname === '/mp/cart/invalid/clear');
 
     if (shouldFail) {
       setTimeout(() => {
@@ -605,7 +615,7 @@ function updateActiveNavButton() {
 function updateFaultBadge() {
   const el = document.getElementById('fault-badge');
   if (!el) return;
-  const labels: Record<typeof faultMode, string> = {
+  const labels: Record<FaultMode, string> = {
     none: '网络正常（直连真实 /mp/*）',
     next_fail: '下次请求将被预览层注入失败',
     page2_fail: '第 2 页分页请求注入失败',
@@ -625,6 +635,13 @@ function updateFaultBadge() {
     coupon_center_fail: '/api/coupons/center 领券中心加载注入失败',
     community_list_fail: '/api/community/topics 社区列表加载注入失败',
     exchange_goods_fail: '/api/points/goods 积分商城加载注入失败',
+    cart_load_fail: '购物车 /mp/cart GET 请求注入失败',
+    cart_qty_fail: '购物车改量 PATCH 请求注入失败（测试回滚）',
+    cart_remove_fail: '购物车删除 POST remove 请求注入失败（测试恢复）',
+    cart_merge_fail: '购物车合并 /mp/cart/merge 注入失败（测试保留暂存）',
+    cart_add_fail: '购物车加购 POST items 注入失败',
+    cart_select_fail: '购物车勾选接口注入失败',
+    cart_clear_fail: '购物车一键清理注入失败',
   };
   el.textContent = labels[faultMode];
   el.className = faultMode === 'none' ? 'badge ok' : 'badge warn';
@@ -682,6 +699,7 @@ async function parseInitialDeepLink() {
     query[k] = v;
   });
   const uRoutes: Record<string, string> = { u1: ROUTES.login, u2: ROUTES.setup, u3: ROUTES.mine, u4: ROUTES.points, u5: ROUTES.balance };
+  const cartRoutes: Record<string, string> = { cart: ROUTES.cart, c1: ROUTES.cart, cart1: ROUTES.cart, cart2: ROUTES.cart };
   const decRoutes: Record<string, string> = {
     dec1: ROUTES.home,
     dec2: ROUTES.shop,
@@ -697,7 +715,9 @@ async function parseInitialDeepLink() {
     terms: ROUTES.terms,
   };
   const shortKey = head.replace(/^\//, '').toLowerCase();
-  if (decRoutes[shortKey]) {
+  if (cartRoutes[shortKey]) {
+    openRoute(cartRoutes[shortKey], query);
+  } else if (decRoutes[shortKey]) {
     openRoute(decRoutes[shortKey], query);
   } else if (uRoutes[shortKey]) {
     openRoute(uRoutes[shortKey], query);
@@ -781,7 +801,7 @@ body { margin:0; background:#ececef; color:#1d1d1f; font-family:-apple-system,Bl
 .preview-phone { width:375px; height:812px; position:relative; overflow:hidden; background:#fff; border-radius:44px; box-shadow:0 0 0 10px #1c1c1e, 0 0 0 11px #3d3d40, 0 30px 60px -20px rgba(0,0,0,.4); }
 #mp-screen { position:absolute; inset:0; overflow:hidden; }
 #mp-screen > .page-root { height:100%; }
-#mp-screen .msheet, #mp-screen .msheet-mask, #mp-screen .dec-terms-mask { position:absolute; }
+#mp-screen .msheet, #mp-screen .msheet-mask, #mp-screen .dec-terms-mask, #mp-screen .cart-alert-mask, #mp-screen .cart-alert { position:absolute; }
 #mp-screen input { border:none; outline:none; background:transparent; font-family:inherit; padding:0; }
 #mp-screen img { border-style:none; }
 #mp-screen .md-rich img { max-width:100% !important; height:auto !important; border-radius:10px; display:block; margin:8px 0; }
@@ -791,7 +811,7 @@ body { margin:0; background:#ececef; color:#1d1d1f; font-family:-apple-system,Bl
 
 async function bootstrap() {
   const style = document.createElement('style');
-  style.textContent = `${appWxss}\n${catWxss}\n${listWxss}\n${detailWxss}\n${loginWxss}\n${setupWxss}\n${mineWxss}\n${pointsLedgerWxss}\n${balanceLedgerWxss}\n${distCenterWxss}\n${distTeamWxss}\n${distCommissionsWxss}\n${distWithdrawApplyWxss}\n${distWithdrawalsWxss}\n${distShareWxss}\n${homeWxss}\n${shopWxss}\n${termsWxss}\n${marketingWxss}\n${HOST_CSS}`;
+  style.textContent = `${appWxss}\n${catWxss}\n${listWxss}\n${detailWxss}\n${loginWxss}\n${setupWxss}\n${mineWxss}\n${pointsLedgerWxss}\n${balanceLedgerWxss}\n${distCenterWxss}\n${distTeamWxss}\n${distCommissionsWxss}\n${distWithdrawApplyWxss}\n${distWithdrawalsWxss}\n${distShareWxss}\n${homeWxss}\n${shopWxss}\n${termsWxss}\n${cartWxss}\n${marketingWxss}\n${HOST_CSS}`;
   document.head.appendChild(style);
 
   document.getElementById('app')!.innerHTML = `
@@ -850,6 +870,13 @@ async function bootstrap() {
             <option value="coupon_center_fail">10 领券中心 /api/coupons/center 加载失败</option>
             <option value="community_list_fail">10 社区列表 /api/community/topics 加载失败</option>
             <option value="exchange_goods_fail">10 积分商城 /api/points/goods 加载失败</option>
+            <option value="cart_load_fail">11 购物车列表 GET 失败</option>
+            <option value="cart_qty_fail">11 购物车改量失败（测回滚）</option>
+            <option value="cart_remove_fail">11 购物车删除失败（测恢复）</option>
+            <option value="cart_merge_fail">11 购物车合并失败（测重试保留）</option>
+            <option value="cart_add_fail">11 商品加购失败</option>
+            <option value="cart_select_fail">11 购物车勾选失败</option>
+            <option value="cart_clear_fail">11 购物车一键清理失败</option>
           </select>
           <span id="fault-badge" class="badge ok" style="margin-top:0">网络正常（直连真实 /mp/*）</span>
           <span id="backend-badge" class="badge ok" style="margin-top:0">连接后端中…</span>
@@ -871,7 +898,8 @@ async function bootstrap() {
           <button class="mp-btn" id="nav-d6">D6 分享商品</button>
         </div>
         <div class="mp-btn-row">
-          <span style="font-size:12px;font-weight:600;color:#1d1d1f">03 订单（无购物车 · 立即购买 · mock 支付）：</span>
+          <span style="font-size:12px;font-weight:600;color:#1d1d1f">03 订单 / 11 购物车（mock 支付）：</span>
+          <button class="mp-btn" id="nav-cart" data-preview-nav="pages/cart/index">11 购物车（#cart）</button>
           <button class="mp-btn" id="nav-o1">O1 确认订单</button>
           <button class="mp-btn" id="nav-o3">O3 订单列表</button>
           <button class="mp-btn" id="nav-o8">O8 地址簿</button>
@@ -919,6 +947,8 @@ async function bootstrap() {
 
   importingRoute = ROUTES.category;
   await import('../src/pages/category/index');
+  importingRoute = ROUTES.cart;
+  await import('../src/pages/cart/index');
   importingRoute = ROUTES.list;
   await import('../src/pages/product/list');
   importingRoute = ROUTES.detail;
@@ -1020,6 +1050,7 @@ async function bootstrap() {
   document.getElementById('nav-u-mine')?.addEventListener('click', () => openRoute(ROUTES.mine, {}));
   document.getElementById('nav-u-points')?.addEventListener('click', () => openRoute(ROUTES.points, {}));
   document.getElementById('nav-u-balance')?.addEventListener('click', () => openRoute(ROUTES.balance, {}));
+  document.getElementById('nav-cart')?.addEventListener('click', () => openRoute(ROUTES.cart, {}));
   document.getElementById('nav-o1')?.addEventListener('click', async () => {
     const pair = await resolveDefaultSkuPair();
     openRoute(ROUTES.confirmOrder, { id: pair.id, sku_id: pair.skuId });

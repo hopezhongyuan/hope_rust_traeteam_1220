@@ -92,6 +92,7 @@ export interface MpProductDetail {
   purchasable: boolean | null;
   published_at: string | null;
   exclude_member_discount: boolean;
+  purchase_limit?: number;
   sales_30d: number;
   sales_pending: boolean;
   spec_groups: SpecGroupDto[];

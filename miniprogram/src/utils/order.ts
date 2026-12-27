@@ -171,6 +171,11 @@ export function orderActionErrorText(err: unknown, fallback = '操作失败，�
     const avail = e.details?.available_stock ?? e.details?.available ?? e.details?.available_qty;
     return `库存不足（409）：${msg}${avail !== undefined ? `，当前可用 ${String(avail)} 件` : ''}，订单未创建。`;
   }
+  if (e.code === 'PURCHASE_LIMIT_EXCEEDED') {
+    const limit = e.details?.purchase_limit;
+    const remain = e.details?.remaining_purchasable ?? e.details?.remaining_qty;
+    return `超出每人限购：${limit !== undefined ? `每人限购 ${String(limit)} 件，` : ''}${remain !== undefined ? `剩余可购 ${String(remain)} 件，` : ''}请调整数量后再提交订单。`;
+  }
   if (e.code === 'REFUND_EXCEEDS_PAID') return `退款金额超过可退金额（409）：${msg}`;
   if (e.code === 'AFTER_SALE_EXISTS') return `已有进行中的售后单（409）：${msg}`;
   if (e.code === 'AFTER_SALE_EXPIRED') return `售后申请已超期（409）：${msg}`;

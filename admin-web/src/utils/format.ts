@@ -138,3 +138,16 @@ export function plainTextFromHtml(html: string): string {
 export function isRichHtmlEmpty(html: string): boolean {
   return !plainTextFromHtml(html) && !/<img\b/i.test(html);
 }
+
+/** 商品「每人限购」输入校验：0 表示不限，1–9999 为限购件数，仅接受整数。 */
+export function parsePurchaseLimitInput(raw: string): { ok: boolean; value: number; error: string } {
+  const value = String(raw || '').trim();
+  if (!/^\d{1,4}$/.test(value)) {
+    return { ok: false, value: 0, error: '每人限购需为 0–9999 的整数（0 表示不限）' };
+  }
+  const n = Number(value);
+  if (!Number.isInteger(n) || n < 0 || n > 9999) {
+    return { ok: false, value: 0, error: '每人限购需为 0–9999 的整数（0 表示不限）' };
+  }
+  return { ok: true, value: n, error: '' };
+}
