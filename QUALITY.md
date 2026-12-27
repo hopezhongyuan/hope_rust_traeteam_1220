@@ -1752,3 +1752,60 @@ F-01 回归测试：
   - 登录回跳无尾随 `?`：`router/index.ts` `fullKey = qs ? path?qs : path`，`App.vue` 登录/403 回跳使用 `route.fullKey`；vitest `router/__tests__/index.test.ts` 3 项通过（无查询串 `fullKey==='/admin/user'`、有查询串保留、`navigate` 无查询串不带 `?`）；e2e 新增断言（`from=/admin/assets/upload?` 不出现）随全量 e2e 执行通过。
 - **批次5 · 回归复跑：通过。** ① `cargo test --workspace`（独立库 `hope_r4_test`，`3362b4d`）**474 passed / 0 failed（EXIT=0）**，含 `operation_log_metadata_tests` 2 项、`settings_tests`、`user_tests`、`asset_tests` 等全部测试目标；② `npm run test:e2e`（独立库 `hope_r4_e2e`，`seed-demo` + 真实 05 上传 8 张 800×800 素材 + 本地 OSS 替身 + 真实 admin-web/小程序预览）**186 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 186 checks`）**，`artifacts/e2e-results.json` `failed=0`、`fontViolations=[]`，`consoleErrors` 6 条均为用例刻意触发的 409/403/404 业务响应；③ 字号与 emoji 审计：e2e `auditVisual` 在后台与小程序各页面执行（允许集合 `34/28/22/17/15/13/12/11/9.5/9px`，`hasEmoji` 即抛错），`fontViolations=[]`、0 违规；④ 附加：`npm test`（vitest）**21 文件 / 129 tests passed**；e2e 期间后端日志无 `pool timed out`/`database error`/panic，仅 1 条 `ERROR amount_mismatch` 为 03 用例刻意注入的金额不一致回调告警（`order03-verify.mjs:550`）。
 - **未验证项（如实标注）**：① 未在 GitHub Actions 远端触发 `ci.yml`（无推送凭据/不发布）；本地以等价命令复现 gate 全分支、真实 npm/cargo 审计与 SBOM，并核对 CI 固定工具下载 sha256，但 runner 环境差异未实测；② 未联调真实微信平台、真实微信支付商户与真实云 OSS（沿用 mock/本地替身，非本轮范围）；③ 本轮未重跑性能压测（改动不涉及热路径，沿用既有压测结论）；④ 漏洞结论为 2026-12-27 本地实跑快照（npm registry 与 RustSec advisory-db 1691 条），后续新增公告需以 CI 实时扫描为准；⑤ 部署侧网关强制覆盖 `X-Forwarded-For/X-Real-IP` 的配置检查未做（TECH §19.4 上线检查项，O-2）；⑥ 本轮 D-R4-01 为定向复验：独立重建 `6323863` 并实测四态 × 三路径探针 13/13 + 新增回归用例 `operation_log_metadata_tests` 3/3，未重跑全量 475 项 `cargo test` 与 186 项 e2e（开发自报 475/186 未采信为独立全量复跑证据；`6323863` 无前端/迁移/需求文档改动，初轮 186 项 e2e 路径不受影响）。**证据路径**：`/home/trae/qa-round4-evidence/`：`scripts/`（`init_pg.sh`、`setup_db.sh`、`setup_e2e_db.sh`、`start_services.sh`、`start_api_e2e.sh`、`probe_batch1.py`、`probe_batch4.py`、`probe_reverify_d_r4_01.py`、`start_api_reverify.sh`、`check_docs_versions.py`、`seed_assets.mjs`、`seed_admin.py`、`oss_stub.mjs`）；`logs/`（`02-cargo-build.log`、`05-security-gate-branches.log`、`06b-cyclonedx.log`、`07-migrate-*.log`、`08-grant*.log`、`20-batch1-probe.log`、`21-batch4-backend-probe.log`、`30-vitest-all.log`、`40-cargo-test-workspace.log`、`41-concurrency-15-rounds.log`、`42-e2e-186.log`、`50-batch3-docs-version-check.log`、`60-reverify-cargo-build-6323863.log`、`61-shop-api-reverify.log`、`62-reverify-d-r4-01-probe.log`、`63-reverify-metadata-tests.log`）；`data/`（`batch1-audit-probe-report.json`、`batch4-backend-probe-report.json`、`batch3-doc-version-check.json`、`concurrency-15-rounds.json`、`npm-audit-real.json` 及 `npm-audit-real-report.json`、`rust-audit-real.json` 及 `rust-audit-real-report.json`、`sbom-all-report.json`、`e2e-results-186.json`、`reverify-d-r4-01-report.json`、`gate-fixtures/`）；`QUALITY.md` 副本 `/home/trae/qa-round4-docs/QUALITY.md`。
+
+## P0 配置收口独立复核（2026-12-27，main `648cfd0`，仅改 QUALITY.md）
+
+- **结论：通过（无阻断、无高/中风险缺陷；5 项低风险观察/文档口径项见下）。** 未采信开发自述，7 项验证均由独立进程、全新隔离 PG 17（端口 55444）与独立库实跑复现：① 生产严格模式四种配置 4/4（含混合错误一次列全 5 项）且 TCP 探针证明校验先于连库（DB 端口 0 次连接）；② 非生产 `APP_ENV` 未设/`development`/`test` 三态不执行生产校验、mock 适配器真实可用、每次启动打印 2 条兜底 WARN；③ 生产缺两密钥均 exit 1，代码无生产可命中的 dev 常量分支；④ 真实后端 IPv6/审计 IP 探针 **29/29 通过**（含真实 `[::1]` socket → 日志 `::1`，不再是 `127.0.0.1`）；⑤ `.env.example` 无遗漏（仅 `MINIPROGRAM_APP_ID` 以注释别名说明）无多余项；⑥ 回归 `cargo test --workspace` **498 passed / 0 failed（EXIT=0）**、`npm run test:e2e` **186 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 186 checks`）**；⑦ TECH §21.2 17 项必需配置与代码 17 个 `require()` 逐项一致（0 多 0 少）。未改产品代码/迁移/其它文档，未触碰 1224/1221，未发布。
+
+### 独立环境与可复现性
+- 复核对象：`main = 648cfd0`（`HEAD = 648cfd01ac65a95a56ccb080e8c6ffbe5bde367c`，与 `origin/main` 一致）；工作树仅追加本文件。
+- 隔离环境：全新 PG 17（`/tmp/qa-p0-pgdata`，端口 55444，`qa_p0_migrator`/`qa_p0_app` 迁移与应用账号分离；`hope_p0_main`、`hope_p0_test`、`hope_p0_e2e` 三库）；`cargo build --workspace --tests --bins` 于 `/tmp/qa-p0-target` 从零构建；e2e 用全新 `hope_p0_e2e` + 种子超管 + `seed-demo` + 真实 05 上传 8 张素材（本地 OSS 替身 19030）+ 真实 admin-web(5173)/小程序预览(5174)/shop-api(8080，`APP_ENV=development` + mock 适配器)。
+- 证据目录：`/home/trae/qa-p0-evidence/`（`scripts/`、`logs/`、`data/`）；本文件副本 `/home/trae/qa-p0-docs/QUALITY.md`。
+
+### 1. 生产严格模式（独立进程实跑）——通过
+- 以 `env -i` 仅注入指定变量、`cwd=/tmp`（避开仓库 `.env`）启动 `shop-api`：
+  - `APP_ENV=prod`（非法）→ exit **1**（0.04s），stderr：`APP_ENV=prod 非法：合法值仅为 development / test / production（未设置或空值按 development 处理）`；未进入生产校验/连库（`logs/20-cfg-invalid-app-env.log`）。
+  - `APP_ENV=production` 全空 → exit **1**，`生产环境启动配置校验失败（共 17 项）：` 后逐行 17 条，17 个必需变量全部命中（0 遗漏），无 DB 层错误（`logs/21-cfg-prod-empty.log`）。
+  - 生产齐全 + `WECHAT_PAY_ADAPTER=mock` → exit **1**，`共 1 项：生产环境禁止使用 mock 适配器：WECHAT_PAY_ADAPTER=mock，请改为真实适配器`；4 适配器同设 `MOCK`（大写）→ `共 4 项` 一次列全（`logs/22/23-*.log`）；混合错误（mock + 密钥格式非法 + 缺 `WECHAT_APP_SECRET`/`REDIS_URL` + `OSS_ENDPOINT` 非法）→ `共 5 项` 一次列全，exit 1（`logs/35-cfg-prod-mixed.log`）。
+  - 生产齐全且全部合法（假但格式合法的密钥）+ 不可达 DB（`127.0.0.1:1`，超时 1s）→ 无配置校验报错，进入连库阶段以 `Error: PoolTimedOut` 退出（`logs/25-cfg-prod-valid-unreachable-db.log`）；另以可达隔离库真实启动（`127.0.0.1:18090`）→ `/healthz` **200 `{"status":"ok"}`**，且不打印非生产兜底告警（`logs/26-cfg-prod-valid-start.log`）。
+- 校验先于连库：源码顺序 `validate_startup_from_env`（`shop-api.rs:26`）→ 兜底告警（:34）→ 读取 `DATABASE_URL`（:37）→ `create_pool`（:41）；且把 `DATABASE_URL` 指向自建 TCP 监听端口并设 `WECHAT_PAY_ADAPTER=mock`，进程 exit 1、该端口 **0 次连接**（`logs/24-cfg-validation-before-db.log`）。
+
+### 2. 非生产不受影响——通过
+- `APP_ENV` 未设/`development`/`test` 三态均不触发生产严格校验（无「生产环境启动配置校验失败」，仍按既有路径报 `缺少 DATABASE_URL`）；三态各带 mock 适配器 + 可达库真实启动 `/healthz` 200，`WECHAT_ADAPTER=mock` 的 `/mp/auth/login` mock 登录均 **200**（`logs/30-cfg-nonprod-mock-*.log`、`logs/33-cfg-unset-mock-start.log`）。
+- 三态每次启动均打印 2 条密钥兜底 WARN（含「该密钥泄漏即数据可解密」），`development`/`test` 连跑两次每次均 2 条（tracing 输出到 stdout）；生产启动无该告警（`logs/29-*.log`、`logs/30-*.log`、`logs/26-*.log`）。
+
+### 3. 密钥兜底与 dev 常量残留——通过
+- 生产缺 `PHONE_ENCRYPTION_KEY` → exit 1，`共 1 项：缺少必需变量 PHONE_ENCRYPTION_KEY`；生产缺 `ANALYTICS_EXPORT_SIGNING_SECRET` → exit 1，`共 1 项：缺少必需变量 ANALYTICS_EXPORT_SIGNING_SECRET`（不回退 `SERVICE_API_TOKEN`）；生产填占位符密钥 → 格式非法 exit 1（`logs/27/28-*.log`）。
+- 静态核对（`data/dev-constants-and-ip-tests-audit.json`）：`DEV_PHONE_KEY_SEED` 仅 `phone_key_from_str` 使用，产品代码只经 `phone_key_from_env()`（`settings/service.rs:375`、`user/service.rs:388`），生产分支只走 `parse_phone_key_strict` 失败即 panic；`dev-analytics-export-signing-secret` 位于 `is_production_from_env()` panic 分支之后；4 个 mock 网关构造均以 `mock_allowed_from_env()` 门禁（production 与非法 `APP_ENV` 均返回 false）；未发现其它生产可命中的硬编码密钥/令牌默认值。
+
+### 4. IPv6 与审计 IP——通过（真实后端 29/29）
+- 真实 `shop-api` + `hope_p0_main`，HTTP 请求写 `operation_log.ip` 后以 `host(ip)` 核对（`logs/32-ipv6-audit-probe.log`、`data/ipv6-audit-probe-report.json`）：
+  - IPv4 socket（`127.0.0.1:18180`）17 种 XFF 形态：IPv6 `2001:db8::1`、`[2001:db8::2]`、`[2001:db8::3]:8080`、`fe80::12%eth0`、`[fe80::13%eth0]:9000`、`[fe80::3%en0]`、IPv4+端口 `203.0.113.9:5555`、多级代理 `203.0.113.10, 10.0.0.1, 10.0.0.2`→`203.0.113.10`、`X-Real-IP: [2001:db8::20]:8080`、空白 XFF 回退 `X-Real-IP`、6 类非法值（`not-an-ip`、`not-an-ip`+合法 `X-Real-IP`、`[2001:db8::1]:99999`、`fe80::1%eth0:80`、`[2001:db8::1`、`999.1.1.1`）均回退 socket `127.0.0.1`；非法头每请求仅 1 条 WARN、detail 截断 64 字符；`::ffff:203.0.113.77` 按 PG inet 规范存为 `::ffff:203.0.113.77`。
+  - 02/09 直写路径一致：09 `account.create` XFF `[2001:db8::40]:8443`→`2001:db8::40`；02 `user.disable` XFF `fe80::41%eth0`→`fe80::41`；09 非法 XFF→`127.0.0.1`。
+  - 真实 IPv6 回环 socket（`[::1]:18181`）：无转发头→`::1`（不再是 `127.0.0.1`）；XFF `[2001:db8::50]:443`→`2001:db8::50`；`X-Real-IP: 2001:db8::51`→`2001:db8::51`；非法 XFF→socket `::1` 且仅 1 条 WARN；4 条日志 IP 集合 `{::1, 2001:db8::50, 2001:db8::51}`。
+- 单测形态核对：`auth.rs` 单测实际为 **9 个测试函数 / 13 个正向向量 / 8 种互异正向形态**（IPv4、IPv4:port、IPv6、`[IPv6]`、`[IPv6]:port`、`IPv6%zone`、`[IPv6%zone]:port`、`[IPv6%zone]`）+ 8 个非法样本 + 多级代理/`X-Real-IP`/socket 回退/无 socket 回退场景；仓库文档未见「10+ 形态」原文，若指开发自述：**「10+ 种互异形态」不成立**（「10+ 向量/用例」成立），与 TECH §21.4 所列形态一致且实现多支持 `[IPv6%zone]`。
+
+### 5. `.env.example` 完整性——通过（1 项低风险标注缺口）
+- 脚本对比（`scripts/env_inventory.py`、`data/env-inventory.json`）：代码实际读取 **46** 个环境变量（含动态前缀 `MARKETING_REQUEST_TIMEOUT_SECS`/`COMMISSION_REQUEST_TIMEOUT_SECS` 与别名 `MINIPROGRAM_APP_ID`）；`.env.example` 赋值 **45** 个，**无多余项**（45/45 均被代码读取）；唯一未赋值的是 `MINIPROGRAM_APP_ID`，已在 `WECHAT_APP_ID` 注释块注明为可选别名；`RUST_LOG` 由 `tracing_subscriber::EnvFilter` 读取、示例未列（可选日志级别，非必需）。
+- 生产必填标注：17 项必需配置中 **13 项**明确标注「生产必填」，`MIGRATION_DATABASE_URL` 标「生产必填（执行迁移时）」，4 个禁 mock 适配器中 `WECHAT_ADAPTER`/`WECHAT_PAY_ADAPTER`/`MARKETING_ADAPTER`/`DISTRIBUTION_WECHAT_ADAPTER` 均注明 production 设 mock 启动失败。**缺口（O-P0-01）**：`OSS_ENDPOINT`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 未逐项标注「生产必填」（仅文件头通用说明）。
+
+### 6. 回归——通过
+- `cargo test --workspace`（全新 `hope_p0_test`）：**498 passed / 0 failed / 0 ignored（25 个测试目标，EXIT=0）**；新增 23 项逐一确认 `ok`（`config::tests` 8、`auth::tests` 9、`config_startup_tests` 6），与 TECH §21.6 一致（`logs/40-cargo-test-workspace.log`）。
+- `npm run test:e2e`（全新 `hope_p0_e2e` + 种子超管 + `seed-demo` + 真实 05 上传 8 张素材 + 本地 OSS 替身 + 真实 admin-web/小程序预览 + `APP_ENV=development` 与 mock 适配器）：**186 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 186 checks`）**，`artifacts/e2e-results.json` `failed=0`、`fontViolations=[]`，6 条 console error 均为用例刻意触发的 409/403/404 业务响应（`logs/42-e2e.log`、`data/e2e-results-186.json`）。`648cfd0` 已含 04 依赖升级与小程序生产构建隔离改动，回归仍全绿。
+
+### 7. TECH §21 与代码一致性——通过
+- 脚本逐项对齐（`scripts/tech21_alignment.py`、`data/tech21-alignment.json`）：TECH §21.2 必需清单 **17 项**与 `config.rs` 的 17 个 `require()` **完全一致**（`only_in_tech=[]`、`only_in_code=[]`）；`APP_ENV` 白名单、4 个禁 mock 适配器、可选 `OSS_PUBLIC_BASE_URL`（配置时校验 URL）均与代码一致；17 项格式规则逐条比对代码（`DATABASE_URL` 前缀+`PgConnectOptions`、`PHONE_ENCRYPTION_KEY` 64 hex/base64-32B、`WECHAT_APP_ID` wx 开头≥8 位字母数字、`WECHAT_PAY_MCH_ID` ≥6 位数字、`WECHAT_PAY_API_V3_KEY` 32 字节 ASCII、PEM 含 BEGIN/END 与标记或可读文件、URL 仅 http/https、`OSS_BUCKET` 3–63 位、`REDIS_URL` `redis://`）无偏差。
+
+### 缺陷与观察项（分级；均低风险、非阻断）
+- **O-P0-01 · 低（示例标注缺口）**：`.env.example` 4 个 OSS 必需变量未逐项标注「生产必填」，与代码 17 项必需清单不完全对应；建议补注释。
+- **O-P0-02 · 低（文档措辞偏差，fail-closed）**：TECH §21.4 写 XFF「首个非空项」，实现取首项（首项 trim 为空则忽略该头转 `X-Real-IP`/socket）；实测 `X-Forwarded-For: ", 203.0.113.66"` 无 `X-Real-IP` 时落 `127.0.0.1`、有 `X-Real-IP` 时取 `X-Real-IP`，未取 `203.0.113.66`（`logs/36-xff-leading-comma.log`）；安全上 fail-closed，建议文档改为「首项（空则忽略该头）」。
+- **O-P0-03 · 低（一致性/静默回退）**：`COMMISSION_ADAPTER=mock` 不在生产 fail-fast 4 项清单；生产设 mock 校验通过并进入连库（`logs/34-cfg-prod-commission-mock.log`，`PoolTimedOut`），运行期因 `mock_allowed_from_env()` 为 false 回退 `HttpCommissionGateway`（不会启用 mock）；建议纳入清单或文档明确。
+- **O-P0-04 · 低（口径）**：单测「10+ 形态」不准确：实际 8 种互异正向形态 / 13 个正向向量 / 9 个测试函数 + 8 个非法样本（见 §4）。
+- **O-P0-05 · 低（防御纵深）**：`is_production_from_env()` 对非法 `APP_ENV` 返回 false，库层 `phone_key_from_env()`/`AnalyticsServiceDeps::from_env()` 在非法 `APP_ENV` 下按非生产走 dev 兜底；`shop-api` 入口先校验 `APP_ENV` 并 exit 1（产品路径不可达），`mock_allowed_from_env()` 对非法值 fail-closed；建议两处统一 fail-closed。
+- 说明（非缺陷）：非生产兜底 WARN 经 tracing 输出到 stdout，运维日志采集需同时采集 stdout。
+
+### 未验证项
+- 未联调真实微信平台/微信支付商户/云 OSS/Redis（沿用 mock/本地替身）；未做生产真实库/生产部署验证（仅隔离 PG 17 + 假但格式合法的密钥）；未验证部署侧网关强制覆盖 `X-Forwarded-For`/`X-Real-IP`（TECH §19.4 上线检查项）；未触发 GitHub Actions 远端 CI；未做性能压测（改动不涉热路径）。
+- 推送状态：仓库未配置 git 推送凭据（https 远端无内嵌凭据、无 credential helper），按约定本地提交并复制本文件到 `/home/trae/qa-p0-docs/QUALITY.md`（sha256 随交付汇报）。
+
+**证据路径**：`/home/trae/qa-p0-evidence/`：`scripts/`（`env_inventory.py`、`tech21_alignment.py`、`dev_constants_audit.py`、`probe_config_matrix.py`、`probe_ipv6.py`、`init_pg.sh`、`setup_db.sh`、`setup_e2e_db.sh`、`start_api_main.sh`、`start_api_e2e.sh`、`start_services_e2e.sh`、`run_e2e.sh`、`oss_stub.mjs`、`seed_assets.mjs`）；`logs/`（`00-npm-ci.log`、`01-cargo-build.log`、`03/04/06/07/08/09-*.log`、`15/16-seed-*.log`、`20-config-matrix.log`、`20`–`28-cfg-*.log`、`29/30-cfg-nonprod-*.log`、`32-ipv6-audit-probe.log`、`33-cfg-unset-mock-start.log`、`34-cfg-prod-commission-mock.log`、`35-cfg-prod-mixed.log`、`36-xff-leading-comma.log`、`40-cargo-test-workspace.log`、`42-e2e.log`）；`data/`（`config-matrix-report.json`、`ipv6-audit-probe-report.json`、`env-inventory.json`、`tech21-alignment.json`、`dev-constants-and-ip-tests-audit.json`、`e2e-results-186.json`）；`QUALITY.md` 副本 `/home/trae/qa-p0-docs/QUALITY.md`。
