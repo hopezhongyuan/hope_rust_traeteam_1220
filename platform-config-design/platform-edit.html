@@ -1,0 +1,1465 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>平台参数 · 编辑与证书上传弹层（设计稿 02）</title>
+<style>
+:root{
+  --bg:#f5f5f7;
+  --surface:#ffffff;
+  --surface-2:#fbfbfd;
+  --text:#1d1d1f;
+  --text-2:#6e6e73;
+  --text-3:#8e8e93;
+  --line:#ebebf0;
+  --line-2:#d6d6dc;
+  --blue:#0071e3;
+  --blue-deep:#0062c4;
+  --blue-soft:#eaf1fd;
+  --green:#1a7f45;
+  --green-soft:#e8f7ee;
+  --amber:#a05a00;
+  --amber-soft:#fff5e6;
+  --red:#c8102e;
+  --red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;
+  --r-ctrl:10px;
+  --r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  min-width:1440px;background:var(--bg);color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;
+  font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+input,select{font:inherit;color:inherit}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.muted{color:var(--text-2)}
+.is-hidden{display:none !important}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- Design review bar ---------- */
+.review-bar{position:sticky;top:0;z-index:500;height:48px;background:rgba(28,28,30,.93);backdrop-filter:saturate(180%) blur(20px);color:#fff}
+.rb-inner{width:1440px;height:48px;margin:0 auto;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:16px}
+.rb-left{display:flex;align-items:center;gap:9px;min-width:0}
+.rb-dot{width:7px;height:7px;border-radius:50%;background:#0a84ff;box-shadow:0 0 0 3px rgba(10,132,255,.22);flex:0 0 auto}
+.rb-title{font-size:12px;font-weight:600;letter-spacing:.01em;white-space:nowrap}
+.rb-sep{color:rgba(255,255,255,.3);font-size:11px}
+.rb-sub{font-size:11px;color:rgba(255,255,255,.56);white-space:nowrap}
+.rb-center{display:flex;align-items:center;gap:7px}
+.rb-label{font-size:11px;color:rgba(255,255,255,.55);white-space:nowrap}
+.rb-select{
+  height:30px;width:246px;border-radius:8px;border:1px solid rgba(255,255,255,.16);
+  background:rgba(255,255,255,.1);color:#fff;padding:0 26px 0 10px;font-size:12px;outline:none;
+  appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath d='M2.5 4.5L6 8l3.5-3.5' fill='none' stroke='%23ffffff' stroke-opacity='.62' stroke-width='1.4' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 9px center;
+}
+.rb-select option{color:#1d1d1f;background:#fff;font-size:12px}
+.rb-step{width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:rgba(255,255,255,.1);color:rgba(255,255,255,.75);transition:.15s}
+.rb-step:hover{background:rgba(255,255,255,.18);color:#fff}
+.rb-step .i{width:13px;height:13px}
+.rb-step.is-prev .i{transform:rotate(180deg)}
+.rb-right{display:flex;align-items:center;gap:13px;font-size:12px;color:rgba(255,255,255,.7);white-space:nowrap}
+.rb-right a:hover{color:#fff}
+
+/* ---------- Background admin shell ---------- */
+.admin-layout{width:1440px;min-height:100vh;margin:0 auto;background:var(--bg)}
+.sidebar{position:fixed;left:0;top:48px;bottom:0;z-index:30;width:232px;background:#fff;border-right:1px solid var(--line);padding:14px 14px 16px;display:flex;flex-direction:column;overflow-y:auto}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 14px}
+.brand-mark{width:32px;height:32px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13px;font-weight:600;line-height:1.3}
+.brand-sub{font-size:11px;color:var(--text-3);margin-top:2px}
+.nav-label{font-size:11px;letter-spacing:.06em;color:var(--text-3);padding:12px 12px 5px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:34px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;white-space:nowrap;text-align:left;width:100%}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-sub{padding-left:18px}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:1}
+.nav-tail{font-size:9.5px;color:var(--text-3);margin-left:auto;font-weight:500}
+.side-foot{margin-top:auto;padding:12px 9px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto}
+.side-name{font-size:12px;font-weight:600;line-height:1.35}
+.side-role{font-size:11px;color:var(--text-3);line-height:1.4}
+.admin-main{margin-left:232px;width:1208px;display:flex;flex-direction:column;min-height:calc(100vh - 48px)}
+.admin-top{position:sticky;top:48px;z-index:25;height:56px;flex:0 0 56px;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 26px;background:rgba(255,255,255,.94);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2);white-space:nowrap}
+.crumb b{font-weight:600;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:11px;font-size:12px;color:var(--text-2);white-space:nowrap}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:7px;font-size:11px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.page{padding:24px 32px 44px;width:1208px}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:16px}
+.page-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.25;margin:0}
+.page-sub{font-size:12px;color:var(--text-2);margin:6px 0 0;max-width:800px;line-height:1.55}
+.bg-notice{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--blue-soft);color:#28527f;font-size:12px;line-height:1.55;margin-bottom:14px}
+.bg-summary{background:#fff;border-radius:18px;border:1px solid rgba(0,0,0,.05);padding:18px 20px;display:flex;align-items:center;gap:22px;margin-bottom:14px}
+.bg-summary .left{flex:1}
+.bg-summary .right{display:flex;align-items:center;gap:10px;font-size:15px;font-weight:600}
+.bg-summary .ok-icon{width:34px;height:34px;border-radius:50%;background:var(--green-soft);color:var(--green);display:grid;place-items:center}
+.bg-card{background:#fff;border-radius:18px;border:1px solid rgba(0,0,0,.05);margin-bottom:14px;overflow:hidden}
+.bg-card-head{display:flex;align-items:center;justify-content:space-between;padding:14px 20px;border-bottom:1px solid var(--line)}
+.bg-card-title{font-size:15px;font-weight:600}
+.bg-card-sub{font-size:12px;color:var(--text-3);margin-top:2px}
+.bg-row{display:grid;grid-template-columns:230px 1fr 100px;gap:14px;padding:11px 20px;border-top:1px solid #f2f2f5;font-size:13px;align-items:center}
+.bg-row:first-child{border-top:none}
+.bg-row .k{font-size:13px;font-weight:500}
+.bg-row .v{font-size:12px;color:var(--text-2)}
+.bg-row .s{font-size:11px;color:var(--text-3)}
+
+/* ---------- Overlay & drawer ---------- */
+.overlay-mask{position:fixed;top:48px;left:0;right:0;bottom:0;z-index:100;background:rgba(18,18,20,.36);backdrop-filter:blur(4px)}
+.drawer{
+  position:fixed;top:48px;bottom:0;right:max(0px,calc((100vw - 1440px) / 2));z-index:110;
+  width:700px;background:#fff;border-radius:22px 0 0 22px;
+  box-shadow:-30px 0 80px rgba(0,0,0,.2);display:flex;flex-direction:column;overflow:hidden;
+  animation:slideIn .24s var(--ease);
+}
+@keyframes slideIn{from{transform:translateX(26px);opacity:.4}to{transform:none;opacity:1}}
+.drawer-head{padding:20px 24px 15px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex:0 0 auto}
+.drawer-title{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.3}
+.drawer-sub{font-size:12px;color:var(--text-3);margin-top:5px;line-height:1.55;max-width:560px}
+.icon-btn{width:28px;height:28px;border-radius:50%;background:var(--gray-soft);color:var(--text-2);display:grid;place-items:center;flex:0 0 auto;transition:.15s}
+.icon-btn:hover{background:#e8e8ed;color:var(--text)}
+.icon-btn .i{width:12px;height:12px}
+.drawer-body{flex:1;overflow-y:auto;padding:16px 24px 24px;background:#fff}
+.drawer-foot{flex:0 0 auto;padding:13px 24px;border-top:1px solid var(--line);background:rgba(255,255,255,.96);display:flex;align-items:center;justify-content:space-between;gap:16px}
+.foot-summary{font-size:12px;color:var(--text-2);line-height:1.45}
+.foot-summary.is-error{color:var(--red)}
+.foot-btns{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-danger{background:var(--red);color:#fff;box-shadow:0 1px 2px rgba(200,16,46,.22)}
+.btn-danger:hover{background:#ad0e27}
+.btn-danger-outline{background:#fff;border-color:#f0c9cf;color:var(--red)}
+.btn-danger-outline:hover{background:#fff6f7}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed;pointer-events:none}
+.btn .i{width:13px;height:13px}
+.link-btn{font-size:12px;color:var(--blue);font-weight:500;white-space:nowrap}
+.link-btn:hover{text-decoration:underline;text-underline-offset:2px}
+.link-btn.danger{color:var(--red)}
+.link-btn:disabled{opacity:.4;cursor:not-allowed;pointer-events:none;text-decoration:none}
+
+.drawer-notice{display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:10px;background:var(--blue-soft);color:#28527f;font-size:12px;line-height:1.55;margin-bottom:14px}
+.drawer-notice .i{margin-top:1px}
+.edit-summary{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line);margin-bottom:16px}
+.edit-summary-left{display:flex;align-items:center;gap:9px;min-width:0}
+.group-chip{width:30px;height:30px;border-radius:9px;display:grid;place-items:center;flex:0 0 auto;background:var(--blue-soft);color:var(--blue-deep)}
+.group-chip .i{width:15px;height:15px}
+.edit-summary-title{font-size:13px;font-weight:600}
+.edit-summary-meta{font-size:11px;color:var(--text-3)}
+.edit-summary-right{font-size:11px;color:var(--text-2);white-space:nowrap}
+.result-banner{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:12px;background:var(--red-soft);border:1px solid #f6d4d9;color:#8f1d2c;font-size:12px;line-height:1.55;margin-bottom:14px}
+.result-banner .i{margin-top:1px}
+.result-title{font-size:15px;font-weight:600;line-height:1.4;margin-bottom:2px}
+.result-code{font-size:11px;margin-top:6px;color:#8f1d2c;opacity:.8}
+.result-banner.is-amber{background:var(--amber-soft);border-color:#f5e4c8;color:#7a4a00}
+
+.field-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 16px}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0;margin-bottom:14px}
+.field-grid .field{margin-bottom:0}
+.field-top{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:22px}
+.field-label{font-size:13px;font-weight:500;color:var(--text);display:flex;align-items:center;gap:5px}
+.req{color:var(--red);font-size:11px}
+.field-aside{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+.field-hint{font-size:11px;color:var(--text-3);line-height:1.5}
+.field-error{font-size:11px;color:var(--red);line-height:1.5;display:flex;align-items:flex-start;gap:4px}
+.input{
+  height:38px;width:100%;min-width:0;border:1px solid var(--line-2);border-radius:var(--r-ctrl);
+  background:#fff;padding:0 11px;font-size:13px;color:var(--text);outline:none;transition:.16s;
+}
+.input.is-mono{font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.input::placeholder{color:#b0b0b8}
+.input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(0,113,227,.13)}
+.input.is-error{border-color:#e7a6b0;background:#fffafb;box-shadow:0 0 0 3px rgba(200,16,46,.07)}
+.input:disabled{background:#f7f7fa;color:var(--text-2);cursor:not-allowed}
+.source-inline{font-size:11px;color:var(--text-3);white-space:nowrap}
+
+.cert-card{
+  display:flex;align-items:flex-start;gap:11px;padding:13px 14px;border-radius:14px;
+  border:1px solid var(--line);background:var(--surface-2);transition:.16s var(--ease);
+}
+.cert-card.is-staged{border-color:#b9d3f5;background:#f7fbff}
+.cert-card.is-warn{border-color:#f0d6ad;background:#fffbf4}
+.cert-icon{width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:0 0 auto;background:#fff;border:1px solid var(--line);color:var(--text-2)}
+.cert-icon.is-pay{color:var(--blue-deep);background:var(--blue-soft);border-color:transparent}
+.cert-copy{flex:1;min-width:0}
+.cert-title-line{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.cert-title{font-size:13px;font-weight:600;line-height:1.4}
+.cert-meta{font-size:12px;color:var(--text-2);margin-top:3px;line-height:1.5;word-break:break-all}
+.cert-meta b{font-weight:500;color:var(--text)}
+.cert-note{font-size:11px;color:var(--text-3);margin-top:4px;line-height:1.5}
+.cert-note.is-warn{color:var(--amber)}
+.cert-note.is-fail{color:var(--red);font-weight:500}
+.cert-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto;padding-top:1px}
+.cert-actions .row-action{font-size:12px;color:var(--blue);font-weight:500;white-space:nowrap}
+.cert-actions .row-action:hover{text-decoration:underline;text-underline-offset:2px}
+.cert-actions .row-action.is-danger{color:var(--red)}
+.field-block{margin-bottom:14px}
+.drawer-tip{font-size:11px;color:var(--text-3);line-height:1.6;margin:2px 0 0}
+
+/* ---------- Modals ---------- */
+.modal-mask{position:fixed;top:48px;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:center;padding:24px;background:rgba(20,20,22,.4);backdrop-filter:blur(4px)}
+.z-cert{z-index:200}.z-confirm{z-index:210}.z-delete{z-index:220}.z-block{z-index:230}.z-success{z-index:240}
+.modal{
+  width:640px;max-width:calc(100vw - 48px);max-height:calc(100vh - 96px);overflow-y:auto;
+  background:#fff;border-radius:22px;box-shadow:0 50px 110px -40px rgba(0,0,0,.55);
+  animation:pop .2s var(--ease);
+}
+@keyframes pop{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
+.modal.is-sm{width:560px}
+.modal.is-xs{width:520px}
+.modal-head{padding:22px 24px 0;display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.modal-title{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.3;margin:0}
+.modal-sub{font-size:12px;color:var(--text-3);margin-top:5px;line-height:1.55;max-width:540px}
+.modal-body{padding:16px 24px 20px}
+.modal-foot{padding:13px 24px;border-top:1px solid var(--line);background:var(--surface-2);display:flex;align-items:center;justify-content:space-between;gap:14px}
+.foot-note{font-size:11px;color:var(--text-3);line-height:1.5}
+.modal-foot .foot-btns{flex:0 0 auto}
+
+.current-box{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:var(--surface-2);margin-bottom:12px}
+.current-copy{min-width:0}
+.current-label{font-size:11px;color:var(--text-3);margin-bottom:2px}
+.current-value{font-size:12px;color:var(--text);line-height:1.5;word-break:break-all}
+.dropzone{
+  border:1.5px dashed #c7c7cf;border-radius:14px;background:var(--surface-2);padding:20px 18px;
+  text-align:center;transition:.16s var(--ease);cursor:pointer;
+}
+.dropzone:hover{border-color:var(--blue);background:#f7fbff}
+.drop-icon{width:42px;height:42px;border-radius:12px;background:#fff;border:1px solid var(--line);display:grid;place-items:center;margin:0 auto 9px;color:var(--text-2)}
+.drop-title{font-size:13px;font-weight:500}
+.drop-sub{font-size:11px;color:var(--text-3);margin-top:4px;line-height:1.55}
+.drop-sub .mono{font-size:11px}
+.sample-row{display:flex;align-items:flex-start;gap:8px;margin-top:10px}
+.sample-label{font-size:11px;color:var(--text-3);padding-top:5px;flex:0 0 auto}
+.sample-list{display:flex;flex-wrap:wrap;gap:6px}
+.sample-btn{height:26px;padding:0 9px;border-radius:7px;background:var(--gray-soft);color:var(--text-2);font-size:11px;white-space:nowrap;transition:.14s}
+.sample-btn:hover{background:#e7e7ec;color:var(--text)}
+.sample-btn.is-active{background:var(--text);color:#fff;font-weight:500}
+.sample-btn.is-danger{color:var(--red);background:var(--red-soft)}
+.sample-btn.is-danger.is-active{background:var(--red);color:#fff}
+.sample-note{font-size:11px;color:var(--text-3);margin-top:6px}
+
+.parse-card{border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:12px;background:#fff}
+.parse-head{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 13px;background:var(--surface-2);border-bottom:1px solid var(--line)}
+.parse-file{font-size:12px;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.parse-body{padding:11px 13px 12px}
+.meta-grid{display:grid;grid-template-columns:106px 1fr 106px 1fr;row-gap:8px;column-gap:10px;align-items:start}
+.meta-key{font-size:11px;color:var(--text-3);line-height:1.5}
+.meta-val{font-size:12px;color:var(--text);line-height:1.5;word-break:break-all}
+.meta-val.mono{font-size:11px}
+.meta-val.is-ok{color:var(--green);font-weight:500}
+.meta-val.is-warn{color:var(--amber);font-weight:500}
+.meta-val.is-fail{color:var(--red);font-weight:500}
+.parse-card.is-error{border-color:#f3cdd3}
+.parse-card.is-error .parse-head{background:var(--red-soft);border-bottom-color:#f6d4d9}
+.error-body{padding:12px 13px 13px}
+.error-title{font-size:13px;font-weight:600;color:#8f1d2c;line-height:1.45}
+.error-desc{font-size:12px;color:#7e2632;line-height:1.6;margin-top:4px}
+.parse-card.is-warn{border-color:#f0d6ad}
+.parse-card.is-warn .parse-head{background:var(--amber-soft);border-bottom-color:#f5e4c8}
+.parse-card.is-danger{border-color:#f3cdd3}
+.parse-card.is-danger .parse-head{background:var(--red-soft);border-bottom-color:#f6d4d9}
+.callout{display:flex;align-items:flex-start;gap:8px;padding:10px 12px;border-radius:10px;font-size:12px;line-height:1.55;margin-top:10px}
+.callout .i{margin-top:1px;flex:0 0 auto}
+.callout.is-red{background:var(--red-soft);color:#8f1d2c}
+.callout.is-amber{background:var(--amber-soft);color:#7a4a00}
+.callout.is-blue{background:var(--blue-soft);color:#28527f}
+.callout.is-gray{background:var(--gray-soft);color:var(--text-2)}
+.cert-policy{display:flex;align-items:flex-start;gap:8px;font-size:11px;color:var(--text-3);line-height:1.55;margin-top:12px}
+.cert-policy .i{margin-top:1px;flex:0 0 auto}
+.danger-zone{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;margin-top:14px;padding-top:13px;border-top:1px solid var(--line)}
+.danger-copy{min-width:0}
+.danger-title{font-size:13px;font-weight:600}
+.danger-desc{font-size:11px;color:var(--text-3);line-height:1.55;margin-top:2px}
+
+/* confirm */
+.change-list{border:1px solid var(--line);border-radius:12px;overflow:hidden;margin-bottom:12px}
+.change-row{display:grid;grid-template-columns:142px 62px minmax(0,1fr);gap:10px;align-items:start;padding:9px 12px;border-top:1px solid #f2f2f5;font-size:12px;line-height:1.55}
+.change-row:first-child{border-top:none}
+.change-row.is-head{background:var(--surface-2);border-bottom:1px solid var(--line);font-size:11px;color:var(--text-3);padding:7px 12px}
+.change-field{font-weight:500;color:var(--text)}
+.change-action{color:var(--text-2)}
+.change-value{color:var(--text);word-break:break-all}
+.change-value .old{color:var(--text-3)}
+.impact-box{border-radius:12px;background:var(--amber-soft);border:1px solid #f5e4c8;padding:12px 13px;color:#7a4a00}
+.impact-title{font-size:13px;font-weight:600;margin-bottom:5px;display:flex;align-items:center;gap:6px}
+.impact-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:5px}
+.impact-list li{font-size:12px;line-height:1.6;padding-left:11px;position:relative}
+.impact-list li::before{content:"";position:absolute;left:1px;top:7px;width:4px;height:4px;border-radius:50%;background:currentColor;opacity:.65}
+.ack-row{display:flex;align-items:flex-start;gap:8px;margin-top:12px;font-size:12px;line-height:1.55;color:var(--text);cursor:pointer;user-select:none}
+.ack-row input{width:16px;height:16px;margin:1px 0 0;accent-color:var(--blue);flex:0 0 auto}
+.busy-note{display:none;align-items:center;gap:6px;font-size:11px;color:var(--text-3);margin-right:auto}
+.is-busy .busy-note{display:inline-flex}
+.spinner{width:12px;height:12px;border:1.5px solid currentColor;border-top-color:transparent;border-radius:50%;display:inline-block;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* delete / block / success */
+.danger-box{display:flex;align-items:flex-start;gap:9px;padding:12px 13px;border-radius:12px;background:var(--red-soft);color:#8f1d2c;font-size:12px;line-height:1.6}
+.danger-box .i{margin-top:1px;flex:0 0 auto}
+.danger-box b{font-weight:600}
+.delete-field{margin-top:14px;display:flex;flex-direction:column;gap:6px}
+.delete-label{font-size:12px;color:var(--text-2)}
+.delete-label b{color:var(--text);font-weight:600}
+.block-icon{width:48px;height:48px;border-radius:50%;background:var(--red-soft);color:var(--red);display:grid;place-items:center;margin-bottom:12px}
+.block-icon .i{width:22px;height:22px}
+.block-icon.is-ok{background:var(--green-soft);color:var(--green)}
+.block-icon.is-amber{background:var(--amber-soft);color:var(--amber)}
+.block-title{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.3}
+.block-sub{font-size:12px;color:var(--text-2);line-height:1.65;margin-top:8px}
+.code-box{font-size:11px;line-height:1.6;background:var(--surface-2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin-top:12px;word-break:break-all}
+.code-box b{font-weight:600;color:var(--text)}
+.check-box{border:1px solid var(--line);border-radius:12px;padding:11px 13px;background:var(--surface-2);margin-top:12px}
+.check-box-head{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:600;margin-bottom:4px}
+.check-box-text{font-size:12px;color:var(--text-2);line-height:1.6}
+.change-summary{margin-top:12px;display:flex;flex-direction:column;gap:6px}
+.change-summary-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;font-size:12px;line-height:1.55;padding:7px 10px;border-radius:9px;background:var(--surface-2);border:1px solid var(--line)}
+.change-summary-row .l{font-weight:500;color:var(--text)}
+.change-summary-row .r{color:var(--green);font-size:11px;white-space:nowrap}
+.success-actions{display:flex;justify-content:flex-end;gap:9px;margin-top:16px}
+
+.toast{position:fixed;left:50%;bottom:34px;transform:translate(-50%,12px);z-index:900;max-width:72vw;padding:10px 16px;border-radius:var(--r-pill);background:rgba(29,29,31,.93);color:#fff;font-size:12px;opacity:0;pointer-events:none;transition:.22s var(--ease);white-space:nowrap}
+.toast.is-show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body>
+
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.2 13.1 13 20.3a1.7 1.7 0 0 1-2.4 0L3.7 13.4a1.7 1.7 0 0 1-.5-1.2V5.2A1.5 1.5 0 0 1 4.7 3.7h7a1.7 1.7 0 0 1 1.2.5l7.3 7.2a1.2 1.2 0 0 1 0 1.7Z"/><circle cx="7.6" cy="7.6" r="1.1"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.3 7.8 7.7 4.3 7.7-4.3M12 12.1V21"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5.5 8.2h13l1 11.1a1.4 1.4 0 0 1-1.4 1.5H5.9a1.4 1.4 0 0 1-1.4-1.5l1-11.1Z"/><path d="M8.6 9V7.2a3.4 3.4 0 0 1 6.8 0V9"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.2c.7-3.6 3.6-5.7 7.5-5.7s6.8 2.1 7.5 5.7"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.5" cy="6.5" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="17.5" r="1"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6.2 3.5h7.6l4 4V20a1 1 0 0 1-1 1H6.2a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M13.8 3.5V8h4M8.5 12.5h6.8M8.5 16.2h4.8"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2 19 6v5.6c0 4.2-2.6 7.2-7 9.2-4.4-2-7-5-7-9.2V6l7-2.8Z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.2" width="14" height="10" rx="2.2"/><path d="M8.2 10.2V7.7a3.8 3.8 0 0 1 7.6 0v2.5M12 14.2v2.2"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.2" cy="15.6" r="4"/><path d="m11.2 12.7 7.6-7.6M16.6 7.3l2.1 2.1M14.2 9.7l1.9 1.9"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4.5 7.2A2.2 2.2 0 0 1 6.7 5h10.6a2.2 2.2 0 0 1 2.2 2.2v9.6a2.2 2.2 0 0 1-2.2 2.2H6.7a2.2 2.2 0 0 1-2.2-2.2V7.2Z"/><path d="M15.2 10.2h4.3v4h-4.3a2 2 0 0 1 0-4Z"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 8.6V4.2m0 0h-4.4m4.4 0-2.8 2.8A7.5 7.5 0 1 0 19.2 14"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.6 21 19.2a1 1 0 0 1-.9 1.5H3.9a1 1 0 0 1-.9-1.5L12 3.6Z"/><path d="M12 9v4.6M12 16.8h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.3 4.3L19 7"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5.5 6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 15.5V4.8m0 0L7.6 9.2M12 4.8l4.4 4.4"/><path d="M4.8 15.2v2.6a1.4 1.4 0 0 0 1.4 1.4h11.6a1.4 1.4 0 0 0 1.4-1.4v-2.6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.2 3.5h7.6l4 4V20a1 1 0 0 1-1 1H6.2a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M13.8 3.5V8h4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="11" height="12" rx="2"/><path d="M16 8V6.5a2 2 0 0 0-2-2H6.5a2 2 0 0 0-2 2V15a2 2 0 0 0 2 2H8"/></symbol>
+</svg>
+
+<div class="review-bar">
+  <div class="rb-inner">
+    <div class="rb-left">
+      <span class="rb-dot"></span>
+      <span class="rb-title">平台参数</span>
+      <span class="rb-sep">/</span>
+      <span class="rb-sub">02 编辑与证书上传弹层 · 待负责人确认后开发 · 固定 1440</span>
+    </div>
+    <div class="rb-center">
+      <label class="rb-label" for="scenarioSelect">评审场景</label>
+      <select id="scenarioSelect" class="rb-select" aria-label="选择评审场景">
+        <option value="edit">编辑表单（初始）</option>
+        <option value="key-ok">上传私钥：解析成功</option>
+        <option value="key-error">上传私钥：误传证书报错</option>
+        <option value="cert-ok">上传平台证书：序列号与有效期</option>
+        <option value="cert-warn">上传平台证书：7 天内到期</option>
+        <option value="cert-expired">上传平台证书：已过期拦截</option>
+        <option value="confirm">高危变更：二次确认</option>
+        <option value="saving">保存中：禁止重复提交</option>
+        <option value="rolled-back">保存失败：已回滚</option>
+        <option value="rollback-failed">保存失败：回滚未完成</option>
+        <option value="delete">删除私钥：强提示（无 env 兜底）</option>
+        <option value="delete-env">删除私钥：强提示（env 有兜底）</option>
+        <option value="success">保存成功：热生效与自检</option>
+      </select>
+      <button type="button" class="rb-step is-prev" id="prevScenario" aria-label="上一场景"><svg class="i"><use href="#i-chev"/></svg></button>
+      <button type="button" class="rb-step" id="nextScenario" aria-label="下一场景"><svg class="i"><use href="#i-chev"/></svg></button>
+    </div>
+    <div class="rb-right">
+      <a href="platform-list.html">01 列表页</a>
+      <a href="design-index.html">设计入口</a>
+    </div>
+  </div>
+</div>
+
+<!-- Background page for context -->
+<div class="admin-layout" aria-hidden="true">
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">HP</div>
+      <div><div class="brand-name">HOPE 商城</div><div class="brand-sub">管理后台 · 设置</div></div>
+    </div>
+    <div class="nav-label">数据分析（07）</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-grid"/></svg>经营总览</button>
+    <div class="nav-label">营销（10）</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-tag"/></svg>营销管理<span class="nav-tail">展开</span></button>
+    <div class="nav-label">库存（08）</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-box"/></svg>库存台账</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-doc"/></svg>入库单</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-doc"/></svg>出库单</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-list"/></svg>盘点单</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-clock"/></svg>库存流水</button>
+    <div class="nav-label">商品</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-bag"/></svg>商品列表</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-grid"/></svg>分类管理</button>
+    <div class="nav-label">用户（02）</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-user"/></svg>用户列表</button>
+    <div class="nav-label">设置（09）</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-user"/></svg>子账号</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-shield"/></svg>角色与权限</button>
+    <button type="button" class="nav-item is-sub is-active"><svg class="i"><use href="#i-sliders"/></svg>平台参数<span class="nav-tail">超管可改</span></button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-list"/></svg>操作日志</button>
+    <div class="side-foot">
+      <div class="avatar">陈</div>
+      <div><div class="side-name">陈屿</div><div class="side-role">超级管理员 · 全权限</div></div>
+    </div>
+  </aside>
+  <div class="admin-main">
+    <header class="admin-top">
+      <div class="crumb"><span>设置</span><span class="sep">/</span><b>平台参数</b></div>
+      <div class="top-right">
+        <span class="chip chip-blue">09 设置 · 敏感配置仅超管可改</span>
+        <span class="top-chip">8 小时会话 · 30 分钟闲置失效</span>
+        <span class="num">12-27 14:32</span>
+        <div class="avatar">陈</div>
+      </div>
+    </header>
+    <main class="page">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">平台参数</h1>
+          <p class="page-sub">集中管理小程序登录、微信支付与分享所需参数。库配置优先，环境变量兜底；保存后立即热生效，热生效失败自动回滚。</p>
+        </div>
+      </div>
+      <div class="bg-notice"><svg class="i"><use href="#i-lock"/></svg><span>平台参数加密存储，主密钥独立为 CONFIG_ENCRYPTION_KEY，不与手机号加密混用。自检仅校验格式与密钥结构，不验证微信平台联通性。</span></div>
+      <div class="bg-summary">
+        <div class="left">
+          <div style="font-size:11px;color:var(--text-3);font-weight:600;letter-spacing:.05em;margin-bottom:6px">配置状态</div>
+          <div style="display:flex;align-items:center;gap:10px"><span class="chip chip-blue">已配置</span><span style="font-size:22px;font-weight:600;letter-spacing:-.02em">9 / 9 项已生效</span></div>
+          <div style="font-size:11px;color:var(--text-2);margin-top:6px">来源：库 7 · env 2 · 未配置 0 · env 兜底存在 2 项</div>
+        </div>
+        <div class="right"><span class="ok-icon"><svg class="i"><use href="#i-check"/></svg></span><div><div style="font-size:15px">本地自检通过</div><div style="font-size:11px;color:var(--text-3);font-weight:400;margin-top:2px">仅校验格式与密钥结构，未连接微信平台</div></div></div>
+      </div>
+      <div class="bg-card">
+        <div class="bg-card-head"><div><div class="bg-card-title">微信支付</div><div class="bg-card-sub">JSAPI 支付、退款与回调查验所需参数；整组原子保存</div></div><span class="chip chip-blue">6 / 6 已配置</span></div>
+        <div class="bg-row"><div class="k">支付商户号</div><div class="v mono">1900009311</div><div class="s">库</div></div>
+        <div class="bg-row"><div class="k">证书序列号</div><div class="v mono">5157F09EFDC096DE15EBE812A603C4C4F0D9E2B7</div><div class="s">库</div></div>
+        <div class="bg-row"><div class="k">商户私钥 PEM</div><div class="v">RSA 2048 · 指纹 7A3F…C91B</div><div class="s">库 · 仅替换</div></div>
+      </div>
+      <div class="bg-card">
+        <div class="bg-card-head"><div><div class="bg-card-title">小程序登录</div><div class="bg-card-sub">2 项必填</div></div><span class="chip chip-blue">2 / 2 已配置</span></div>
+        <div class="bg-row"><div class="k">小程序 AppID</div><div class="v mono">wx8f3c2a91d4e7b605</div><div class="s">库</div></div>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="overlay-mask" id="overlayMask"></div>
+
+<!-- Edit drawer -->
+<aside class="drawer is-hidden" id="drawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle">
+  <header class="drawer-head">
+    <div>
+      <div class="drawer-title" id="drawerTitle">编辑微信支付参数</div>
+      <div class="drawer-sub">整组一次保存并热切换；保存失败会自动回滚到旧值。私钥与密钥保存后永不回显。</div>
+    </div>
+    <button type="button" class="icon-btn" id="drawerClose" aria-label="关闭编辑抽屉"><svg class="i"><use href="#i-close"/></svg></button>
+  </header>
+  <div class="drawer-body" id="drawerBody">
+    <div class="drawer-notice">
+      <svg class="i"><use href="#i-lock"/></svg>
+      <div>保存即热生效；热生效失败自动回滚旧值。修改商户号、证书、密钥或回调地址会影响在途支付与退款，保存前需二次确认。</div>
+    </div>
+    <div class="result-banner is-hidden" id="rollbackBanner" role="alert">
+      <svg class="i"><use href="#i-alert"/></svg>
+      <div>
+        <div class="result-title">保存失败，已回滚原配置</div>
+        <div>热生效失败：新私钥无法加载到运行态。线上仍在使用保存前的配置，未切换到新值；本次填写内容已保留，可修改后重试。</div>
+        <div class="result-code">错误码 HOT_APPLY_FAILED · 请求 ID req_01JQ7K2M9X4T8B6F · 2026-12-27 14:31:08</div>
+      </div>
+    </div>
+    <div class="edit-summary">
+      <div class="edit-summary-left">
+        <span class="group-chip"><svg class="i"><use href="#i-wallet"/></svg></span>
+        <div>
+          <div class="edit-summary-title">微信支付 · 6 项必填</div>
+          <div class="edit-summary-meta">当前生效 6 / 6 · 库 5 · env 1（支付回调地址）</div>
+        </div>
+      </div>
+      <div class="edit-summary-right">当前版本 v18</div>
+    </div>
+
+    <div class="field-grid">
+      <div class="field">
+        <div class="field-top">
+          <label class="field-label" for="mchId">支付商户号<span class="req">*</span></label>
+          <span class="field-aside"><span class="chip chip-blue">库</span></span>
+        </div>
+        <input class="input is-mono" id="mchId" type="text" inputmode="numeric" maxlength="12" autocomplete="off" value="1900009311" aria-describedby="mchIdHint mchIdErr">
+        <div class="field-hint" id="mchIdHint">10 位数字；支付 AppID 复用小程序 AppID。</div>
+        <div class="field-error is-hidden" id="mchIdErr"><svg class="i" style="width:11px;height:11px;margin-top:2px"><use href="#i-alert"/></svg>支付商户号需为 10 位数字</div>
+      </div>
+      <div class="field">
+        <div class="field-top">
+          <label class="field-label" for="serialNo">证书序列号<span class="req">*</span></label>
+          <span class="field-aside"><span class="chip chip-blue">库</span></span>
+        </div>
+        <input class="input is-mono" id="serialNo" type="text" maxlength="80" autocomplete="off" value="5157F09EFDC096DE15EBE812A603C4C4F0D9E2B7" aria-describedby="serialHint serialErr">
+        <div class="field-hint" id="serialHint">8–64 位十六进制；更换时建议与商户私钥同批保存。</div>
+        <div class="field-error is-hidden" id="serialErr"><svg class="i" style="width:11px;height:11px;margin-top:2px"><use href="#i-alert"/></svg>证书序列号需为 8–64 位十六进制字符（可含冒号或空格）</div>
+      </div>
+    </div>
+
+    <div class="field" style="margin-top:14px">
+      <div class="field-top">
+        <label class="field-label" for="apiV3Key">API v3 密钥<span class="req">*</span></label>
+        <span class="field-aside"><span class="field-hint">已配置 · 32 位</span><span class="chip chip-blue">库</span></span>
+      </div>
+      <input class="input" id="apiV3Key" type="password" maxlength="64" autocomplete="new-password" spellcheck="false" placeholder="已配置，留空表示不修改；输入 32 位新密钥即替换" aria-describedby="apiHint apiErr">
+      <div class="field-hint" id="apiHint">敏感字段，保存后永不回显；用于解密密文回调与退款字段加密。须与微信支付商户平台同步更换。</div>
+      <div class="field-error is-hidden" id="apiErr"><svg class="i" style="width:11px;height:11px;margin-top:2px"><use href="#i-alert"/></svg>API v3 密钥需为 32 位可见 ASCII 字符，不含空格</div>
+    </div>
+
+    <div class="field-block">
+      <div class="field-top" style="margin-bottom:6px">
+        <div class="field-label">商户私钥 PEM<span class="req">*</span></div>
+        <span class="field-aside"><span class="field-hint">仅上传 / 替换，不提供下载</span></span>
+      </div>
+      <div id="privateKeyCard"></div>
+    </div>
+
+    <div class="field-block">
+      <div class="field-top" style="margin-bottom:6px">
+        <div class="field-label">平台公钥 / 证书 PEM<span class="req">*</span></div>
+        <span class="field-aside"><span class="field-hint">优先上传平台证书（CERTIFICATE）</span></span>
+      </div>
+      <div id="platformCertCard"></div>
+    </div>
+
+    <div class="field">
+      <div class="field-top">
+        <label class="field-label" for="notifyUrl">支付回调地址<span class="req">*</span></label>
+        <span class="field-aside"><span class="chip chip-gray">env</span><span class="field-hint">保存后写入库</span></span>
+      </div>
+      <input class="input is-mono" id="notifyUrl" type="url" maxlength="256" autocomplete="off" value="https://api.hopemall.cn/mp/payments/wechat/notify" aria-describedby="notifyHint notifyErr">
+      <div class="field-hint" id="notifyHint">必须为 HTTPS 公网地址，不带查询串或片段；只影响之后发起的预支付，已发起未支付订单仍通知旧地址。</div>
+      <div class="field-error is-hidden" id="notifyErr"><svg class="i" style="width:11px;height:11px;margin-top:2px"><use href="#i-alert"/></svg>请输入 HTTPS 公网回调地址，不带查询串、片段或 localhost</div>
+    </div>
+
+    <div class="drawer-tip">保存时服务端会再次校验全部字段并热切换；若本次变更导致热生效失败，会自动回滚到版本 v18，线上不会切换到新值。自检只在本地校验，不访问微信平台。</div>
+  </div>
+  <footer class="drawer-foot">
+    <div class="foot-summary" id="footSummary">尚未修改</div>
+    <div class="foot-btns">
+      <button type="button" class="btn btn-secondary" id="drawerCancel">取消</button>
+      <button type="button" class="btn btn-primary" id="drawerSave" disabled>保存并生效</button>
+    </div>
+  </footer>
+</aside>
+
+<!-- Certificate upload modal -->
+<div class="modal-mask z-cert is-hidden" id="certMask">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="certTitle">
+    <header class="modal-head">
+      <div>
+        <h2 class="modal-title" id="certTitle">替换商户私钥</h2>
+        <p class="modal-sub" id="certSub">文件仅用于本次校验与保存，不会保存在浏览器中；保存后不回显原文，也不提供下载。</p>
+      </div>
+      <button type="button" class="icon-btn" id="certClose" aria-label="关闭证书上传弹层"><svg class="i"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="modal-body">
+      <div class="current-box">
+        <div class="current-copy">
+          <div class="current-label">当前生效配置</div>
+          <div class="current-value" id="certCurrent"></div>
+        </div>
+        <span class="chip chip-blue" id="certCurrentChip">库</span>
+      </div>
+
+      <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="选择 PEM 文件">
+        <div class="drop-icon"><svg class="i" style="width:20px;height:20px"><use href="#i-upload"/></svg></div>
+        <div class="drop-title">拖放 PEM 文件到这里，或点击选择文件</div>
+        <div class="drop-sub" id="dropHint">单文件，≤ 16 KB；支持 <span class="mono">apiclient_key.pem</span>（PKCS#8 / PKCS#1 RSA 私钥）</div>
+      </div>
+      <input type="file" id="fileInput" class="is-hidden" accept=".pem,.key,.crt,.cer,.txt" aria-hidden="true">
+
+      <div class="sample-row">
+        <span class="sample-label">示例文件</span>
+        <div class="sample-list" id="sampleList"></div>
+      </div>
+      <div class="sample-note">设计稿通过内置示例模拟前端解析结果；评审请勿填入真实密钥或证书。</div>
+
+      <div id="certResult"></div>
+
+      <div class="cert-policy">
+        <svg class="i" style="width:13px;height:13px"><use href="#i-lock"/></svg>
+        <span id="certPolicy">本页不提供商户私钥原文的查看、复制或下载；保存后仅显示算法、位数与不可逆指纹。选择文件不会改变线上配置。</span>
+      </div>
+
+      <div class="danger-zone is-hidden" id="certDanger">
+        <div class="danger-copy">
+          <div class="danger-title">删除商户私钥</div>
+          <div class="danger-desc">删除需强提示与二次输入确认；若表单还有其他未保存修改，需先保存或放弃。</div>
+        </div>
+        <button type="button" class="link-btn danger" id="openDelete">删除私钥</button>
+      </div>
+    </div>
+    <footer class="modal-foot">
+      <span class="foot-note" id="certFootNote">选择文件不会改变线上配置</span>
+      <div class="foot-btns">
+        <button type="button" class="btn btn-secondary" id="certCancel">取消</button>
+        <button type="button" class="btn btn-primary" id="certUse" disabled>使用此私钥</button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<!-- High-risk confirm modal -->
+<div class="modal-mask z-confirm is-hidden" id="confirmMask">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle" id="confirmModal">
+    <header class="modal-head">
+      <div>
+        <h2 class="modal-title" id="confirmTitle">确认保存并生效？</h2>
+        <p class="modal-sub" id="confirmSub">保存后立即热生效，无需重启；如热生效失败，系统会自动回滚旧值。</p>
+      </div>
+      <button type="button" class="icon-btn" id="confirmClose" aria-label="关闭确认框"><svg class="i"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="modal-body">
+      <div class="change-list" id="confirmChanges"></div>
+      <div class="impact-box">
+        <div class="impact-title"><svg class="i" style="width:13px;height:13px"><use href="#i-alert"/></svg>本次变更的线上影响</div>
+        <ul class="impact-list" id="confirmImpacts"></ul>
+      </div>
+      <label class="ack-row" for="ackCheck">
+        <input type="checkbox" id="ackCheck">
+        <span>我已知晓：以上变更保存后立即生效，可能影响线上登录或支付；若热生效失败，系统将自动回滚，但我在确认前已核对影响。</span>
+      </label>
+    </div>
+    <footer class="modal-foot">
+      <span class="busy-note" id="busyNote"><span class="spinner"></span>正在写入并热切换，请勿关闭或重复提交</span>
+      <div class="foot-btns">
+        <button type="button" class="btn btn-secondary" id="confirmCancel">返回修改</button>
+        <button type="button" class="btn btn-primary" id="confirmSave" disabled>确认保存并生效</button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<!-- Rollback failed blocking modal -->
+<div class="modal-mask z-block is-hidden" id="rollbackFailMask">
+  <div class="modal is-sm" role="alertdialog" aria-modal="true" aria-labelledby="blockTitle">
+    <div class="modal-body" style="padding-top:24px">
+      <div class="block-icon"><svg class="i"><use href="#i-alert"/></svg></div>
+      <div class="block-title" id="blockTitle">保存失败，自动回滚未完成</div>
+      <div class="block-sub">平台参数可能处于不一致状态。请立即停止重复保存，并联系运维处理；系统已记录高优先级告警。此弹层不会自动重试。</div>
+      <div class="code-box"><b>错误码</b> ROLLBACK_FAILED<br><b>请求 ID</b> req_01JQ7M1D8P2S5V9A<br><b>时间</b> 2026-12-27 14:31:08</div>
+      <div class="danger-box" style="margin-top:12px">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div><b>请勿重复点击保存。</b>运维需先核对库中版本与运行态快照，再决定恢复方式；本次失败尝试、回滚失败与告警均已写入操作日志，不含任何字段值。</div>
+      </div>
+      <div class="success-actions">
+        <button type="button" class="btn btn-danger" id="blockClose">关闭并查看当前配置</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Success / result modal -->
+<div class="modal-mask z-success is-hidden" id="successMask">
+  <div class="modal is-xs" role="dialog" aria-modal="true" aria-labelledby="successTitle">
+    <div class="modal-body" style="padding-top:24px">
+      <div class="block-icon is-ok" id="successIcon"><svg class="i"><use href="#i-check"/></svg></div>
+      <div class="block-title" id="successTitle">已保存并热生效</div>
+      <div class="block-sub" id="successSub">配置已写入库并热切换，无需重启服务。本次变更已记录操作日志（只记字段名与来源，不记值）。</div>
+      <div class="check-box">
+        <div class="check-box-head" id="successCheckTitle" style="color:var(--green)"><svg class="i" style="width:14px;height:14px"><use href="#i-check"/></svg>本地自检通过</div>
+        <div class="check-box-text" id="successCheckText">仅校验格式与密钥结构，未连接微信平台；5 项外部联通未验证。</div>
+      </div>
+      <div class="change-summary" id="successChanges"></div>
+      <div class="success-actions">
+        <button type="button" class="btn btn-secondary" id="successStay">继续查看</button>
+        <a class="btn btn-primary" href="platform-list.html">返回列表</a>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Delete private key strong confirm -->
+<div class="modal-mask z-delete is-hidden" id="deleteMask">
+  <div class="modal is-sm" role="alertdialog" aria-modal="true" aria-labelledby="deleteTitle">
+    <header class="modal-head">
+      <div>
+        <h2 class="modal-title" id="deleteTitle">删除商户私钥</h2>
+        <p class="modal-sub">这是不可撤销的敏感操作；请先阅读影响与回落规则。</p>
+      </div>
+      <button type="button" class="icon-btn" id="deleteClose" aria-label="关闭删除确认"><svg class="i"><use href="#i-close"/></svg></button>
+    </header>
+    <div class="modal-body">
+      <div class="danger-box">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div id="deleteDanger"></div>
+      </div>
+      <div class="callout is-amber is-hidden" id="deleteEnvCallout">
+        <svg class="i"><use href="#i-info"/></svg>
+        <div><b>env 兜底提示：</b>环境变量 <span class="mono">WECHAT_PAY_PRIVATE_KEY</span> 仍有兜底值。删除库中的私钥后，将回退到 env 中的旧私钥（RSA 2048 · 指纹 6C1D…8E20），微信支付不会停用，但会改用旧私钥。若要彻底停用，请同时由部署人员移除 env。</div>
+      </div>
+      <div class="callout is-gray">
+        <svg class="i"><use href="#i-lock"/></svg>
+        <div>删除后无法在本页找回原私钥；如 env 无兜底值，只能重新上传。变更会立即热生效并写入操作日志。</div>
+      </div>
+      <div class="delete-field">
+        <label class="delete-label" for="deleteInput">输入 <b>删除私钥</b> 以确认</label>
+        <input class="input" id="deleteInput" type="text" autocomplete="off" placeholder="删除私钥" aria-describedby="deleteInputErr">
+        <div class="field-error is-hidden" id="deleteInputErr">请输入完全一致的「删除私钥」</div>
+      </div>
+    </div>
+    <footer class="modal-foot">
+      <span class="foot-note">删除将立即热生效；失败自动回滚</span>
+      <div class="foot-btns">
+        <button type="button" class="btn btn-secondary" id="deleteCancel">取消</button>
+        <button type="button" class="btn btn-danger" id="deleteConfirm" disabled>确认删除私钥</button>
+      </div>
+    </footer>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  const $ = (s, root=document) => root.querySelector(s);
+  const $$ = (s, root=document) => Array.from(root.querySelectorAll(s));
+  const SCENARIOS = Array.from($('#scenarioSelect').options).map(o => o.value);
+
+  const BASELINE = {
+    mchId:'1900009311',
+    serialNo:'5157F09EFDC096DE15EBE812A603C4C4F0D9E2B7',
+    notifyUrl:'https://api.hopemall.cn/mp/payments/wechat/notify'
+  };
+  const OLD_PRIVATE = { fp:'7A3F…C91B', bits:'RSA 2048', format:'PKCS#8' };
+  const OLD_CERT = {
+    serial:'4C2A19E8B7D3F6A0C5E1D2B3A4F5E6D7C8B9A0F1',
+    validity:'2025-08-14 至 2027-08-14', remain:'剩余 230 天', fp:'5E0C…7B31', bits:'RSA 2048'
+  };
+
+  const SAMPLES = {
+    private:[
+      { id:'valid', label:'有效私钥', state:'ok', file:'apiclient_key.pem', format:'PKCS#8', bits:'RSA 2048', fp:'9B2E…4D07' },
+      { id:'wrong-cert', label:'误传证书', state:'error', file:'apiclient_cert.pem', title:'这是证书，不是商户私钥', desc:'检测到 CERTIFICATE 文件。商户私钥请上传 apiclient_key.pem；若您要更新微信支付平台证书，请到「平台公钥 / 证书」上传。' },
+      { id:'encrypted', label:'带口令', state:'error', file:'apiclient_key_encrypted.pem', title:'私钥带有口令加密，当前不支持', desc:'检测到 ENCRYPTED PRIVATE KEY。请先从证书工具导出无口令的 RSA 私钥（PKCS#8 或 PKCS#1）后再上传。' },
+      { id:'bits', label:'1024 位', state:'error', file:'apiclient_key_1024.pem', title:'RSA 私钥位数过低', desc:'检测到 RSA 1024 位，低于最低 2048 位。请使用 2048 / 3072 / 4096 位私钥。' },
+      { id:'truncated', label:'PEM 截断', state:'error', file:'apiclient_key_broken.pem', title:'PEM 文件不完整', desc:'PEM 头尾不匹配或 Base64 内容不完整，请确认文件未被截断后重试。' }
+    ],
+    platform:[
+      { id:'valid', label:'有效证书', state:'ok', file:'wechatpay_cert.pem', serial:'7F1D3B9C2A6E4D8F0B5C7A9E1D3F5B7C9A2E4F60', validity:'2027-06-01 至 2030-06-01', remain:'剩余 1252 天', bits:'RSA 2048', fp:'C4D1…8A62' },
+      { id:'warn7', label:'7 天内到期', state:'warn', level:'danger', file:'wechatpay_cert_soon.pem', serial:'2B6E8A1C4D7F0B3E5A9C2D6F8B1E4A7C9D3F6B80', validity:'2024-01-03 至 2027-01-02', remain:'剩余 6 天', bits:'RSA 2048', fp:'8D3A…B6E1', warning:'平台证书将在 6 天内到期，请立即更换。' },
+      { id:'warn30', label:'30 天内到期', state:'warn', level:'amber', file:'wechatpay_cert_30d.pem', serial:'5C2A9D4F7E1B6A3C8D0F2B5E9A4C7D1F6B3E8A91', validity:'2024-01-19 至 2027-01-18', remain:'剩余 22 天', bits:'RSA 2048', fp:'1F7C…A903', warning:'平台证书将于 2027-01-18 到期（剩余 22 天），建议尽快在微信支付商户平台更换。' },
+      { id:'expired', label:'已过期', state:'error', file:'wechatpay_cert_expired.pem', title:'平台证书已过期，不能保存', desc:'该证书已于 2026-12-20 过期。请从微信支付商户平台重新下载当前有效的平台证书后再上传。' },
+      { id:'bare', label:'裸公钥', state:'warn', level:'amber', bare:true, file:'wechatpay_pub_key.pem', bits:'RSA 2048', fp:'A3E9…5C70', warning:'这是公钥文件，不含序列号与有效期，无法启用过期预警；建议上传平台证书（CERTIFICATE）。' },
+      { id:'wrong-key', label:'误传私钥', state:'error', file:'apiclient_key.pem', title:'这是私钥，不是平台证书', desc:'检测到 PRIVATE KEY。这里需要微信支付平台证书（CERTIFICATE）或公钥（PUBLIC KEY）；请勿在此上传私钥。' }
+    ]
+  };
+
+  const state = {
+    scenario:'edit',
+    certCtx:'private',
+    sampleId:null,
+    sample:null,
+    draft:{ apiV3:false, privateKey:null, platformCert:null, fields:{} },
+    baselineDone:false,
+    busy:false,
+    deleteEnv:false,
+    deleteLoading:false,
+    confirmChanges:[],
+    confirmImpacts:[],
+    successMode:null
+  };
+  let timers = [];
+  let toastTimer = null;
+
+  function clearTimers(){ timers.forEach(clearTimeout); timers = []; }
+  function toast(msg){
+    const el = $('#toast'); el.textContent = msg; el.classList.add('is-show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => el.classList.remove('is-show'), 2500);
+  }
+  function show(el, on){ if (el) el.classList.toggle('is-hidden', !on); }
+
+  // ---------- Validation & draft ----------
+  function normSerial(v){ return String(v || '').replace(/[\s:]/g, '').toUpperCase(); }
+  function validHttpsUrl(v){
+    try {
+      const u = new URL(v.trim());
+      return u.protocol === 'https:' && !u.username && !u.password && !u.search && !u.hash &&
+        !['localhost'].includes(u.hostname.toLowerCase()) && !/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(u.hostname.toLowerCase()) &&
+        (u.pathname && u.pathname !== '/') && (!u.port || u.port === '443');
+    } catch { return false; }
+  }
+  function validateFields(showErrors){
+    const errs = {};
+    const mchVal = $('#mchId').value.trim();
+    if (mchVal && !/^\d{10}$/.test(mchVal)) errs.mchId = '支付商户号需为 10 位数字';
+    const serialRaw = $('#serialNo').value.trim();
+    const serialVal = normSerial(serialRaw);
+    if (serialRaw && !/^[0-9A-F]{8,64}$/.test(serialVal)) errs.serial = '证书序列号需为 8–64 位十六进制字符（可含冒号或空格）';
+    const apiVal = $('#apiV3Key').value;
+    if (apiVal && !/^[\x21-\x7E]{32}$/.test(apiVal)) errs.api = 'API v3 密钥需为 32 位可见 ASCII 字符，不含空格';
+    const notifyVal = $('#notifyUrl').value.trim();
+    if (notifyVal && !validHttpsUrl(notifyVal)) errs.notify = '请输入 HTTPS 公网回调地址，不带查询串、片段或 localhost';
+    $('#mchIdErr').classList.toggle('is-hidden', !(showErrors && errs.mchId));
+    $('#serialErr').classList.toggle('is-hidden', !(showErrors && errs.serial));
+    $('#apiErr').classList.toggle('is-hidden', !(showErrors && errs.api));
+    $('#notifyErr').classList.toggle('is-hidden', !(showErrors && errs.notify));
+    $('#mchId').classList.toggle('is-error', Boolean(showErrors && errs.mchId));
+    $('#serialNo').classList.toggle('is-error', Boolean(showErrors && errs.serial));
+    $('#apiV3Key').classList.toggle('is-error', Boolean(showErrors && errs.api));
+    $('#notifyUrl').classList.toggle('is-error', Boolean(showErrors && errs.notify));
+    const dirty = {};
+    if (mchVal !== BASELINE.mchId) dirty.mchId = { val:mchVal };
+    if (normSerial(serialRaw) !== BASELINE.serialNo) dirty.serial = { val:normSerial(serialRaw) };
+    if (apiVal.length > 0) dirty.apiV3 = { valLen:apiVal.length };
+    if (notifyVal !== BASELINE.notifyUrl) dirty.notify = { val:notifyVal };
+    return { errs, dirty };
+  }
+  function hasChanges(){
+    const v = validateFields(false);
+    return Object.keys(v.dirty).length > 0 || Boolean(state.draft.privateKey) || Boolean(state.draft.platformCert);
+  }
+  function changeCount(){
+    const v = validateFields(false);
+    return Object.keys(v.dirty).length + (state.draft.privateKey ? 1 : 0) + (state.draft.platformCert ? 1 : 0);
+  }
+  function updateFooter(){
+    const v = validateFields(true);
+    const errCount = Object.keys(v.errs).length;
+    const count = Object.keys(v.dirty).length + (state.draft.privateKey ? 1 : 0) + (state.draft.platformCert ? 1 : 0);
+    const foot = $('#footSummary');
+    const save = $('#drawerSave');
+    if (state.busy) {
+      foot.textContent = '正在保存…';
+      foot.className = 'foot-summary';
+      save.disabled = true;
+    } else if (errCount > 0) {
+      foot.textContent = '请先修正 ' + errCount + ' 项字段错误';
+      foot.className = 'foot-summary is-error';
+      save.disabled = true;
+    } else if (count === 0) {
+      foot.textContent = '尚未修改';
+      foot.className = 'foot-summary';
+      save.disabled = true;
+    } else {
+      foot.textContent = '本次将保存 ' + count + ' 项变更，保存后立即热生效';
+      foot.className = 'foot-summary';
+      save.disabled = false;
+    }
+    if (save.textContent !== '保存中…') save.textContent = state.draft.privateKey && state.scenario === 'rolled-back' ? '重试保存' : '保存并生效';
+  }
+
+  // ---------- Cards ----------
+  function cardHTML(kind){
+    const isPrivate = kind === 'private';
+    const staged = isPrivate ? state.draft.privateKey : state.draft.platformCert;
+    const oldMeta = isPrivate ? OLD_PRIVATE : OLD_CERT;
+    const title = isPrivate ? '商户私钥 PEM' : '平台公钥 / 证书 PEM';
+    const icon = isPrivate ? 'i-key' : 'i-shield';
+    let chip = '<span class="chip chip-green">已配置</span>';
+    let meta = '';
+    let note = isPrivate
+      ? '仅支持上传与替换，不提供查看、复制或下载；保存后仅显示位数与不可逆指纹。'
+      : '优先使用平台证书（CERTIFICATE）以启用有效期预警；PEM 正文不回显、不提供下载。';
+    let cls = 'cert-card';
+    let noteCls = 'cert-note';
+    let actions = '<button type="button" class="row-action" data-cert-action="replace-' + kind + '">替换</button>';
+    if (staged) {
+      if (isPrivate) {
+        chip = state.scenario === 'rolled-back'
+          ? '<span class="chip chip-amber">待重试</span>'
+          : '<span class="chip chip-amber">待保存</span>';
+        meta = (state.scenario === 'rolled-back' ? '待重试：' : '待保存：') + '<b>' + staged.bits + ' · 指纹 ' + staged.fp + '</b>（旧：' + oldMeta.fp + '）';
+        note = '保存后生效；当前线上仍使用旧私钥。' + (state.scenario === 'rolled-back' ? ' 本次尚未生效，可修改后重试。' : '');
+        cls += ' is-staged';
+        actions = '<button type="button" class="row-action" data-cert-action="undo-private">撤销</button>' +
+          '<button type="button" class="row-action" data-cert-action="replace-private">重新选择</button>';
+      } else {
+        chip = '<span class="chip chip-amber">待保存</span>';
+        cls += ' is-staged';
+        if (staged.warnLevel === 'danger') {
+          cls += ' is-warn';
+          noteCls += ' is-fail';
+          note = '保存后生效；新平台证书将在 6 天内到期，请立即更换。';
+        } else if (staged.warnLevel === 'amber') {
+          cls += ' is-warn';
+          noteCls += ' is-warn';
+          note = '保存后生效；' + (staged.bare ? '新公钥不含有效期，无法启用过期预警。' : '新平台证书剩余 ' + staged.remainDays + ' 天到期，请关注更换。');
+        } else {
+          note = '保存后生效；线上仍使用旧证书，直到本次保存成功。';
+        }
+        if (staged.bare) {
+          meta = '待保存：<b>裸公钥 · ' + staged.bits + ' · 指纹 ' + staged.fp + '</b>';
+          note = '保存后生效；新公钥不含序列号与有效期，无法启用过期预警。';
+          noteCls = 'cert-note is-warn';
+        } else {
+          meta = '待保存：序列号 <span class="mono">' + staged.serial + '</span><br>有效期至 ' + staged.validityEnd + ' · 剩余 ' + staged.remainDays + ' 天';
+        }
+        actions = '<button type="button" class="row-action" data-cert-action="undo-platform">撤销</button>' +
+          '<button type="button" class="row-action" data-cert-action="replace-platform">重新选择</button>';
+      }
+    } else if (isPrivate) {
+      meta = '<b>' + OLD_PRIVATE.bits + ' · 指纹 ' + OLD_PRIVATE.fp + '</b>';
+    } else {
+      meta = '平台证书 · <b>' + OLD_CERT.bits + '</b><br>序列号 <span class="mono">' + OLD_CERT.serial + '</span><br>有效期至 2027-08-14 · 剩余 230 天';
+      note = '序列号与有效期为证书公开信息；PEM 正文不回显、不提供下载。';
+    }
+    return '<div class="' + cls + '">' +
+      '<div class="cert-icon' + (isPrivate ? ' is-pay' : '') + '"><svg class="i"><use href="#' + icon + '"/></svg></div>' +
+      '<div class="cert-copy">' +
+        '<div class="cert-title-line"><span class="cert-title">' + title + '</span>' + chip + '</div>' +
+        '<div class="cert-meta">' + meta + '</div>' +
+        '<div class="' + noteCls + '">' + note + '</div>' +
+      '</div>' +
+      '<div class="cert-actions">' + actions + '</div>' +
+    '</div>';
+  }
+  function renderCards(){
+    $('#privateKeyCard').innerHTML = cardHTML('private');
+    $('#platformCertCard').innerHTML = cardHTML('platform');
+  }
+
+  // ---------- Certificate modal ----------
+  function currentCertCopy(){
+    if (state.certCtx === 'private') {
+      return {
+        title:'替换商户私钥',
+        sub:'文件仅用于本次校验与保存，不会保存在浏览器中；保存后不回显原文，也不提供下载。',
+        current:'RSA 2048 · 指纹 ' + OLD_PRIVATE.fp + ' · 来源 库',
+        drop:'单文件，≤ 16 KB；支持 <span class="mono">apiclient_key.pem</span>（PKCS#8 / PKCS#1 RSA 私钥）',
+        policy:'本页不提供商户私钥原文的查看、复制或下载；保存后仅显示算法、位数与不可逆指纹。选择文件不会改变线上配置。',
+        use:'使用此私钥'
+      };
+    }
+    return {
+      title:'替换平台公钥 / 证书',
+      sub:'文件仅用于本次校验与保存，不会保留在浏览器中；保存后不回显 PEM 原文，也不提供下载。',
+      current:'平台证书 · 序列号 4C2A…A0F1 · 有效期至 2027-08-14 · 来源 库',
+      drop:'单文件，≤ 16 KB；优先 <span class="mono">CERTIFICATE</span>，也支持 <span class="mono">PUBLIC KEY</span>（RSA 2048 位及以上）',
+      policy:'证书序列号、有效期与指纹为公开信息，可展示；PEM 正文不回显、不提供下载。本页不验证证书签发链是否为微信支付。',
+      use:'使用此证书'
+    };
+  }
+  function renderSamples(){
+    const samples = SAMPLES[state.certCtx];
+    $('#sampleList').innerHTML = samples.map(s =>
+      '<button type="button" class="sample-btn' + (s.state === 'error' ? ' is-danger' : '') + (state.sampleId === s.id ? ' is-active' : '') + '" data-sample="' + s.id + '">' + s.label + '</button>'
+    ).join('');
+    $$('#sampleList .sample-btn').forEach(btn => btn.addEventListener('click', () => {
+      state.sampleId = btn.dataset.sample;
+      state.sample = SAMPLES[state.certCtx].find(x => x.id === state.sampleId);
+      renderCertModal();
+    }));
+  }
+  function metaRow(k, v, cls){
+    return '<div class="meta-key">' + k + '</div><div class="meta-val ' + (cls || '') + '">' + v + '</div>';
+  }
+  function renderCertResult(){
+    const box = $('#certResult');
+    const s = state.sample;
+    const useBtn = $('#certUse');
+    const footNote = $('#certFootNote');
+    if (!s) {
+      box.innerHTML = '';
+      useBtn.disabled = true;
+      footNote.textContent = '选择文件或点击示例后，将在本地解析；尚未改变线上配置';
+      return;
+    }
+    if (s.state === 'error') {
+      box.innerHTML = '<div class="parse-card is-error"><div class="parse-head"><div class="parse-file">' + s.file + '</div><span class="chip chip-red">未通过校验</span></div>' +
+        '<div class="error-body"><div class="error-title">' + s.title + '</div><div class="error-desc">' + s.desc + '</div></div></div>';
+      useBtn.disabled = true;
+      footNote.textContent = '校验未通过：当前线上配置保持不变，旧 ' + (state.certCtx === 'private' ? '私钥' : '证书') + '继续生效';
+      return;
+    }
+    if (state.certCtx === 'private') {
+      box.innerHTML = '<div class="parse-card"><div class="parse-head"><div class="parse-file">' + s.file + '</div><span class="chip chip-blue">已解析，待使用</span></div>' +
+        '<div class="parse-body"><div class="meta-grid">' +
+          metaRow('封装格式', s.format) + metaRow('算法 / 位数', s.bits) +
+          metaRow('公钥指纹', '<span class="mono">' + s.fp + '</span>') + metaRow('序列号 / 有效期', '不适用（私钥不含）') +
+        '</div></div></div>' +
+        '<div class="callout is-blue"><svg class="i"><use href="#i-info"/></svg><div>私钥文件不含证书序列号与有效期；如需更新序列号，请在上方「证书序列号」中同步填写并与私钥一起保存。</div></div>';
+    } else if (s.bare) {
+      box.innerHTML = '<div class="parse-card is-warn"><div class="parse-head"><div class="parse-file">' + s.file + '</div><span class="chip chip-amber">已解析，有告警</span></div>' +
+        '<div class="parse-body"><div class="meta-grid">' +
+          metaRow('文件类型', '裸公钥（PUBLIC KEY）') + metaRow('算法 / 位数', s.bits) +
+          metaRow('公钥指纹', '<span class="mono">' + s.fp + '</span>') + metaRow('序列号 / 有效期', '不适用（公钥不含）', 'is-warn') +
+        '</div></div></div>' +
+        '<div class="callout is-amber"><svg class="i"><use href="#i-alert"/></svg><div>' + s.warning + '</div></div>';
+    } else {
+      const isDanger = s.level === 'danger';
+      box.innerHTML = '<div class="parse-card' + (isDanger ? ' is-danger' : s.state === 'warn' ? ' is-warn' : '') + '"><div class="parse-head"><div class="parse-file">' + s.file + '</div>' +
+        '<span class="chip ' + (isDanger ? 'chip-red' : s.state === 'warn' ? 'chip-amber' : 'chip-blue') + '">' + (s.state === 'warn' ? '已解析，有告警' : '已解析，待使用') + '</span></div>' +
+        '<div class="parse-body"><div class="meta-grid">' +
+          metaRow('证书序列号', '<span class="mono">' + s.serial + '</span>') + metaRow('算法 / 位数', s.bits) +
+          metaRow('有效期', s.validity) + metaRow('剩余天数', s.remain, isDanger ? 'is-fail' : s.state === 'warn' ? 'is-warn' : 'is-ok') +
+          metaRow('公钥指纹', '<span class="mono">' + s.fp + '</span>') + metaRow('签发来源', '未验证（不校验证书链）', 'is-warn') +
+        '</div></div></div>' +
+        (s.warning ? '<div class="callout ' + (isDanger ? 'is-red' : 'is-amber') + '"><svg class="i"><use href="#i-alert"/></svg><div>' + s.warning + '</div></div>' : '');
+      const oldTip = '<div class="callout is-gray"><svg class="i"><use href="#i-info"/></svg><div>仅本地检查文件结构、序列号与有效期；无法确认是否为微信支付当前有效平台证书，请以商户平台下载的文件为准。</div></div>';
+      box.innerHTML += oldTip;
+    }
+    useBtn.disabled = false;
+    footNote.textContent = s.state === 'warn' ? '已加入前需注意告警；保存时仍需二次确认，选择文件本身不改变线上配置' : '加入本次草稿后才可保存；选择文件本身不会改变线上配置';
+  }
+  function renderCertModal(){
+    const copy = currentCertCopy();
+    $('#certTitle').textContent = copy.title;
+    $('#certSub').textContent = copy.sub;
+    $('#certCurrent').textContent = copy.current;
+    $('#dropHint').innerHTML = copy.drop;
+    $('#certPolicy').textContent = copy.policy;
+    $('#certUse').textContent = copy.use;
+    $('#certDanger').classList.toggle('is-hidden', state.certCtx !== 'private');
+    renderSamples();
+    renderCertResult();
+  }
+  function openCert(ctx, sampleId){
+    state.certCtx = ctx;
+    state.sampleId = sampleId || null;
+    state.sample = sampleId ? (SAMPLES[ctx].find(x => x.id === sampleId) || null) : null;
+    show($('#certMask'), true);
+    renderCertModal();
+  }
+  function closeCert(){
+    show($('#certMask'), false);
+  }
+  function stageCurrentSample(){
+    const s = state.sample;
+    if (!s || s.state === 'error') return;
+    if (state.certCtx === 'private') {
+      state.draft.privateKey = {
+        fp:s.fp, bits:s.bits, format:s.format, warnLevel:null, bare:false, fileName:s.file
+      };
+    } else {
+      const numericDays = s.bare ? null : parseInt(s.remain.replace(/[^\d]/g, ''), 10);
+      state.draft.platformCert = {
+        serial:s.serial || null,
+        validityEnd: s.validity ? s.validity.split('至')[1].trim() : null,
+        remainDays: numericDays,
+        fp:s.fp, bits:s.bits, warnLevel:s.level || null, bare:Boolean(s.bare), fileName:s.file
+      };
+    }
+    closeCert();
+    renderCards();
+    updateFooter();
+    toast('已加入本次保存，尚未生效；点击「保存并生效」后才会热切换');
+  }
+
+  // ---------- Confirm ----------
+  function buildConfirm(){
+    const v = validateFields(true);
+    const changes = [];
+    const impacts = [];
+    let warnNote = '';
+    if (v.dirty.mchId) {
+      changes.push({ field:'支付商户号', action:'修改', value: BASELINE.mchId + ' → ' + v.dirty.mchId.val });
+      impacts.push('新预支付、退款与查询将使用新商户号；已发起未支付的订单、待退款/售后单仍绑定旧商户号，后续退款可能失败或需到旧商户号处理。');
+    }
+    if (v.dirty.serial) {
+      changes.push({ field:'证书序列号', action:'修改', value: BASELINE.serialNo.slice(0, 8) + '… → ' + v.dirty.serial.val.slice(0, 8) + '…' });
+      impacts.push('之后所有微信支付 API 请求改用新序列号；若与私钥或商户平台证书不匹配，新支付与退款会被拒绝。');
+    }
+    if (v.dirty.apiV3) {
+      changes.push({ field:'API v3 密钥', action:'替换', value: '已配置 → 新值（32 位，不回显）' });
+      impacts.push('回调解密与退款字段加密改用新密钥；若商户平台未同步修改，回调解密/退款会失败，在途支付结果可能延迟入账。');
+    }
+    if (state.draft.privateKey) {
+      changes.push({ field:'商户私钥 PEM', action:'替换', value:'RSA 2048 · 指纹 ' + OLD_PRIVATE.fp + ' → ' + state.draft.privateKey.fp });
+      impacts.push('之后预支付与退款请求改用新私钥签名；若与证书序列号或商户平台证书不匹配，新支付与退款请求会被拒绝；回调验签不受影响。');
+    }
+    if (state.draft.platformCert) {
+      const c = state.draft.platformCert;
+      const newText = c.bare
+        ? '平台证书 → 裸公钥（不含有效期）'
+        : '平台证书 · 序列号 ' + OLD_CERT.serial.slice(0, 8) + '… → ' + c.serial.slice(0, 8) + '… · 有效期至 ' + c.validityEnd;
+      changes.push({ field:'平台公钥 / 证书 PEM', action:'替换', value:newText });
+      impacts.push('之后微信支付回调验签改用新平台证书；若新证书尚未在微信支付侧生效或文件有误，在途回调会验签失败并被重试，支付结果可能延迟。');
+      if (c.warnLevel === 'danger') {
+        impacts.push('新平台证书将在 ' + c.remainDays + ' 天内到期，请确认已获取后续证书并立即更换。');
+        warnNote = '新平台证书 ' + c.remainDays + ' 天内到期';
+      } else if (c.warnLevel === 'amber') {
+        if (c.bare) { impacts.push('新平台公钥不含有效期，无法启用过期预警，请自行跟踪证书更新。'); warnNote = '新平台公钥无有效期预警'; }
+        else { impacts.push('新平台证书剩余 ' + c.remainDays + ' 天到期，请提前安排更换。'); warnNote = '新平台证书剩余 ' + c.remainDays + ' 天'; }
+      }
+    }
+    if (v.dirty.notify) {
+      changes.push({ field:'支付回调地址', action:'修改', value: BASELINE.notifyUrl + ' → ' + v.dirty.notify.val });
+      impacts.push('只写入之后发起的新预支付；已发起未支付的订单仍通知旧地址，换域名时旧地址需保持可用至在途订单清零。');
+    }
+    if (changes.length === 0) return false;
+    state.confirmChanges = changes;
+    state.confirmImpacts = impacts;
+    $('#confirmChanges').innerHTML =
+      '<div class="change-row is-head"><div>字段</div><div>动作</div><div>变更摘要（不展示敏感新值）</div></div>' +
+      changes.map(c => '<div class="change-row"><div class="change-field">' + c.field + '</div><div class="change-action">' + c.action + '</div><div class="change-value">' + c.value + '</div></div>').join('');
+    $('#confirmImpacts').innerHTML = impacts.map(t => '<li>' + t + '</li>').join('');
+    $('#confirmSub').textContent = '本次变更 ' + changes.length + ' 项' + (warnNote ? '（' + warnNote + '）' : '') + '，保存后立即热生效，无需重启；如热生效失败，系统会自动回滚旧值。';
+    return true;
+  }
+  function openConfirm(){
+    if (!buildConfirm()) return;
+    state.busy = false;
+    $('#confirmModal').classList.remove('is-busy');
+    $('#ackCheck').checked = false;
+    $('#confirmSave').disabled = true;
+    $('#confirmSave').textContent = '确认保存并生效';
+    $('#confirmCancel').disabled = false;
+    $('#confirmClose').disabled = false;
+    show($('#confirmMask'), true);
+  }
+  function closeConfirm(){
+    if (state.busy) return;
+    show($('#confirmMask'), false);
+  }
+  async function performSave(){
+    if (state.busy || !$('#ackCheck').checked) return;
+    state.busy = true;
+    $('#confirmModal').classList.add('is-busy');
+    $('#confirmSave').disabled = true;
+    $('#confirmSave').innerHTML = '<span class="spinner"></span>保存中…';
+    $('#confirmCancel').disabled = true;
+    $('#confirmClose').disabled = true;
+    const changes = state.confirmChanges.slice();
+    const warn = state.draft.platformCert && state.draft.platformCert.warnLevel;
+    timers.push(setTimeout(() => {
+      state.busy = false;
+      show($('#confirmMask'), false);
+      show($('#drawer'), false);
+      state.successMode = 'saved';
+      showSuccess({
+        title:'已保存并热生效',
+        sub:'配置已写入库并热切换，无需重启服务。本次变更已记录操作日志（只记字段名与来源，不记值）。',
+        tone: warn ? 'amber' : 'ok',
+        checkTitle: warn ? '本地自检有告警' : '本地自检通过',
+        checkText: warn ? '仅本地规则，未连接微信平台；平台证书有效期告警需持续关注。' : '仅校验格式与密钥结构，未连接微信平台；5 项外部联通未验证。',
+        changes: changes
+      });
+    }, 900));
+  }
+
+  // ---------- Success / block / delete ----------
+  function showSuccess(opts){
+    const icon = $('#successIcon');
+    icon.className = 'block-icon ' + (opts.tone === 'amber' ? 'is-amber' : opts.tone === 'muted' ? 'is-amber' : 'is-ok');
+    icon.innerHTML = opts.tone === 'amber' ? '<svg class="i"><use href="#i-alert"/></svg>' : '<svg class="i"><use href="#i-check"/></svg>';
+    $('#successTitle').textContent = opts.title;
+    $('#successSub').textContent = opts.sub;
+    const ct = $('#successCheckTitle');
+    ct.style.color = opts.tone === 'amber' ? 'var(--amber)' : 'var(--green)';
+    ct.innerHTML = '<svg class="i" style="width:14px;height:14px"><use href="#' + (opts.tone === 'amber' ? 'i-alert' : 'i-check') + '"/></svg>' + opts.checkTitle;
+    $('#successCheckText').textContent = opts.checkText;
+    $('#successChanges').innerHTML = (opts.changes || []).map(c =>
+      '<div class="change-summary-row"><span class="l">' + c.field + ' · ' + c.action + '</span><span class="r">' + (opts.tone === 'amber' ? '已生效 · 需关注' : '已生效') + '</span></div>'
+    ).join('');
+    show($('#successMask'), true);
+  }
+  function openDelete(envFallback){
+    state.deleteEnv = envFallback;
+    state.deleteLoading = false;
+    $('#deleteInput').value = '';
+    $('#deleteInputErr').classList.add('is-hidden');
+    $('#deleteInput').classList.remove('is-error');
+    $('#deleteConfirm').disabled = true;
+    $('#deleteConfirm').textContent = '确认删除私钥';
+    $('#deleteClose').disabled = false;
+    $('#deleteCancel').disabled = false;
+    if (envFallback) {
+      $('#deleteDanger').innerHTML = '<b>删除后微信支付不会立即停用，但会改用 env 中的旧私钥。</b> 库中的私钥会被移除，页面来源将从「库」变为「env」；请确认这是你想要的结果。';
+      show($('#deleteEnvCallout'), true);
+    } else {
+      $('#deleteDanger').innerHTML = '<b>删除后，微信支付将立即不可用。</b> 新预支付与退款请求无法签名；已支付订单的回调验签使用平台证书，不受影响。库中的原私钥将被移除且无法在本页找回。';
+      show($('#deleteEnvCallout'), false);
+    }
+    show($('#deleteMask'), true);
+  }
+  function closeDelete(){
+    if (state.deleteLoading) return;
+    show($('#deleteMask'), false);
+  }
+  function performDelete(){
+    if (state.deleteLoading || $('#deleteConfirm').disabled) return;
+    state.deleteLoading = true;
+    $('#deleteConfirm').disabled = true;
+    $('#deleteConfirm').innerHTML = '<span class="spinner"></span>删除中…';
+    $('#deleteClose').disabled = true;
+    $('#deleteCancel').disabled = true;
+    const envFallback = state.deleteEnv;
+    timers.push(setTimeout(() => {
+      state.deleteLoading = false;
+      show($('#deleteMask'), false);
+      show($('#drawer'), false);
+      state.successMode = 'deleted';
+      if (envFallback) {
+        showSuccess({
+          title:'已删除库中的私钥',
+          sub:'库配置已移除并立即热生效；微信支付未停用，已回退为环境变量兜底值。',
+          tone:'amber',
+          checkTitle:'本地自检有告警',
+          checkText:'仅本地规则，未连接微信平台；当前来源为 env（RSA 2048 · 指纹 6C1D…8E20），建议尽快重新上传新私钥并写入库。',
+          changes:[{ field:'商户私钥 PEM', action:'删除库配置并回退 env' }]
+        });
+      } else {
+        showSuccess({
+          title:'已删除商户私钥',
+          sub:'库中的私钥已移除并立即热生效；来源变为「未配置」，直到重新上传或部署 env。',
+          tone:'amber',
+          checkTitle:'本地自检失败：支付参数不完整',
+          checkText:'新预支付与退款将不可用（未配置错误）；已支付订单的回调验签使用平台证书，不受影响。',
+          changes:[{ field:'商户私钥 PEM', action:'删除 · 来源 库 → 未配置' }]
+        });
+      }
+    }, 750));
+  }
+
+  // ---------- Scenario switching ----------
+  function resetDraft(){
+    clearTimers();
+    state.busy = false;
+    state.draft = { apiV3:false, privateKey:null, platformCert:null, fields:{} };
+    state.sample = null;
+    state.sampleId = null;
+    state.deleteLoading = false;
+    $('#mchId').value = BASELINE.mchId;
+    $('#serialNo').value = BASELINE.serialNo;
+    $('#apiV3Key').value = '';
+    $('#notifyUrl').value = BASELINE.notifyUrl;
+    ['mchIdErr','serialErr','apiErr','notifyErr'].forEach(id => $('#' + id).classList.add('is-hidden'));
+    ['mchId','serialNo','apiV3Key','notifyUrl'].forEach(id => $('#' + id).classList.remove('is-error'));
+    show($('#rollbackBanner'), false);
+    $('#confirmModal').classList.remove('is-busy');
+    $('#ackCheck').checked = false;
+    $('#confirmSave').disabled = true;
+    $('#confirmSave').textContent = '确认保存并生效';
+    $('#confirmCancel').disabled = false;
+    $('#confirmClose').disabled = false;
+    $('#deleteClose').disabled = false;
+    $('#deleteCancel').disabled = false;
+    show($('#certMask'), false);
+    show($('#confirmMask'), false);
+    show($('#deleteMask'), false);
+    show($('#rollbackFailMask'), false);
+    show($('#successMask'), false);
+    renderCards();
+    updateFooter();
+  }
+  function stageForConfirm(){
+    state.draft.privateKey = { fp:'9B2E…4D07', bits:'RSA 2048', format:'PKCS#8', warnLevel:null, bare:false, fileName:'apiclient_key.pem' };
+    renderCards();
+    updateFooter();
+  }
+  function setScenario(name){
+    if (!SCENARIOS.includes(name)) name = 'edit';
+    state.scenario = name;
+    state.successMode = null;
+    resetDraft();
+    $('#scenarioSelect').value = name;
+    const drawerOn = name !== 'success';
+    show($('#overlayMask'), true);
+    show($('#drawer'), drawerOn);
+    switch (name) {
+      case 'edit':
+        break;
+      case 'key-error':
+        openCert('private', 'wrong-cert');
+        break;
+      case 'key-ok':
+        openCert('private', 'valid');
+        break;
+      case 'cert-ok':
+        openCert('platform', 'valid');
+        break;
+      case 'cert-warn':
+        openCert('platform', 'warn7');
+        break;
+      case 'cert-expired':
+        openCert('platform', 'expired');
+        break;
+      case 'confirm':
+        stageForConfirm();
+        openConfirm();
+        break;
+      case 'saving':
+        stageForConfirm();
+        openConfirm();
+        $('#ackCheck').checked = true;
+        $('#confirmSave').disabled = false;
+        state.busy = true;
+        state.confirmChanges = [
+          { field:'商户私钥 PEM', action:'替换', value:'RSA 2048 · 指纹 7A3F…C91B → 9B2E…4D07' }
+        ];
+        state.confirmImpacts = [
+          '之后预支付与退款请求改用新私钥签名；若与证书序列号或商户平台证书不匹配，新支付与退款请求会被拒绝；回调验签不受影响。'
+        ];
+        $('#confirmChanges').innerHTML =
+          '<div class="change-row is-head"><div>字段</div><div>动作</div><div>变更摘要（不展示敏感新值）</div></div>' +
+          '<div class="change-row"><div class="change-field">商户私钥 PEM</div><div class="change-action">替换</div><div class="change-value">RSA 2048 · 指纹 7A3F…C91B → 9B2E…4D07</div></div>';
+        $('#confirmImpacts').innerHTML = '<li>' + state.confirmImpacts[0] + '</li>';
+        $('#confirmModal').classList.add('is-busy');
+        $('#confirmSave').disabled = true;
+        $('#confirmSave').innerHTML = '<span class="spinner"></span>保存中…';
+        $('#confirmCancel').disabled = true;
+        $('#confirmClose').disabled = true;
+        break;
+      case 'rolled-back':
+        stageForConfirm();
+        show($('#rollbackBanner'), true);
+        updateFooter();
+        break;
+      case 'rollback-failed':
+        show($('#rollbackFailMask'), true);
+        break;
+      case 'delete':
+        openDelete(false);
+        break;
+      case 'delete-env':
+        openDelete(true);
+        break;
+      case 'success':
+        showSuccess({
+          title:'已保存并热生效',
+          sub:'配置已写入库并热切换，无需重启服务。本次变更已记录操作日志（只记字段名与来源，不记值）。',
+          tone:'ok',
+          checkTitle:'本地自检通过',
+          checkText:'仅校验格式与密钥结构，未连接微信平台；5 项外部联通未验证。',
+          changes:[
+            { field:'商户私钥 PEM', action:'替换' },
+            { field:'API v3 密钥', action:'替换' }
+          ]
+        });
+        break;
+    }
+  }
+
+  // ---------- Events ----------
+  $('#scenarioSelect').addEventListener('change', e => setScenario(e.target.value));
+  $('#prevScenario').addEventListener('click', () => {
+    const i = SCENARIOS.indexOf(state.scenario);
+    setScenario(SCENARIOS[(i - 1 + SCENARIOS.length) % SCENARIOS.length]);
+  });
+  $('#nextScenario').addEventListener('click', () => {
+    const i = SCENARIOS.indexOf(state.scenario);
+    setScenario(SCENARIOS[(i + 1) % SCENARIOS.length]);
+  });
+  ['mchId','serialNo','apiV3Key','notifyUrl'].forEach(id => {
+    $('#' + id).addEventListener('input', () => updateFooter());
+    $('#' + id).addEventListener('blur', () => updateFooter());
+  });
+  $('#drawerBody').addEventListener('click', e => {
+    const btn = e.target.closest('[data-cert-action]');
+    if (!btn) return;
+    const a = btn.dataset.certAction;
+    if (a === 'replace-private') openCert('private', null);
+    else if (a === 'replace-platform') openCert('platform', null);
+    else if (a === 'undo-private') { state.draft.privateKey = null; renderCards(); updateFooter(); toast('已撤销待保存的私钥，线上配置不变'); }
+    else if (a === 'undo-platform') { state.draft.platformCert = null; renderCards(); updateFooter(); toast('已撤销待保存的证书，线上配置不变'); }
+  });
+  function requestCloseDrawer(){
+    if (hasChanges() || state.draft.privateKey || state.draft.platformCert) {
+      resetDraft();
+      setScenario('edit');
+      toast('已放弃未保存的修改，线上配置不变');
+    } else {
+      window.location.href = 'platform-list.html';
+    }
+  }
+  $('#drawerClose').addEventListener('click', requestCloseDrawer);
+  $('#drawerCancel').addEventListener('click', requestCloseDrawer);
+  $('#drawerSave').addEventListener('click', () => {
+    updateFooter();
+    if ($('#drawerSave').disabled) return;
+    openConfirm();
+  });
+
+  // cert modal events
+  $('#certClose').addEventListener('click', closeCert);
+  $('#certCancel').addEventListener('click', closeCert);
+  $('#certMask').addEventListener('click', e => { if (e.target === $('#certMask')) closeCert(); });
+  $('#certUse').addEventListener('click', stageCurrentSample);
+  function pickFile(){ $('#fileInput').click(); }
+  $('#dropzone').addEventListener('click', pickFile);
+  $('#dropzone').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickFile(); } });
+  $('#fileInput').addEventListener('change', e => {
+    const file = e.target.files && e.target.files[0];
+    if (file) toast('设计稿使用内置示例模拟解析：请点击下方「示例文件」查看各校验与报错状态');
+    e.target.value = '';
+  });
+  $('#dropzone').addEventListener('dragover', e => e.preventDefault());
+  $('#dropzone').addEventListener('drop', e => {
+    e.preventDefault();
+    toast('设计稿使用内置示例模拟解析：请点击下方「示例文件」查看各校验与报错状态');
+  });
+  $('#openDelete').addEventListener('click', () => {
+    if (changeCount() > 0) {
+      toast('请先保存或放弃表单中的其他修改，再删除私钥');
+      return;
+    }
+    openDelete(false);
+  });
+  // delete modal events
+  $('#deleteClose').addEventListener('click', closeDelete);
+  $('#deleteCancel').addEventListener('click', closeDelete);
+  $('#deleteInput').addEventListener('input', e => {
+    const ok = e.target.value.trim() === '删除私钥';
+    $('#deleteConfirm').disabled = !ok;
+    $('#deleteInputErr').classList.toggle('is-hidden', ok || e.target.value.length === 0);
+    $('#deleteInput').classList.toggle('is-error', !ok && e.target.value.length > 0);
+  });
+  $('#deleteConfirm').addEventListener('click', performDelete);
+  // confirm modal events
+  $('#ackCheck').addEventListener('change', e => {
+    if (!state.busy) $('#confirmSave').disabled = !e.target.checked;
+  });
+  $('#confirmClose').addEventListener('click', closeConfirm);
+  $('#confirmCancel').addEventListener('click', closeConfirm);
+  $('#confirmSave').addEventListener('click', performSave);
+  // block modal
+  $('#blockClose').addEventListener('click', () => {
+    show($('#rollbackFailMask'), false);
+    setScenario('rolled-back');
+    toast('已关闭阻断提示；线上可能仍处于不一致状态，请联系运维核对');
+  });
+  // success
+  $('#successStay').addEventListener('click', () => setScenario('edit'));
+  // keyboard
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape') return;
+    if (!$('#certMask').classList.contains('is-hidden')) { closeCert(); return; }
+    if (!$('#deleteMask').classList.contains('is-hidden')) { closeDelete(); return; }
+    if (!$('#confirmMask').classList.contains('is-hidden')) closeConfirm();
+  });
+
+  // Boot from query string
+  const params = new URLSearchParams(location.search);
+  const initial = params.get('scenario') || 'edit';
+  setScenario(SCENARIOS.includes(initial) ? initial : 'edit');
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,992 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=1440">
+<title>平台参数 · 列表页（设计稿 01）</title>
+<style>
+:root{
+  --bg:#f5f5f7;
+  --surface:#ffffff;
+  --surface-2:#fbfbfd;
+  --text:#1d1d1f;
+  --text-2:#6e6e73;
+  --text-3:#8e8e93;
+  --line:#ebebf0;
+  --line-2:#d6d6dc;
+  --blue:#0071e3;
+  --blue-deep:#0062c4;
+  --blue-soft:#eaf1fd;
+  --green:#1a7f45;
+  --green-soft:#e8f7ee;
+  --amber:#a05a00;
+  --amber-soft:#fff5e6;
+  --red:#c8102e;
+  --red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;
+  --r-ctrl:10px;
+  --r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{
+  min-width:1440px;
+  background:var(--bg);
+  color:var(--text);
+  font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","SF Pro Display","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;
+  font-size:13px;
+  line-height:1.5;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.muted{color:var(--text-2)}
+.is-hidden{display:none !important}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+
+/* ---------- Design review bar (prototype only) ---------- */
+.review-bar{
+  position:sticky;top:0;z-index:500;height:48px;
+  background:rgba(28,28,30,.93);backdrop-filter:saturate(180%) blur(20px);
+  color:#fff;
+}
+.rb-inner{width:1440px;height:48px;margin:0 auto;padding:0 20px;display:flex;align-items:center;justify-content:space-between;gap:20px}
+.rb-left{display:flex;align-items:center;gap:9px;min-width:0}
+.rb-dot{width:7px;height:7px;border-radius:50%;background:#0a84ff;box-shadow:0 0 0 3px rgba(10,132,255,.22)}
+.rb-title{font-size:12px;font-weight:600;letter-spacing:.01em;white-space:nowrap}
+.rb-sep{color:rgba(255,255,255,.3);font-size:11px}
+.rb-sub{font-size:11px;color:rgba(255,255,255,.56);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-tabs{display:flex;align-items:center;gap:2px;padding:3px;border-radius:var(--r-pill);background:rgba(255,255,255,.08)}
+.rb-tab{height:28px;padding:0 12px;border-radius:var(--r-pill);font-size:12px;color:rgba(255,255,255,.66);white-space:nowrap;transition:.16s var(--ease)}
+.rb-tab:hover{color:#fff}
+.rb-tab.is-active{background:rgba(255,255,255,.18);color:#fff;font-weight:600}
+.rb-right{display:flex;align-items:center;gap:14px;font-size:12px;color:rgba(255,255,255,.7);white-space:nowrap}
+.rb-right a:hover{color:#fff}
+
+/* ---------- Admin shell ---------- */
+.admin-layout{width:1440px;min-height:100vh;margin:0 auto;background:var(--bg)}
+.sidebar{
+  position:fixed;left:0;top:48px;bottom:0;z-index:30;width:232px;
+  background:#fff;border-right:1px solid var(--line);
+  padding:14px 14px 16px;display:flex;flex-direction:column;overflow-y:auto;
+}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 14px}
+.brand-mark{
+  width:32px;height:32px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);
+  color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em;
+}
+.brand-name{font-size:13px;font-weight:600;line-height:1.3}
+.brand-sub{font-size:11px;color:var(--text-3);margin-top:2px}
+.nav-label{font-size:11px;letter-spacing:.06em;color:var(--text-3);padding:12px 12px 5px;font-weight:600}
+.nav-item{
+  display:flex;align-items:center;gap:10px;height:34px;padding:0 11px;border-radius:9px;
+  font-size:13px;color:#3c3c41;cursor:pointer;white-space:nowrap;text-align:left;width:100%;
+  transition:.14s var(--ease);
+}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-sub{padding-left:18px}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:1}
+.nav-tail{font-size:9.5px;color:var(--text-3);margin-left:auto;font-weight:500}
+.side-foot{margin-top:auto;padding:12px 9px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.avatar{
+  width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);
+  display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto;
+}
+.side-name{font-size:12px;font-weight:600;line-height:1.35}
+.side-role{font-size:11px;color:var(--text-3);line-height:1.4}
+
+.admin-main{margin-left:232px;width:1208px;flex:0 0 1208px;display:flex;flex-direction:column;min-height:calc(100vh - 48px)}
+.admin-top{
+  position:sticky;top:48px;z-index:25;height:56px;flex:0 0 56px;
+  display:flex;align-items:center;justify-content:space-between;gap:16px;padding:0 26px;
+  background:rgba(255,255,255,.94);border-bottom:1px solid var(--line);backdrop-filter:blur(16px);
+}
+.crumb{display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-2);white-space:nowrap}
+.crumb b{font-weight:600;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:11px;font-size:12px;color:var(--text-2);white-space:nowrap}
+.top-chip{
+  display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);
+  background:var(--gray-soft);color:#5b5b60;font-size:11px;
+}
+.chip{display:inline-flex;align-items:center;gap:5px;height:22px;padding:0 8px;border-radius:7px;font-size:11px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+
+.page{padding:24px 32px 44px;width:1208px}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:16px}
+.page-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.25;margin:0}
+.page-sub{font-size:12px;color:var(--text-2);margin:6px 0 0;max-width:800px;line-height:1.55}
+.page-meta{font-size:11px;color:var(--text-3);text-align:right;line-height:1.6;flex:0 0 auto}
+.page-meta b{color:var(--text-2);font-weight:500}
+
+/* ---------- Notices & buttons ---------- */
+.btn{
+  height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease);
+}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.42;cursor:not-allowed;pointer-events:none}
+.notice{
+  display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:10px;
+  background:var(--blue-soft);color:#28527f;font-size:12px;line-height:1.55;margin-bottom:14px;
+}
+.notice .i{margin-top:1px}
+.notice .mono{font-size:11px}
+.notice-amber{background:var(--amber-soft);color:#7a4a00}
+.banner{
+  display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:12px;
+  font-size:12px;line-height:1.55;margin-bottom:14px;border:1px solid transparent;
+}
+.banner .i{margin-top:1px}
+.banner-red{background:var(--red-soft);color:#8f1d2c;border-color:#f6d4d9}
+.banner-amber{background:var(--amber-soft);color:#7a4a00;border-color:#f5e4c8}
+.banner-blue{background:var(--blue-soft);color:#28527f;border-color:#dbe8fb}
+.banner-title{font-size:13px;font-weight:600;margin-bottom:2px}
+.banner-actions{margin-left:auto;flex:0 0 auto;display:flex;align-items:center;gap:8px;padding-top:1px}
+.banner-link{font-size:12px;font-weight:500;color:inherit;text-decoration:underline;text-underline-offset:2px;white-space:nowrap}
+
+/* ---------- Summary card ---------- */
+.summary-card{
+  background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);
+  box-shadow:var(--shadow);padding:18px 20px;display:flex;align-items:center;gap:22px;margin-bottom:14px;
+}
+.summary-main{flex:1 1 0;min-width:0}
+.eyebrow{font-size:11px;color:var(--text-3);letter-spacing:.05em;font-weight:600;margin-bottom:7px}
+.summary-line{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.summary-count{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.2}
+.summary-sources{font-size:11px;color:var(--text-2);margin-top:7px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.summary-sources b{font-weight:600;color:var(--text)}
+.dot-sep{color:#c7c7cc}
+.selfcheck{flex:1.18 1 0;min-width:0;display:flex;align-items:flex-start;gap:11px;padding-left:22px;border-left:1px solid var(--line)}
+.self-icon{
+  width:36px;height:36px;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;
+  background:var(--green-soft);color:var(--green);
+}
+.self-icon.is-warn{background:var(--amber-soft);color:var(--amber)}
+.self-icon.is-fail{background:var(--red-soft);color:var(--red)}
+.self-icon.is-idle{background:var(--gray-soft);color:#7c7c82}
+.self-icon .i{width:17px;height:17px}
+.self-copy{min-width:0}
+.self-title{font-size:15px;font-weight:600;line-height:1.35;letter-spacing:-.01em}
+.self-sub{font-size:12px;color:var(--text-2);margin-top:3px;line-height:1.45}
+.self-note{font-size:11px;color:var(--text-3);margin-top:2px;line-height:1.45}
+.summary-actions{flex:0 0 auto;display:flex;flex-direction:column;align-items:stretch;gap:7px;min-width:94px}
+.summary-actions .btn{width:100%}
+.self-detail{
+  background:var(--surface);border-radius:14px;border:1px solid var(--line);
+  margin:-4px 0 14px;padding:14px 18px 16px;
+}
+.self-detail-head{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.self-detail-title{font-size:13px;font-weight:600}
+.self-detail-note{font-size:11px;color:var(--text-3)}
+.self-grid{display:grid;grid-template-columns:1fr 1fr;gap:7px 22px}
+.self-item{display:flex;align-items:flex-start;gap:8px;font-size:12px;line-height:1.5;min-width:0}
+.self-status{width:16px;height:16px;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;margin-top:2px}
+.self-status.ok{background:var(--green-soft);color:var(--green)}
+.self-status.warn{background:var(--amber-soft);color:var(--amber)}
+.self-status.fail{background:var(--red-soft);color:var(--red)}
+.self-status.na{background:var(--gray-soft);color:#8e8e93}
+.self-status .i{width:10px;height:10px;stroke-width:2}
+.self-item-copy{min-width:0}
+.self-item-copy b{font-weight:500;color:var(--text)}
+.self-item-copy span{color:var(--text-3);font-size:11px;display:block;margin-top:1px}
+.self-legend{display:flex;align-items:center;gap:12px;font-size:11px;color:var(--text-3);margin-top:11px;padding-top:9px;border-top:1px solid var(--line);flex-wrap:wrap}
+
+/* ---------- Group cards ---------- */
+.group-card{
+  background:var(--surface);border-radius:var(--r-card);border:1px solid rgba(0,0,0,.05);
+  overflow:hidden;margin-bottom:14px;
+}
+.group-head{display:flex;align-items:center;gap:11px;padding:14px 20px;border-bottom:1px solid var(--line)}
+.group-icon{
+  width:34px;height:34px;border-radius:10px;display:grid;place-items:center;flex:0 0 auto;
+  background:var(--blue-soft);color:var(--blue-deep);
+}
+.group-icon.is-pay{background:#eef6ef;color:var(--green)}
+.group-icon.is-share{background:#f3f0fb;color:#5e4a9c}
+.group-icon .i{width:17px;height:17px}
+.group-copy{min-width:0;flex:1 1 auto}
+.group-title{font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.35}
+.group-sub{font-size:12px;color:var(--text-3);margin-top:1px;line-height:1.45}
+.group-right{display:flex;align-items:center;gap:10px;flex:0 0 auto}
+.group-count{font-size:11px;color:var(--text-3);white-space:nowrap}
+.group-count.is-complete{color:var(--green)}
+.group-count.is-partial{color:var(--amber)}
+.group-rows{display:flex;flex-direction:column}
+.param-row{
+  display:grid;grid-template-columns:206px minmax(0,1fr) 96px 68px;gap:14px;align-items:start;
+  padding:12px 20px;border-top:1px solid #f2f2f5;
+}
+.param-row:first-child{border-top:none}
+.param-row:hover{background:#fcfcfe}
+.row-label{font-size:13px;font-weight:500;line-height:1.4}
+.row-key{font-size:11px;color:var(--text-3);margin-top:3px;line-height:1.35;word-break:break-all}
+.row-value{font-size:13px;line-height:1.45;min-width:0;word-break:break-all}
+.row-value.is-mono{font-size:12px}
+.row-value.is-subtle{color:var(--text-2)}
+.row-meta{font-size:11px;color:var(--text-3);margin-top:3px;line-height:1.45}
+.row-meta.is-warn{color:var(--amber)}
+.row-meta.is-fail{color:var(--red);font-weight:500}
+.row-meta.is-ok{color:var(--green)}
+.mask{letter-spacing:.08em;color:var(--text);font-size:13px}
+.secret-len{font-size:11px;color:var(--text-3);margin-left:7px}
+.source-cell{display:flex;flex-direction:column;align-items:flex-start;gap:3px;padding-top:1px}
+.source-note{font-size:9.5px;color:var(--text-3);line-height:1.35;white-space:nowrap}
+.source-note.is-env{color:var(--amber)}
+.action-cell{padding-top:0;text-align:right;white-space:nowrap}
+.row-action{font-size:12px;color:var(--blue);font-weight:500;display:inline-flex;align-items:center;gap:2px;line-height:1.5}
+.row-action:hover{text-decoration:underline;text-underline-offset:2px}
+.row-action .i{width:11px;height:11px}
+.row-readonly{font-size:12px;color:var(--text-3)}
+.read-only-only{display:none}
+.state-readonly .read-only-only{display:inline-flex}
+.state-readonly .banner.read-only-only{display:flex}
+.state-readonly .write-only{display:none !important}
+.is-missing .row-value{color:var(--text-3)}
+.is-missing .row-label{color:var(--text-2)}
+.is-missing .row-action{color:var(--blue)}
+
+.empty-note{
+  display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:11px 14px;border-radius:12px;background:var(--surface-2);border:1px dashed var(--line-2);
+  font-size:12px;color:var(--text-2);margin-bottom:14px;
+}
+.empty-note b{color:var(--text);font-weight:600}
+.page-foot{font-size:11px;color:var(--text-3);line-height:1.65;margin-top:16px;display:flex;justify-content:space-between;gap:24px}
+.toast{
+  position:fixed;left:50%;bottom:34px;transform:translate(-50%,12px);z-index:900;
+  max-width:78vw;padding:10px 16px;border-radius:var(--r-pill);
+  background:rgba(29,29,31,.93);color:#fff;font-size:12px;opacity:0;pointer-events:none;
+  transition:.22s var(--ease);white-space:nowrap;
+}
+.toast.is-show{opacity:1;transform:translate(-50%,0)}
+</style>
+</head>
+<body class="state-ready">
+
+<!-- icon sprite -->
+<svg xmlns="http://www.w3.org/2000/svg" style="position:absolute;width:0;height:0;overflow:hidden" aria-hidden="true">
+  <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.6"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.6"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.6"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M20.2 13.1 13 20.3a1.7 1.7 0 0 1-2.4 0L3.7 13.4a1.7 1.7 0 0 1-.5-1.2V5.2A1.5 1.5 0 0 1 4.7 3.7h7a1.7 1.7 0 0 1 1.2.5l7.3 7.2a1.2 1.2 0 0 1 0 1.7Z"/><circle cx="7.6" cy="7.6" r="1.1"/></symbol>
+  <symbol id="i-box" viewBox="0 0 24 24"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9L12 3Z"/><path d="m4.3 7.8 7.7 4.3 7.7-4.3M12 12.1V21"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5.5 8.2h13l1 11.1a1.4 1.4 0 0 1-1.4 1.5H5.9a1.4 1.4 0 0 1-1.4-1.5l1-11.1Z"/><path d="M8.6 9V7.2a3.4 3.4 0 0 1 6.8 0V9"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4.5 20.2c.7-3.6 3.6-5.7 7.5-5.7s6.8 2.1 7.5 5.7"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2.1"/><circle cx="9" cy="17" r="2.1"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.5" cy="6.5" r="1"/><circle cx="4.5" cy="12" r="1"/><circle cx="4.5" cy="17.5" r="1"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6.2 3.5h7.6l4 4V20a1 1 0 0 1-1 1H6.2a1 1 0 0 1-1-1V4.5a1 1 0 0 1 1-1Z"/><path d="M13.8 3.5V8h4M8.5 12.5h6.8M8.5 16.2h4.8"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2 19 6v5.6c0 4.2-2.6 7.2-7 9.2-4.4-2-7-5-7-9.2V6l7-2.8Z"/><path d="m8.8 12 2.2 2.2 4.2-4.4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.2" width="14" height="10" rx="2.2"/><path d="M8.2 10.2V7.7a3.8 3.8 0 0 1 7.6 0v2.5M12 14.2v2.2"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.2" cy="15.6" r="4"/><path d="m11.2 12.7 7.6-7.6M16.6 7.3l2.1 2.1M14.2 9.7l1.9 1.9"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><path d="M4.5 7.2A2.2 2.2 0 0 1 6.7 5h10.6a2.2 2.2 0 0 1 2.2 2.2v9.6a2.2 2.2 0 0 1-2.2 2.2H6.7a2.2 2.2 0 0 1-2.2-2.2V7.2Z"/><path d="M15.2 10.2h4.3v4h-4.3a2 2 0 0 1 0-4Z"/></symbol>
+  <symbol id="i-share" viewBox="0 0 24 24"><circle cx="17.5" cy="5.5" r="2.3"/><circle cx="6.2" cy="12" r="2.3"/><circle cx="17.5" cy="18.5" r="2.3"/><path d="m8.3 10.8 7.1-4.1M8.3 13.2l7.1 4.1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 8.6V4.2m0 0h-4.4m4.4 0-2.8 2.8A7.5 7.5 0 1 0 19.2 14"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3.6 21 19.2a1 1 0 0 1-.9 1.5H3.9a1 1 0 0 1-.9-1.5L12 3.6Z"/><path d="M12 9v4.6M12 16.8h.01"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.3 4.3L19 7"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 1.8"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="m9 5.5 6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-dash" viewBox="0 0 24 24"><path d="M6 12h12"/></symbol>
+</svg>
+
+<div class="review-bar">
+  <div class="rb-inner">
+    <div class="rb-left">
+      <span class="rb-dot"></span>
+      <span class="rb-title">平台参数</span>
+      <span class="rb-sep">/</span>
+      <span class="rb-sub">01 列表页 · 待负责人确认后开发 · 固定 1440</span>
+    </div>
+    <div class="rb-tabs" role="tablist" aria-label="列表页状态预览">
+      <button type="button" class="rb-tab is-active" data-state="ready" role="tab" aria-selected="true">已配置</button>
+      <button type="button" class="rb-tab" data-state="partial" role="tab" aria-selected="false">部分配置</button>
+      <button type="button" class="rb-tab" data-state="empty" role="tab" aria-selected="false">未配置</button>
+      <button type="button" class="rb-tab" data-state="failed" role="tab" aria-selected="false">自检失败</button>
+      <button type="button" class="rb-tab" data-state="readonly" role="tab" aria-selected="false">只读运维</button>
+    </div>
+    <div class="rb-right">
+      <a href="platform-edit.html?scenario=edit">02 编辑 / 证书弹层</a>
+      <a href="design-index.html">设计入口</a>
+    </div>
+  </div>
+</div>
+
+<div class="admin-layout">
+  <aside class="sidebar" aria-label="后台导航">
+    <div class="brand">
+      <div class="brand-mark">HP</div>
+      <div>
+        <div class="brand-name">HOPE 商城</div>
+        <div class="brand-sub">管理后台 · 设置</div>
+      </div>
+    </div>
+
+    <div class="nav-label">数据分析（07）</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-grid"/></svg>经营总览</button>
+
+    <div class="nav-label">营销（10）</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-tag"/></svg>营销管理<span class="nav-tail">展开</span></button>
+
+    <div class="nav-label">库存（08）</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-box"/></svg>库存台账</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-doc"/></svg>入库单</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-doc"/></svg>出库单</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-list"/></svg>盘点单</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-clock"/></svg>库存流水</button>
+
+    <div class="nav-label">商品</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-bag"/></svg>商品列表</button>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-grid"/></svg>分类管理</button>
+
+    <div class="nav-label">用户（02）</div>
+    <button type="button" class="nav-item is-sub"><svg class="i"><use href="#i-user"/></svg>用户列表</button>
+
+    <div class="nav-label">设置（09）</div>
+    <button type="button" class="nav-item is-sub" data-demo="nav"><svg class="i"><use href="#i-user"/></svg>子账号</button>
+    <button type="button" class="nav-item is-sub" data-demo="nav"><svg class="i"><use href="#i-shield"/></svg>角色与权限</button>
+    <button type="button" class="nav-item is-sub is-active" aria-current="page" data-testid="nav-settings-platform"><svg class="i"><use href="#i-sliders"/></svg>平台参数<span class="nav-tail" id="navTail">超管可改</span></button>
+    <button type="button" class="nav-item is-sub" data-demo="nav"><svg class="i"><use href="#i-list"/></svg>操作日志</button>
+
+    <div class="side-foot">
+      <div class="avatar" id="sideAvatar">陈</div>
+      <div>
+        <div class="side-name" id="sideName">陈屿</div>
+        <div class="side-role" id="sideRole">超级管理员 · 全权限</div>
+      </div>
+    </div>
+  </aside>
+
+  <div class="admin-main">
+    <header class="admin-top">
+      <div class="crumb"><span>设置</span><span class="sep">/</span><b>平台参数</b></div>
+      <div class="top-right">
+        <span class="chip chip-blue" id="topChip">09 设置 · 敏感配置仅超管可改</span>
+        <span class="top-chip"><svg class="i" style="width:12px;height:12px"><use href="#i-clock"/></svg>8 小时会话 · 30 分钟闲置失效</span>
+        <span class="num">12-27 14:32</span>
+        <div class="avatar" id="topAvatar">陈</div>
+      </div>
+    </header>
+
+    <main class="page">
+      <div class="page-head">
+        <div>
+          <h1 class="page-title">平台参数</h1>
+          <p class="page-sub">集中管理小程序登录、微信支付与分享所需参数。库配置优先，环境变量兜底；保存后立即热生效，热生效失败自动回滚。主密钥由部署环境独立注入，本页不读取、不展示、不可修改。</p>
+        </div>
+        <div class="page-meta" id="pageMeta">最近更新<br><b>2026-12-27 14:26 · 陈屿</b></div>
+      </div>
+
+      <div class="notice" role="note">
+        <svg class="i"><use href="#i-lock"/></svg>
+        <div>平台参数加密存储，主密钥独立为 <span class="mono">CONFIG_ENCRYPTION_KEY</span>，不与手机号加密混用。保存即热生效；失败会回滚旧值。自检仅校验格式与密钥结构，<b>不验证微信平台联通性</b>。</div>
+      </div>
+
+      <!-- state banners -->
+      <div class="banner banner-blue read-only-only" id="readonlyBanner" role="status">
+        <svg class="i"><use href="#i-lock"/></svg>
+        <div>
+          <div class="banner-title">只读视图</div>
+          <div>当前角色为运维，仅可查看掩码、来源与本地自检结果，不能编辑、替换或删除。需要修改请联系超级管理员。</div>
+        </div>
+      </div>
+      <div class="banner banner-amber is-hidden" id="partialBanner" role="status">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>
+          <div class="banner-title">平台参数尚未完整</div>
+          <div id="partialText">还差 3 项未配置：平台公钥 / 证书 PEM、支付回调地址、分享域名。补齐前，对应能力不可用；已配置字段仍按来源生效。</div>
+        </div>
+      </div>
+      <div class="banner banner-blue is-hidden" id="emptyBanner" role="status">
+        <svg class="i"><use href="#i-info"/></svg>
+        <div>
+          <div class="banner-title">尚未配置任何平台参数</div>
+          <div>未检测到库配置，也没有环境变量兜底。可先填写任意一组，保存后立即热生效；首次部署也可以继续只使用 env。</div>
+        </div>
+      </div>
+      <div class="banner banner-red is-hidden" id="failBanner" role="alert">
+        <svg class="i"><use href="#i-alert"/></svg>
+        <div>
+          <div class="banner-title">本地自检失败：平台公钥 / 证书已过期</div>
+          <div>平台证书有效期至 2026-12-20，已过期 7 天。之后到达的微信支付回调将验签失败（401，微信会重试），可能导致支付结果确认延迟。请到微信支付商户平台下载当前有效证书后替换。</div>
+        </div>
+        <div class="banner-actions"><a class="banner-link" href="platform-edit.html?scenario=cert-expired">去替换证书</a></div>
+      </div>
+
+      <section class="summary-card" aria-label="配置总览">
+        <div class="summary-main">
+          <div class="eyebrow">配置状态</div>
+          <div class="summary-line">
+            <span class="chip" id="overallChip"><span class="dot"></span><span id="overallText">已配置</span></span>
+            <span class="summary-count" id="overallCount">9 / 9 项已生效</span>
+          </div>
+          <div class="summary-sources" id="sourceSummary">
+            <span>来源：库 <b>7</b></span><span class="dot-sep">·</span><span>env <b>2</b></span><span class="dot-sep">·</span><span>未配置 <b>0</b></span>
+            <span class="dot-sep">·</span><span>env 兜底存在 <b>2</b> 项</span>
+          </div>
+        </div>
+        <div class="selfcheck">
+          <div class="self-icon" id="selfIcon"><svg class="i"><use href="#i-check"/></svg></div>
+          <div class="self-copy">
+            <div class="self-title" id="selfTitle">本地自检通过</div>
+            <div class="self-sub" id="selfSub">刚刚自动运行 · 13 项通过 · 0 项告警 · 0 项失败 · 5 项未验证</div>
+            <div class="self-note" id="selfNote">仅校验格式与密钥结构，未连接微信平台</div>
+          </div>
+        </div>
+        <div class="summary-actions">
+          <button type="button" class="btn btn-sm btn-secondary" id="selfToggle" aria-expanded="false">查看明细</button>
+          <button type="button" class="btn btn-sm btn-secondary" id="selfRun"><svg class="i" style="width:12px;height:12px"><use href="#i-refresh"/></svg>重新自检</button>
+        </div>
+      </section>
+
+      <section class="self-detail is-hidden" id="selfDetail" aria-label="本地自检明细">
+        <div class="self-detail-head">
+          <div class="self-detail-title" id="selfDetailTitle">本地自检明细 · 最近一次</div>
+          <div class="self-detail-note" id="selfDetailNote">最近运行：刚刚 · 手动运行 · 结果不写入配置</div>
+        </div>
+        <div class="self-grid" id="selfGrid"></div>
+        <div class="self-legend">
+          <span>通过：本地规则满足</span><span>告警：可保存但需关注</span><span>失败：必须修复</span><span>未验证：需外部联通或真实交易，不在此页证明</span>
+        </div>
+      </section>
+
+      <!-- 小程序登录 -->
+      <section class="group-card" id="groupMini" aria-label="小程序登录参数">
+        <div class="group-head">
+          <div class="group-icon"><svg class="i"><use href="#i-key"/></svg></div>
+          <div class="group-copy">
+            <div class="group-title">小程序登录</div>
+            <div class="group-sub">用于微信登录换取身份与手机号授权；修改 AppID 不会主动踢掉已登录用户，但未发版的小程序新登录会失败。</div>
+          </div>
+          <div class="group-right">
+            <span class="group-count is-complete" id="countMini">2 / 2 已配置</span>
+            <button type="button" class="btn btn-sm btn-secondary write-only" data-demo="mini">编辑</button>
+            <span class="row-readonly read-only-only">只读</span>
+          </div>
+        </div>
+        <div class="group-rows">
+          <div class="param-row" data-row="app_id">
+            <div class="row-copy">
+              <div class="row-label">小程序 AppID</div>
+              <div class="row-key">WECHAT_APP_ID</div>
+            </div>
+            <div class="row-value">
+              <span class="mono" data-val="app_id">wx8f3c2a91d4e7b605</span>
+              <div class="row-meta" data-meta="app_id">18 位，微信小程序标识；可完整回显</div>
+            </div>
+            <div class="source-cell" data-source="app_id"></div>
+            <div class="action-cell">
+              <a class="row-action write-only" href="platform-edit.html?scenario=edit" data-action="app_id">编辑<svg class="i"><use href="#i-chev"/></svg></a>
+              <span class="row-readonly read-only-only">只读</span>
+            </div>
+          </div>
+          <div class="param-row" data-row="app_secret">
+            <div class="row-copy">
+              <div class="row-label">小程序 AppSecret</div>
+              <div class="row-key">WECHAT_APP_SECRET</div>
+            </div>
+            <div class="row-value">
+              <span data-val="app_secret"><span class="mask">••••••••</span><span class="secret-len">已配置 · 32 位</span></span>
+              <div class="row-meta" data-meta="app_secret">敏感字段，永不回显；编辑时留空表示不修改</div>
+            </div>
+            <div class="source-cell" data-source="app_secret"></div>
+            <div class="action-cell">
+              <a class="row-action write-only" href="platform-edit.html?scenario=edit" data-action="app_secret">编辑<svg class="i"><use href="#i-chev"/></svg></a>
+              <span class="row-readonly read-only-only">只读</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 微信支付 -->
+      <section class="group-card" id="groupPay" aria-label="微信支付参数">
+        <div class="group-head">
+          <div class="group-icon is-pay"><svg class="i"><use href="#i-wallet"/></svg></div>
+          <div class="group-copy">
+            <div class="group-title">微信支付</div>
+            <div class="group-sub">JSAPI 支付、退款与回调查验所需参数；整组原子保存，避免「新私钥 + 旧序列号」等半套配置。支付 AppID 默认复用小程序 AppID。</div>
+          </div>
+          <div class="group-right">
+            <span class="group-count is-complete" id="countPay">6 / 6 已配置</span>
+            <a class="btn btn-sm btn-secondary write-only" href="platform-edit.html?scenario=edit">编辑</a>
+            <span class="row-readonly read-only-only">只读</span>
+          </div>
+        </div>
+        <div class="group-rows">
+          <div class="param-row" data-row="mch_id">
+            <div class="row-copy">
+              <div class="row-label">支付商户号</div>
+              <div class="row-key">WECHAT_PAY_MCH_ID</div>
+            </div>
+            <div class="row-value">
+              <span class="mono" data-val="mch_id">1900009311</span>
+              <div class="row-meta" data-meta="mch_id">10 位数字；变更会影响新支付与退款</div>
+            </div>
+            <div class="source-cell" data-source="mch_id"></div>
+            <div class="action-cell">
+              <a class="row-action write-only" href="platform-edit.html?scenario=edit" data-action="mch_id">编辑<svg class="i"><use href="#i-chev"/></svg></a>
+              <span class="row-readonly read-only-only">只读</span>
+            </div>
+          </div>
+          <div class="param-row" data-row="mch_serial_no">
+            <div class="row-copy">
+              <div class="row-label">证书序列号</div>
+              <div class="row-key">WECHAT_PAY_MCH_SERIAL_NO</div>
+            </div>
+            <div class="row-value">
+              <span class="mono" data-val="mch_serial_no">5157F09EFDC096DE15EBE812A603C4C4F0D9E2B7</span>
+              <div class="row-meta" data-meta="mch_serial_no">商户 API 证书序列号；更换时建议与商户私钥同批保存</div>
+            </div>
+            <div class="source-cell" data-source="mch_serial_no"></div>
+            <div class="action-cell">
+              <a class="row-action write-only" href="platform-edit.html?scenario=edit" data-action="mch_serial_no">编辑<svg class="i"><use href="#i-chev"/></svg></a>
+              <span class="row-readonly read-only-only">只读</span>
+            </div>
+          </div>
+          <div class="param-row" data-row="api_v3_key">
+            <div class="row-copy">
+              <div class="row-label">API v3 密钥</div>
+              <div class="row-key">WECHAT_PAY_API_V3_KEY</div>
+            </div>
+            <div class="row-value">
+              <span data-val="api_v3_key"><span class="mask">••••••••</span><span class="secret-len">已配置 · 32 位</span></span>
+              <div class="row-meta" data-meta="api_v3_key">敏感字段，永不回显；用于回调解密与退款字段加密</div>
+            </div>
+            <div class="source-cell" data-source="api_v3_key"></div>
+            <div class="action-cell">
+              <a class="row-action write-only" href="platform-edit.html?scenario=edit" data-action="api_v3_key">编辑<svg class="i"><use href="#i-chev"/></svg></a>
+              <span class="row-readonly read-only-only">只读</span>
+            </div>
+          </div>
+          <div class="param-row" data-row="private_key_pem">
+            <div class="row-copy">
+              <div class="row-label">商户私钥 PEM</div>
+              <div class="row-key">WECHAT_PAY_PRIVATE_KEY</div>
+            </div>
+            <div class="row-value">
+              <span data-val="private_key_pem">RSA 2048</span>
+              <div class="row-meta" data-meta="private_key_pem">指纹 7A3F…C91B · 仅支持上传与替换，不提供查看、复制或下载</div>
+            </div>
+            <div class="source-cell" data-source="private_key_pem"></div>
+            <div class="action-cell">
+              <a class="row-action write-only" href="platform-edit.html?scenario=key-ok" data-action="private_key_pem">替换<svg class="i"><use href="#i-chev"/></svg></a>
+              <span class="row-readonly read-only-only">只读</span>
+            </div>
+          </div>
+          <div class="param-row" data-row="platform_public_key">
+            <div class="row-copy">
+              <div class="row-label">平台公钥 / 证书 PEM</div>
+              <div class="row-key">WECHAT_PAY_PLATFORM_PUBLIC_KEY</div>
+            </div>
+            <div class="row-value">
+              <span data-val="platform_public_key">平台证书 · RSA 2048</span>
+              <div class="row-meta is-ok" data-meta="platform_public_key">序列号 4C2A19E8B7D3F6A0C5E1D2B3A4F5E6D7C8B9A0F1 · 有效期至 2027-08-14 · 剩余 230 天</div>
+            </div>
+            <div class="source-cell" data-source="platform_public_key"></div>
+            <div class="action-cell">
+              <a class="row-action write-only" href="platform-edit.html?scenario=cert-ok" data-action="platform_public_key">替换<svg class="i"><use href="#i-chev"/></svg></a>
+              <span class="row-readonly read-only-only">只读</span>
+            </div>
+          </div>
+          <div class="param-row" data-row="notify_url">
+            <div class="row-copy">
+              <div class="row-label">支付回调地址</div>
+              <div class="row-key">WECHAT_PAY_NOTIFY_URL</div>
+            </div>
+            <div class="row-value">
+              <span class="mono" data-val="notify_url">https://api.hopemall.cn/mp/payments/wechat/notify</span>
+              <div class="row-meta" data-meta="notify_url">HTTPS 公网地址，不带查询串；只影响之后发起的预支付</div>
+            </div>
+            <div class="source-cell" data-source="notify_url"></div>
+            <div class="action-cell">
+              <a class="row-action write-only" href="platform-edit.html?scenario=edit" data-action="notify_url">编辑<svg class="i"><use href="#i-chev"/></svg></a>
+              <span class="row-readonly read-only-only">只读</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 分享 -->
+      <section class="group-card" id="groupShare" aria-label="分享参数">
+        <div class="group-head">
+          <div class="group-icon is-share"><svg class="i"><use href="#i-share"/></svg></div>
+          <div class="group-copy">
+            <div class="group-title">分享</div>
+            <div class="group-sub">用于分销带参分享链接；只影响之后生成的链接，小程序分享路径 /p/{spu}?dist={code} 保持不变。</div>
+          </div>
+          <div class="group-right">
+            <span class="group-count is-complete" id="countShare">1 / 1 已配置</span>
+            <button type="button" class="btn btn-sm btn-secondary write-only" data-demo="share">编辑</button>
+            <span class="row-readonly read-only-only">只读</span>
+          </div>
+        </div>
+        <div class="group-rows">
+          <div class="param-row" data-row="share_base_url">
+            <div class="row-copy">
+              <div class="row-label">分享域名</div>
+              <div class="row-key">SHARE_LINK_BASE</div>
+            </div>
+            <div class="row-value">
+              <span class="mono" data-val="share_base_url">https://hopemall.cn</span>
+              <div class="row-meta" data-meta="share_base_url">仅 HTTPS origin，不带路径；是常规变更，保存无需二次确认</div>
+            </div>
+            <div class="source-cell" data-source="share_base_url"></div>
+            <div class="action-cell">
+              <button type="button" class="row-action write-only" data-demo="share" data-action="share_base_url">编辑<svg class="i"><use href="#i-chev"/></svg></button>
+              <span class="row-readonly read-only-only">只读</span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div class="page-foot">
+        <span>所有变更写入操作日志（保留 1 年，只追加，不提供导出）；日志只记字段名与来源，不记任何值。</span>
+        <span>HOPE 商城 · 09 设置 · 平台参数</span>
+      </div>
+    </main>
+  </div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function(){
+  const ROWS = ['app_id','app_secret','mch_id','mch_serial_no','api_v3_key','private_key_pem','platform_public_key','notify_url','share_base_url'];
+  const LABELS = {
+    app_id:'小程序 AppID', app_secret:'小程序 AppSecret', mch_id:'支付商户号', mch_serial_no:'证书序列号',
+    api_v3_key:'API v3 密钥', private_key_pem:'商户私钥 PEM', platform_public_key:'平台公钥 / 证书', notify_url:'支付回调地址', share_base_url:'分享域名'
+  };
+  const DEFAULT_ROWS = {
+    app_id:{ state:'db', envKey:'WECHAT_APP_ID', fallback:true },
+    app_secret:{ state:'db', envKey:'WECHAT_APP_SECRET', fallback:true },
+    mch_id:{ state:'db', envKey:'WECHAT_PAY_MCH_ID', fallback:false },
+    mch_serial_no:{ state:'db', envKey:'WECHAT_PAY_MCH_SERIAL_NO', fallback:false },
+    api_v3_key:{ state:'db', envKey:'WECHAT_PAY_API_V3_KEY', fallback:false },
+    private_key_pem:{ state:'db', envKey:'WECHAT_PAY_PRIVATE_KEY', fallback:false },
+    platform_public_key:{ state:'db', envKey:'WECHAT_PAY_PLATFORM_PUBLIC_KEY', fallback:false },
+    notify_url:{ state:'env', envKey:'WECHAT_PAY_NOTIFY_URL', fallback:true },
+    share_base_url:{ state:'env', envKey:'SHARE_LINK_BASE', fallback:true }
+  };
+  const SELF_ITEMS = [
+    ['ok','小程序凭据完整','AppID 与 AppSecret 均有生效值'],
+    ['ok','小程序 AppID 格式','wx + 16 位字母数字'],
+    ['ok','小程序 AppSecret 格式','32 位 ASCII 字母数字'],
+    ['ok','支付参数完整','6 项均有生效值'],
+    ['ok','商户号格式','10 位数字'],
+    ['ok','证书序列号格式','去空格 / 冒号后 8–64 位十六进制'],
+    ['ok','API v3 密钥格式','32 位可见 ASCII 字符'],
+    ['ok','商户私钥结构','RSA 2048 · PKCS#8 · 无口令 · 本地签名自测通过'],
+    ['ok','平台证书结构','X.509 · RSA 2048 · 可解析'],
+    ['ok','平台证书有效期','剩余 230 天（> 30 天）'],
+    ['ok','支付回调地址格式','HTTPS · 公网主机形态 · 无查询串'],
+    ['ok','分享参数完整','分享域名已配置'],
+    ['ok','分享域名格式','HTTPS origin · 无路径'],
+    ['na','AppID / AppSecret 是否正确','未验证 · 需真实微信登录才能确认'],
+    ['na','商户号与私钥是否匹配','未验证 · 需向微信支付发起真实请求'],
+    ['na','API v3 密钥是否与商户平台一致','未验证 · 需实际回调解密或支付请求'],
+    ['na','平台证书是否微信当前有效证书','未验证 · 未校验签发链，仅本地检查有效期'],
+    ['na','回调地址 / 分享域名公网可达','未验证 · 本页不做外网探测']
+  ];
+  const SELF_COUNTS = {
+    ready:'13 项通过 · 0 项告警 · 0 项失败 · 5 项未验证',
+    partial:'7 项通过 · 0 项告警 · 6 项失败 · 5 项未验证',
+    empty:'0 项通过 · 0 项告警 · 13 项失败 · 0 项未验证',
+    failed:'12 项通过 · 0 项告警 · 1 项失败 · 5 项未验证',
+    readonly:'13 项通过 · 0 项告警 · 0 项失败 · 5 项未验证'
+  };
+  const STATE_COPY = {
+    ready:{ meta:'最近更新<br><b>2026-12-27 14:26 · 陈屿</b>', sideName:'陈屿', sideRole:'超级管理员 · 全权限', avatar:'陈', topChip:'09 设置 · 敏感配置仅超管可改', navTail:'超管可改' },
+    partial:{ meta:'最近更新<br><b>2026-12-27 13:58 · 陈屿</b>', sideName:'陈屿', sideRole:'超级管理员 · 全权限', avatar:'陈', topChip:'09 设置 · 敏感配置仅超管可改', navTail:'超管可改' },
+    empty:{ meta:'尚未配置<br><b>等待超级管理员填写</b>', sideName:'陈屿', sideRole:'超级管理员 · 全权限', avatar:'陈', topChip:'09 设置 · 敏感配置仅超管可改', navTail:'超管可改' },
+    failed:{ meta:'最近更新<br><b>2026-12-27 14:26 · 陈屿</b>', sideName:'陈屿', sideRole:'超级管理员 · 全权限', avatar:'陈', topChip:'09 设置 · 敏感配置仅超管可改', navTail:'超管可改' },
+    readonly:{ meta:'只读视图<br><b>运维 · 周宁</b>', sideName:'周宁', sideRole:'运维 · 平台参数只读', avatar:'周', topChip:'09 设置 · 平台参数只读', navTail:'只读' }
+  };
+
+  let state = 'ready';
+  let detailOpen = false;
+  let selfRunning = false;
+  let toastTimer = null;
+  const $ = (s, root=document) => root.querySelector(s);
+  const $$ = (s, root=document) => Array.from(root.querySelectorAll(s));
+
+  function toast(msg){
+    const el = $('#toast');
+    el.textContent = msg;
+    el.classList.add('is-show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('is-show'), 2400);
+  }
+
+  function rowState(key, currentState){
+    if (currentState === 'empty') return 'unset';
+    if (currentState === 'partial' && ['platform_public_key','notify_url','share_base_url'].includes(key)) return 'unset';
+    return DEFAULT_ROWS[key].state;
+  }
+
+  function counts(currentState){
+    const c = { db:0, env:0, unset:0, fallback:0 };
+    ROWS.forEach(k => {
+      const s = rowState(k, currentState);
+      c[s] += 1;
+      if (s === 'db' && DEFAULT_ROWS[k].fallback) c.fallback += 1;
+    });
+    return c;
+  }
+
+  function sourceHTML(key, currentState){
+    const s = rowState(key, currentState);
+    const info = DEFAULT_ROWS[key];
+    if (s === 'unset') return '<span class="chip chip-amber">未配置</span><span class="source-note">无来源</span>';
+    if (s === 'env') return '<span class="chip chip-gray">env</span><span class="source-note">' + info.envKey.replace('WECHAT_PAY_','PAY_').replace('WECHAT_','') + '</span>';
+    return '<span class="chip chip-blue">库</span>' + (info.fallback ? '<span class="source-note is-env">env 兜底存在</span>' : '<span class="source-note">优先于 env</span>');
+  }
+
+  function setRowMissing(key, missing){
+    const row = $('.param-row[data-row="' + key + '"]');
+    if (!row) return;
+    row.classList.toggle('is-missing', missing);
+    const val = $('[data-val="' + key + '"]', row);
+    const meta = $('[data-meta="' + key + '"]', row);
+    if (missing) {
+      if (!val.dataset.original) val.dataset.original = val.innerHTML;
+      if (!meta.dataset.original) meta.dataset.original = meta.innerHTML;
+      val.innerHTML = '—';
+      meta.textContent = '尚无生效值；保存所在分组后生效';
+      meta.className = 'row-meta';
+    } else {
+      if (val.dataset.original) val.innerHTML = val.dataset.original;
+      if (meta.dataset.original) {
+        meta.innerHTML = meta.dataset.original;
+        meta.className = 'row-meta';
+      }
+    }
+  }
+
+  function applyExpiredCert(expired){
+    const key = 'platform_public_key';
+    const row = $('.param-row[data-row="' + key + '"]');
+    const meta = $('[data-meta="' + key + '"]', row);
+    if (!row) return;
+    if (row.classList.contains('is-missing')) {
+      const val = $('[data-val="' + key + '"]', row);
+      val.textContent = '—';
+      meta.textContent = '尚无生效值；保存所在分组后生效';
+      meta.className = 'row-meta';
+      return;
+    }
+    if (expired) {
+      if (!meta.dataset.original) meta.dataset.original = meta.innerHTML;
+      const val = $('[data-val="' + key + '"]', row);
+      if (!val.dataset.original) val.dataset.original = val.innerHTML;
+      val.innerHTML = '平台证书 · RSA 2048';
+      meta.innerHTML = '序列号 4C2A19E8B7D3F6A0C5E1D2B3A4F5E6D7C8B9A0F1 · 有效期至 2026-12-20 · <b>已过期 7 天</b>';
+      meta.className = 'row-meta is-fail';
+    } else {
+      if (meta.dataset.original) {
+        meta.innerHTML = meta.dataset.original;
+        meta.className = 'row-meta is-ok';
+      }
+    }
+  }
+
+  function selfItemsFor(currentState){
+    return SELF_ITEMS.map(item => {
+      let [status, title, note] = item;
+      if (currentState === 'failed' && title === '平台证书有效期') {
+        return ['fail','平台证书已过期','有效期至 2026-12-20，已过期 7 天；回调验签将失败'];
+      }
+      if (currentState === 'empty') {
+        if (status === 'na') return item;
+        if (title.includes('完整')) return ['fail', title, '0 / 9 项已生效，缺少全部必填项'];
+        return ['fail', title, '无生效值'];
+      }
+      if (currentState === 'partial') {
+        if (['支付参数完整','平台证书结构','平台证书有效期','支付回调地址格式','分享参数完整','分享域名格式'].includes(title)) {
+          if (title === '支付参数完整') return ['fail', title, '缺少：平台公钥 / 证书、支付回调地址'];
+          if (title === '分享参数完整' || title === '分享域名格式') return ['fail', title, '缺少分享域名'];
+          if (title === '支付回调地址格式') return ['fail', title, '未配置'];
+          return ['fail', title, '缺少平台公钥 / 证书，无法检查'];
+        }
+      }
+      return item;
+    });
+  }
+
+  function renderSelfDetail(){
+    const items = selfItemsFor(state);
+    const icon = { ok:'i-check', warn:'i-alert', fail:'i-alert', na:'i-dash' };
+    $('#selfGrid').innerHTML = items.map(([st, title, note]) =>
+      '<div class="self-item"><span class="self-status ' + st + '"><svg class="i"><use href="#' + icon[st] + '"/></svg></span>' +
+      '<div class="self-item-copy"><b>' + title + '</b><span>' + note + '</span></div></div>'
+    ).join('');
+    const detailLabel = state === 'empty' ? (selfTouched ? '未通过（未配置）' : '未配置') : ({ready:'通过',partial:'未通过',failed:'自检失败',readonly:'通过'}[state]);
+    $('#selfDetailTitle').textContent = '本地自检明细 · ' + detailLabel;
+    $('#selfDetailNote').textContent = '仅本地规则 · 不访问外网 · 结果不写入配置';
+  }
+
+  function renderSummary(){
+    const c = counts(state);
+    const configured = 9 - c.unset;
+    const overallChip = $('#overallChip');
+    const overallText = $('#overallText');
+    if (state === 'empty') {
+      overallChip.className = 'chip chip-gray';
+      overallText.textContent = '未配置';
+    } else if (state === 'partial') {
+      overallChip.className = 'chip chip-amber';
+      overallText.textContent = '部分配置';
+    } else {
+      overallChip.className = 'chip chip-blue';
+      overallText.textContent = '已配置';
+    }
+    $('#overallCount').textContent = configured + ' / 9 项已生效';
+    $('#sourceSummary').innerHTML =
+      '<span>来源：库 <b>' + c.db + '</b></span><span class="dot-sep">·</span><span>env <b>' + c.env + '</b></span><span class="dot-sep">·</span><span>未配置 <b>' + c.unset + '</b></span>' +
+      (c.fallback ? '<span class="dot-sep">·</span><span>env 兜底存在 <b>' + c.fallback + '</b> 项</span>' : '');
+
+    const selfIcon = $('#selfIcon');
+    const selfTitle = $('#selfTitle');
+    const selfSub = $('#selfSub');
+    const selfNote = $('#selfNote');
+    if (selfRunning) {
+      selfIcon.className = 'self-icon is-idle';
+      selfIcon.innerHTML = '<svg class="i"><use href="#i-refresh"/></svg>';
+      selfTitle.textContent = '正在本地自检…';
+      selfSub.textContent = '仅校验格式与密钥结构，不访问外网';
+      selfNote.textContent = '请稍候';
+    } else if (state === 'empty' && !selfTouched) {
+      selfIcon.className = 'self-icon is-idle';
+      selfIcon.innerHTML = '<svg class="i"><use href="#i-dash"/></svg>';
+      selfTitle.textContent = '自检未运行';
+      selfSub.textContent = '尚未配置任何平台参数';
+      selfNote.textContent = '仅校验格式与密钥结构，未连接微信平台';
+    } else if (state === 'partial' && !selfTouched) {
+      selfIcon.className = 'self-icon is-idle';
+      selfIcon.innerHTML = '<svg class="i"><use href="#i-dash"/></svg>';
+      selfTitle.textContent = '自检未运行';
+      selfSub.textContent = '平台参数尚未完整，补齐后再运行自检';
+      selfNote.textContent = '仅校验格式与密钥结构，未连接微信平台';
+    } else if (state === 'failed' || ((state === 'partial' || state === 'empty') && selfTouched)) {
+      selfIcon.className = 'self-icon is-fail';
+      selfIcon.innerHTML = '<svg class="i"><use href="#i-alert"/></svg>';
+      selfTitle.textContent = '本地自检失败';
+      selfSub.textContent = (selfTouched ? '刚刚手动运行' : '页面加载时自动运行') + ' · ' + SELF_COUNTS[state];
+      selfNote.textContent = '仅本地规则，未连接微信平台；失败项需修复';
+    } else {
+      selfIcon.className = 'self-icon';
+      selfIcon.innerHTML = '<svg class="i"><use href="#i-check"/></svg>';
+      selfTitle.textContent = '本地自检通过';
+      selfSub.textContent = (selfTouched ? '刚刚手动运行' : '刚刚自动运行') + ' · ' + SELF_COUNTS[state];
+      selfNote.textContent = '仅校验格式与密钥结构，未连接微信平台';
+    }
+
+    $('#selfDetail').classList.toggle('is-hidden', !detailOpen);
+    $('#selfToggle').textContent = detailOpen ? '收起明细' : '查看明细';
+    $('#selfToggle').setAttribute('aria-expanded', String(detailOpen));
+    const runBtn = $('#selfRun');
+    runBtn.disabled = selfRunning;
+    runBtn.innerHTML = '<svg class="i" style="width:12px;height:12px"><use href="#i-refresh"/></svg>' + (selfRunning ? '自检中…' : '重新自检');
+  }
+
+  let selfTouched = false;
+
+  function applyState(next){
+    state = next;
+    selfTouched = false;
+    detailOpen = (next === 'failed');
+    document.body.className = 'state-' + next;
+    const info = STATE_COPY[next];
+    $('#pageMeta').innerHTML = info.meta;
+    $('#sideName').textContent = info.sideName;
+    $('#sideRole').textContent = info.sideRole;
+    $('#sideAvatar').textContent = info.avatar;
+    $('#topAvatar').textContent = info.avatar;
+    $('#topChip').textContent = info.topChip;
+    $('#navTail').textContent = info.navTail;
+    $('#readonlyBanner').classList.toggle('is-hidden', next !== 'readonly');
+    $('#partialBanner').classList.toggle('is-hidden', next !== 'partial');
+    $('#emptyBanner').classList.toggle('is-hidden', next !== 'empty');
+    $('#failBanner').classList.toggle('is-hidden', next !== 'failed');
+
+    ROWS.forEach(key => {
+      const s = rowState(key, next);
+      setRowMissing(key, s === 'unset');
+      const cell = $('[data-source="' + key + '"]');
+      cell.innerHTML = sourceHTML(key, next);
+      const row = $('.param-row[data-row="' + key + '"]');
+      const action = $('[data-action="' + key + '"]', row);
+      if (action) {
+        if (s === 'unset') action.firstChild.textContent = '填写';
+        else action.firstChild.textContent = (key === 'private_key_pem' || key === 'platform_public_key') ? '替换' : '编辑';
+      }
+    });
+    applyExpiredCert(next === 'failed');
+
+    const miniMissing = ['app_id','app_secret'].filter(k => rowState(k, next) === 'unset').length;
+    const payMissing = ['mch_id','mch_serial_no','api_v3_key','private_key_pem','platform_public_key','notify_url'].filter(k => rowState(k, next) === 'unset').length;
+    const shareMissing = rowState('share_base_url', next) === 'unset' ? 1 : 0;
+    const setCount = (sel, total, missing) => {
+      const el = $(sel);
+      el.textContent = (total - missing) + ' / ' + total + ' 已配置';
+      el.className = 'group-count ' + (missing ? 'is-partial' : 'is-complete');
+    };
+    setCount('#countMini', 2, miniMissing);
+    setCount('#countPay', 6, payMissing);
+    setCount('#countShare', 1, shareMissing);
+
+    $$('.rb-tab').forEach(btn => {
+      const on = btn.dataset.state === next;
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-selected', String(on));
+    });
+    renderSelfDetail();
+    renderSummary();
+  }
+
+  function runSelfCheck(){
+    if (selfRunning) return;
+    selfRunning = true;
+    renderSummary();
+    setTimeout(() => {
+      selfRunning = false;
+      selfTouched = true;
+      detailOpen = state === 'failed' || state === 'partial';
+      renderSelfDetail();
+      renderSummary();
+      toast('本地自检完成：仅校验格式与密钥结构，未连接微信平台');
+    }, 650);
+  }
+
+  $$('.rb-tab').forEach(btn => btn.addEventListener('click', () => {
+    if (selfRunning) return;
+    applyState(btn.dataset.state);
+  }));
+  $('#selfToggle').addEventListener('click', () => {
+    detailOpen = !detailOpen;
+    renderSummary();
+  });
+  $('#selfRun').addEventListener('click', runSelfCheck);
+  $$('[data-demo]').forEach(el => el.addEventListener('click', () => {
+    if (el.dataset.demo === 'share') toast('设计稿以微信支付弹层为示例；分享域名为单字段抽屉，保存无需二次确认');
+    else if (el.dataset.demo === 'mini') toast('设计稿以微信支付弹层为示例；小程序登录沿用同一表单骨架与整组保存');
+    else toast('设计入口中包含完整页面清单');
+  }));
+
+  applyState('ready');
+})();
+</script>
+</body>
+</html>
