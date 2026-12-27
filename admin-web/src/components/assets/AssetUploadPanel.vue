@@ -141,7 +141,7 @@ defineExpose({
             <span class="hint num">
               成功 {{ uploadStore.summary.success }} · 进行中 {{ uploadStore.summary.uploading }} · 排队 {{ uploadStore.summary.queued }} · 失败 {{ uploadStore.summary.failed }}
             </span>
-            <button v-if="uploadStore.summary.failed > 0" type="button" class="btn btn-sm btn-secondary" data-testid="retry-failed-btn" @click="uploadStore.retryFailed()">
+            <button v-if="uploadStore.hasRetryableFailed" type="button" class="btn btn-sm btn-secondary" data-testid="retry-failed-btn" @click="uploadStore.retryFailed()">
               <Icon name="refresh" :size="12" />重试失败项
             </button>
             <button v-if="uploadStore.summary.success > 0" type="button" class="btn btn-sm btn-secondary" @click="uploadStore.clearCompleted()">清除成功记录</button>

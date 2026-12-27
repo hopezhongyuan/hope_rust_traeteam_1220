@@ -287,17 +287,22 @@ export class AssetUploadManager {
     this.notifyIdleIfNeeded();
   }
 
+  get hasRetryableFailed(): boolean {
+    return this.items.some((item) => item.status === 'failed' && item.retryable);
+  }
+
   retryFailed(): void {
-    for (const task of this.items) {
-      if (task.status === 'failed') {
-        task.status = 'queued';
-        task.progress = 0;
-        task.errorCode = '';
-        task.httpStatus = 0;
-        task.errorMessage = '';
-        task.retryable = true;
-        task.nextRetryAt = 0;
-      }
+    const retryableTasks = this.items.filter((item) => item.status === 'failed' && item.retryable);
+    if (retryableTasks.length === 0) return;
+    for (const task of retryableTasks) {
+      task.status = 'queued';
+      task.progress = 0;
+      task.errorCode = '';
+      task.httpStatus = 0;
+      task.errorMessage = '';
+      task.retryable = true;
+      task.nextRetryAt = 0;
+      task.sizeWarning = '';
     }
     this.schedulePump();
     this.notifyIdleIfNeeded();

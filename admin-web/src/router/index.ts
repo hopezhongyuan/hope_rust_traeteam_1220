@@ -194,7 +194,8 @@ export function syncRoute(): void {
   const parsed = parseLocation(window.location.hash);
   route.path = parsed.path;
   route.query = parsed.query;
-  route.fullKey = `${parsed.path}?${new URLSearchParams(parsed.query).toString()}`;
+  const qs = new URLSearchParams(parsed.query).toString();
+  route.fullKey = qs ? `${parsed.path}?${qs}` : parsed.path;
 }
 
 export function navigate(

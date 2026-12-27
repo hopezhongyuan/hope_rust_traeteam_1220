@@ -88,7 +88,7 @@ function onSubmit(): void {
             v-model="note"
             class="input"
             rows="3"
-            maxlength="120"
+            maxlength="100"
             placeholder="选填，补充禁用背景说明（最多 100 字）"
             style="height:auto;padding:10px 12px;resize:vertical;font-size:13px;line-height:1.5"
             data-testid="user-disable-note"

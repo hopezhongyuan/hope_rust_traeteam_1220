@@ -129,6 +129,65 @@ describe('上传队列并发与批次规则（ASSET-AST-01、BR-UP-04/09、E-12�
     expect(manager.items.map((t) => t.errorCode)).toContain('ASSET_TOO_LARGE');
     expect(tickets).toHaveLength(1);
   });
+
+  it('仅本地校验失败时不显示重试失败项入口，retryFailed 也不重新排队', async () => {
+    const { runtime, tickets } = makeRuntime();
+    const manager = new AssetUploadManager(runtime);
+    manager.enqueue(
+      [
+        new File(['GIF89a'], 'anim.gif', { type: 'image/gif' }),
+        new File(['x'.repeat(6 * 1024 * 1024)], 'oversize.jpg', { type: 'image/jpeg' }),
+      ],
+      null,
+    );
+    await manager.whenIdle();
+    expect(manager.summary.failed).toBe(2);
+    expect(manager.hasRetryableFailed).toBe(false);
+
+    manager.retryFailed();
+    await manager.whenIdle();
+    expect(manager.items.every((t) => t.status === 'failed' && !t.retryable)).toBe(true);
+    expect(tickets).toHaveLength(0);
+  });
+
+  it('混合失败时 retryFailed 只重试 retryable 项，保留本地校验失败原状', async () => {
+    let failNetworkOnce = true;
+    const { runtime, tickets } = makeRuntime({
+      uploadToOss: vi.fn(async (_t, _f, onProgress) => {
+        if (failNetworkOnce) {
+          failNetworkOnce = false;
+          throw new ApiClientError(0, { code: 'OSS_NETWORK_ERROR' }, '网络中断');
+        }
+        onProgress(100);
+      }),
+    });
+    const manager = new AssetUploadManager(runtime);
+    manager.enqueue(
+      [
+        new File(['GIF89a'], 'local.gif', { type: 'image/gif' }),
+        new File(['ok'], 'network.jpg', { type: 'image/jpeg' }),
+      ],
+      null,
+    );
+    await manager.whenIdle();
+    expect(manager.summary.failed).toBe(2);
+    expect(manager.hasRetryableFailed).toBe(true);
+    const localTask = manager.items.find((t) => t.filename === 'local.gif')!;
+    const networkTask = manager.items.find((t) => t.filename === 'network.jpg')!;
+    expect(localTask.retryable).toBe(false);
+    expect(networkTask.retryable).toBe(true);
+
+    manager.retryFailed();
+    await manager.whenIdle();
+    expect(networkTask.status).toBe('success');
+    expect(localTask.status).toBe('failed');
+    expect(localTask.retryable).toBe(false);
+    expect(localTask.errorCode).toBe('ASSET_TYPE_UNSUPPORTED');
+    expect(manager.summary.failed).toBe(1);
+    expect(manager.hasRetryableFailed).toBe(false);
+    expect(tickets).toHaveLength(2);
+    expect(tickets.every((t) => t.filename === 'network.jpg')).toBe(true);
+  });
 });
 
 describe('OSS 未配置、失败重试幂等、尺寸建议与 429 退避', () => {

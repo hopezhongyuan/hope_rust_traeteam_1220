@@ -337,6 +337,10 @@ export async function runUser02E2e(ctx) {
     await page.waitForSelector(`[data-testid="user-row-${statusUser.id}"]`);
     await page.click(`[data-testid="user-disable-btn-${statusUser.id}"]`);
     await page.waitForSelector('[data-testid="user-disable-modal"]');
+    assert(
+      (await page.locator('[data-testid="user-disable-note"]').getAttribute('maxlength')) === '100',
+      '禁用补充说明 maxlength 必须与业务上限 100 一致',
+    );
     await page.click('[data-testid="user-disable-submit"]');
     await page.waitForSelector('[data-testid="user-disable-reason-error"]');
     await page.selectOption('[data-testid="user-disable-reason"]', '异常交易');

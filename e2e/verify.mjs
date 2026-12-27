@@ -556,6 +556,16 @@ async function main() {
   await auditVisual(page, 'admin-403');
   await shootAdmin(page, '09-admin-403.png');
   pass('客服只读角色点击保存触发真实后端 403 并跳转无权限页（AC-E-24）');
+
+  await page.goto(`${ADMIN}/#assets`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('[data-testid="nav-assets"]');
+  assert((await page.locator('[data-testid="nav-asset-upload"]').count()) === 0, '仅 asset:read 的只读角色不应显示「上传队列」菜单');
+  await page.evaluate(() => { window.location.hash = '#/admin/assets/upload'; });
+  await page.waitForSelector('[data-testid="forbidden-card"]', { timeout: 15000 });
+  assert((await page.locator('[data-testid="asset-upload-page"]').count()) === 0, '只读角色直达上传路由不得渲染上传页');
+  assert((await page.locator('[data-testid="forbidden-perm"]').innerText()) === 'asset:upload', '直达上传路由 403 应标明缺少 asset:upload');
+  assert(!decodeURIComponent(page.url()).includes('from=/admin/assets/upload?'), `回跳来源不应带尾随 ?：${page.url()}`);
+
   await page.click('[data-testid="switch-operator-btn"]');
   await page.waitForSelector('[data-testid="login-page"]');
   await uiLoginOnCurrentPage(page, ADMIN_PHONE, ADMIN_PASSWORD);

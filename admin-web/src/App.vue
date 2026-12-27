@@ -157,9 +157,13 @@ function requiredMarketingPermission(path: string): string | null {
   return path === '/admin/marketing' || path.startsWith('/admin/marketing/') ? 'marketing:read' : null;
 }
 
+function requiredAssetPermission(path: string): string | null {
+  return path === '/admin/assets/upload' ? 'asset:upload' : null;
+}
+
 const routeDeniedPermission = computed(() => {
   if (!session.isAuthenticated || session.mustChangePassword) return null;
-  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path) || requiredDistributionPermission(route.path) || requiredDecorationPermission(route.path) || requiredMarketingPermission(route.path);
+  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path) || requiredDistributionPermission(route.path) || requiredDecorationPermission(route.path) || requiredMarketingPermission(route.path) || requiredAssetPermission(route.path);
   if (!perm || route.path === '/admin/403') return null;
   return session.hasPermission(perm) ? null : perm;
 });
@@ -181,7 +185,9 @@ watch(
                 ? `当前角色缺少 ${denied} 权限，无法访问店铺装修页面。`
                 : route.path.startsWith('/admin/marketing')
                   ? `当前角色缺少 ${denied} 权限，无法访问营销管理页面。`
-                  : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
+                  : denied === 'asset:upload'
+                    ? `当前角色缺少 ${denied} 权限，无法访问素材上传页面。`
+                    : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
         from: route.fullKey,
       }, { replace: true });
     }
@@ -460,6 +466,7 @@ watch(
           <Icon name="img" :size="15" />素材中心
         </button>
         <button
+          v-if="session.canAssetUpload"
           class="nav-item is-sub"
           :class="{ 'is-active': route.path === '/admin/assets/upload' }"
           data-testid="nav-asset-upload"
