@@ -1925,3 +1925,50 @@ F-01 回归测试：
 - **状态更新**：D-PLT-01 关闭；O-PLT-01（需求/TECH 口径差异）、O-PLT-02（读 403 不写审计）、O-PLT-07（PROGRESS/需求文档滞后）随 `c7e4ff9` 文档对齐关闭；O-PLT-03（未知字段路径段入审计 object_id/label）、O-PLT-04（公钥 masked `--****--`）、O-PLT-05（notify query / trim 宽松）、O-PLT-06（reload 与写入安装快照无互斥）为低风险观察仍开放（不阻断）；O-PLT-08 前端平台参数页面仍未实现（UI 断言待前端验收）。
 - **未验证项**：同第 4 节（真实微信/微信支付/OSS/Redis、生产网关、真机、生产部署与密钥轮换、压测长稳；前端页面待前端验收）；本轮按要求未重跑全量 `cargo test --workspace`（555 项）与 `npm run test:e2e`（186 项）。
 - **证据补充**：`logs/50-cargo-build-c7e4ff9.log`、`logs/22-probe-runtime-c7e4ff9.log`、`logs/51-regression-dplt01.log`、`data/runtime-probe-report.json`（12/12）、`data/runtime-http-log.jsonl`；本文件副本 `/home/trae/qa-platform-docs/QUALITY.md`。
+
+## 03/04 两组小修独立复验（2026-12-27，main `63efa06`）
+
+- **结论：6 项核对 5 项通过、1 项不通过（低危、非阻断）。** 通过：D-02-02、O-PLT-03、O-PLT-04、O-05-01、O-02-04；不通过：OBS-07-06（「返回数据总览」已移除且其余行为通过，但 analytics 无读/仅导出账号的 403 页仍残留指向来源 overview 的「返回来源页」，点击后再次请求 overview 并回到同一 403，不满足「不再循环」）。全量回归零失败。
+- **复验对象**：基线 `main = 63efa06a696a7ccc563469c783a25b7a96da9197`（与 `origin/main` 一致，含 11 购物车文档合并）；其上已并入 03 后端小修 `096e9ab`（merge `7142a28`：D-02-02/O-PLT-03/O-PLT-04）与 04 前端/小程序小修 `9a705b0`（merge `ccf0a1f`：O-05-01/OBS-07-06/O-02-04/D-02-02）。本轮只做独立复验，未修改业务代码、迁移、冻结文档或其它报告；未触碰 1224/1221。
+- **独立环境与方法**：未复用 03/04 测试结论，全部在独立目录重建：`/home/trae/05-verify-20261227/src`（从 `origin` 独立克隆并检出 `63efa06`）、独立构建目录 `target/`、独立 `npm ci`、独立 PostgreSQL 17.12 实例（`/tmp/qa05-pgdata`、端口 `55471`，`qa05_migrator`/`qa05_app` 分离，库 `hope05_test`/`hope05_e2e`，各 15 条迁移，`/tmp` 全新初始化）、本地 OSS 替身 `127.0.0.1:19030`、`shop-api` `127.0.0.1:8080`（`APP_ENV=development`、微信/支付/分销 mock、营销 internal、独立 token/密钥）、`admin-web` 5173 与小程序 375 浏览器预览 5174、Chrome 1440×960。除重跑项目测试外，另写 2 个独立探针（真实 HTTP + 直查隔离库 + 浏览器实渲染），不依赖 `e2e/verify.mjs` 断言。
+
+### 1. 逐项结果（6 项）
+
+| 编号 | 结论 | 独立证据与关键输出 | 备注 |
+| --- | --- | --- | --- |
+| **D-02-02** 资料乐观锁 | **通过** | 独立后端探针 **11/11**：`/mp/me` 初始 `version=0`；带 `version=0` 改昵称 200→`version=1`；同内容带旧 `version=0` 或当前 `version=1` 重复保存均 200 且 `version` 不递增；旧 `version=0` + 新内容 → **409 `application/json`** `{"code":"VERSION_CONFLICT","message":"资料已被修改，请刷新后重试","field":"version"}` 且资料未被覆盖；当前版本改内容 200→`version=2`；不传 `version` 同内容 200 不递增、不同内容 200 更新且 `version=3`。项目用例 `user_agreements_required_and_profile_version_idempotent` ok；全量 e2e `PASS [02] D-02-02 真实后端：保存回传 version，旧版本 409 明确提示并刷新最新资料，携带新版本重试成功`；小程序单测 `profileSetup.test.ts` 2 项通过 | 独立探针：`data/probe-backend-report.json`、`logs/20-probe-backend.log`；页面处理见 [setup.ts](miniprogram/src/pages/profile/setup.ts#L143-L166)、文案 [userFormat.ts](miniprogram/src/utils/userFormat.ts#L4) |
+| **O-PLT-03** 未知字段审计归一化 | **通过** | 独立探针 **5/5**：非超管 `DELETE /admin/settings/platform/PathSegmentMarker-qa05-7c3e?confirm=true` → 403 `SUPER_ADMIN_ONLY`；最新 `operation_log`（module=platform/action=platform.config_delete）`result=0`、`error_code=SUPER_ADMIN_ONLY`、`object_id=unknown_field`、`object_label=unknown_field`，审计行（含 `before_json/after_json`）不含 marker；已知别名 `pay.platform_cert` → 403 且审计归一为 `wechat_pay_platform_public_key`；超管 DELETE 未知字段 → **404 `UNKNOWN_PLATFORM_FIELD`**，`object_id/object_label` 为 NULL 且不含 marker | `crates/api/tests/platform_tests.rs` 45 项全通过（含新增 `plt_x_non_super_delete_unknown_field_audit_normalized`）；实现 [service.rs](crates/infra/src/platform/service.rs#L29) / [L469-L481](crates/infra/src/platform/service.rs#L469-L481) |
+| **O-PLT-04** 公钥掩码为空串 | **通过** | 独立探针 **5/5**：超管保存完整支付组（新鲜 RSA 2048 证书 PEM）200；`GET /admin/settings/platform` 中 `wechat_pay_platform_public_key.masked === ""`（严格空串，无 `-`/`BEGIN`/`CERTIFICATE`，整包响应无 `-----BEGIN`）、`configured=true`、`source=db`、`metadata` 完整（`serial_no=5A05C0DE12345678`、`rsa_bits=2048`、`expiry_status=valid`、`fingerprint` 64 hex、`not_before/not_after`）；改为 `BEGIN PUBLIC KEY` 平台公钥后仍 `masked=""`、`configured=true`、`pem_type=public_key` | 前端展示按 `configured`/证书元数据表达已配置（[platform.ts](admin-web/src/utils/platform.ts#L645-L672)）；domain 单测 `masking_never_exposes_sensitive_values` ok；实现 [platform.rs](crates/domain/src/platform.rs#L201-L206) |
+| **O-05-01** 预览弹层移除替换原图 | **通过** | 全量 e2e `PASS O-05-01 素材预览弹层已移除「替换原图」按钮/事件与提示状态，全程 0 PATCH 请求`；独立 UI 探针实测预览弹层 `replace-asset-btn=0`、`replace-unsupported-notice=0`、弹层/底部无「替换原图」文案、`PATCH /admin/assets/* = 0`；源码检索 `replace-asset-btn`/`replace-unsupported-notice`/`replaceNotice` 在 `admin-web/src` 0 命中，无对应残留事件或样式（仅 `AssetCenterView.vue` 备注提示「不支持替换原图 URL 或文件内容」及 e2e 断言文本） | 组件 [AssetPreviewModal.vue](admin-web/src/components/assets/AssetPreviewModal.vue)；独立探针 `data/probe-ui-report.json`、`logs/21-probe-ui.log` |
+| **OBS-07-06** analytics 403 回退与不循环 | **不通过（低危，非阻断）** | **已通过部分**：全量 e2e `PASS OBS-07-06 无 analytics:read 的 analytics 403 页隐藏「返回数据总览」且不再重复请求 overview，有读账号入口保留`；独立 UI 探针：无读（`product:write`）与仅导出（`product:write,analytics:export`）账号进 `#overview` 均落 403 `perm=analytics:read`，`forbidden-back-workbench=0`、页面无「返回数据总览/返回工作台」按钮，停留 403 期间额外 overview 请求 0；有 `analytics:read` 在 `#exports` 403 页显示并成功点击「返回数据总览」回总览（403 卡片消失）；非 analytics 的 `#user` 403 显示「返回工作台」并回 `/admin/product`（商品列表实渲染）。**未通过部分**：上述无读/仅导出账号的 403 页仍显示「返回来源页」（[ForbiddenView.vue](admin-web/src/views/ForbiddenView.vue#L22-L25)、[L85](admin-web/src/views/ForbiddenView.vue#L85) `safeFrom` 未排除来源 `/admin/analytics/overview`），点击后发起 **1 次** `GET /admin/analytics/overview`（403）并自动回到同一 403 页；与 OBS-07-06 原「无效按钮/轻微循环」同质，不满足「不再循环」 | 复现：仅 `product:write` 或 `product:write+analytics:export` 子账号登录 → 访问 `#overview` → 在 403 页点「返回来源页」→ 回到同一 403（`overviewReqsWhileClicking=1`、`backAt403=true`）。证据：`data/probe-ui-report.json`（`details.OBS-07-06_*`）、`artifacts/screenshots/qa05-obs0706-noread.png`、`qa05-obs0706-exportonly.png`。**修改建议**：`resolveForbiddenHomeTarget` 为 `null`（analytics 上下文且无 `analytics:read`）时，`safeFrom` 排除 `/admin/analytics/overview`（或隐藏「返回来源页」/改回 `/admin/product`、仅导出账号回导出中心），并补 e2e 断言点击「返回来源页」不新增 overview 请求。严重度低：无越权、无数据泄露，仅重复请求与体验死循环 |
+| **O-02-04** 默认头像静态资源 | **通过** | 两处默认头像均存在且一致：`admin-web/public/assets/default-avatar.png` 与 `miniprogram/src/assets/default-avatar.png` 均 **514 B、96×96 PNG**（sha256 `63ca941fa6281cdc637250e5f7752d1a5b37abefd5a194c5fef84bb19287fe8a`）；独立探针 5173 与 5174 `GET /assets/default-avatar.png` → **200 `image/png`**、PNG 魔数正确、96×96、514 B（非 SPA HTML 兜底）；小程序生产构建 `MINIPROGRAM_API_BASE_URL=https://api.example.com npm run build --workspace=miniprogram` EXIT=0（扫描 192 文件 violations=0），`miniprogram/dist/assets/default-avatar.png` 同为 514 B/96×96 | 全量 e2e `PASS O-02-04 /assets/default-avatar.png 在后台与小程序预览均返回 200 image/png（96×96、≤5KB）`；预览中间件 MIME 修复见 [vite.preview.config.ts](miniprogram/vite.preview.config.ts#L83)；小程序单测 O-02-04 通过 |
+
+### 2. 回归与静态检查（独立实跑）
+
+- **Rust**：`cargo test --workspace --no-fail-fast`（`TEST_DATABASE_URL` 指向独立 `hope05_test`）→ **556 passed / 0 failed / 0 ignored**（26 个 test suite + 3 doc-tests 均为 0；EXIT=0）。其中 `platform_tests` 45 项、`user_tests` 41 项、`domain` 40 项等全部通过；`cargo fmt --all -- --check` EXIT=0。日志：`logs/40-cargo-test-workspace.log`、`logs/46-cargo-fmt.log`。
+- **前端单测/检查**：`npm test` → **24 文件 153 tests 全通过**（含 `profileSetup.test.ts` 2、`analytics.test.ts` 8、`user02.test.ts` 11、`platform.test.ts` 15）；`npm run typecheck` EXIT=0；`npm run lint` EXIT=0。日志：`logs/41-npm-test.log`、`logs/43-npm-typecheck.log`、`logs/44-npm-lint.log`。
+- **全量 e2e**（全新重建 `hope05_e2e` + `seed-demo` + 8 张 800×800 素材 + 独立服务 + Chrome 1440×960）：`npm run test:e2e` → **`ALL E2E PASSED: 200 checks`，EXIT=0**，`artifacts/e2e-results.json` `passed=200 / failed=0`、`fontViolations=0`；6 条 console error 均为用例刻意触发的 403/409/404 业务响应。日志：`logs/42-e2e.log`；结果与 77 张截图：`artifacts/e2e-results.json`、`artifacts/screenshots/`。
+- **独立黑盒探针**：后端 `probe_backend.py` **21/21**（`logs/20-probe-backend.log`、`data/probe-backend-report.json`、`data/probe-backend-http-log.jsonl`）；前端/静态/浏览器 `probe_ui.mjs` **10/10**（`logs/21-probe-ui.log`、`data/probe-ui-report.json`，其中 `details` 保留 OBS-07-06 残留循环实测）。
+
+### 3. 缺陷与观察项（分级）
+
+| 编号 | 级别 | 是否阻断 | 摘要 |
+| --- | --- | --- | --- |
+| D-05-REV-01 | 低 | 否 | OBS-07-06 复验残留：无 `analytics:read` 的 analytics 403 页已移除「返回数据总览」，但「返回来源页」仍指向 `/admin/analytics/overview`，点击会再次 403 并回到同一页（1 次 overview 请求），「不再循环」未完全满足；建议无读时排除该来源或隐藏按钮并补 e2e 断言 |
+
+- 其余 5 项无新缺陷；未发现高风险/中风险问题，未发现越权、数据泄露或敏感信息落审计。
+
+### 4. 未测项与范围外
+
+- **未验证（不得记为已联调）**：真实微信登录/手机号与微信支付商户平台；真实云 OSS（使用本地 PostObject 兼容替身 19030）；真实 Redis（未启动，降级直连）；微信开发者工具/真机小程序（5174 为 375 浏览器预览）；压测/长稳/性能；生产部署、发布与生产密钥托管；浏览器兼容矩阵（仅 Chrome headless 1440×960）。
+- **按要求未做**：未修改业务代码/迁移/冻结文档；未触碰 1224/1221 仓库；未合并 `main`、未发布；仅将本文件提交并普通推送至工作分支 `trae/agent-a33e171fce166edc`（非强推，提交 `e4b7f2a`；补丁与说明见 `/home/trae/05-verify-20261227/`）。
+
+### 5. 证据路径与提交
+
+- 目录：`/home/trae/05-verify-20261227/`
+  - `scripts/`：`env.sh`、`init_pg.sh`、`setup_dbs.sh`、`seed_admin.py`、`oss_stub.mjs`、`seed_assets.mjs`、`start_services.sh`、`run_e2e.sh`、`probe_backend.py`、`probe_ui.mjs`
+  - `logs/`：`00-npm-ci.log`、`01-cargo-build.log`、`03-initdb.log`、`04-pg.log`、`05-roles.log`、`06-migrate-hope05_*.log`、`07-grant-hope05_*.log`、`08-seed-admin-hope05_*.log`、`09-setup-dbs.log`、`10-oss-stub.log`、`11-shop-api.log`、`12-vite-admin.log`、`13-vite-mp.log`、`14-services-status.log`、`15-seed-demo.log`、`16-seed-assets.log`、`20-probe-backend.log`、`21-probe-ui.log`、`40-cargo-test-workspace.log`、`41-npm-test.log`、`42-e2e.log`、`43-npm-typecheck.log`、`44-npm-lint.log`、`45-mp-prod-build.log`、`46-cargo-fmt.log`
+  - `data/`：`probe-backend-report.json`（21/21）、`probe-backend-http-log.jsonl`、`probe-ui-report.json`（10/10，含 OBS-07-06 残留循环细节）、`e2e-results.json`（200/200）、`17-seed-assets.json`
+  - `artifacts/`：`e2e-results.json`、`screenshots/`（77 张，含 `qa05-obs0706-noread.png`、`qa05-obs0706-exportonly.png`）
+  - `src/`：独立克隆（commit `63efa06`，含构建产物 `miniprogram/dist/` 仅用于验证，不提交）
+- 本次仅原位更新本文件（新增本节）；本地提交、补丁与推送状态见同目录 `HANDOFF.txt` 与 `0001-quality-05-reverify-63efa06.patch`。
