@@ -338,7 +338,27 @@ server {
 
 ### 3.6 OSS：私有桶 + 签名 URL vs 私有桶 + CDN 回源（二选一）
 
-**先给结论**：当前代码下只能选 **B：私有桶 + CDN 回源（配置即可，不改代码）**。A 需要改后端和客户端，不建议本次上线前临时改造。
+**先给结论**：当前代码下，不改代码的只有 **B：私有桶 + CDN 回源** 与 **C：公共读 + OSS 直连（仅试部署）**；A（私有桶 + 签名 URL）需要改后端和客户端，不建议本次上线前临时改造。**`test3` 试部署默认按 C（公共读）路径**，具体见下方“test3 试部署二选一（2026-12-27 补充）”。
+
+### 3.6.1 test3 试部署二选一（2026-12-27 补充）
+
+已知：Bucket `rust-b2c-hope-1227`，Endpoint `oss-cn-beijing.aliyuncs.com`（代码需 URL，使用 `https://oss-cn-beijing.aliyuncs.com`），当前为**私有桶**；`deploy.sh` 预填 Endpoint/Bucket，AccessKey 只从运行时交互或环境变量读取，不写进脚本/文档/聊天。脚本**不调用 OSS 管理 API、不自动修改桶权限**。
+
+**路径 C（默认，试部署最快）：桶改“公共读” + `OSS_PUBLIC_BASE_URL` 指向 OSS 直连域名**
+
+1. 负责人在阿里云 OSS 控制台手工把 `rust-b2c-hope-1227` 读写权限改为 **公共读**（不是公共读写；如开启“阻止公共访问”需按控制台提示放行公共读）。
+2. Bucket CORS 配置：Origin 仅 `https://test3.aition.xin`；Methods `POST/GET/HEAD`；Headers `*` 或 `content-type`、`x-oss-*`；Expose `ETag`、`x-oss-request-id`；Max-Age 600s（后台浏览器直传必须）。
+3. `deploy.sh` 默认 `OSS_PUBLIC_BASE_URL=https://rust-b2c-hope-1227.oss-cn-beijing.aliyuncs.com`；上传仍走后端签发的 PostObject 临时表单，读取走公共读直连，**无需改代码/无需 CDN**。
+4. 代价/风险：Bucket 内所有对象任何拿到 URL 的人可读（仅适合 test3 非敏感测试素材）；无每对象签名；脚本不自动改权限，如要收回公共读，改回私有并切换路径 D（下方）或另立项做签名 GET。
+
+**路径 D（保持私有，手工配置）：私有桶 + CDN 回源**
+
+1. 保持 Bucket 私有、阻止公共访问；不要设置公共读。
+2. 手工准备单独的 CDN 加速域名（如 `cdn-test3.<your-domain>`；中国内地 CDN 需该域名 ICP 备案）、HTTPS 证书；在阿里云 CDN/DCDN 添加加速域名，源站选 OSS Bucket `rust-b2c-hope-1227`，开启“私有 Bucket 回源”并授权 CDN 服务角色回源读取；回源协议 HTTPS；给 `/assets/*`、`/user-avatar/*` 配置缓存；配置 CNAME 与强制 HTTPS。
+3. 重新部署/重跑脚本时设置 `OSS_PUBLIC_BASE_URL=https://cdn-test3.<your-domain>`（或写入 `/etc/hope/shop-api.env` 后重跑）；脚本只写 env，不配置 CDN、不改桶权限。
+4. 验证：直连 `https://rust-b2c-hope-1227.oss-cn-beijing.aliyuncs.com/<key>` 应 403；`https://cdn-test3.<your-domain>/<key>` 应 200；Bucket CORS 仍按路径 C 第 2 步配置（浏览器直传仍走 OSS Bucket 域名）。
+5. 代价/风险：需单独域名 + ICP 备案 + 证书 + CDN 流量费；拿到 CDN URL 的人可访问（对象 key 可预测）。若要求严格每对象短时签名，则需走 A（改代码：签名 GET、改存 `object_key`、客户端刷新），不在本次脚本范围。
+
 
 | 维度 | A. 私有桶 + 签名 URL（预签名 GET） | B. 私有桶 + CDN 回源（推荐） |
 | --- | --- | --- |
