@@ -44,7 +44,7 @@
 - 数据库：01（6 表）、08（10 表含辅助表）、05（4 表）、09（6 表+种子）、02（12 表/辅助表）与 03（12 表，含 `order_doc_seq`/`order_anomaly` 等实现辅助表）；迁移正向与回退已验证（up → down → up）。
 - 外部依赖：08 库存与 05 素材已接真实实现，01/03 库存默认走同库进程内真实实现；05 默认 `RealOssGateway`（未配置时上传返回 503）；03 微信支付按官方 API v3 协议实现可配置适配层与模拟实现（真实商户未联调），10 营销/04 佣金为 HTTP/模拟适配层（04/10 模块未实现，真实未联调）；操作日志生产走 09 `SqlOperationLogGateway`（2026-12-27 起统一补齐 `ip/user_agent/request_id`，见 §7 与 [TECH.md](TECH.md) §19）。
 - 鉴权：后台统一使用 09 真实会话 `Authorization: Bearer` + `role_permission` 权限码（含 03 `order:read/ship/refund/aftersale`）；C 端使用 02 用户令牌；内部接口使用 `x-service-token` 服务凭证。
-- 测试：全量 474 项通过（含 2026-12-27 新增操作日志元数据 2 项与低风险缺陷回归 4 项），本地 fmt / clippy / migrate / test 与 `npm run test:e2e`（186 项）全绿；断言覆盖与未覆盖项见 [QUALITY.md](QUALITY.md) 与 [TECH.md](TECH.md) §13.6。
+- 测试：全量 475 项通过（含 2026-12-27 新增操作日志元数据 2 项、低风险缺陷回归 4 项与 D-R4-01 回归 1 项），本地 fmt / clippy / migrate / test 与 `npm run test:e2e`（186 项）全绿；断言覆盖与未覆盖项见 [QUALITY.md](QUALITY.md) 与 [TECH.md](TECH.md) §13.6。
 - CI：[.github/workflows/ci.yml](.github/workflows/ci.yml) 使用 PostgreSQL 17 service 执行 fmt、clippy、migrate、test。
 - 冻结文档：`docs/product/` 23 份未修改；未触碰 1224 / 1221。
 
@@ -83,6 +83,7 @@
 - **D-04 · 09 低危遗留（已修复，2026-12-27）**：`account.update` 原记录全部 `name`/`role_id`/`role_name`/`remark`。已改为 before/after 只包含实际发生变化的键，无变化时记录空对象 `{}`、不伪造差异；集成断言覆盖仅改 name 与无变化场景（TECH §11.4），修复提交 `63663bc`。
 - **O-1 · 09 观察项（不阻断）**：权限树为两级（10 菜单结构码 + 31 业务码），与设计稿/需求文字的三级示例不一致；已按 41 码口径实现，待产品确认。
 - **成功操作日志元数据为空 · 已修复（2026-12-27）**：`SqlOperationLogGateway` 落库补齐 `ip/user_agent/request_id`，覆盖 01/03/04/05/06/07/08/10 后台成功写日志；由 `build_router` 统一请求上下文中间件解析 `RequestMeta` 并回写响应 `x-request-id`，网关从当前请求上下文取值写入。未改业务逻辑、字段含义、失败/拒绝日志与 02/09 既有直接写入语义，未新增表，未做数据迁移、不回填历史 NULL。集成断言见 [operation_log_metadata_tests.rs](crates/api/tests/operation_log_metadata_tests.rs)（4 条指定成功日志 + 失败日志 + 02/09 既有行为），全量 470 项与 e2e 186 项通过；口径见 [TECH.md](TECH.md) §19。
+- **D-R4-01 · 低风险缺陷（已修复，2026-12-27）**：客户端发送存在但为空串/纯空白的 `x-request-id` 时，请求上下文中间件仅按 `is_none()` 判断未回填请求头，导致 02/09 直写路径再次 `request_meta(&headers)` 时各自重新生成 id，日志 `request_id` 与响应头 `x-request-id` 不一致。已改为缺失、空串、纯空白一律生成新 id 并无条件回填请求头与响应头，补充四类请求头集成断言（日志 `request_id` 与响应头一致、合法 id 保持原值）并回归非法 IP 兜底与 40/255 截断；口径见 [TECH.md](TECH.md) §19.2。
 - **O-2 · 09 观察项（不阻断，负责人已决定）**：审计 IP 取自 `x-forwarded-for`/`x-real-ip`，直连可伪造。采用策略：**部署网关强制剥离并覆盖客户端传入头，应用只信网关**；无网关时兜底方案为应用只取 socket IP，或维护可信代理白名单。该要求属部署配置与上线检查项，本轮不改代码，已写入 [TECH.md](TECH.md) §19.4。
 - **O-3 · 09 观察项（不阻断）**：迁移未自动 `REVOKE UPDATE, DELETE, TRUNCATE ON operation_log`；部署须落实应用/迁移账号分离与权限收紧。
 - **O-4 · 09 观察项（不阻断）**：S-LOG-07 超期归档清理任务未实现（P1），查询/详情已强制 1 年边界；待后续实现。

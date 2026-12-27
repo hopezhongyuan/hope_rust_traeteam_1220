@@ -346,3 +346,102 @@ async fn operation_log_failure_and_existing_02_09_behavior_unchanged() {
 
     env.cleanup().await;
 }
+
+#[tokio::test]
+async fn request_id_backfill_consistent_for_empty_whitespace_missing_and_valid() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let token = env.auth_token(950, "role:write").await;
+
+    // 客户端分别发送：不发送、空串、纯空白、合法 id；09 直写日志 request_id 必须与响应头一致。
+    let cases: [(&str, Option<&str>); 4] = [
+        ("absent", None),
+        ("empty", Some("")),
+        ("whitespace", Some("   ")),
+        ("valid", Some("req-valid-d-r4-01")),
+    ];
+    for (index, (label, header)) in cases.into_iter().enumerate() {
+        let phone = format!("1390000300{}", index + 1);
+        let headers: Vec<(&str, &str)> = match header {
+            Some(value) => vec![("x-request-id", value)],
+            None => Vec::new(),
+        };
+        let (status, response_headers, body) = send_with_headers(
+            &env,
+            Method::POST,
+            "/admin/settings/accounts",
+            Some(&token),
+            &headers,
+            Some(json!({
+                "name": format!("R4上下文账号{index}"),
+                "phone": phone,
+                "role_id": 2,
+                "password": "StrongPass1"
+            })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{label}: {body}");
+        let response_id = response_headers
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok())
+            .unwrap_or_else(|| panic!("{label}: missing response x-request-id"))
+            .to_string();
+        if label == "valid" {
+            assert_eq!(
+                response_id, "req-valid-d-r4-01",
+                "{label}: valid id preserved"
+            );
+        } else {
+            assert_eq!(response_id.len(), 16, "{label}: generated id length");
+            assert!(
+                response_id.chars().all(|c| c.is_ascii_hexdigit()),
+                "{label}: generated id must be hex: {response_id}"
+            );
+        }
+        let log = latest_log(&env, "account.create").await;
+        assert_eq!(
+            log.request_id.as_deref(),
+            Some(response_id.as_str()),
+            "{label}: log request_id must match response header"
+        );
+    }
+
+    // 非法 IP 兜底 127.0.0.1，request_id 截断 40、user_agent 截断 255 保持不破坏。
+    let long_request_id = "r".repeat(60);
+    let long_user_agent = "u".repeat(300);
+    let (status, response_headers, body) = send_with_headers(
+        &env,
+        Method::POST,
+        "/admin/settings/accounts",
+        Some(&token),
+        &[
+            ("x-forwarded-for", "not-an-ip"),
+            ("user-agent", long_user_agent.as_str()),
+            ("x-request-id", long_request_id.as_str()),
+        ],
+        Some(json!({
+            "name": "R4截断账号",
+            "phone": "13900003009",
+            "role_id": 2,
+            "password": "StrongPass1"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let truncated_id = "r".repeat(40);
+    let truncated_ua = "u".repeat(255);
+    assert_eq!(
+        response_headers
+            .get("x-request-id")
+            .and_then(|value| value.to_str().ok()),
+        Some(truncated_id.as_str())
+    );
+    let log = latest_log(&env, "account.create").await;
+    assert_eq!(log.request_id.as_deref(), Some(truncated_id.as_str()));
+    assert_eq!(log.ip.as_deref(), Some("127.0.0.1"));
+    assert_eq!(log.user_agent.as_deref(), Some(truncated_ua.as_str()));
+
+    env.cleanup().await;
+}

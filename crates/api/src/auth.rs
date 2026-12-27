@@ -171,13 +171,12 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
 }
 
 /// 统一请求上下文中间件：解析一次 `RequestMeta` 并注入当前异步任务（供统一操作日志网关落库），
-/// 同时确保缺失的 `x-request-id` 在本请求内保持一致并向响应回写。
+/// 同时无条件回填 `x-request-id` 请求头并向响应回写，保证缺失/空串/纯空白统一生成新 id、
+/// 下游（含 02/09 直写路径）与响应头读到同一个值。
 pub async fn request_context_middleware(mut request: Request, next: Next) -> Response {
     let meta = request_meta(request.headers());
-    if request.headers().get("x-request-id").is_none() {
-        if let Ok(value) = HeaderValue::from_str(&meta.request_id) {
-            request.headers_mut().insert("x-request-id", value);
-        }
+    if let Ok(value) = HeaderValue::from_str(&meta.request_id) {
+        request.headers_mut().insert("x-request-id", value);
     }
     let request_id = meta.request_id.clone();
     let mut response =

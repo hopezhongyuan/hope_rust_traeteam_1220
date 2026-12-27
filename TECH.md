@@ -1352,7 +1352,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 ### 19.2 实现口径
 
 - **请求上下文传递**：新增 `shop_infra::request_context`（Tokio task-local 保存 `RequestMeta`），由 `crates/api/src/routes.rs` 的 `build_router` 统一挂载 `request_context_middleware`（`crates/api/src/auth.rs`）。中间件对每个 HTTP 请求解析一次 `RequestMeta`：
-  - 若请求未带 `x-request-id`，生成一个并在请求头内回填，保证同请求内后续 `request_meta(&headers)` 读取到同一个值；响应头统一回写 `x-request-id`，与日志 `request_id` 一致。
+  - `x-request-id` 缺失、空串或纯空白时一律生成新 id（合法值 trim 后截断 40 保持原值），中间件**无条件**将解析结果回填请求头并回写响应头 `x-request-id`，保证同请求内后续 `request_meta(&headers)`（含 02/09 直写路径）与统一网关读取同一个值，日志 `request_id` 与响应头一致。
   - `ip/user_agent` 解析沿用既有 `request_meta` 规则（`x-forwarded-for` 首项 / `x-real-ip` / 默认 `127.0.0.1`；UA 截断 255），不改变原字段含义。
   - 异步任务内通过 `scope_request_meta(meta, future)` 绑定，请求结束自动恢复，不跨请求泄漏；定时任务、后台 worker 等无请求上下文场景读取为 `None`，日志三字段保持 NULL。
 - **统一网关落库**：`SqlOperationLogGateway::record` 从 `current_request_meta()` 读取上下文，按与 09 直接写入一致的口径写入 `operation_log.request_id`（截断 40）、`ip`（校验为合法 IP 后绑定 `$::inet`）、`user_agent`（截断 255）。该网关是 01/03/04/05/06/07/08/10 成功日志的统一出口，因此一次改动覆盖上述 8 个模块；失败/拒绝日志与 02/09 的直接写入路径未改。
@@ -1360,10 +1360,12 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 ### 19.3 集成断言与验证证据
 
-- 新增 `crates/api/tests/operation_log_metadata_tests.rs`（2 项）：
+- 新增 `crates/api/tests/operation_log_metadata_tests.rs`（3 项）：
   - `operation_log_success_metadata_from_request`：携带自定义 `x-forwarded-for` / `user-agent` / `x-request-id` 请求并断言响应头回写一致；验证 `product.create`、`inventory.initial_stock`（同请求链路）、`asset_group.create`、`export.create` 四条成功日志的 `ip/user_agent/request_id` 非空且与请求一致。
   - `operation_log_failure_and_existing_02_09_behavior_unchanged`：验证 07 无权限导出 403 的失败日志（`result=0, error_code=FORBIDDEN`）三字段仍直接写入；09 `account.create` 与 02 `user.disable` 成功日志三字段保持、手机号仍脱敏（`139****2222`，不含明文）。
+  - `request_id_backfill_consistent_for_empty_whitespace_missing_and_valid`（D-R4-01 回归）：对 09 `account.create` 分别发送不发送、空串 `""`、纯空白 `"   "`、合法 id 四种 `x-request-id`，断言响应头非空且日志 `request_id` 与响应头一致（合法 id 保持原值）；同时回归非法 IP 兜底 `127.0.0.1` 与 `request_id` 截断 40、`user_agent` 截断 255。
 - 全量验收（2026-12-27，本地 PostgreSQL 17）：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` **470 项通过、0 失败**（原 468 + 新增 2）；`npm run test:e2e` **186/186 通过（EXIT=0）**。e2e 隔离库 `operation_log` 复核：成功日志 504/504 三字段非空（01/02/03/04/05/06/07/08/09/10 全模块），失败日志 44/44 三字段非空。
+- D-R4-01 修复复验（2026-12-27，本地隔离 PostgreSQL 17）：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` **475 项通过、0 失败**（新增 D-R4-01 回归 1 项）；`npm run test:e2e` **186/186 通过（EXIT=0）**。
 
 ### 19.4 部署与安全要求（本轮不改代码）
 
