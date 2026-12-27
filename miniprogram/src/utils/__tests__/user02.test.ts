@@ -12,11 +12,14 @@ import {
 import { fetchPointViewPage } from '../ledgerPage';
 import { MpApiError, setRawRequest } from '../../api/request';
 import { clearSession, getAccessToken, saveSession } from '../session';
-import { fetchMpMe, refreshSessionToken } from '../../api/user';
+import { readFileSync } from 'node:fs';
+import { fetchMpMe, refreshSessionToken, updateMpProfile } from '../../api/user';
+import { PROFILE_VERSION_CONFLICT_MESSAGE } from '../userFormat';
 import type { MpUserProfile, PointLedgerListResponse } from '../../types';
 
 function makeProfile(userNo = 'U100001', nickname = '小满'): MpUserProfile {
   return {
+    version: 1,
     user_no: userNo,
     nickname,
     avatar_url: '/assets/default-avatar.png',
@@ -68,6 +71,7 @@ describe('02 小程序校验与格式化', () => {
     expect(mpUserErrorMessage(new MpApiError(400, 'PHONE_AUTH_FAILED', 'x'))).toContain('手机号授权');
     expect(mpUserErrorMessage(new MpApiError(403, 'ACCOUNT_DISABLED', 'x'))).toContain('联系客服');
     expect(mpUserErrorMessage(new MpApiError(409, 'PHONE_BOUND_OTHER', 'x'))).toContain('换绑');
+    expect(mpUserErrorMessage(new MpApiError(409, 'VERSION_CONFLICT', 'x'))).toBe(PROFILE_VERSION_CONFLICT_MESSAGE);
     expect(mpUserErrorMessage(new MpApiError(0, 'NETWORK_ERROR', 'x'))).toContain('网络');
   });
 });
@@ -130,6 +134,27 @@ describe('积分流水筛选与分页（每页 20）', () => {
   });
 });
 
+describe('O-02-04 默认头像静态资源', () => {
+  it('Web 与小程序静态目录存在同一张 96x96 小体积 PNG（无文字/emoji 块）', () => {
+    const mpPng = readFileSync(new URL('../../assets/default-avatar.png', import.meta.url));
+    const webPng = readFileSync(new URL('../../../../admin-web/public/assets/default-avatar.png', import.meta.url));
+    expect(mpPng.subarray(0, 8)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+    expect(mpPng.readUInt32BE(16)).toBe(96);
+    expect(mpPng.readUInt32BE(20)).toBe(96);
+    expect(mpPng.length).toBeLessThan(5 * 1024);
+    expect(webPng.equals(mpPng)).toBe(true);
+    // 仅包含 IHDR / IDAT / IEND，不内嵌文本或 emoji 元数据。
+    let offset = 8;
+    const chunkTypes: string[] = [];
+    while (offset < mpPng.length) {
+      const length = mpPng.readUInt32BE(offset);
+      chunkTypes.push(mpPng.subarray(offset + 4, offset + 8).toString('ascii'));
+      offset += 12 + length;
+    }
+    expect(chunkTypes).toEqual(['IHDR', 'IDAT', 'IEND']);
+  });
+});
+
 describe('C 端令牌存储、单飞刷新与禁用清理', () => {
   const store = new Map<string, string>();
 
@@ -170,6 +195,20 @@ describe('C 端令牌存储、单飞刷新与禁用清理', () => {
     expect(b.nickname).toBe('新昵称');
     expect(refreshCalls).toBe(1);
     expect(getAccessToken()).toBe('token-new');
+  });
+
+  it('资料保存透传可选 version 乐观锁字段', async () => {
+    const requests: Array<{ method: string; data?: Record<string, unknown> }> = [];
+    setRawRequest(async ({ url, method, data }) => {
+      if (url.includes('/mp/me/profile') && method === 'PUT') {
+        requests.push({ method, data });
+        return { statusCode: 200, data: { ...makeProfile('U100001', '新昵称'), version: 5 } };
+      }
+      return { statusCode: 404, data: {} };
+    });
+    const updated = await updateMpProfile({ nickname: '新昵称', version: 4 });
+    expect(updated.version).toBe(5);
+    expect(requests).toEqual([{ method: 'PUT', data: { nickname: '新昵称', version: 4 } }]);
   });
 
   it('禁用用户返回 ACCOUNT_DISABLED 时清除本地 token 且不返回业务数据', async () => {

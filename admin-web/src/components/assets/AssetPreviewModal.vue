@@ -26,7 +26,6 @@ const loading = ref(false);
 const loadError = ref('');
 const imgFailed = ref(false);
 const imgRetryKey = ref(0);
-const replaceNotice = ref(false);
 let requestSeq = 0;
 
 async function load(): Promise<void> {
@@ -50,7 +49,6 @@ watch(
     if (open && props.asset) {
       detail.value = null;
       imgFailed.value = false;
-      replaceNotice.value = false;
       void load();
     }
   },
@@ -159,13 +157,6 @@ async function copyUrl(): Promise<void> {
           <Icon name="info" :size="14" /><div>{{ sizeAdvice(asset.width, asset.height) }}，仅提示不阻断上传。</div>
         </div>
 
-        <div v-if="replaceNotice" class="notice notice-amber" data-testid="replace-unsupported-notice">
-          <Icon name="alert" :size="14" />
-          <div>
-            <b>不支持替换原图（ASSET_REPLACE_UNSUPPORTED）。</b>换图须由商品、分类、装修或营销模块重新通过选择器选择新素材并保存，系统将解除旧引用、建立新引用；本接口不会替换既有 URL 或 object_key。
-          </div>
-        </div>
-
         <div class="as-preview-refs">
           <div class="as-row-between" style="margin-bottom:8px">
             <span class="card-title" style="font-size:13px">引用来源</span>
@@ -188,16 +179,6 @@ async function copyUrl(): Promise<void> {
         <button type="button" class="btn btn-sm btn-secondary" data-testid="copy-asset-url" @click="copyUrl">
           <Icon name="copy" :size="13" />复制 URL
         </button>
-        <button
-          v-if="asset.status !== 'deleted'"
-          type="button"
-          class="btn btn-sm btn-secondary"
-          title="素材不支持直接替换原图"
-          data-testid="replace-asset-btn"
-          @click="replaceNotice = true"
-        >
-替换原图
-</button>
         <template v-if="canManage && asset.status !== 'deleted'">
           <button type="button" class="btn btn-sm btn-secondary" @click="emit('move', [asset])">移动到分组</button>
           <button type="button" class="btn btn-sm btn-secondary" @click="emit('rename', asset)">重命名</button>

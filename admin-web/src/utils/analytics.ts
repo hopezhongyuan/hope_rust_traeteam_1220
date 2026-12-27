@@ -6,6 +6,15 @@ export interface RangeInputError {
   days: number;
 }
 
+/** 403 页返回目标：analytics 无读权限时不提供会再次 403 的总览入口。 */
+export function resolveForbiddenHomeTarget(input: {
+  isAnalyticsContext: boolean;
+  canAnalyticsRead: boolean;
+}): string | null {
+  if (!input.isAnalyticsContext) return '/admin/product';
+  return input.canAnalyticsRead ? '/admin/analytics/overview' : null;
+}
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const dayMs = 86_400_000;
 

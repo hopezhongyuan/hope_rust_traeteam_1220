@@ -10,6 +10,7 @@ import { getAccessToken, updateCachedUser } from '../../utils/session';
 import {
   getStatusBarHeight,
   mpUserErrorMessage,
+  PROFILE_VERSION_CONFLICT_MESSAGE,
   validateAvatarMeta,
   validateNicknameInput,
 } from '../../utils/userFormat';
@@ -33,6 +34,7 @@ Page({
   },
 
   fromMine: false,
+  profileVersion: undefined as number | undefined,
 
   onLoad(query: Record<string, string | undefined>) {
     this.fromMine = Boolean(query && query.from === 'mine');
@@ -48,6 +50,7 @@ Page({
     this.setData({ loading: true, loadError: '' });
     try {
       const me = await fetchMpMe();
+      this.profileVersion = typeof me.version === 'number' ? me.version : undefined;
       this.setData({
         loading: false,
         nickname: me.nickname || '',
@@ -140,15 +143,23 @@ Page({
     }
     this.setData({ saving: true, nicknameError: '', saveError: '' });
     try {
-      const body: { nickname: string; avatar_object_key?: string } = { nickname: check.value };
+      const body: { nickname: string; avatar_object_key?: string; version?: number } = { nickname: check.value };
       if (this.data.avatarObjectKey) body.avatar_object_key = this.data.avatarObjectKey;
+      if (typeof this.profileVersion === 'number') body.version = this.profileVersion;
       const updated = await updateMpProfile(body);
+      this.profileVersion = updated.version;
       updateCachedUser(updated);
       wx.showToast({ title: '资料已保存', icon: 'success', duration: 1200 });
       wx.reLaunch({ url: '/pages/mine/index' });
     } catch (err) {
       const code = err instanceof MpApiError ? err.code : '';
-      if (err instanceof MpApiError && err.field === 'nickname') {
+      if (err instanceof MpApiError && err.statusCode === 409) {
+        await this.loadProfile();
+        if (getAccessToken()) {
+          this.setData({ saveError: PROFILE_VERSION_CONFLICT_MESSAGE });
+          wx.showToast({ title: PROFILE_VERSION_CONFLICT_MESSAGE, icon: 'none', duration: 2600 });
+        }
+      } else if (err instanceof MpApiError && err.field === 'nickname') {
         this.setData({ nicknameError: mpUserErrorMessage(err) });
       } else if (code.startsWith('AVATAR_') || code === 'OSS_NOT_CONFIGURED') {
         this.setData({ avatarError: mpUserErrorMessage(err), avatarObjectKey: '', hasNewAvatar: false });

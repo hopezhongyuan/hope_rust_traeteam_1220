@@ -574,6 +574,35 @@ async function main() {
   await page.waitForSelector('[data-testid="new-product-btn"]');
   pass('403 页一键切换回商品运营身份恢复写权限');
 
+  // O-02-04：两个前端静态服务根目录的 /assets/default-avatar.png 均返回真实 PNG（非 SPA HTML 兜底）
+  for (const [label, origin] of [['admin-web', ADMIN], ['miniprogram-preview', MP_PREVIEW]]) {
+    const avatarRes = await fetch(`${origin}/assets/default-avatar.png`);
+    const avatarBytes = Buffer.from(await avatarRes.arrayBuffer());
+    assert(avatarRes.status === 200, `${label} 默认头像返回 ${avatarRes.status}`);
+    assert((avatarRes.headers.get('content-type') || '').includes('image/png'), `${label} 默认头像 MIME 非 image/png：${avatarRes.headers.get('content-type')}`);
+    assert(avatarBytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), `${label} 默认头像非 PNG 文件`);
+    assert(avatarBytes.readUInt32BE(16) === 96 && avatarBytes.readUInt32BE(20) === 96 && avatarBytes.length < 5120, `${label} 默认头像尺寸/体积异常：${avatarBytes.readUInt32BE(16)}x${avatarBytes.readUInt32BE(20)} ${avatarBytes.length}B`);
+  }
+  pass('O-02-04 /assets/default-avatar.png 在后台与小程序预览均返回 200 image/png（96×96、≤5KB）');
+
+  // O-05-01：预览弹层不再展示「替换原图」假入口，也不发 PATCH 替换请求
+  await page.goto(`${ADMIN}/#assets`, { waitUntil: 'networkidle' });
+  await page.waitForSelector('.as-card');
+  let previewPatchCount = 0;
+  const countPreviewPatch = (req) => { if (req.method() === 'PATCH' && req.url().includes('/admin/assets/')) previewPatchCount += 1; };
+  page.on('request', countPreviewPatch);
+  await page.locator('.as-card').first().click();
+  await page.waitForSelector('[data-testid="asset-preview-modal"]');
+  await page.waitForTimeout(300);
+  assert(await page.locator('[data-testid="replace-asset-btn"]').count() === 0, '预览弹层仍展示 replace-asset-btn');
+  assert(await page.locator('[data-testid="replace-unsupported-notice"]').count() === 0, '预览弹层仍残留替换说明状态');
+  assert(!(await page.locator('.as-preview-foot').innerText()).includes('替换原图'), '预览底部仍有「替换原图」文案');
+  await page.locator('[data-testid="asset-preview-modal"] .dialog-foot').getByText('关闭', { exact: true }).click();
+  await page.waitForSelector('[data-testid="asset-preview-modal"]', { state: 'detached' });
+  page.off('request', countPreviewPatch);
+  assert(previewPatchCount === 0, `预览弹层触发了 ${previewPatchCount} 次 PATCH`);
+  pass('O-05-01 素材预览弹层已移除「替换原图」按钮/事件与提示状态，全程 0 PATCH 请求');
+
   // ================= 09 设置模块与真实会话专项 =================
   const forged = await fetch(`${API}/admin/settings/accounts`, {
     headers: { 'x-operator-id': '1001', 'x-permissions': 'product:write,role:write' },
@@ -1092,7 +1121,7 @@ async function main() {
   await mp.waitForSelector('#mp-screen [data-state="not_found"]');
   pass('草稿商品小程序不可见，访问详情返回 404 不存在态（AC-N-03）');
 
-  // ================= 02 用户模块补充端到端自检（既有 52 项通过后执行） =================
+  // ================= 02 用户模块补充端到端自检（既有 54 项通过后执行） =================
   await runUser02E2e({
     browser,
     API,

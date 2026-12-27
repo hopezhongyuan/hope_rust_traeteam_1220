@@ -112,6 +112,7 @@ export interface BalanceAccountView {
 }
 
 export interface MpUserProfile {
+  version: number;
   user_no: string;
   nickname: string;
   avatar_url: string;

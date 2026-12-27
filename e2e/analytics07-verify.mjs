@@ -1,5 +1,5 @@
 /**
- * 07 数据分析前端端到端验收（由 e2e/verify.mjs 在既有 151 项后调用）。
+ * 07 数据分析前端端到端验收（由 e2e/verify.mjs 在既有 154 项后调用）。
  * - PC 固定 1440 Chromium 实渲染、09 真实 Bearer 会话、真实 PostgreSQL / 07 聚合与导出 worker。
  * - 边界状态夹具只写 07 自有汇总/任务表并在用例后清理，不拦截前端请求、不伪造指标响应。
  * - 超时降级用独立 ANALYTICS_QUERY_TIMEOUT_MS=0 后端进程 + Vite 代理实测，非路由 mock。
@@ -614,6 +614,30 @@ export async function runAnalytics07E2e(ctx) {
     await exportOnlyPage.waitForSelector('[data-testid="export-download-success"]');
     await shootAdmin(exportOnlyPage, 'admin07-export-only-download.png');
     pass('07 ANL-E-02 / D-07-01 / AUTH-01：仅 analytics:read 账号在直达深链、侧栏与 Tab 入口均进真实 403 页（含申请 analytics:export 说明、无误导文案），总览导出按钮禁用；仅 analytics:export 账号可正常看列表、创建与下载 CSV');
+
+    // OBS-07-06：无 analytics:read 时隐藏「返回数据总览」按钮，不再触发 overview 死循环
+    let obsOverviewReqs = 0;
+    const countObsOverview = (req) => { if (req.url().includes('/admin/analytics/overview')) obsOverviewReqs += 1; };
+    noReadPage.on('request', countObsOverview);
+    exportOnlyPage.on('request', countObsOverview);
+    try {
+      await gotoAdmin(noReadPage, '#overview', '[data-testid="forbidden-card"]');
+      await gotoAdmin(exportOnlyPage, '#overview', '[data-testid="forbidden-card"]');
+      assert(await noReadPage.locator('[data-testid="forbidden-back-workbench"]').count() === 0, 'product:write 无读账号仍显示「返回数据总览」');
+      assert(await exportOnlyPage.locator('[data-testid="forbidden-back-workbench"]').count() === 0, '仅 analytics:export 账号仍显示「返回数据总览」');
+      obsOverviewReqs = 0;
+      await noReadPage.locator('[data-testid="forbidden-card"]').click();
+      await exportOnlyPage.locator('[data-testid="forbidden-card"]').click();
+      await noReadPage.waitForTimeout(600);
+      assert(obsOverviewReqs === 0, `403 页停留期间仍额外请求 overview ${obsOverviewReqs} 次`);
+      assert(/#(\/admin\/403|403)/.test(noReadPage.url()) && /#(\/admin\/403|403)/.test(exportOnlyPage.url()), '无读账号离开 403 后未停留在稳定页面');
+      await gotoAdmin(readOnlyPage, '#exports', '[data-testid="forbidden-card"]');
+      assert(await readOnlyPage.locator('[data-testid="forbidden-back-workbench"]').isVisible(), '有 analytics:read 账号在导出 403 页丢失返回总览按钮');
+    } finally {
+      noReadPage.off('request', countObsOverview);
+      exportOnlyPage.off('request', countObsOverview);
+    }
+    pass('OBS-07-06 无 analytics:read 的 analytics 403 页隐藏「返回数据总览」且不再重复请求 overview，有读账号入口保留');
 
     // 21. E-03 / E-04 367/730 RANGE_TOO_LONG 与主筛选反向区间不发起请求
     await gotoAdmin(superPage, '#an-states', '[data-testid="range-probe-card"]');
