@@ -100,6 +100,8 @@ describe('11 角标、步进上限与汇总', () => {
     expect(cartRowMaxQty({ available_stock: 8 })).toBe(8);
     expect(cartRowMaxQty({ available_stock: 500 })).toBe(99);
     expect(cartRowMaxQty({ available_stock: 50, purchase_limit: 5, remaining_purchasable: 2 })).toBe(2);
+    expect(cartRowMaxQty({ available_stock: 50, purchase_limit: 2, remaining_purchasable: 2 })).toBe(2);
+    expect(cartRowMaxQty({ available_stock: 50, purchase_limit: 0, remaining_purchasable: 0 })).toBe(50);
     expect(cartMaxQtyReason(8, 8)).toBe('库存仅剩 8 件');
     expect(cartMaxQtyReason(99, 200)).toBe('单件商品最多购买 99 件');
   });

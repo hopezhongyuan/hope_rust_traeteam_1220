@@ -313,6 +313,61 @@ export async function runCart11E2e(ctx) {
     mp.off('request', onListPost);
     pass('11 M8 商品列表加购：单 SKU 直加 1 件、多规格进加购弹层、售罄置灰不发请求且角标实时更新');
 
+    // D-11-FINAL-01 回归：限购 2、库存 50 时详情 M7 与列表多规格 M8 弹层 maxQty 收紧至 2，加号置灰，提交数量也停在 2
+    const limitSheetProd = await createProduct({
+      name: '11弹层限购上限款',
+      skus: [{ price_cents: 12900, stock: 50 }, { price_cents: 13900, stock: 50 }],
+      specValues: ['云白', '曜石黑'],
+      purchaseLimit: 2,
+    });
+    const limitSheetSkuIds = limitSheetProd.mp.skus.map((s) => s.id);
+
+    const uM7Lim = await makeMpUser('m7lim');
+    await openMp(uM7Lim.token, `#/pages/product/detail?id=${limitSheetProd.id}`);
+    await mp.waitForSelector('[data-testid="add-cart-btn"]');
+    await mp.click('[data-testid="add-cart-btn"]');
+    await mp.waitForSelector('[data-testid="sheet-add-cart-btn"]');
+    const m7Posts = [];
+    const onM7Post = (req) => {
+      if (req.url().endsWith('/mp/cart/items') && req.method() === 'POST') m7Posts.push(req.postDataJSON());
+    };
+    mp.on('request', onM7Post);
+    for (let i = 0; i < 3; i++) await mp.click('[data-testid="sheet-qty-plus"]');
+    assert((await mp.textContent('[data-testid="sheet-qty"]')).trim() === '2', 'M7 限购 2 库存 50 弹层数量最多应到 2');
+    assert((await mp.getAttribute('[data-testid="sheet-qty-plus"]', 'class')).includes('dis'), 'M7 达限购上限加号未置灰');
+    await mp.click('[data-testid="sheet-qty-plus"]');
+    assert((await mp.textContent('[data-testid="sheet-qty"]')).trim() === '2', 'M7 置灰后继续点加号数量仍应为 2');
+    await auditVisual(mp, 'mp11-m7-limit-max2', '#mp-screen');
+    await mp.click('[data-testid="sheet-add-cart-btn"]');
+    await mp.waitForSelector('[data-testid="detail-add-success"]');
+    assert(m7Posts.length === 1 && m7Posts[0].qty === 2, `M7 提交加购数量应为 2，实际 ${JSON.stringify(m7Posts)}`);
+    const m7Cart = await cartState(uM7Lim.token);
+    assert(m7Cart.items.length === 1 && m7Cart.items[0].qty === 2 && limitSheetSkuIds.includes(m7Cart.items[0].sku_id), `M7 提交后服务端购物车数量应停在 2，实际 ${JSON.stringify(m7Cart.items.map((i) => i.qty))}`);
+    mp.off('request', onM7Post);
+
+    const uM8Lim = await makeMpUser('m8lim');
+    await openMp(uM8Lim.token, `#/pages/product/list?keyword=${encodeURIComponent(limitSheetProd.name)}`);
+    await mp.waitForSelector(`[data-testid="list-add-cart-${limitSheetProd.id}"]`);
+    await mp.click(`[data-testid="list-add-cart-${limitSheetProd.id}"]`);
+    await mp.waitForSelector('[data-testid="list-spec-sheet"]');
+    const m8Posts = [];
+    const onM8Post = (req) => {
+      if (req.url().endsWith('/mp/cart/items') && req.method() === 'POST') m8Posts.push(req.postDataJSON());
+    };
+    mp.on('request', onM8Post);
+    for (let i = 0; i < 3; i++) await mp.click('[data-testid="list-sheet-plus"]');
+    assert((await mp.textContent('[data-testid="list-sheet-qty"]')).trim() === '2', 'M8 限购 2 库存 50 列表弹层数量最多应到 2');
+    assert((await mp.getAttribute('[data-testid="list-sheet-plus"]', 'class')).includes('dis'), 'M8 达限购上限加号未置灰');
+    await mp.click('[data-testid="list-sheet-plus"]');
+    assert((await mp.textContent('[data-testid="list-sheet-qty"]')).trim() === '2', 'M8 置灰后继续点加号数量仍应为 2');
+    await mp.click('[data-testid="list-sheet-add-cart"]');
+    await mp.waitForFunction(() => (document.querySelector('[data-testid="list-add-tip"]')?.textContent || '').includes('已加入购物车'), { timeout: 8000 });
+    assert(m8Posts.length === 1 && m8Posts[0].qty === 2, `M8 提交加购数量应为 2，实际 ${JSON.stringify(m8Posts)}`);
+    const m8Cart = await cartState(uM8Lim.token);
+    assert(m8Cart.items.length === 1 && m8Cart.items[0].qty === 2 && limitSheetSkuIds.includes(m8Cart.items[0].sku_id), `M8 提交后服务端购物车数量应停在 2，实际 ${JSON.stringify(m8Cart.items.map((i) => i.qty))}`);
+    mp.off('request', onM8Post);
+    pass('11 D-11-FINAL-01 加购弹层限购上限收紧：限购 2 库存 50 时 M7/M8 弹层最多到 2、加号置灰、提交数量与购物车也停在 2');
+
     // 已登录详情加购不携带分销参数（CART-E-19 / D-03）与累加、库存截断
     const addProd = await createProduct({ name: '11详情累加截断款', skus: [{ price_cents: 8900, stock: 8 }] });
     const addSku = addProd.mp.skus[0];
