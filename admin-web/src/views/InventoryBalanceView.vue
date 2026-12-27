@@ -198,7 +198,7 @@ watch(
       <div class="inv-table-wrap">
         <table class="inv-table" data-testid="balance-table">
           <colgroup>
-            <col style="width:330px" /><col style="width:180px" /><col style="width:100px" /><col style="width:100px" /><col style="width:100px" /><col style="width:115px" /><col style="width:95px" />
+            <col style="width:348px" /><col style="width:200px" /><col style="width:120px" /><col style="width:120px" /><col style="width:120px" /><col style="width:132px" /><col style="width:102px" />
           </colgroup>
           <thead>
             <tr>

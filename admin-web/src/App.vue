@@ -401,6 +401,7 @@ watch(
         </div>
       </div>
 
+      <div class="side-nav-scroll">
       <div class="nav-label">数据分析（07）</div>
       <button type="button" class="nav-item is-sub" :class="{ 'is-active': route.path.startsWith('/admin/analytics') && route.path !== '/admin/analytics/exports' }" data-testid="nav-analytics" @click="navigate('/admin/analytics/overview')">
         <Icon name="grid" :size="15" />数据分析看板
@@ -595,6 +596,7 @@ watch(
           <Icon name="shield" :size="15" />异常与边界态
         </button>
       </template>
+      </div>
 
       <div class="side-foot">
         <div class="side-profile" style="display:flex;align-items:center;gap:8px">

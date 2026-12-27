@@ -216,8 +216,6 @@ onMounted(load);
 
 <template>
   <section class="page an-page" data-testid="analytics-overview-page">
-    <AnalyticsSubNav current="overview" />
-
     <div class="page-head">
       <div>
         <h1 class="page-title">经营总览</h1>
@@ -238,6 +236,8 @@ onMounted(load);
         <button v-if="!session.canAnalyticsExport" type="button" class="btn-link" data-testid="overview-no-export-tip" @click="navigate('/admin/analytics/exports')">无导出权限说明</button>
       </div>
     </div>
+
+    <AnalyticsSubNav current="overview" />
 
     <DateRangeFilter
       :start="start"

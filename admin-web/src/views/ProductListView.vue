@@ -425,11 +425,11 @@ watch(
           <thead>
             <tr>
               <th style="width:34px"><input type="checkbox" class="checkbox" :checked="allPageSelected()" aria-label="全选" @change="toggleSelectAll" /></th>
-              <th style="width:248px">商品</th>
-              <th style="width:118px">分类</th>
-              <th style="width:132px">价格</th>
+              <th style="width:236px">商品</th>
+              <th style="width:152px">分类</th>
+              <th style="width:128px">价格</th>
               <th style="width:96px">SKU / 库存</th>
-              <th style="width:186px">状态</th>
+              <th style="width:172px">状态</th>
               <th style="width:94px">更新时间</th>
               <th style="width:186px" class="th-right">操作</th>
             </tr>
@@ -461,7 +461,7 @@ watch(
                   </div>
                 </div>
               </td>
-              <td><div style="max-width:136px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="categoryLabel(item)">{{ categoryLabel(item) }}</div></td>
+              <td><div style="max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="categoryLabel(item)">{{ categoryLabel(item) }}</div></td>
               <td>
                 <div class="price-range">{{ formatPriceRange(item.price_min_cents, item.price_max_cents) }}</div>
                 <div class="price-sub">
@@ -550,9 +550,10 @@ watch(
 <style scoped>
 .filter-grid {
   display: grid;
-  grid-template-columns: 1.2fr 1fr 0.9fr 1fr 1.65fr auto;
+  grid-template-columns: minmax(220px, 1.35fr) minmax(136px, 1fr) minmax(128px, 0.9fr) minmax(136px, 1fr) minmax(278px, 1.85fr) auto;
   gap: 12px;
   align-items: end;
 }
 .product-table { min-width: 0; table-layout: fixed; }
+.product-table .cell-name { max-width: 100%; }
 </style>

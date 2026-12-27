@@ -300,8 +300,8 @@ async function confirmEnable(): Promise<void> {
               <th style="width:270px">用户</th>
               <th style="width:130px">手机号</th>
               <th style="width:110px">等级</th>
-              <th style="width:100px">积分</th>
-              <th style="width:110px">余额</th>
+              <th class="th-right" style="width:100px">积分</th>
+              <th class="th-right" style="width:110px">余额</th>
               <th style="width:120px">状态</th>
               <th style="width:130px">注册时间</th>
               <th class="th-right" style="width:140px">操作</th>
@@ -323,8 +323,8 @@ async function confirmEnable(): Promise<void> {
               </td>
               <td class="num" data-testid="user-row-phone">{{ item.phone_masked }}</td>
               <td><span :class="levelChipClass(item.level_value)">{{ item.level_name }}</span></td>
-              <td class="num">{{ formatPoints(item.points_balance) }}</td>
-              <td class="num" style="font-weight:500">{{ formatCents(item.balance_cents) }}</td>
+              <td class="td-right num">{{ formatPoints(item.points_balance) }}</td>
+              <td class="td-right num" style="font-weight:500">{{ formatCents(item.balance_cents) }}</td>
               <td>
                 <span v-if="item.status === 1" class="chip chip-green"><span class="dot"></span>正常</span>
                 <template v-else>
