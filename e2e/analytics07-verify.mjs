@@ -639,6 +639,41 @@ export async function runAnalytics07E2e(ctx) {
     }
     pass('OBS-07-06 无 analytics:read 的 analytics 403 页隐藏「返回数据总览」且不再重复请求 overview，有读账号入口保留');
 
+    // OBS-07-06 残留收口：无 analytics:read 时「返回来源页」不指向 overview；安全来源点击后 0 次 overview 请求
+    {
+      obsOverviewReqs = 0;
+      const fromOverview = encodeURIComponent('/admin/analytics/overview?range=7d');
+      await gotoAdmin(noReadPage, `#403?perm=analytics:read&from=${fromOverview}`, '[data-testid="forbidden-card"]');
+      await gotoAdmin(exportOnlyPage, `#403?perm=analytics:read&from=${fromOverview}`, '[data-testid="forbidden-card"]');
+      assert(await noReadPage.locator('[data-testid="forbidden-back-workbench"]').count() === 0, '残留深链仍显示「返回数据总览」');
+      assert(await noReadPage.locator('[data-testid="forbidden-back-source"]').count() === 0, '无读账号「返回来源页」仍指向 overview');
+      assert(await exportOnlyPage.locator('[data-testid="forbidden-back-source"]').count() === 0, '仅导出账号「返回来源页」仍指向 overview');
+      for (const target of [noReadPage, exportOnlyPage]) {
+        const srcBtn = target.locator('button', { hasText: '返回来源页' });
+        if (await srcBtn.count() > 0) {
+          await srcBtn.first().click();
+          await target.waitForTimeout(600);
+        } else {
+          await target.locator('[data-testid="forbidden-card"]').click();
+          await target.waitForTimeout(200);
+        }
+      }
+      assert(obsOverviewReqs === 0, `点击返回路径后仍发起 overview 请求 ${obsOverviewReqs} 次`);
+      assert(/403/.test(noReadPage.url()) && /403/.test(exportOnlyPage.url()), '点击后未停留在稳定页面');
+
+      // 正向对照：仅导出账号来源为 exports（自身有权限）时「返回来源页」可见且点击直达 exports，不触碰 overview
+      const fromExports = encodeURIComponent('/admin/analytics/exports');
+      await gotoAdmin(exportOnlyPage, `#403?perm=analytics:read&from=${fromExports}`, '[data-testid="forbidden-card"]');
+      assert(await exportOnlyPage.locator('[data-testid="forbidden-back-source"]').count() === 1, '安全来源 exports 被误隐藏');
+      obsOverviewReqs = 0;
+      await exportOnlyPage.click('[data-testid="forbidden-back-source"]');
+      await exportOnlyPage.waitForSelector('[data-testid="analytics-exports-page"]', { timeout: 15000 });
+      await exportOnlyPage.waitForTimeout(300);
+      assert(obsOverviewReqs === 0, `安全来源点击返回后产生 overview 请求 ${obsOverviewReqs} 次`);
+      await gotoAdmin(exportOnlyPage, '#overview', '[data-testid="forbidden-card"]');
+      pass('OBS-07-06 收口：无 analytics:read 时「返回来源页」不指向 overview，点击路径 overview 请求为 0；安全来源返回正常');
+    }
+
     // 21. E-03 / E-04 367/730 RANGE_TOO_LONG 与主筛选反向区间不发起请求
     await gotoAdmin(superPage, '#an-states', '[data-testid="range-probe-card"]');
     await superPage.click('[data-testid="probe-fill-367"]');

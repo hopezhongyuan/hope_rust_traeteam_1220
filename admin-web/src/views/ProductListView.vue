@@ -429,6 +429,7 @@ watch(
               <th style="width:152px">分类</th>
               <th style="width:128px">价格</th>
               <th style="width:96px">SKU / 库存</th>
+              <th style="width:96px">每人限购</th>
               <th style="width:172px">状态</th>
               <th style="width:94px">更新时间</th>
               <th style="width:186px" class="th-right">操作</th>
@@ -441,6 +442,7 @@ watch(
               <td><div class="skeleton" style="width:90px;height:14px"></div></td>
               <td><div class="skeleton" style="width:100px;height:14px"></div></td>
               <td><div class="skeleton" style="width:56px;height:14px"></div></td>
+              <td><div class="skeleton" style="width:44px;height:14px"></div></td>
               <td><div class="skeleton" style="width:70px;height:22px;border-radius:7px"></div></td>
               <td><div class="skeleton" style="width:72px;height:14px"></div></td>
               <td><div class="skeleton" style="width:130px;height:14px;margin-left:auto"></div></td>
@@ -471,6 +473,9 @@ watch(
               <td>
                 <div class="num" style="font-size:12px">{{ item.sku_count }} / {{ item.inventory_connected && item.stock_total !== null ? item.stock_total : '—' }}</div>
                 <div v-if="!item.inventory_connected" class="price-sub" style="color:var(--amber)">08 未联通</div>
+              </td>
+              <td :data-testid="'purchase-limit-cell-' + item.id">
+                <span class="num" style="font-size:12px">{{ item.purchase_limit && item.purchase_limit > 0 ? '限购 ' + item.purchase_limit + ' 件' : '不限' }}</span>
               </td>
               <td>
                 <div class="status-cell">

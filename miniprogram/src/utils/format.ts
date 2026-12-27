@@ -23,6 +23,7 @@ export interface CardViewModel extends MpProductCard {
   skuTag: string;
   stockLabel: string;
   allSoldOutLabel: boolean;
+  addDisabled: boolean;
 }
 
 export function toCardViewModel(card: MpProductCard): CardViewModel {
@@ -40,6 +41,9 @@ export function toCardViewModel(card: MpProductCard): CardViewModel {
         ? `可售 ${card.stock_total} 件`
         : '库存未联通(08)',
     allSoldOutLabel: card.sold_out === true,
+    addDisabled:
+      card.sold_out === true ||
+      (card.inventory_connected === true && card.stock_total !== null && card.stock_total !== undefined && card.stock_total <= 0),
   };
 }
 

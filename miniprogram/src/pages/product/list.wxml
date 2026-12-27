@@ -48,6 +48,10 @@
     </scroll-view>
 
     <view wx:if="{{moreError}}" class="retry-banner" bindtap="onRetryMore">{{moreErrorDetail}}（点击重试）</view>
+    <view wx:if="{{addSuccessTip}}" class="list-add-banner" data-testid="list-add-tip">
+      <text class="list-add-banner-text">{{addSuccessTip}}</text>
+      <text class="list-add-close" bindtap="onDismissAddTip">关闭</text>
+    </view>
 
     <!-- 加载态：首屏骨架 3 行 -->
     <view wx:if="{{loading && !items.length}}" class="mlist" data-state="loading">
@@ -109,7 +113,12 @@
               <view class="mprice num">
                 <text wx:if="{{!item.pricePending}}" class="rmb">¥</text>{{item.priceValue}}<text wx:if="{{item.priceFrom}}" class="from">起</text>
               </view>
-              <text class="mstock">{{item.stockLabel}}</text>
+              <view class="mcard-right">
+                <text class="mstock">{{item.stockLabel}}</text>
+                <button class="padd-btn {{item.addDisabled ? 'dis' : ''}}" data-id="{{item.id}}" catchtap="onAddToCartTap" data-testid="list-add-cart-{{item.id}}" aria-label="{{item.addDisabled ? '已售罄' : '加入购物车'}}">
+                  <image class="padd-img" src="/assets/icons/{{item.addDisabled ? 'bag-plus-gray' : 'bag-plus'}}.svg" mode="aspectFit" />
+                </button>
+              </view>
             </view>
           </view>
         </view>
@@ -126,7 +135,56 @@
   <view class="mtab">
     <view class="mtab-item" data-tab="home" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/home.svg" mode="aspectFit" /><text>首页</text></view>
     <view class="mtab-item is-active" data-tab="category" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/grid.svg" mode="aspectFit" /><text>分类</text></view>
-    <view class="mtab-item" data-tab="cart" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text>购物车</text></view>
+    <view class="mtab-item" data-tab="cart" bindtap="onTabTap"><view class="mtab-ico-wrap"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text wx:if="{{cartBadgeText}}" class="cart-tab-badge" data-testid="list-cart-badge">{{cartBadgeText}}</text></view><text>购物车</text></view>
     <view class="mtab-item" data-tab="mine" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/user.svg" mode="aspectFit" /><text>我的</text></view>
+  </view>
+
+  <!-- M8 多规格商品列表加购弹层 -->
+  <view wx:if="{{addSheetVisible}}" class="msheet-mask" bindtap="onCloseAddSheet" data-testid="list-sheet-mask"></view>
+  <view wx:if="{{addSheetVisible && addSheet}}" class="msheet la-sheet" data-testid="list-spec-sheet">
+    <view class="la-head">
+      <image wx:if="{{addSheetProduct.main_image_url}}" class="la-img" src="{{addSheetProduct.main_image_url}}" mode="aspectFill" />
+      <view wx:else class="la-img la-ph">1:1</view>
+      <view class="la-head-main">
+        <view class="la-price num">¥{{addSheet.priceText}}</view>
+        <view class="la-stock">库存 <text class="la-stock-b num">{{addSheet.stockText}}</text></view>
+      </view>
+      <button class="la-close" bindtap="onCloseAddSheet" aria-label="关闭"><image class="la-close-img" src="/assets/icons/close.svg" mode="aspectFit" /></button>
+    </view>
+    <view class="la-sel">已选 <text class="la-sel-b">{{addSheet.selectedText}}</text></view>
+    <scroll-view scroll-y class="la-body">
+      <view wx:for="{{addGroupViews}}" wx:key="id" wx:for-item="group" class="la-group">
+        <view class="la-group-name">{{group.name}} <text class="la-group-count">{{group.countText}}</text></view>
+        <view class="la-vals">
+          <button
+            wx:for="{{group.values}}"
+            wx:key="id"
+            wx:for-item="val"
+            class="la-val {{val.isActive ? 'on' : ''}} {{val.soldClass ? 'sold' : ''}}"
+            data-group-id="{{group.id}}"
+            data-value-id="{{val.id}}"
+            catchtap="onAddSelectValue"
+            data-testid="list-spec-val-{{val.id}}"
+          ><text>{{val.value}}</text></button>
+        </view>
+      </view>
+    </scroll-view>
+    <view wx:if="{{addSheet.alertVisible}}" class="la-alert">{{addSheet.alertText}}</view>
+    <view wx:if="{{addErrorText}}" class="cart-add-error" data-testid="list-sheet-error">{{addErrorText}}</view>
+    <view class="cart-qty-box">
+      <view>
+        <view class="cart-qty-title">购买数量</view>
+        <view class="cart-qty-sub num">{{addSheetQtySub}}</view>
+      </view>
+      <view class="cart-stepper">
+        <button class="cart-step-btn {{addSheetQty <= 1 ? 'dis' : ''}}" catchtap="onAddSheetMinus" data-testid="list-sheet-minus" aria-label="减少"><image class="cart-step-ico" src="/assets/icons/minus-dark.svg" mode="aspectFit" /></button>
+        <text class="cart-step-val num" data-testid="list-sheet-qty">{{addSheetQty}}</text>
+        <button class="cart-step-btn {{addSheetMaxDisabled ? 'dis' : ''}}" catchtap="onAddSheetPlus" data-testid="list-sheet-plus" aria-label="增加"><image class="cart-step-ico" src="/assets/icons/plus-dark.svg" mode="aspectFit" /></button>
+      </view>
+    </view>
+    <view class="cart-sheet-foot">
+      <button class="cart-sheet-btn-add" disabled="{{addSheet.confirmDisabled || addBusy}}" catchtap="onConfirmAddSheet" data-testid="list-sheet-add-cart">{{addBusy ? '加入中…' : '加入购物车'}}</button>
+      <button class="cart-sheet-btn-buy" disabled="{{addSheet.confirmDisabled}}" catchtap="onAddSheetBuyNow" data-testid="list-sheet-buy-now">立即购买</button>
+    </view>
   </view>
 </view>

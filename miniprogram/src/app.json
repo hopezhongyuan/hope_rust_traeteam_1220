@@ -9,6 +9,7 @@
     "pages/points/ledger",
     "pages/balance/ledger",
     "pages/category/index",
+    "pages/cart/index",
     "pages/product/list",
     "pages/product/detail",
     "pages/order/confirm",

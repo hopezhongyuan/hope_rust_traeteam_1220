@@ -85,7 +85,7 @@
   <view class="mtab">
     <view class="mtab-item" data-tab="home" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/home.svg" mode="aspectFit" /><text>首页</text></view>
     <view class="mtab-item is-active" data-tab="category" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/grid.svg" mode="aspectFit" /><text>分类</text></view>
-    <view class="mtab-item" data-tab="cart" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text>购物车</text></view>
+    <view class="mtab-item" data-tab="cart" bindtap="onTabTap"><view class="mtab-ico-wrap"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text wx:if="{{cartBadgeText}}" class="cart-tab-badge">{{cartBadgeText}}</text></view><text>购物车</text></view>
     <view class="mtab-item" data-tab="mine" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/user.svg" mode="aspectFit" /><text>我的</text></view>
   </view>
 </view>

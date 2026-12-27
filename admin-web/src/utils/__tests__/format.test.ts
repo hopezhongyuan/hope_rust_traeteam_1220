@@ -7,6 +7,7 @@ import {
   isRichHtmlEmpty,
   isValidBusinessCode,
   yuanToCents,
+  parsePurchaseLimitInput,
 } from '../format';
 
 describe('金额精确计量（整数分来源、两位小数）', () => {
@@ -55,5 +56,16 @@ describe('北京时间与 UTC ISO 转换', () => {
     expect(isoToBeijingInput('2026-12-20T02:00:00.000Z')).toBe('2026-12-20T10:00');
     expect(beijingInputToIso('2026-02-30T10:00')).toBeNull();
     expect(beijingInputToIso('2026-12-20T25:00')).toBeNull();
+  });
+});
+
+describe('11 商品每人限购输入校验', () => {
+  it('接受 0（不限）与 1–9999 整数，拒绝负数、小数、非数字与超上限', () => {
+    expect(parsePurchaseLimitInput('0')).toEqual({ ok: true, value: 0, error: '' });
+    expect(parsePurchaseLimitInput(' 2 ').value).toBe(2);
+    expect(parsePurchaseLimitInput('9999').ok).toBe(true);
+    for (const bad of ['', '-1', '1.5', 'abc', '10000', '2.0']) {
+      expect(parsePurchaseLimitInput(bad).ok).toBe(false);
+    }
   });
 });

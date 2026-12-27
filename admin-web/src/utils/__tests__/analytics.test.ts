@@ -14,6 +14,7 @@ import {
   presetRange,
   rangeDays,
   resolveForbiddenHomeTarget,
+  resolveForbiddenSourceTarget,
   scopeFilterLabel,
   scopeKindLabel,
   shanghaiToday,
@@ -24,6 +25,39 @@ describe('OBS-07-06 403 返回落地页权限判断', () => {
     expect(resolveForbiddenHomeTarget({ isAnalyticsContext: true, canAnalyticsRead: true })).toBe('/admin/analytics/overview');
     expect(resolveForbiddenHomeTarget({ isAnalyticsContext: true, canAnalyticsRead: false })).toBeNull();
     expect(resolveForbiddenHomeTarget({ isAnalyticsContext: false, canAnalyticsRead: false })).toBe('/admin/product');
+  });
+
+  it('OBS-07-06 返回来源页：无 analytics:read 不指回 overview，仅导出被拒不循环回导出页', () => {
+    expect(resolveForbiddenSourceTarget({
+      from: '/admin/analytics/overview',
+      isAnalyticsContext: true,
+      canAnalyticsRead: false,
+      isExportDenied: false,
+    })).toBe('');
+    expect(resolveForbiddenSourceTarget({
+      from: '/admin/analytics/overview?range=7d',
+      isAnalyticsContext: true,
+      canAnalyticsRead: false,
+      isExportDenied: false,
+    })).toBe('');
+    expect(resolveForbiddenSourceTarget({
+      from: '/admin/analytics/overview',
+      isAnalyticsContext: true,
+      canAnalyticsRead: true,
+      isExportDenied: false,
+    })).toBe('/admin/analytics/overview');
+    expect(resolveForbiddenSourceTarget({
+      from: '/admin/analytics/exports',
+      isAnalyticsContext: true,
+      canAnalyticsRead: false,
+      isExportDenied: true,
+    })).toBe('');
+    expect(resolveForbiddenSourceTarget({
+      from: '/admin/product',
+      isAnalyticsContext: false,
+      canAnalyticsRead: false,
+      isExportDenied: false,
+    })).toBe('/admin/product');
   });
 });
 

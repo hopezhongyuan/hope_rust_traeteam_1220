@@ -67,7 +67,16 @@
             <view class="mrow-label">已选</view>
             <view class="mrow-value">{{hasChosenSpec ? chosenSummary : sheet.selectedText}}</view>
           </view>
-          <view class="mrow-right"><text>选规格</text><image class="chev-icon" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+          <view class="mrow-right"><button class="mrow-pick-btn" data-testid="open-sheet-btn" catchtap="onOpenSheet">选规格</button><image class="chev-icon" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+        </view>
+
+        <view wx:if="{{cartSuccessTip}}" class="detail-cart-banner ok" data-testid="detail-add-success">
+          <text class="detail-banner-text">{{cartSuccessTip}}</text>
+          <text class="detail-banner-close" catchtap="onDismissCartTip">关闭</text>
+        </view>
+        <view wx:if="{{cartErrorTip}}" class="detail-cart-banner err" data-testid="detail-cart-error">
+          <text class="detail-banner-text">{{cartErrorTip}}</text>
+          <text class="detail-banner-close" catchtap="onDismissCartTip">关闭</text>
         </view>
 
         <view class="mdetail-title">商品详情</view>
@@ -81,13 +90,22 @@
       <view class="mfbtn" bindtap="onShareTap" aria-label="分享"><image class="mfbtn-icon" src="/assets/icons/more.svg" mode="aspectFit" /></view>
     </view>
 
-    <view class="mbar">
+    <view class="mbar mbar-m6">
       <view class="mbar-icons">
         <view class="mbar-ico" data-type="shop" bindtap="onStubService"><image class="mbar-ico-img" src="/assets/icons/shop.svg" mode="aspectFit" /><text>店铺</text></view>
         <view class="mbar-ico" data-type="cs" bindtap="onStubService"><image class="mbar-ico-img" src="/assets/icons/user.svg" mode="aspectFit" /><text>客服</text></view>
+        <view class="mbar-ico" bindtap="onGoCart" data-testid="detail-cart-entry" aria-label="购物车">
+          <view class="mbar-bag-wrap">
+            <image class="mbar-ico-img" src="/assets/icons/bag.svg" mode="aspectFit" />
+            <text wx:if="{{cartBadgeText}}" class="mbar-badge num" data-testid="detail-cart-badge">{{cartBadgeText}}</text>
+          </view>
+          <text>购物车</text>
+        </view>
       </view>
-      <button class="bar-main {{summary.bottomSoldOut ? 'soldout' : ''}}" disabled="{{summary.bottomSoldOut}}" data-testid="open-sheet-btn" bindtap="onOpenSheet">选规格</button>
-      <button wx:if="{{!summary.bottomSoldOut}}" class="bar-buy" data-testid="buy-now-btn" bindtap="onBuyNow">立即购买</button>
+      <view class="mbar-btns">
+        <button class="bar-addcart {{summary.bottomSoldOut ? 'soldout' : ''}}" aria-disabled="{{summary.bottomSoldOut}}" data-testid="add-cart-btn" bindtap="onAddCartEntry">加入购物车</button>
+        <button wx:if="{{!summary.bottomSoldOut}}" class="bar-buy" data-testid="buy-now-btn" bindtap="onBuyNow">立即购买</button>
+      </view>
     </view>
 
     <!-- 选规格弹层 M4（售罄态由 sheet 状态驱动） -->
@@ -125,7 +143,24 @@
         </view>
       </scroll-view>
 
-      <view class="msheet-foot">
+      <view class="cart-qty-box" data-testid="sheet-qty-box">
+        <view>
+          <view class="cart-qty-title">购买数量</view>
+          <view class="cart-qty-sub num" data-testid="sheet-qty-sub">{{sheetQtySub}}</view>
+        </view>
+        <view class="cart-stepper">
+          <button class="cart-step-btn {{sheetQty <= 1 ? 'dis' : ''}}" catchtap="onSheetMinusQty" data-testid="sheet-qty-minus" aria-label="减少"><image class="cart-step-ico" src="/assets/icons/minus-dark.svg" mode="aspectFit" /></button>
+          <text class="cart-step-val num" data-testid="sheet-qty">{{sheetQty}}</text>
+          <button class="cart-step-btn {{sheetMaxDisabled ? 'dis' : ''}}" catchtap="onSheetPlusQty" data-testid="sheet-qty-plus" aria-label="增加"><image class="cart-step-ico" src="/assets/icons/plus-dark.svg" mode="aspectFit" /></button>
+        </view>
+      </view>
+      <view wx:if="{{cartErrorTip}}" class="cart-add-error" data-testid="sheet-cart-error">{{cartErrorTip}}</view>
+
+      <view wx:if="{{sheetMode === 'cart'}}" class="cart-sheet-foot">
+        <button class="cart-sheet-btn-add" disabled="{{sheet.confirmDisabled || addCartBusy}}" data-testid="sheet-add-cart-btn" bindtap="onSheetAddCart">{{addCartBusy ? '加入中…' : '加入购物车'}}</button>
+        <button class="cart-sheet-btn-buy" disabled="{{sheet.confirmDisabled}}" data-testid="sheet-buy-now-btn" bindtap="onSheetBuyNow">立即购买</button>
+      </view>
+      <view wx:else class="msheet-foot">
         <button class="sheet-confirm {{sheet.confirmDisabled ? 'disabled' : ''}}" disabled="{{sheet.confirmDisabled}}" data-testid="sheet-confirm-btn" bindtap="onConfirmSpec">{{sheet.confirmText}}</button>
       </view>
     </view>

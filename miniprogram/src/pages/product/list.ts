@@ -1,6 +1,15 @@
-import { fetchMpCategories, fetchMpProducts } from '../../api/request';
-import type { MpSort } from '../../types';
+import { fetchMpCategories, fetchMpProductDetail, fetchMpProducts } from '../../api/request';
+import { addProductSkuToCart, getCartBadgeText } from '../../api/cart';
+import type { MpProductDetail, MpSkuDto, MpSort } from '../../types';
 import { mergeProductPages, nextSort, type CardViewModel } from '../../utils/format';
+import { cartMaxQtyReason } from '../../utils/cart';
+import {
+  alignSelectionToGroups,
+  buildGroupViews,
+  computeSheetState,
+  initialSelectedSku,
+  selectSpecValue,
+} from '../../utils/spec';
 
 function getStatusBarHeight(): number {
   try {
@@ -37,6 +46,19 @@ Page({
     retryTargetPage: 1,
     retryTargetMode: 'more' as 'more' | 'refresh',
     showSalesNote: false,
+    cartBadgeText: '',
+    addSheetVisible: false,
+    addSheetProduct: null as MpProductDetail | null,
+    addGroupViews: [] as ReturnType<typeof buildGroupViews>,
+    addSheet: null as ReturnType<typeof computeSheetState> | null,
+    addSelectedIds: [] as number[],
+    addSheetQty: 1,
+    addSheetMaxQty: 99,
+    addSheetMaxDisabled: false,
+    addSheetQtySub: '单件最多 99 件',
+    addBusy: false,
+    addErrorText: '',
+    addSuccessTip: '',
   },
 
   searchTimer: null as number | null,
@@ -53,6 +75,10 @@ Page({
     });
     void this.buildChips(initialCat);
     void this.loadPage(1, 'initial');
+  },
+
+  onShow() {
+    void getCartBadgeText().then((cartBadgeText) => this.setData({ cartBadgeText })).catch(() => {});
   },
 
   onUnload() {
@@ -235,6 +261,158 @@ Page({
       wx.redirectTo({ url: '/pages/category/index' });
       return;
     }
+    if (tab === 'cart') {
+      wx.reLaunch({ url: '/pages/cart/index' });
+      return;
+    }
     wx.showToast({ title: '该入口属未立项模块，本期仅开放分类与商品', icon: 'none' });
+  },
+
+  listDetailCache: {} as Record<number, MpProductDetail>,
+
+  computeAddQtyMeta(product: MpProductDetail, sheetState: ReturnType<typeof computeSheetState>, desiredQty = 1) {
+    const sku = product.skus.find((s) => s.id === sheetState.selectedSkuId) || null;
+    const stock = sku && sku.available_stock !== null && sku.available_stock !== undefined ? sku.available_stock : null;
+    const maxQty = stock !== null && stock > 0 ? Math.min(stock, 99) : 99;
+    const qty = Math.min(maxQty, Math.max(1, desiredQty));
+    const stockText = stock !== null ? `库存 ${stock} 件` : '库存待确认';
+    const limitPart = product.purchase_limit && product.purchase_limit > 0 ? ` · 限购 ${product.purchase_limit} 件` : '';
+    return {
+      addSheetQty: qty,
+      addSheetMaxQty: maxQty,
+      addSheetMaxDisabled: qty >= maxQty,
+      addSheetQtySub: `${stockText} · 单件最多 99 件${limitPart}`,
+    };
+  },
+
+  async onAddToCartTap(e: WechatMiniprogram.CustomEvent<{ id?: number }>) {
+    const id = Number(e.currentTarget.dataset.id || 0);
+    const card = this.data.items.find((c) => c.id === id);
+    if (!card || this.data.addBusy) return;
+    if (card.addDisabled) {
+      wx.showToast({ title: '商品已售罄或已下架，无法加入购物车', icon: 'none', duration: 2400 });
+      return;
+    }
+    this.setData({ addErrorText: '', addSuccessTip: '' });
+    try {
+      const detail = await fetchMpProductDetail(id);
+      this.listDetailCache[id] = detail;
+      if (detail.sku_count <= 1 && detail.skus.length <= 1) {
+        const sku = detail.skus[0];
+        if (!sku) {
+          wx.showToast({ title: '商品暂无可售规格', icon: 'none' });
+          return;
+        }
+        this.setData({ addBusy: true });
+        const outcome = await addProductSkuToCart(
+          { product_id: detail.id, name: detail.name, image_url: detail.main_image_url || card.main_image_url || '' },
+          sku,
+          1,
+        );
+        this.handleAddOutcome(outcome.ok, outcome.message, outcome.badgeText);
+        return;
+      }
+      const initIds = alignSelectionToGroups(detail, initialSelectedSku(detail));
+      const sheet = computeSheetState(detail, initIds);
+      this.setData({
+        addSheetVisible: true,
+        addSheetProduct: detail,
+        addSelectedIds: initIds,
+        addGroupViews: buildGroupViews(detail, initIds),
+        addSheet: sheet,
+        ...this.computeAddQtyMeta(detail, sheet, 1),
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '商品信息加载失败，请稍后重试';
+      wx.showToast({ title: msg.slice(0, 26), icon: 'none' });
+      this.setData({ addSuccessTip: `商品信息加载失败：${msg}` });
+    }
+  },
+
+  onCloseAddSheet() {
+    if (this.data.addBusy) return;
+    this.setData({ addSheetVisible: false, addErrorText: '' });
+  },
+
+  onDismissAddTip() {
+    this.setData({ addSuccessTip: '' });
+  },
+
+  onAddSelectValue(e: WechatMiniprogram.CustomEvent<{ groupId?: number; valueId?: number }>) {
+    const product = this.data.addSheetProduct;
+    if (!product) return;
+    const groupId = Number(e.currentTarget.dataset.groupId || 0);
+    const valueId = Number(e.currentTarget.dataset.valueId || 0);
+    const res = selectSpecValue(product, this.data.addSelectedIds, groupId, valueId);
+    if (res.blockedMessage) {
+      wx.showToast({ title: res.blockedMessage, icon: 'none' });
+      return;
+    }
+    const sheet = computeSheetState(product, res.nextIds);
+    this.setData({
+      addSelectedIds: res.nextIds,
+      addGroupViews: buildGroupViews(product, res.nextIds),
+      addSheet: sheet,
+      addErrorText: '',
+      ...this.computeAddQtyMeta(product, sheet, this.data.addSheetQty),
+    });
+  },
+
+  onAddSheetMinus() {
+    if (this.data.addSheetQty <= 1) return;
+    this.setData({ addSheetQty: this.data.addSheetQty - 1, addSheetMaxDisabled: false });
+  },
+
+  onAddSheetPlus() {
+    const next = this.data.addSheetQty + 1;
+    if (next > this.data.addSheetMaxQty) {
+      const stock = Number(this.data.addSheet?.stockText.replace(/[^0-9]/g, '') || 0);
+      wx.showToast({ title: cartMaxQtyReason(this.data.addSheetMaxQty, stock), icon: 'none' });
+      return;
+    }
+    this.setData({ addSheetQty: next, addSheetMaxDisabled: next >= this.data.addSheetMaxQty });
+  },
+
+  async onConfirmAddSheet() {
+    const product = this.data.addSheetProduct;
+    const sheet = this.data.addSheet;
+    if (!product || !sheet || sheet.confirmDisabled || !sheet.selectedSkuId || this.data.addBusy) return;
+    const sku: MpSkuDto | undefined = product.skus.find((s) => s.id === sheet.selectedSkuId);
+    if (!sku) return;
+    this.setData({ addBusy: true, addErrorText: '' });
+    const outcome = await addProductSkuToCart(
+      { product_id: product.id, name: product.name, image_url: product.main_image_url || '' },
+      sku,
+      this.data.addSheetQty,
+    );
+    this.handleAddOutcome(outcome.ok, outcome.message, outcome.badgeText, true);
+  },
+
+  onAddSheetBuyNow() {
+    const product = this.data.addSheetProduct;
+    const sheet = this.data.addSheet;
+    if (!product || !sheet || !sheet.selectedSkuId || sheet.confirmDisabled) return;
+    wx.navigateTo({ url: `/pages/order/confirm?id=${product.id}&sku_id=${sheet.selectedSkuId}&qty=${this.data.addSheetQty}` });
+  },
+
+  handleAddOutcome(ok: boolean, message: string, badgeText: string, fromSheet = false) {
+    if (badgeText) this.setData({ cartBadgeText: badgeText });
+    if (ok) {
+      this.setData({
+        addBusy: false,
+        addErrorText: '',
+        addSuccessTip: message,
+        addSheetVisible: fromSheet ? false : this.data.addSheetVisible,
+      });
+      wx.showToast({ title: message, icon: 'none', duration: 2400 });
+    } else {
+      this.setData({
+        addBusy: false,
+        addErrorText: message,
+        addSuccessTip: message,
+        addSheetVisible: fromSheet ? true : this.data.addSheetVisible,
+      });
+      wx.showToast({ title: message.slice(0, 28), icon: 'none', duration: 2600 });
+    }
   },
 });
