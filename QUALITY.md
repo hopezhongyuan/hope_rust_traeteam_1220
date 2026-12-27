@@ -1972,3 +1972,71 @@ F-01 回归测试：
   - `artifacts/`：`e2e-results.json`、`screenshots/`（77 张，含 `qa05-obs0706-noread.png`、`qa05-obs0706-exportonly.png`）
   - `src/`：独立克隆（commit `63efa06`，含构建产物 `miniprogram/dist/` 仅用于验证，不提交）
 - 本次仅原位更新本文件（新增本节）；本地提交、补丁与推送状态见同目录 `HANDOFF.txt` 与 `0001-quality-05-reverify-63efa06.patch`。
+
+## 11 购物车与商品级限购后端独立复验（2026-12-27，main `d898414`）
+
+- **结论：119/120 通过（迁移 16/16、HTTP 黑盒 100/101、超时调度 3/3）；失败 1 项（D-11-01，低危、非阻断）。** 购物车鉴权/归属隔离、写限流 429、合并规则、多明细下单、限购占用/释放/并发、勾选态持久化主链路均通过；唯一失败为 `POST /mp/cart/select-all {selected:false}` 的 `updated_count` 把失效项也计入并刷新其 `updated_at`（与 TECH §23.2「全选/取消全选，仅作用于有效项」不一致；因失效项对外恒为 `selected=false`，无越权、无金额/限购/库存影响，低危非阻断）。
+- **复验对象与基线**：`main = d898414c3d4149fb6947404513d098670eeebae0`（`origin/main` 一致）；含 03 提交 `3237a87`（购物车/限购/多明细下单，迁移 `20261227210000_cart_and_purchase_limit`）及后台布局 `37723eb`。`git diff 3237a87 d898414 -- crates migrations TECH.md` 为空，后端与迁移代码即 03 提交内容；本轮仅只读复验，未改业务代码/迁移，仅追加本节。
+- **独立环境与数据库**：不复用 03 结论与测试报告。独立 PG 17.12 实例（`/home/trae/05-cart-verify-20261227/pgdata`，端口 `55433`，全新 `initdb`），独立库 `cart_mig` / `cart_mig2`（迁移）与 `cart_verify`（运行，由 `migrate` 二进制前向执行全部 16 个迁移）；独立构建目录 `target/`；`shop-api` 独立端口 `18937`（`APP_ENV=test`、微信登录与支付退款 mock、营销 internal，仅连本隔离库 `cart_verify`），目录 `/home/trae/05-cart-verify-20261227/`。黑盒用例全部经真实 HTTP + 直接查询隔离库断言，未复用 `crates/api/tests/cart_tests.rs` 的断言结论。
+
+### 1. 逐项核对结果
+
+| 核对项 | 结果 | 独立证据（实测关键输出） |
+| --- | --- | --- |
+| 迁移前向/回退与结构约束索引（TECH §23.1） | **16/16 通过** | 全新库按序执行全部 16 个 up 迁移成功；`cart_item`（`id BIGSERIAL PK`、`user_id/sku_id BIGINT NOT NULL`、`qty 1..99`、`selected DEFAULT true`、`uk_cart_user_sku`、`idx_cart_user_updated(user_id, updated_at DESC, id DESC)`）、`cart_merge_batch`（`uk_cart_merge_user_batch`、`idx_cart_merge_user_created`、`batch_id varchar(64)`）、`cart_clear_log`（`order_no PK`、`removed_count>=0`）、`product.purchase_limit`（`INT NOT NULL DEFAULT 0`、`ck_product_purchase_limit CHECK (0..9999)`）逐项与 TECH §23.1 一致；非法值（qty 0/100、重复 user+sku、removed_count -1、batch_id 65 字符、purchase_limit -1/10000）均被约束拒绝，0/9999 边界接受；down 逆序删 3 表并移除列/约束，重新 up 完全恢复（可逆） |
+| `/mp/cart` 全部接口登录鉴权与归属隔离 | **通过** | 9 个接口未带令牌全部 `401 UNAUTHORIZED`；后台会话令牌访问 `GET /mp/cart` 与 `POST /mp/cart/items` 均 `401`；用户 B 读取看不到 A 条目，改量/改勾选返回 `404 CART_ITEM_NOT_FOUND`、删除 `removed_count=0`、全不选不影响 A；库中 `cart_item` 仅归属 A（qty=2 selected=true） |
+| 写接口限流 429 | **通过** | 同一用户前 30 次写操作均 200，第 31 次 `429 CART_RATE_LIMITED`；`GET /mp/cart` 不计入写限流仍 200；另一用户写操作 200 不受影响 |
+| 购物车基础校验/失效/截断 | **通过** | 加购相加（2+3=5）、超库存截断（库存 10 请求 15→10 reason=stock）、同 SKU 累加超 99 截断（5+95→99 reason=qty_limit）、qty 0/1.5→400 `VALIDATION_ERROR`、qty 100→400 `CART_QTY_LIMIT_EXCEEDED`、不存在 SKU→404、零价→409 `CART_SKU_OFF_SHELF`、可售 0→409 `CART_SKU_SOLD_OUT`；改量超库存截断；GET 超库存自动写回（8→5，adjustments 含 previous_qty=8/reason=stock）；下架行→`off_shelf/已下架/selected=false/line_amount=0` 且置底、不计入汇总；删除去重幂等；一键清理只删失效项 |
+| 登录合并规则 | **通过** | 同 SKU 相加（3+2=5，merged_qty=2，clamped_qty=0）；请求内重复 SKU 先累加；超库存截断（8+5，库存 10→10，merged_qty=2/clamped_qty=3）；超 99 截断（98+3→99，merged_qty=1/clamped_qty=2）；限购截断（限 4，3+4→4，merged_qty=1/clamped_qty=3/limit_clamped_qty=3，limit_rejected 含该 SKU）与剩余 0（4+2→4，merged_qty=0/limit_clamped_qty=2）；失效本地项不覆盖服务端已有失效项（服务端 1005 qty=2 保持；不存在 SKU 不写入；恢复上架后回到有效区并保留 qty=2）；同 `(user_id,batch_id)` 重放返回首次快照完全一致且不重复累加（改量到 5 后重放仍返回首次快照，DB 仍 5）；不同用户同 batch_id 独立合并 |
+| 多明细下单（03） | **通过** | `items[]` 一单两行；一笔订单 1 条营销 quote（库内 `marketing_quote` 该 `order_no` 仅 1 行，item_amount=4000、优惠 333、实付 3667）；行实付按商品金额分摊到分 `[1832,1835]` 合计 3667 且不超行金额；08 按 SKU 逐条锁库（两 SKU 各锁 1 件，`inventory_ledger` 该单 2 条 lock 流水）；下单后清理已结算 SKU 且 `cart_clear_log.removed_count=2`；同 nonce 重放返回原订单、quote=1、库存不重复锁、重新加购项不被误删、clear_log 仍 1；重复 SKU/qty=0/qty=100 均 400；任一 SKU 库存不足 409 `INSUFFICIENT_STOCK` 整单回滚（不建单、不锁另一 SKU、无流水、不清车）；旧版 `{sku_id,qty}` 兼容且幂等键仍为 `create:{user}:{sku}:{nonce}`；多明细键 `create:{user}:items:{sku-qty...}:{nonce}` 与旧键空间隔离；旧单重放返回原单、库存不重复锁 |
+| 限购占用口径与释放 | **通过** | 占用=待支付+待发货+已发货+已完成−已退款：分别实测 `pending_pay`/`paid`/`shipped`/`completed` 占用 1 件时再买 3 件（限 3）均 409 `PURCHASE_LIMIT_EXCEEDED`，`details.occupied_qty=1/remaining_qty=2`；加购 `purchased_qty=1/remaining_purchasable=2`；同商品跨 SKU 累计（1003×3 + 1004×3，限 5）加购/改量/下单聚合请求均 409，合计 5 件允许并逐行锁库；取消待支付（`POST /mp/orders/{id}/cancel`）后 `cancelled/close_reason=user`，释放 3 件锁定并可重新下单 qty=3（仅再锁 3 件）；超时取消（创建时间回拨 2 小时并重启触发 scheduler）后 `cancelled/close_reason=timeout`、`order_log` 有 `timeout_cancel`、SKU1015 锁定 2→0、重新下单 qty=2 成功仅锁 2 件；售后退款成功（后台同意，mock 支付退款 success）部分退 `refunded_qty=1` 后原单占用 1 件、可再买 2 件；剩余全退后 `refunded_qty=2`、订单转 `refunded/close_reason=refund`，旧单占用 0（新单占用 2 时再买 2 件 409 `occupied_qty=2`） |
+| 并发不超额 | **通过** | 4 线程同刻并发下单限购 2 件（SKU1007，4 个不同 nonce）：恰好 2 单 200、2 单 409 `PURCHASE_LIMIT_EXCEEDED`；库内该用户待支付订单 2 单、明细合计 2 件，`inventory_balance.locked=2`，`inventory_ledger` lock 流水 2 条合计 2 件（无多余锁库） |
+| 勾选态持久化与勾选/全选接口 | **通过（1 项低危失败 D-11-01）** | 默认 `selected=true` 持久化；单项取消后 GET 保持且汇总排除；失效项不可勾选（true→409 `CART_ITEM_INVALID`）；批量勾选只作用有效项（`[1001 有效,1005 失效]`，`updated_count=1`）；取消勾选/全选/取消全选后 GET 状态一致；`select-all true` 仅选有效项 `updated_count=2`；`select-all false` 有效项状态正确但 `updated_count=3` 且失效行 `updated_at` 被刷新（见 D-11-01）。负责人已确认保留服务端勾选态，与产品文档 v0.1 的差异按要求不计失败 |
+
+### 2. 失败项与严重度
+
+| 编号 | 级别 | 是否阻断 | 复现与证据 | 建议 |
+| --- | --- | --- | --- | --- |
+| **D-11-01** `POST /mp/cart/select-all {selected:false}` 作用于失效项 | 低 | 否 | 购物车含 2 个有效项 + 1 个失效项（SKU1005）时调用 `POST /mp/cart/select-all {"selected":false}` → `200 updated_count=3`（TECH §23.2 要求「仅作用于有效项」，应为 2）；库内失效行 `updated_at` 由 `2026-12-27 23:17:51.08484+08` 变为 `23:17:51.314787+08`。实现位置：[service.rs](crates/infra/src/cart/service.rs#L833-L852) `select_items` 在 `selected=false` 且 `sku_ids` 缺省时取全部 `cart_item`，`select_all` 复用了该分支；`selected=true` 分支已限定 `valid_ids`。 | 低危非阻断：失效项对外恒 `selected=false`，不参与汇总，不影响加购/合并/下单/限购/库存，仅 `updated_count` 与失效行 `updated_at` 有副作用；建议 `selected=false` 缺省分支同样限定 `valid_ids`（或 `select_all` 显式传有效 SKU 集合），并补 `updated_count=valid_count`、失效行 `updated_at` 不变断言 |
+
+- 其余核对项无失败；未发现高/中风险、越权、金额/库存/限购一致性问题。
+
+### 3. 用例数与证据命令
+
+- **用例总数 120：通过 119，失败 1（D-11-01）** = 迁移 16/16 + HTTP 黑盒 100/101 + 超时调度 3/3。
+- 证据目录：`/home/trae/05-cart-verify-20261227/`：`migration_verify.sh` / `migration_verify.log`（16/16）、`verify.py` / `verify.log` / `results.json`（100/101，失败项 1 条）、`timeout_verify.py` / `timeout_results.json`（3/3）、`seed.sql`、`pgdata/`、`server.log`。
+- 复现命令（隔离 PG 17.12 端口 55433，独立库；迁移/运行均为本复验专用库）：
+
+```bash
+# 1) 迁移前向/down/up 与结构约束索引（独立库 cart_mig2）
+bash /home/trae/05-cart-verify-20261227/migration_verify.sh
+
+# 2) 建独立运行库并前向迁移 + 种子（独立库 cart_verify）
+psql -h 127.0.0.1 -p 55433 -U postgres -c "CREATE DATABASE cart_verify;"
+MIGRATION_DATABASE_URL=postgres://postgres@127.0.0.1:55433/cart_verify \
+  /home/trae/05-cart-verify-20261227/target/debug/migrate
+psql -h 127.0.0.1 -p 55433 -U postgres -d cart_verify -f /home/trae/05-cart-verify-20261227/seed.sql
+
+# 3) 独立 shop-api（端口 18937，test 模式 mock 登录/支付退款）后跑黑盒用例
+APP_ENV=test DATABASE_URL=postgres://postgres@127.0.0.1:55433/cart_verify \
+  APP_BIND_ADDR=127.0.0.1:18937 WECHAT_ADAPTER=mock WECHAT_PAY_ADAPTER=mock \
+  MARKETING_ADAPTER=internal /home/trae/05-cart-verify-20261227/target/debug/shop-api &
+python3 /home/trae/05-cart-verify-20261227/verify.py
+
+# 4) 超时调度：将用例中待支付订单 created_at 回拨 2 小时后重启 shop-api 触发首轮 scheduler
+#    （verify.py 已写入 timeout_state.json）
+pkill -f '^/home/trae/05-cart-verify-20261227/target/debug/shop-api' && sleep 1
+# 以上同一 env 再次启动 shop-api 后：
+python3 /home/trae/05-cart-verify-20261227/timeout_verify.py
+```
+
+- 补充核对命令：`git diff --stat 3237a87 d898414 -- crates migrations TECH.md`（输出为空，确认基线后端/迁移与 03 提交一致）；失败项库内复核 `SELECT updated_at FROM cart_item WHERE user_id=<用例用户> AND sku_id=1005`。
+
+### 4. 未覆盖场景（不记为通过）
+
+- **写限流多实例**：仅验证单实例内存滑窗 30 次/60 秒→第 31 次 429；多实例/多进程或 Redis 共享计数未覆盖（TECH §23.3 已声明当前限制），跨实例总次数未测。
+- **真实外部适配**：本次 `APP_ENV=test` 使用 mock 微信登录与 mock 微信支付/退款适配，未测真实微信登录、真实支付回调与真实渠道退款/超时补偿链路。
+- **后台限购配置接口**：`GET/PUT/PATCH /admin/products/{id}/purchase-limit` 与商品创建/编辑携带 `purchase_limit` 未做 HTTP 独立复验（限购值通过隔离库 SQL 构造并验证字段约束）；未改 01 后台商品实现。
+- **边界与容量**：购物车 100 个 SKU 上限（第 101 项 `CART_LIMIT_EXCEEDED`）、单次删除 200 上限、失效项 `PATCH .../selected {selected:false}` 语义、多明细超 100 行未单独断言；并发死锁压力（多商品乱序/高并发）与性能压测（吞吐/P95/P99/长稳）未做。
+- **权限隔离**：迁移账号与运行账号最小权限分离未在本轮单独演练（隔离库由 postgres 单账号执行迁移与运行，仅验证隔离库与独立实例）。
+- **前端/小程序与下游**：购物车页面勾选/全选 UI、未登录本机暂存登录合并联调、04 佣金对多明细订单快照处理均未独立复验（本轮范围限定后端接口与库表）。
