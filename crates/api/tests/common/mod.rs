@@ -864,20 +864,29 @@ pub struct TestEnv {
 
 impl TestEnv {
     pub async fn new() -> Option<Self> {
-        Self::new_with_mode(false, false).await
+        Self::new_with_mode(false, false, false).await
     }
 
     /// 01 与 08 真实联调环境：ProductService 使用 SqlInventoryGateway 而非未联通桩/假网关。
     pub async fn new_with_real_inventory() -> Option<Self> {
-        Self::new_with_mode(true, false).await
+        Self::new_with_mode(true, false, false).await
     }
 
     /// 01 与 05 真实联调环境：ProductService 使用 SqlAssetGateway 与真实素材表。
     pub async fn new_with_real_assets() -> Option<Self> {
-        Self::new_with_mode(false, true).await
+        Self::new_with_mode(false, true, false).await
     }
 
-    async fn new_with_mode(use_real_inventory: bool, use_real_assets: bool) -> Option<Self> {
+    /// 01 / 05 / 08 使用真实 `SqlOperationLogGateway` 与真实库存/素材联调，用于断言成功日志元数据落库。
+    pub async fn new_with_sql_logs() -> Option<Self> {
+        Self::new_with_mode(true, true, true).await
+    }
+
+    async fn new_with_mode(
+        use_real_inventory: bool,
+        use_real_assets: bool,
+        use_sql_logs: bool,
+    ) -> Option<Self> {
         // 集成测试使用低开销 Argon2id 参数，生产默认 m=19456/t=2。
         std::env::set_var("PASSWORD_HASH_MEMORY_KIB", "4096");
         std::env::set_var("PASSWORD_HASH_ITERATIONS", "1");
@@ -953,16 +962,21 @@ impl TestEnv {
         let oss = Arc::new(FakeOss::new());
         let notifications = Arc::new(FakeNotifications::new(vec![ADMIN_USER]));
         let operation_log = Arc::new(FakeOperationLog::default());
+        let core_operation_log: Arc<dyn OperationLogGateway> = if use_sql_logs {
+            Arc::new(SqlOperationLogGateway::new(pool.clone()))
+        } else {
+            operation_log.clone()
+        };
         let clock: Arc<dyn Clock> = Arc::new(FixedClock { now: fixed_now() });
         let inventory_service = Arc::new(InventoryService::new(
             pool.clone(),
-            operation_log.clone(),
+            core_operation_log.clone(),
             clock.clone(),
         ));
         let asset_service = Arc::new(AssetService::new(
             pool.clone(),
             oss.clone(),
-            operation_log.clone(),
+            core_operation_log.clone(),
             clock.clone(),
         ));
         let gateway: Arc<dyn InventoryGateway> = if use_real_inventory {
@@ -980,7 +994,7 @@ impl TestEnv {
             gateway,
             asset_gateway,
             notifications.clone(),
-            operation_log.clone(),
+            core_operation_log.clone(),
             clock.clone(),
         );
         if use_real_inventory {

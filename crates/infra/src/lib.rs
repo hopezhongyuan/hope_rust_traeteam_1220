@@ -11,5 +11,6 @@ pub mod marketing;
 pub mod order;
 pub mod oss;
 pub mod product;
+pub mod request_context;
 pub mod settings;
 pub mod user;

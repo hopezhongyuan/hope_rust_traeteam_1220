@@ -4,7 +4,8 @@ use sqlx::PgPool;
 use shop_domain::product::{GatewayError, OperationLogEntry, OperationLogGateway};
 use shop_domain::settings::sanitize_log_value;
 
-/// 将 01 / 05 / 08 既有业务写操作的审计记录持久化到 09 `operation_log`。
+/// 将 01 / 03 / 04 / 05 / 06 / 07 / 08 / 10 既有业务写操作的审计记录持久化到 09 `operation_log`，
+/// 并从当前请求上下文补齐 `ip/user_agent/request_id`（无请求上下文时为 NULL）。
 pub struct SqlOperationLogGateway {
     pool: PgPool,
 }
@@ -43,11 +44,23 @@ impl OperationLogGateway for SqlOperationLogGateway {
             .as_ref()
             .map(|value| value.chars().take(80).collect::<String>());
         let action: String = entry.action.chars().take(40).collect();
+        let meta = crate::request_context::current_request_meta();
+        let request_id = meta
+            .as_ref()
+            .map(|meta| meta.request_id.chars().take(40).collect::<String>());
+        let ip = meta
+            .as_ref()
+            .and_then(|meta| meta.ip.clone())
+            .filter(|value| value.parse::<std::net::IpAddr>().is_ok());
+        let user_agent = meta
+            .as_ref()
+            .and_then(|meta| meta.user_agent.as_ref())
+            .map(|value| value.chars().take(255).collect::<String>());
         sqlx::query(
             "INSERT INTO operation_log \
              (actor_id, actor_name, actor_role, module, action, object_type, object_id, object_label, \
-              before_json, after_json, result, created_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, now())",
+              before_json, after_json, result, request_id, ip, user_agent, created_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 1, $11, $12::inet, $13, now())",
         )
         .bind(actor_id)
         .bind(actor_name.chars().take(32).collect::<String>())
@@ -59,6 +72,9 @@ impl OperationLogGateway for SqlOperationLogGateway {
         .bind(object_label)
         .bind(before)
         .bind(after)
+        .bind(request_id)
+        .bind(ip)
+        .bind(user_agent)
         .execute(&self.pool)
         .await
         .map_err(|err| GatewayError::Remote {

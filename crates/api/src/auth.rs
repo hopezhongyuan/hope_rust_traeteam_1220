@@ -1,8 +1,10 @@
 use std::collections::HashSet;
 
-use axum::extract::FromRequestParts;
+use axum::extract::{FromRequestParts, Request};
 use axum::http::request::Parts;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, HeaderValue};
+use axum::middleware::Next;
+use axum::response::Response;
 use shop_domain::asset::permission_set_has_super_admin;
 use shop_domain::product::{AppError, ErrorKind};
 use shop_domain::settings::RequestMeta;
@@ -166,6 +168,24 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
         diff |= a ^ b;
     }
     diff == 0
+}
+
+/// 统一请求上下文中间件：解析一次 `RequestMeta` 并注入当前异步任务（供统一操作日志网关落库），
+/// 同时确保缺失的 `x-request-id` 在本请求内保持一致并向响应回写。
+pub async fn request_context_middleware(mut request: Request, next: Next) -> Response {
+    let meta = request_meta(request.headers());
+    if request.headers().get("x-request-id").is_none() {
+        if let Ok(value) = HeaderValue::from_str(&meta.request_id) {
+            request.headers_mut().insert("x-request-id", value);
+        }
+    }
+    let request_id = meta.request_id.clone();
+    let mut response =
+        shop_infra::request_context::scope_request_meta(meta, next.run(request)).await;
+    if let Ok(value) = HeaderValue::from_str(&request_id) {
+        response.headers_mut().insert("x-request-id", value);
+    }
+    response
 }
 
 pub fn request_meta(headers: &HeaderMap) -> RequestMeta {

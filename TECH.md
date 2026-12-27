@@ -475,7 +475,7 @@ cargo test --workspace
 - **09 写权限码**：§5.4 仅列 `role:write`、`shop:manage` 等设置类写权限且要求“不再新增未列出的业务码”。实现不新增码，09 全部写操作统一校验 `role:write`，读操作登录即用；`shop:manage` 已入权限树供 06 使用。
 - **密码历史**：实现保存最近 3 个历史哈希并同时校验当前密码，实际阻止复用当前及前 3 次密码（严于“最近 3 次”最低要求）。
 - **会话续期**：8 小时为签发后绝对到期，不因活动延长；30 分钟闲置每次有效请求刷新 `last_seen_at`。
-- **操作日志全局覆盖**：`shop-api` 默认将 01/05/08 既有 `OperationLogGateway` 落库实现替换为 `SqlOperationLogGateway`（写入同一 `operation_log`，含操作人/角色快照与脱敏）；因既有网关签名不含请求上下文，这些模块的日志 `ip/user_agent/request_id` 为 NULL，09 登录与设置操作日志含完整字段。
+- **操作日志全局覆盖（2026-12-27 已修复元数据缺口）**：`shop-api` 默认将 01/05/08 既有 `OperationLogGateway` 落库实现替换为 `SqlOperationLogGateway`（写入同一 `operation_log`，含操作人/角色快照与脱敏）；现已由统一请求上下文中间件补齐 `ip/user_agent/request_id`，覆盖 01/03/04/05/06/07/08/10 全部经该网关的后台成功写日志，详见 §19。09 登录/设置日志与 02 用户后台日志仍直接写入并保持原口径；各模块失败/拒绝日志语义不变。
 - **归档清理**：S-LOG-07（P1）超期归档清理任务本期未实现；查询与详情已强制 1 年保留边界并返回提示。
 - **手机号加密**：`phone_cipher` 使用 AES-256-GCM；密钥取 `PHONE_ENCRYPTION_KEY`（64 位 hex 或 base64 32 字节），未配置时使用开发兜底值并记录为生产必配项。密码使用 Argon2id（默认 m=19456KiB / t=2 / p=1，可环境变量调整；集成测试下调为 m=4096 / t=1）。
 - **鉴权切换对既有测试的修改**：`tests/common/mod.rs` 将 `x-operator-id/x-permissions` 适配替换为惰性创建角色/子账号/会话并签发真实 Bearer 令牌，新增 `request_on`、`internal_request`、`request_with_headers`；`product_admin_tests.rs`（9 处直接 `request` 调用）与 `schedule_tests.rs`（1 处）改为传 `&env` / `request_on`；`inventory_tests.rs` 的 `inv_e_07_e_16_permissions_enforced_server_side` 内部接口断言由“缺少 `inventory:internal` 返回 403”改为“用户会话/错误凭证/缺失凭证返回 401 UNAUTHORIZED”；`asset_tests.rs` 中 4 处 `ASSET_INTERNAL` 内部引用调用改走服务凭证，1 处 `ASSET_READ` 调内部接口由期望 403 改为 401 UNAUTHORIZED；其余用例业务断言未改。
@@ -1334,3 +1334,32 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
   - `mkt_ad_concurrent_pool_five_shared_asset_500ms_extreme_delay_keeps_data_consistent`：共享素材 + **0.5s 极端延迟**（OBS-PERF-08 场景）**不作为 20/20 通过条件**；仅断言失败请求全部为 5xx 非 2xx、成功返回的广告 id 集合与库内 `ad_config` 一致、失败事务整体回滚、引用行数与素材 `ref_count` 等于成功数、无孤儿引用/脏数据，且至少首个请求成功。
 - **OBS-PERF-08 边界口径（已知边界，按此接受）**：05 定向复验在 `main = 17e172d`（嵌套取池修复后）发现：20 并发共用同一素材 + 注入 0.5s 异常慢依赖 + 池上限 5 + 默认 3s 获取超时下仅 13/20 成功，其余返回非 2xx/`pool timed out`，但数据整体回滚、无脏数据；根因是 `AssetService::sync_references_on` 对共享素材行 `FOR UPDATE` 串行持锁导致连接排队，并非嵌套取池。**决定不改锁粒度，按已知边界接受**：仅影响后台广告配置路径（非压测/交易热路径），事务原子且数据一致；生产部署须按 PostgreSQL 连接预算同时配置 `DATABASE_MAX_CONNECTIONS` 与 `DATABASE_ACQUIRE_TIMEOUT_SECS`（连接上限与获取超时需共同覆盖慢依赖排队），若后台广告并发配置成为高频场景再评估锁粒度或去共享行化。
 - **本轮验证（2026-12-26）**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace -- --test-threads=4` **468 项通过、0 失败**（上一轮 466 项中将原广告并发用例拆分为 3 条，净增 2 条：独立素材、50ms 共享素材、0.5s 极端延迟一致性）；`npm run test:e2e`（最新 `shop-api` 二进制，隔离库 `hope_e2e03` 重新迁移 14 条 + 种子超管 + `seed-demo` + 05 真实上传 8 张素材 + 本地 OSS 替身）**186/186 通过（passed=186, failed=0, EXIT=0）**，e2e 期间后端无 `pool timed out`/`database error`/panic；`QUALITY.md` 已按共享目录 05 复核文档原样覆盖入库（sha256 `26c91377a02c1ec6e707a33e1777808fdfee67683a99e17efee130f11a07f5ae`，单独提交；其中 OBS-PERF-05 状态保持 05 所写「嵌套取池已修复、整体待定」，由 05 后续关闭）；未改冻结文档、未碰 1224/1221、未发布。遗留项与历史 55/17/81 运维对账口径见 [PROJECT.md](PROJECT.md) §7（PERF-01 / OBS-PERF-05 / OBS-PERF-08，不影响本轮验收）。
+
+## 19. 操作日志元数据修复与部署安全要求（2026-12-27）
+
+### 19.1 问题与范围
+
+- **问题**：`SqlOperationLogGateway::record` 的 INSERT 未写 `request_id/ip/user_agent`，导致所有经该网关落库的后台成功操作日志三字段恒为 NULL；影响范围 01 商品、03 订单、04 分销、05 素材、06 装修、07 数据分析、08 库存、10 营销（如 `product.create`、`asset_group.create`、`inventory.initial_stock`、`export.create`）。
+- **不在本次改动范围**：09 登录/设置日志与 02 用户后台日志（直接写入且已带三字段）、各模块失败/拒绝日志（直接写入且已带三字段）均保持原语义；不改业务逻辑、不改日志字段含义、不新增日志表、不做数据迁移、不回填历史 NULL 值。
+
+### 19.2 实现口径
+
+- **请求上下文传递**：新增 `shop_infra::request_context`（Tokio task-local 保存 `RequestMeta`），由 `crates/api/src/routes.rs` 的 `build_router` 统一挂载 `request_context_middleware`（`crates/api/src/auth.rs`）。中间件对每个 HTTP 请求解析一次 `RequestMeta`：
+  - 若请求未带 `x-request-id`，生成一个并在请求头内回填，保证同请求内后续 `request_meta(&headers)` 读取到同一个值；响应头统一回写 `x-request-id`，与日志 `request_id` 一致。
+  - `ip/user_agent` 解析沿用既有 `request_meta` 规则（`x-forwarded-for` 首项 / `x-real-ip` / 默认 `127.0.0.1`；UA 截断 255），不改变原字段含义。
+  - 异步任务内通过 `scope_request_meta(meta, future)` 绑定，请求结束自动恢复，不跨请求泄漏；定时任务、后台 worker 等无请求上下文场景读取为 `None`，日志三字段保持 NULL。
+- **统一网关落库**：`SqlOperationLogGateway::record` 从 `current_request_meta()` 读取上下文，按与 09 直接写入一致的口径写入 `operation_log.request_id`（截断 40）、`ip`（校验为合法 IP 后绑定 `$::inet`）、`user_agent`（截断 255）。该网关是 01/03/04/05/06/07/08/10 成功日志的统一出口，因此一次改动覆盖上述 8 个模块；失败/拒绝日志与 02/09 的直接写入路径未改。
+- **测试支撑**：`crates/api/tests/common/mod.rs` 新增 `TestEnv::new_with_sql_logs()`（01/05/08 使用真实 `SqlOperationLogGateway` + 真实库存/素材联调），用于验证实际落库列值。
+
+### 19.3 集成断言与验证证据
+
+- 新增 `crates/api/tests/operation_log_metadata_tests.rs`（2 项）：
+  - `operation_log_success_metadata_from_request`：携带自定义 `x-forwarded-for` / `user-agent` / `x-request-id` 请求并断言响应头回写一致；验证 `product.create`、`inventory.initial_stock`（同请求链路）、`asset_group.create`、`export.create` 四条成功日志的 `ip/user_agent/request_id` 非空且与请求一致。
+  - `operation_log_failure_and_existing_02_09_behavior_unchanged`：验证 07 无权限导出 403 的失败日志（`result=0, error_code=FORBIDDEN`）三字段仍直接写入；09 `account.create` 与 02 `user.disable` 成功日志三字段保持、手机号仍脱敏（`139****2222`，不含明文）。
+- 全量验收（2026-12-27，本地 PostgreSQL 17）：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` **470 项通过、0 失败**（原 468 + 新增 2）；`npm run test:e2e` **186/186 通过（EXIT=0）**。e2e 隔离库 `operation_log` 复核：成功日志 504/504 三字段非空（01/02/03/04/05/06/07/08/09/10 全模块），失败日志 44/44 三字段非空。
+
+### 19.4 部署与安全要求（本轮不改代码）
+
+- **`X-Forwarded-For` 策略（负责人已决定）**：生产部署的网关（Nginx/SLB/API Gateway）必须**强制剥离并覆盖**客户端传入的 `X-Forwarded-For`、`X-Real-IP`，再写入真实客户端地址；应用层只信任网关传入值。无网关直连时，兜底方案为应用只取 socket IP，或维护可信代理白名单后仅对白名单代理采信转发头；本轮不修改代码，作为部署配置与上线检查项执行。
+- **操作日志账号权限**：延续 §11.1 约定，应用 DML 账号建议 `REVOKE UPDATE, DELETE, TRUNCATE ON operation_log`，迁移账号与应用账号分离。
+- **历史数据**：历史成功日志的 NULL 三字段与历史压测脏数据（55 笔已支付未扣减、17 笔无主锁定、81 笔缺营销入账、2 笔历史 pending 退款）按负责人决定**不删除、不写迁移改写、保留原样**，需要时由运维按对账流程处理，详见 [PROJECT.md](PROJECT.md) §7。
