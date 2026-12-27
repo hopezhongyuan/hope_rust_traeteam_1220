@@ -1148,7 +1148,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 ## 17. 07 数据分析模块实现
 
-> 规格：`docs/product/product-07-requirements.md` v0.4 与 `docs/product/product-07-design.html`（冻结文档未修改）。代码：`crates/domain/src/analytics.rs`、`crates/infra/src/analytics/{mod,model,queries,dimensions,etl,export}.rs`、`crates/api/src/analytics.rs`、迁移 `migrations/20261225220000_create_analytics_module.{up,down}.sql`、集成测试 `crates/api/tests/analytics_tests.rs`。
+> 规格：`docs/product/product-07-requirements.md` v0.5 与 `docs/product/product-07-design.html`（冻结文档未修改）。代码：`crates/domain/src/analytics.rs`、`crates/infra/src/analytics/{mod,model,queries,dimensions,etl,export}.rs`、`crates/api/src/analytics.rs`、迁移 `migrations/20261225220000_create_analytics_module.{up,down}.sql`、集成测试 `crates/api/tests/analytics_tests.rs`。
 
 ### 17.1 权限与数据范围
 

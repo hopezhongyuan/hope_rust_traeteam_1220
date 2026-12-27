@@ -8,15 +8,15 @@
 | 编号 | 模块 | 需求版本 | 已确认问题 | 断言（正常/异常/合计） | 需求文档 | 设计稿 |
 | --- | --- | --- | --- | --- | --- | --- |
 | 01 | 商品模块 | v0.5（一致性修订 r2） | Q-01..Q-10（10） | 27 / 25 / 52 | [product-01-requirements.md](docs/product/product-01-requirements.md) | [product-01-design.html](docs/product/product-01-design.html) |
-| 02 | 用户模块 | v0.4（一致性修订 r2） | Q-01..Q-08（8） | 14 / 20 / 34 | [product-02-requirements.md](docs/product/product-02-requirements.md) | [product-02-design.html](docs/product/product-02-design.html) |
+| 02 | 用户模块 | v0.5（一致性修订 r2） | Q-01..Q-08（8） | 14 / 20 / 34 | [product-02-requirements.md](docs/product/product-02-requirements.md) | [product-02-design.html](docs/product/product-02-design.html) |
 | 03 | 订单模块 | v0.4（一致性修订 r2） | Q-01..Q-08（8） | 18 / 23 / 41 | [product-03-requirements.md](docs/product/product-03-requirements.md) | [product-03-design.html](docs/product/product-03-design.html) |
-| 04 | 分销员模块 | v0.3（一致性修订 r1） | Q-01..Q-08（8） | 17 / 20 / 37 | [product-04-requirements.md](docs/product/product-04-requirements.md) | [product-04-design.html](docs/product/product-04-design.html) |
-| 05 | 素材模块 | v0.3（一致性修订 r1） | Q-01..Q-06（6） | 12 / 19 / 31 | [product-05-requirements.md](docs/product/product-05-requirements.md) | [product-05-design.html](docs/product/product-05-design.html) |
-| 06 | 装修模块 | v0.3（一致性修订 r1） | Q-01..Q-06（6） | 18 / 21 / 39 | [product-06-requirements.md](docs/product/product-06-requirements.md) | [product-06-design.html](docs/product/product-06-design.html) |
-| 07 | 数据分析模块 | v0.4（一致性修订 r2） | Q-01..Q-06（6） | 17 / 18 / 35 | [product-07-requirements.md](docs/product/product-07-requirements.md) | [product-07-design.html](docs/product/product-07-design.html) |
+| 04 | 分销员模块 | v0.4（一致性修订 r1） | Q-01..Q-08（8） | 17 / 20 / 37 | [product-04-requirements.md](docs/product/product-04-requirements.md) | [product-04-design.html](docs/product/product-04-design.html) |
+| 05 | 素材模块 | v0.4（一致性修订 r1） | Q-01..Q-06（6） | 12 / 19 / 31 | [product-05-requirements.md](docs/product/product-05-requirements.md) | [product-05-design.html](docs/product/product-05-design.html) |
+| 06 | 装修模块 | v0.4（一致性修订 r1） | Q-01..Q-06（6） | 18 / 21 / 39 | [product-06-requirements.md](docs/product/product-06-requirements.md) | [product-06-design.html](docs/product/product-06-design.html) |
+| 07 | 数据分析模块 | v0.5（一致性修订 r2） | Q-01..Q-06（6） | 17 / 18 / 35 | [product-07-requirements.md](docs/product/product-07-requirements.md) | [product-07-design.html](docs/product/product-07-design.html) |
 | 08 | 库存模块 | v0.4（一致性修订 r2） | Q-01..Q-08（8） | 15 / 21 / 36 | [product-08-requirements.md](docs/product/product-08-requirements.md) | [product-08-design.html](docs/product/product-08-design.html) |
-| 09 | 设置模块 | v0.4（一致性修订 r2） | Q-01..Q-08（8） | 15 / 26 / 41 | [product-09-requirements.md](docs/product/product-09-requirements.md) | [product-09-design.html](docs/product/product-09-design.html) |
-| 10 | 营销模块 | v0.4（一致性修订 r2） | Q-01..Q-08（8） | 16 / 23 / 39 | [product-10-requirements.md](docs/product/product-10-requirements.md) | [product-10-design.html](docs/product/product-10-design.html)、[product-10-coupon-design.html](docs/product/product-10-coupon-design.html)、[product-10-community-design.html](docs/product/product-10-community-design.html) |
+| 09 | 设置模块 | v0.5（一致性修订 r2） | Q-01..Q-08（8） | 15 / 26 / 41 | [product-09-requirements.md](docs/product/product-09-requirements.md) | [product-09-design.html](docs/product/product-09-design.html) |
+| 10 | 营销模块 | v0.5（一致性修订 r2） | Q-01..Q-08（8） | 16 / 23 / 39 | [product-10-requirements.md](docs/product/product-10-requirements.md) | [product-10-design.html](docs/product/product-10-design.html)、[product-10-coupon-design.html](docs/product/product-10-coupon-design.html)、[product-10-community-design.html](docs/product/product-10-community-design.html) |
 | 合计 | 10 个模块 | — | 76 项已确认 | 169 / 216 / 385 | 10 份 | 12 份 |
 
 - 设计总览入口：[docs/product/design-index.html](docs/product/design-index.html)（12 份设计稿共 12 个 HTML 文件，其中 10 模块共 12 份稿，营销模块含会员积分 / 券与广告 / 社区 3 份）。
