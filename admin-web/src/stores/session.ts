@@ -189,6 +189,7 @@ export const session = Object.assign(baseState, {
   canWrite: computed<boolean>(() => hasPermissionCode('product:write')),
   canSchedule: computed<boolean>(() => hasPermissionCode('product:schedule')),
   canRoleWrite: computed<boolean>(() => hasPermissionCode('role:write')),
+  canPlatformRead: computed<boolean>(() => hasPermissionCode('platform:read')),
   canInventoryRead: computed<boolean>(() => hasPermissionCode('inventory:read')),
   canInventoryIn: computed<boolean>(() => hasPermissionCode('inventory:in')),
   canInventoryOut: computed<boolean>(() => hasPermissionCode('inventory:out')),

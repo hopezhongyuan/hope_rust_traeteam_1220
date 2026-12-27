@@ -4,6 +4,7 @@ import Icon from '../components/Icon.vue';
 import { getLog, listLogs } from '../api/settings';
 import type { OperationLogDetail, OperationLogItem } from '../api/types';
 import { formatFullTime } from '../utils/format';
+import { route } from '../router';
 import {
   actionLabel,
   LOG_MODULE_OPTIONS,
@@ -21,7 +22,7 @@ function localDateStr(daysOffset: number): string {
 
 const filters = reactive({
   actor: '',
-  module: '',
+  module: route.query.module || '',
   result: '',
   from: localDateStr(-7),
   to: localDateStr(0),
@@ -114,6 +115,7 @@ function closeDrawer(): void {
     <div class="page-head">
       <div>
         <h2 class="page-title">操作日志</h2>
+        <div v-if="filters.module === 'platform'" class="chip chip-blue" style="margin-top:6px" data-testid="log-module-platform-chip">当前模块筛选：平台参数（module=platform · 只读详情）</div>
         <p class="page-sub">记录登录成功 / 失败 / 锁定 / 解锁 / 退出与后台写操作。密码与密钥永不记录，手机号脱敏，历史日志展示操作时的角色名快照。</p>
       </div>
     </div>
