@@ -2063,7 +2063,7 @@ python3 /home/trae/05-cart-verify-20261227/timeout_verify.py
 
 | 编号 | 级别 | 是否阻断 | 复现与证据 | 建议 |
 | --- | --- | --- | --- | --- |
-| **D-11-FINAL-01** 加购弹层（详情 M7 / 列表多规格 M8）数量上限未取限购较小值 | 低 | 否 | 新建 `purchase_limit=2`、库存 50 的在售商品：已登录进入详情「加入购物车」弹层，连续点加号数量 `1→2→3`，加号未置灰（`plusDisabled=false`），弹层副标题仍为「库存 50 件 · 单件最多 99 件 · 每人限购 2 件」；多规格商品在商品列表弹层同样加到 3。证据：`data/probe-ui-final.json` → `details["M7_限购弹层上限"]={qtyBefore:1,qtyAfter1:2,qtyAfter2:3,plusDis:false}`、`details["M8_限购列表弹层上限"]={listQtyAfter:3}`，截图 `artifacts/screenshots/qa05final-m7-limit-sheet.png`、`qa05final-m8-limit-sheet.png`。代码位置：[detail.ts](miniprogram/src/pages/product/detail.ts#L147-L160) `sheetQtyMeta` 与 [list.ts](miniprogram/src/pages/product/list.ts#L273-L286) `computeAddQtyMeta` 的 `maxQty = min(stock, 99)` 未并入 `product.purchase_limit`。服务端仍兜底：点击加购返回 `409 PURCHASE_LIMIT_EXCEEDED` 且弹层提示「每人限购 2 件，剩余可购 2 件，请减少数量后再试」，不产生超限购物车/订单数据；e2e `M7` 原用例只覆盖库存上限与 409 提示，未覆盖限购收紧。 | 低危非阻断：将 `maxQty` 改为 `min(stock, 99, purchase_limit > 0 ? purchase_limit : 99)`（若可取得占用/其他 SKU 数量，再以剩余可购收紧），并在 `cart11-verify` 增加「限购 2、库存 50 时弹层加号最多到 2 并置灰」断言；购物车页步进器已正确取 `min(库存, 99, remaining_purchasable)`，可复用 `cartRowMaxQty` 口径 |
+| **D-11-FINAL-01** 加购弹层（详情 M7 / 列表多规格 M8）数量上限未取限购较小值 | 低 | 否 | 新建 `purchase_limit=2`、库存 50 的在售商品：已登录进入详情「加入购物车」弹层，连续点加号数量 `1→2→3`，加号未置灰（`plusDisabled=false`），弹层副标题仍为「库存 50 件 · 单件最多 99 件 · 每人限购 2 件」；多规格商品在商品列表弹层同样加到 3。证据：`data/probe-ui-final.json` → `details["M7_限购弹层上限"]={qtyBefore:1,qtyAfter1:2,qtyAfter2:3,plusDis:false}`、`details["M8_限购列表弹层上限"]={listQtyAfter:3}`，截图 `artifacts/screenshots/qa05final-m7-limit-sheet.png`、`qa05final-m8-limit-sheet.png`。代码位置：[detail.ts](miniprogram/src/pages/product/detail.ts#L147-L160) `sheetQtyMeta` 与 [list.ts](miniprogram/src/pages/product/list.ts#L273-L286) `computeAddQtyMeta` 的 `maxQty = min(stock, 99)` 未并入 `product.purchase_limit`。服务端仍兜底：点击加购返回 `409 PURCHASE_LIMIT_EXCEEDED` 且弹层提示「每人限购 2 件，剩余可购 2 件，请减少数量后再试」，不产生超限购物车/订单数据；e2e `M7` 原用例只覆盖库存上限与 409 提示，未覆盖限购收紧。 | 低危非阻断：将 `maxQty` 改为 `min(stock, 99, purchase_limit > 0 ? purchase_limit : 99)`（若可取得占用/其他 SKU 数量，再以剩余可购收紧），并在 `cart11-verify` 增加「限购 2、库存 50 时弹层加号最多到 2 并置灰」断言；购物车页步进器已正确取 `min(库存, 99, remaining_purchasable)`，可复用 `cartRowMaxQty` 口径。**2026-12-28 定向复验通过并关闭，见第 12 节** |
 
 - 其余核对项无失败；未发现越权、金额/库存/限购/券一致性问题，未发现敏感日志或接口契约回归。
 - **观察项（非阻断、非本轮引入）**：
@@ -2100,3 +2100,65 @@ node /home/trae/05-cart-final-20261227/scripts/probe_ui_final.mjs          # 32/
 - **真实支付与微信登录**：`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`DISTRIBUTION_WECHAT_ADAPTER=mock`、`COMMISSION_ADAPTER=mock`，真实微信登录/手机号解密、真实微信支付商户平台与回调、真实渠道退款/超时补偿未测。
 - **真实外部服务与多实例**：OSS 为本地 PostObject 替身（19030），Redis 未启动（写限流为单实例内存滑窗，多实例/共享计数未测）；未做并发/性能压测与长稳（吞吐、P95/P99）。
 - **浏览器兼容与极端边界**：仅 Chrome headless 1440×960 / 900×1050 预览；购物车 100 SKU 上限、单次删除 200 上限、合并超 100 条、4 并发限购竞争与多商品乱序死锁压力未在本轮重复实测（后端竞争与超时链路见上一节 03 独立复验记录，不作为本轮通过依据）。
+
+## 12 D-11-FINAL-01 定向复验（2026-12-28，main `9c27557`，修复提交 `b559235`）
+
+- **结论：通过；D-11-FINAL-01 关闭（低危项修复有效，回归面未被改坏）。** 核对点 5/5 通过：详情 M7 与列表多规格 M8 加购弹层数量上限按 `min(可售库存, 99, 限购上限)` 收紧（限购为 0 时忽略限购维度）；`purchase_limit=2`、库存 50 时最多到 2、加号置灰、继续点击不增、提交 `qty=2` 且服务端购物车停在 2；购物车行限购口径未改坏；e2e 新增断言真实存在且可分别失败（临时回退 `detail.ts` 命中 M7 断言失败、回退 `list.ts` 命中 M8 断言失败，恢复后 `git diff 9c27557` 为空、探针复跑 16/16 通过）。
+- **基线与改动范围**：独立克隆 `main = 9c27557c560fbd928cd5dbea82551ee7dbff2572`（合并 `caf2bc0` 与 `b559235`，`b559235` 为 `9c27557` 祖先）。`git diff --stat caf2bc0 9c27557` 仅 4 个文件 71+/4-：`miniprogram/src/pages/product/detail.ts`、`miniprogram/src/pages/product/list.ts`、`miniprogram/src/utils/__tests__/cart11.test.ts`、`e2e/cart11-verify.mjs`；未改后端、迁移、购物车页与既有 e2e 断言。本轮未改业务代码，仅临时回退上述 2 个前端文件验证断言有效性并已恢复（恢复后 `git status` 干净、`HEAD=9c27557`），仅在 `QUALITY.md` 追加本节。
+- **独立环境（不复用上一轮结论/服务/库）**：独立克隆 `/home/trae/05-final-reverify-20261228/src`（`npm ci` 204 包 EXIT=0；`cargo build --workspace --bins --tests`，`CARGO_TARGET_DIR=/home/trae/05-final-reverify-20261228/target`，EXIT=0）；独立 PostgreSQL 17.12 实例（端口 55501，数据目录 `/tmp/qa05rev-pgdata`，角色 `qarev_migrator`/`qarev_app` 分离，独立库 `hoperev_e2e`，迁移由 `migrate` 前向执行）；e2e 服务 `shop-api` 8080 + `admin-web` 5173 + 小程序预览 5174 + 本地 OSS 替身 19030（`APP_ENV=development`，微信登录/支付/退款/分销 mock，营销 internal）。
+
+### 1. 逐项核对结果
+
+| 核对点 | 结果 | 独立证据（实测关键输出） |
+| --- | --- | --- |
+| 1. 详情 M7 加购弹层数量上限 `min(可售库存, 99, 限购剩余可购件数)` | **通过** | 新建 `purchase_limit=2`、库存 50 商品：弹层初始 qty=1、副标题「库存 50 件 · 单件最多 99 件 · 每人限购 2 件」；连续点加号 3 次后 qty=2，加号 `class="cart-step-btn dis"` 置灰，置灰后继续点击仍为 2；提交仅 1 次 POST 且 body `{"sku_id":125,"qty":2}`、提示「已加入购物车」，`GET /mp/cart` 该 SKU `qty=2`（`purchase_limit=2`、`available_stock=50`、`remaining_purchasable=2`）。代码：[detail.ts](miniprogram/src/pages/product/detail.ts#L147-L165) `sheetQtyMeta` 改用 `cartRowMaxQty({available_stock, purchase_limit, remaining_purchasable: purchaseLimit>0?purchaseLimit:undefined})`。证据 `data/probe-ui-d11.json` → `details.M7`，截图 `artifacts/screenshots/d11-m7-detail-limit2-max2.png` |
+| 2. 列表多规格 M8 加购弹层数量上限 | **通过** | 新建 `purchase_limit=2`、库存 50×2 多规格商品，列表点击加购打开弹层：连续点加号 3 次后 qty=2、加号 `class="cart-step-btn dis"` 置灰、继续点击仍为 2；提交仅 1 次 POST `{"sku_id":131,"qty":2}`，`GET /mp/cart` 该 SKU `qty=2`。代码：[list.ts](miniprogram/src/pages/product/list.ts#L273-L291) `computeAddQtyMeta` 同样改用 `cartRowMaxQty`。证据 `data/probe-ui-d11.json` → `details.M8`，截图 `artifacts/screenshots/d11-m8-list-limit2-max2.png` |
+| 3. 限购为 0 时忽略限购维度 / `min` 边界 | **通过** | `purchase_limit=0`、库存 50：详情弹层点加号 2 次到 3、加号未置灰（`cart-step-btn` 无 `dis`）、副标题不含限购；单测新增 `cartRowMaxQty({available_stock:50,purchase_limit:0,remaining_purchasable:0})=50` 通过；边界「库存 1、限购 2」：初始 qty=1 即置灰、点击不增。证据 `data/probe-ui-d11.json` → `details.limitZero`、`details.edgeStock1Limit2` |
+| 4. 购物车行限购口径未被改坏 | **通过** | 购物车页代码未改（[cart/index.ts](miniprogram/src/pages/cart/index.ts#L39-L69) 仍以服务端 `remaining_purchasable` 走 `cartRowMaxQty`）。UI 探针：限购 2 库存 50、行 qty=2 → 加号 `st-btn dis`、点击不增、服务端仍 2；减到 1 后加号恢复可点，加回 2 后重新置灰且服务端=2；同商品跨 SKU 各 1 件（限购 2）→ 两行 `remaining_purchasable=1`、两行加号均置灰且点击不增。证据 `data/probe-ui-d11.json` → `details.cartRow`，截图 `artifacts/screenshots/d11-cart-row-limit2-disabled.png` |
+| 5. e2e 新增断言真实存在且能失败 | **通过** | 新增断言位于 [cart11-verify.mjs](e2e/cart11-verify.mjs#L316-L369)（M7/M8 各含数量=2、加号 `dis`、继续点击不增、POST `qty=2`、服务端购物车=2）。临时回退 `detail.ts` 到 `caf2bc0` → 仅跑 cart11 在 `M7 限购 2 库存 50 弹层数量最多应到 2` 失败（`logs/72-revert-detail-cart11.log`，passed=6/ok=false）；恢复 `detail.ts` 后回退 `list.ts` 到 `caf2bc0` → 在 `M8 限购 2 库存 50 列表弹层数量最多应到 2` 失败（`logs/73-revert-list-cart11.log`，passed=6/ok=false）；随后恢复两文件，`git diff 9c27557` 为空，UI 探针复跑 16/16 通过（`logs/74-probe-ui-d11-restored.log`） |
+
+### 2. 执行结果与用例数
+
+- **前端单测**：`npm test` 25 文件 **166/166 通过**（含 `miniprogram/src/utils/__tests__/cart11.test.ts` 新增 2 条 `cartRowMaxQty` 断言），EXIT=0（`logs/41-npm-test.log`）。
+- **静态检查**：`npm run typecheck` EXIT=0（`logs/43-npm-typecheck.log`）；`npm run lint` EXIT=0（`logs/44-npm-lint.log`）。
+- **全量 e2e**：`npm run test:e2e` → `ALL E2E PASSED: 223 checks`，`failed=0`，`fontViolations=[]`，E2E_EXIT=0；含新增 `11 D-11-FINAL-01 加购弹层限购上限收紧：限购 2 库存 50 时 M7/M8 弹层最多到 2、加号置灰、提交数量与购物车也停在 2` 通过（`logs/42-e2e-pass.log`、`data/e2e-results.json`）。
+- **定向 UI 探针**：`scripts/probe_ui_d11.mjs` **16/16 通过**（M7 6 项、M8 4 项、限购 0/边界 2 项、购物车行限购 3 项、pageerror=0），`logs/71-probe-ui-d11.log`、`logs/74-probe-ui-d11-restored.log`、`data/probe-ui-d11.json`。
+- **断言有效性反向验证**：2/2 按预期失败（`detail.ts` 回退命中 M7 断言、`list.ts` 回退命中 M8 断言），验证后已恢复源码。
+
+### 3. 观察项（非阻断、非本轮引入）
+
+- **O-12-REV-01（e2e 既有断言竞态，非 `b559235` 引入）**：[cart11-verify.mjs](e2e/cart11-verify.mjs#L528-L531) 在等待购物车行 DOM 移除后立即查询服务端；而 [cart/index.ts](miniprogram/src/pages/cart/index.ts#L518-L551) 先乐观移除行再异步 `POST /mp/cart/items/remove`。复现 `logs/75-observation-delete-race.log`：10 次中 2 次立即 GET 仍见该项、300ms 后均消失（FUSE 盘 PG 上 6/10）；DELETE 实际 200 且 ~10ms 返回。前两次全量 e2e 在 `/home/trae` FUSE 盘独立 PG 上因此既有断言失败（213 项通过后中断），切换 `/tmp` 独立 PG 后全量 223/223 通过。未改购物车页与既有断言，建议后续将该断言改为等待 DELETE 响应或轮询服务端。
+- **O-12-REV-02（低、仅提示文案）**：[list.ts](miniprogram/src/pages/product/list.ts#L375) 列表弹层达上限后点击加号调用 `cartMaxQtyReason(this.data.addSheetMaxQty, stock)` 未传 `purchase_limit`，限购 2/库存 50 时会提示「库存仅剩 50 件」而非「每人限购 2 件，已达可购上限」（详情 M7 已正确传限购）。不影响数量上限、置灰、提交与服务端数据，建议后续与 `detail.ts` 对齐传入 `product.purchase_limit`。
+
+### 4. 未覆盖场景（不记为通过）
+
+- 本轮仅定向复验 D-11-FINAL-01 及其回归面，未重跑上一轮完整购物车验收、后端黑盒探针与 Rust 全量 `cargo test`（不作为本轮通过依据）。
+- 微信开发者工具与真机、真实微信登录/支付/退款、真实云 OSS 与 Redis、多实例、并发/性能/长稳未测；仅 Chrome headless 375 预览壳验证。
+- 详情/列表接口仅返回商品级 `purchase_limit`，未返回用户级剩余可购数；弹层按 `purchase_limit` 收紧，已购占用/跨 SKU 占用导致剩余更小时仍由服务端 `409 PURCHASE_LIMIT_EXCEEDED` 兜底并提示剩余可购（e2e 原有 409 用例通过）。
+
+### 5. 证据路径与复现命令
+
+- **证据目录**：`/home/trae/05-final-reverify-20261228/`
+  - `src/`：独立克隆（`main=9c27557`，验证后 `git status` 干净）；`target/`：独立构建产物；`pgdata` 已停用，运行实例数据目录 `/tmp/qa05rev-pgdata`（端口 55501）。
+  - `logs/`：`00-npm-ci.log`、`01-cargo-build.log`、`41-npm-test.log`、`42-e2e-pass.log`、`43-npm-typecheck.log`、`44-npm-lint.log`、`71-probe-ui-d11.log`、`72-revert-detail-cart11.log`、`73-revert-list-cart11.log`、`74-probe-ui-d11-restored.log`、`75-observation-delete-race.log`。
+  - `data/`：`e2e-results.json`（`passed=223, failed=0, fontViolations=[]`）、`probe-ui-d11.json`（`16/16`，含 M7/M8/限购 0/边界/购物车行详情）、`cart11-only-pass.json`、`cart11-revert-detail.json`、`cart11-revert-list.json`。
+  - `artifacts/screenshots/`：`d11-m7-detail-limit2-max2.png`、`d11-m8-list-limit2-max2.png`、`d11-cart-row-limit2-disabled.png`；`scripts/`：`env.sh`、`init_pg.sh`、`setup_dbs.sh`、`start_services.sh`、`run_e2e.sh`、`probe_ui_d11.mjs`、`run_cart11_only.mjs`。
+
+```bash
+# 1) 独立克隆 + 依赖/构建 + 单测/静态检查
+cd /home/trae/05-final-reverify-20261228/src
+npm ci && npm run typecheck && npm test && npm run lint
+# 2) 独立 PG(55501) + 独立库 + 服务 + 全量 e2e（223 项）
+bash /home/trae/05-final-reverify-20261228/scripts/run_e2e.sh
+# 3) 定向 UI 探针（16 项）
+node /home/trae/05-final-reverify-20261228/scripts/probe_ui_d11.mjs
+# 4) 断言有效性反向验证（临时回退后恢复，勿提交回退）
+cd /home/trae/05-final-reverify-20261228/src
+git checkout caf2bc0 -- miniprogram/src/pages/product/detail.ts
+node /home/trae/05-final-reverify-20261228/scripts/run_cart11_only.mjs   # 预期 M7 断言失败
+git checkout 9c27557 -- miniprogram/src/pages/product/detail.ts
+git checkout caf2bc0 -- miniprogram/src/pages/product/list.ts
+node /home/trae/05-final-reverify-20261228/scripts/run_cart11_only.mjs   # 预期 M8 断言失败
+git checkout 9c27557 -- miniprogram/src/pages/product/list.ts
+git status --short   # 应为空
+```
