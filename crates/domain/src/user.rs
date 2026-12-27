@@ -333,6 +333,7 @@ pub struct MpUserProfile {
     pub balance: BalanceAccountView,
     pub profile_completed: bool,
     pub need_profile: bool,
+    pub version: i32,
     pub registered_at: DateTime<Utc>,
     pub last_login_at: Option<DateTime<Utc>>,
 }

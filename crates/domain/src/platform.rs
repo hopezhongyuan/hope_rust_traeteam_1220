@@ -201,6 +201,8 @@ pub fn mask_platform_value(spec: &PlatformFieldSpec, value: &str) -> String {
         "wechat_app_id" => mask_edges(value, 2, 4),
         "wechat_pay_mch_id" => mask_edges(value, 2, 2),
         "wechat_pay_mch_serial_no" => mask_edges(value, 4, 4),
+        // PEM 边界符也属于原文，平台证书/公钥不返回任何原文片段，仅以 configured + metadata 展示。
+        "wechat_pay_platform_public_key" => String::new(),
         "wechat_pay_notify_url" | "share_link_base" => mask_url(value),
         _ => mask_edges(value, 2, 2),
     }
@@ -398,5 +400,16 @@ mod tests {
         let notify = field_spec("wechat_pay_notify_url").unwrap();
         let masked = mask_platform_value(notify, "https://shop.example.com/mp/pay/notify");
         assert_eq!(masked, "https://shop.example.com/****");
+        // 平台证书/公钥不返回任何 PEM 字符（含固定首尾边界符 `--`），仅以 configured + metadata 展示。
+        let platform_key = field_spec("wechat_pay_platform_public_key").unwrap();
+        for pem in [
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----",
+            "-----BEGIN PUBLIC KEY-----\nAAAA\n-----END PUBLIC KEY-----",
+        ] {
+            let masked = mask_platform_value(platform_key, pem);
+            assert_eq!(masked, "");
+            assert!(!masked.contains('-'));
+            assert!(!masked.contains("BEGIN"));
+        }
     }
 }

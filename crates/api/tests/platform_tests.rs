@@ -451,12 +451,16 @@ async fn plt_n_03_full_save_self_check_pass_and_cert_metadata() {
     assert_eq!(field(&settings, "wechat_pay_mch_id")["configured"], true);
 
     let platform_key = field(&settings, "wechat_pay_platform_public_key");
+    // O-PLT-04：PEM 字段 masked 不返回任何原文/边界字符（空串），已配置与证书信息由 configured + metadata 体现。
+    assert_eq!(platform_key["configured"], true);
+    assert_eq!(platform_key["masked"], "");
     let metadata = &platform_key["metadata"];
     assert_eq!(metadata["serial_no"], SERIAL);
     assert_eq!(metadata["rsa_bits"], 2048);
     assert_eq!(metadata["expiry_status"], "valid");
     assert_eq!(metadata["fingerprint"].as_str().unwrap().len(), 64);
     assert_eq!(metadata["not_after"], "2035-01-01T00:00:00Z");
+    assert!(!settings.to_string().contains("-----BEGIN CERTIFICATE-----"));
     let private_key = field(&settings, "wechat_pay_private_key");
     assert_eq!(private_key["masked"], "********");
     assert_eq!(private_key["metadata"]["rsa_bits"], 2048);
@@ -1134,6 +1138,51 @@ async fn plt_e_07_non_super_delete_forbidden_and_audited() {
         .expect("denied delete audit");
     assert_eq!(denied.1, 0);
     assert_eq!(denied.2.as_deref(), Some("SUPER_ADMIN_ONLY"));
+    env.cleanup().await;
+}
+
+/// O-PLT-03 回归：非超管 DELETE 未知字段时审计只记固定标记，不落原始路径片段；未知字段仍 404。
+#[tokio::test]
+async fn plt_x_non_super_delete_unknown_field_audit_normalized() {
+    let Some(env) = TestEnv::new().await else {
+        return;
+    };
+    let marker = "PathSegmentMarker-9f2c";
+    let (status, body) =
+        delete_field(&env, PLT_OPERATOR, "platform:read", marker, Some("true")).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{body}");
+    let (result, error_code, object_id, object_label): (
+        i16,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT result, error_code, object_id, object_label FROM operation_log \
+         WHERE module = 'platform' AND action = 'platform.config_delete' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(result, 0);
+    assert_eq!(error_code.as_deref(), Some("SUPER_ADMIN_ONLY"));
+    assert_eq!(object_id.as_deref(), Some("unknown_field"));
+    assert_eq!(object_label.as_deref(), Some("unknown_field"));
+    let audit_text = format!("{object_id:?}{object_label:?}");
+    assert!(!audit_text.contains(marker));
+
+    // 未知字段对超管仍返回 404，且同样不记录原始路径片段。
+    let (status, body) = delete_field(&env, PLT_SUPER, "super_admin", marker, Some("true")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["code"], "UNKNOWN_PLATFORM_FIELD");
+    let (object_id, object_label): (Option<String>, Option<String>) = sqlx::query_as(
+        "SELECT object_id, object_label FROM operation_log \
+         WHERE module = 'platform' AND action = 'platform.config_delete' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(object_id, None);
+    assert_eq!(object_label, None);
     env.cleanup().await;
 }
 

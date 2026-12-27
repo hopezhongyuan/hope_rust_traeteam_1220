@@ -2487,6 +2487,10 @@ async fn user_agreements_required_and_profile_version_idempotent() {
     assert_eq!(user_count(&env).await, 0);
     // 协议拒绝不应消耗登录 code 之外的业务写入；正常同意后可登录
     let (token, _, _) = login_new_user(&env, "wx_version", "13800006731").await;
+    // D-02-02：/mp/me 返回资料乐观锁 version
+    let (status, me) = mp_get(&env, &token).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(me["version"], 0);
 
     let (status, first) = mp_call(
         &env,
@@ -2498,7 +2502,8 @@ async fn user_agreements_required_and_profile_version_idempotent() {
     .await;
     assert_eq!(status, StatusCode::OK, "{first}");
     assert_eq!(first["nickname"], "小满");
-    // 同一资料版本重复提交幂等成功
+    assert_eq!(first["version"], 1);
+    // 同一资料版本重复提交幂等成功（不递增版本）
     let (status, repeat) = mp_call(
         &env,
         Method::PATCH,
@@ -2509,7 +2514,10 @@ async fn user_agreements_required_and_profile_version_idempotent() {
     .await;
     assert_eq!(status, StatusCode::OK, "{repeat}");
     assert_eq!(repeat["nickname"], "小满");
-    // 不同内容但旧版本 -> 409
+    assert_eq!(repeat["version"], 1);
+    let (_, me) = mp_get(&env, &token).await;
+    assert_eq!(me["version"], 1);
+    // 不同内容但旧版本 -> 409 JSON（code + field）
     let (status, conflict) = mp_call(
         &env,
         Method::PATCH,
@@ -2520,6 +2528,7 @@ async fn user_agreements_required_and_profile_version_idempotent() {
     .await;
     assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
     assert_eq!(conflict["code"], "VERSION_CONFLICT");
+    assert_eq!(conflict["field"], "version");
     // 新版本 -> 成功
     let (status, updated) = mp_call(
         &env,
@@ -2531,6 +2540,31 @@ async fn user_agreements_required_and_profile_version_idempotent() {
     .await;
     assert_eq!(status, StatusCode::OK, "{updated}");
     assert_eq!(updated["nickname"], "小满二号");
+    assert_eq!(updated["version"], 2);
+    // 旧版小程序不传 version：保持现有内容幂等行为，不同内容更新并递增版本
+    let (status, legacy_repeat) = mp_call(
+        &env,
+        Method::PATCH,
+        "/mp/me/profile",
+        &token,
+        Some(json!({ "nickname": "小满二号" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{legacy_repeat}");
+    assert_eq!(legacy_repeat["version"], 2);
+    let (status, legacy_updated) = mp_call(
+        &env,
+        Method::PATCH,
+        "/mp/me/profile",
+        &token,
+        Some(json!({ "nickname": "小满三号" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{legacy_updated}");
+    assert_eq!(legacy_updated["nickname"], "小满三号");
+    assert_eq!(legacy_updated["version"], 3);
+    let (_, me) = mp_get(&env, &token).await;
+    assert_eq!(me["version"], 3);
 }
 
 #[tokio::test]

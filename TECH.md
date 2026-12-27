@@ -536,8 +536,8 @@ cargo test --workspace
 | POST | `/mp/auth/login` | 请求 `{code, phone_code?, confirm_rebind?, agreed_terms, agreed_privacy, agreement_version?}`；两个协议必须同时为 true（否则 400 `AGREEMENT_REQUIRED`），版本号仅上报/记入登录审计，版本策略归 06。code 换 openid/unionid；openid 已绑定直接签发登录态（`status=authenticated`）；未绑定且无 `phone_code` 返回 `status=phone_required`（不建号、不签发）；手机号绑定其他账号且未 `confirm_rebind` 返回 409 `PHONE_BOUND_OTHER`（`details.phone_masked/rebind_required`，不建号不合并）；`confirm_rebind=true` 执行换绑（解绑旧 openid、撤销旧会话、写 `rebind` 审计、资产/等级保留）后登录。code 过期/伪造/重放 401 `CODE_INVALID`；禁用 403 `ACCOUNT_DISABLED`；手机号授权拒绝/解密失败 400 `PHONE_AUTH_FAILED` 且不落库 |
 | POST | `/mp/auth/refresh` | 以当前 Bearer 刷新：签发新令牌并撤销旧会话（旧 token 立即失效），7 天到期；禁用用户 403 `ACCOUNT_DISABLED` 不签发；后台令牌/失效会话 401 |
 | POST | `/mp/auth/logout` | 撤销当前 C 端会话 |
-| GET | `/mp/me` | 个人中心：`user_no/nickname/avatar_url/avatar_is_default/phone_masked/level_value/level_name/status/points{balance,total_earned,total_spent}/balance{balance_cents,balance_yuan}/profile_completed/need_profile/registered_at/last_login_at`；永不返回全量手机号、密文或哈希 |
-| PATCH / PUT | `/mp/me/profile` | 请求 `{nickname?, avatar_object_key?, avatar_url?, version?}`；昵称 trim 后 2–20 字（否则 400 `VALIDATION_ERROR` field `nickname`）；头像仅接受自己 `user-avatar/{user_id}/` 前缀的 OSS 对象 key（先凭据直传），服务端 HEAD + 前缀解码校验 ≤2MB、真实 jpg/png/webp、1:1，失败保留原头像；直接传 `avatar_url`（如微信临时链接）400 `AVATAR_URL_NOT_ALLOWED`；`version` 不匹配且内容不同 409 `VERSION_CONFLICT`，同内容重复提交幂等返回当前资料 |
+| GET | `/mp/me` | 个人中心：`user_no/nickname/avatar_url/avatar_is_default/phone_masked/level_value/level_name/status/points{balance,total_earned,total_spent}/balance{balance_cents,balance_yuan}/profile_completed/need_profile/version/registered_at/last_login_at`；永不返回全量手机号、密文或哈希 |
+| PATCH / PUT | `/mp/me/profile` | 请求 `{nickname?, avatar_object_key?, avatar_url?, version?}`；昵称 trim 后 2–20 字（否则 400 `VALIDATION_ERROR` field `nickname`）；头像仅接受自己 `user-avatar/{user_id}/` 前缀的 OSS 对象 key（先凭据直传），服务端 HEAD + 前缀解码校验 ≤2MB、真实 jpg/png/webp、1:1，失败保留原头像；直接传 `avatar_url`（如微信临时链接）400 `AVATAR_URL_NOT_ALLOWED`；`version` 可选，传入时做乐观锁校验：与当前版本不匹配且内容不同返回 409 `{"code":"VERSION_CONFLICT","message":"资料已被修改，请刷新后重试","field":"version"}`，同内容重复提交幂等返回 200 当前资料（不递增版本）；不传 `version` 保持内容幂等（同内容 200 不递增，不同内容更新并 `version + 1`） |
 | POST | `/mp/me/avatar-ticket` | 请求 `{filename, size_bytes, mime?}`；校验 jpg/jpeg/png/webp、≤2MB（3MB 413 `AVATAR_TOO_LARGE`）、MIME 一致；返回 OSS 直传凭据 `{object_key,upload_url,headers,expires_at}`；OSS 未配置 503 `OSS_NOT_CONFIGURED` |
 | GET | `/mp/me/points/ledger?page=&page_size=&biz_type=` | 积分流水分页：每页最多 20，按 `id DESC`，返回 `items/total/page/page_size/has_more/account` |
 | GET | `/mp/me/balance/ledger?page=&page_size=&biz_type=` | 余额流水分页：同上，金额整数分并附 `balance_yuan` |
@@ -588,7 +588,7 @@ cargo test --workspace
 5. **openid 唯一与旧 openid**：`uk_identity_openid` 全表唯一，换绑保留旧记录（`unbound_at`）；旧微信换绑后再次登录视为未绑定（需重新走手机号绑定，U-E-15），若再次用原手机号登录并显式确认换绑则更新同一 openid 行重新绑定。`§6.2`「openid 未绑定 + 手机号已绑同一用户」在用户无其他 active openid 时直接绑定并登录。
 6. **手机号前缀检索（U-BR-ADM-01）**：后台列表关键字为纯数字且 ≥3 位时按解密后手机号前缀匹配（11 位等价精确）；昵称走大小写不敏感子串、用户 ID 精确。当前实现先在 SQL 按状态/等级过滤，再在服务内存中解密手机号做前缀匹配与分页，使 1,286 用户测试场景准确且不落明文索引；用户量大时后续可增加前缀索引表（已记录取舍）。列表手机号永远脱敏。
 7. **S-E-01 与手机号权限口径**：普通详情（`user:read`）返回 200 且仅脱敏；显式申请完整手机号（`?include_phone=true` / `full_phone=true`）且无 `user:phone:read` 返回 403 `FORBIDDEN` 并写失败审计，有权限则返回 `phone_full` 并写成功审计（审计只存脱敏号）。默认详情在有 `user:phone:read` 时返回全量并写审计，UI 可按需传 `include_phone=false` 强制脱敏。该口径同时满足 02 U-E-16 与 09 S-E-01。
-8. **资料版本幂等**：`version` 为可选乐观锁；同版本同内容重复提交返回 200 当前资料（不递增版本、不重复写审计），不同内容返回 409 `VERSION_CONFLICT`；不传版本按无条件更新处理并递增版本。资料是否完善按「头像非默认且昵称非默认」推导（未加额外列），`need_profile` 为 `!profile_completed`。
+8. **资料版本幂等（D-02-02 已端到端启用，2026-12-27）**：`GET /mp/me` 及登录/刷新返回的 `user` 对象均返回资料 `version`（初始 0，每次实际修改 +1）；`PATCH/PUT /mp/me/profile` 的 `version` 为可选乐观锁——传入时与当前版本不匹配且内容不同返回 409 JSON `{"code":"VERSION_CONFLICT","message":"资料已被修改，请刷新后重试","field":"version"}`；同内容重复提交（无论版本是否匹配）返回 200 当前资料（不递增版本、不重复写审计）；与当前版本匹配且内容不同则更新并递增版本；不传 `version` 保持旧版小程序内容幂等行为（同内容 200 不递增，不同内容更新并递增版本，不返回 409）。仅改 `/mp/me` 与 `/mp/me/profile`，未改 PC 后台用户管理接口。资料是否完善按「头像非默认且昵称非默认」推导（未加额外列），`need_profile` 为 `!profile_completed`。
 9. **头像校验与默认头像**：上传凭据先校验扩展名/大小（≤2MB）/MIME；完成时以 OSS 实际对象长度、文件头真实类型、真实宽高与 1:1 校验（不信任客户端上报尺寸）；非 1:1 400 `AVATAR_NOT_SQUARE`、超大 413 `AVATAR_TOO_LARGE`、非图片/类型不符 415；失败不改 `avatar_url`。`avatar_url` 字段直传一律拒绝。
 10. **流水保留与归档（U-E-17）**：Q-03 写「导出与归档不在本期」，但 U-E-17 在异常断言清单中；实现为最小归档机制：超 730 天流水由 `UserService::archive_expired_ledgers(now)` 在单事务内移入 `*_ledger_archive`（不修改余额与累计值），`shop-api` 启动后及每 6 小时执行；不提供导出/查询归档 API（仅数据库可追溯）。流水触发器仅在该归档事务的 `app.ledger_archive='on'` 下允许 DELETE，其它 UPDATE/DELETE/TRUNCATE 均被数据库拒绝。
 11. **积分类型与错误码**：10 营销未定 biz_type 清单，02 不做白名单，仅存调用方传入值；测试验证 10 定义类型可入流水且不包含「抵现」「签到」；积分不足用 409 `INSUFFICIENT_POINTS`，余额不足用 409 `INSUFFICIENT_BALANCE`。幂等键仅校验必填与长度（积分 64 / 余额 80），不强制前缀，推荐格式 `commission:{biz_id}` / `commission_reversal:{biz_id}`；并发以账户行 `FOR UPDATE` + 条件更新 + 唯一约束兜底，冲突回滚后重查原流水返回。
@@ -600,6 +600,7 @@ cargo test --workspace
 ### 12.6 测试与自检结果
 
 - `crates/api/tests/user_tests.rs`：41 项集成测试（逐条映射 U-N-01..U-N-14、U-E-01..U-E-20，另含 09 `S-E-01`、迁移 down→up、C 端/后台/内部令牌隔离、协议校验与资料版本幂等、刷新/退出审计、数据库约束与流水只追加；2026-12-27 新增禁用接口缺 `reason`/非法 JSON/空 `reason` 三类统一 JSON 400 回归）。并发防超卖（U-E-06）用 `tokio::join!` 两笔并发扣减验证仅一笔成功、余额 50；幂等（U-E-05/U-E-20）3 次回调仅一笔流水；手机号前缀/等级/状态检索用 1,286 用户夹具验证分页总数联动。
+- D-02-02 回归（2026-12-27）：`user_agreements_required_and_profile_version_idempotent` 扩展断言 `/mp/me` 返回 `version`（初始 0）、实际修改后 `version` 递增、同版本同内容幂等不递增、旧版本不同内容 409 `code=VERSION_CONFLICT` + `field=version`、不传 `version` 同内容幂等/不同内容更新并递增版本；覆盖 `crates/api/tests/user_tests.rs`。
 - 新增单元测试：domain 3 项（用户校验/头像元数据/幂等键）+ infra 2 项（Mock 微信 code 校验、Real 微信未配置），单元测试合计 domain 12 + infra 7。
 - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 全量 223 项通过（集成 204 + 单元 19：01 商品 49、05 素材 43、08 库存 34、09 设置 38、02 用户 40；单元 domain 12、infra 7）。
 - 迁移：本地 PostgreSQL 17.12 新库 `cargo run --bin migrate` 成功记录 5 个迁移；`20261225120000` down → up 成功，表/序列/函数/触发器恢复（测试内同样覆盖）。
@@ -1582,7 +1583,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 - 分组顺序固定 `miniprogram`(2 字段) / `pay`(6 字段) / `share`(1 字段)，共 9 字段。
 - `source` 取值 `db` / `env` / `missing`；`configured = source ∈ {db, env}`。
-- `masked`：敏感字段固定 `"********"`（不返回明文、密文、长度、指纹片段）；非敏感字段部分掩码（AppID 保留前 2 后 4；商户号前 2 后 2；序列号前 4 后 4；URL 仅保留 `scheme://host/****`）。未配置为 `null`。
+- `masked`：敏感字段固定 `"********"`（不返回明文、密文、长度、指纹片段）；非敏感字段部分掩码（AppID 保留前 2 后 4；商户号前 2 后 2；序列号前 4 后 4；URL 仅保留 `scheme://host/****`）；`wechat_pay_platform_public_key`（O-PLT-04 已修复，2026-12-27）固定返回空串 `""`，不返回任何 PEM 字符（含固定首尾边界符 `--`），前端以 `configured=true` 展示「已配置」并仅展示 `metadata` 中的证书元数据，不渲染掩码字符。未配置为 `null`。
 - `metadata` 仅私钥与平台证书/公钥字段返回：平台证书/公钥含 `pem_type / serial_no / not_before / not_after / rsa_bits / fingerprint / expiry_status / days_remaining`，`expiry_status ∈ valid | warn_30d | warn_7d | expired | no_expiry`；私钥仅 `pem_type / rsa_bits / fingerprint`（无任何 PEM/私钥材料）。
 - `version` / `updated_by_name` / `updated_at` 仅当来源为 `db` 时返回。
 - 解密失败：返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`，不返回任何字段数据，不回落 env。
@@ -1706,11 +1707,13 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - `before_json` / `after_json` 只允许字段名与来源：`{ "fields": [...], "sources": { field: "db|env|missing" }, "source_before" | "source_after": { ... } }`；失败 `after_json = { "fields": [...], "result": "failed" }`。
 - 绝不含字段值明文、密文、掩码片段、值长度、哈希/指纹、PEM、证书序列号或错误详情中的用户输入；敏感字段校验失败尝试同样记失败审计（只含字段名、来源与错误码）。
 - 失败审计覆盖强校验失败、切换校验 / 解密失败、非超管写尝试、DELETE 缺 `confirm=true` / 未知字段 / 库内无值、数据库异常；读取接口（含无权限 403）与 `POST /admin/settings/platform/self-check` **不写操作日志**。
+- O-PLT-03 已修复（2026-12-27）：非超管 DELETE 未知平台参数字段时，`operation_log.object_id/object_label` 不落原始路径片段，统一归一化为固定标记 `unknown_field`（已知字段/别名仍记规范 key）；超管 DELETE 未知字段仍 404 `UNKNOWN_PLATFORM_FIELD` 且 `object_id/object_label` 为空。
 
 ### 22.8 测试与证据（2026-12-27，本地隔离环境）
 
 - 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
 - 工作区测试：`cargo test --workspace --no-fail-fast` **555 项通过、0 失败**（原有 498 项零回退，按新口径更新 4 处既有断言：权限树总数 41→42、`config::tests` 平台变量延后校验与 3 条 dev 告警、`config_startup_tests` 前置必填列表；新增 57 项：平台接口/集成 44 项（`crates/api/tests/platform_tests.rs`）+ infra 单元 13 项（`crypto` 4、`cert` 5、`self_check` 2）+ domain 2 项）。2026-12-27 D-PLT-01 修复后复跑：`cargo fmt --all -- --check` 通过、`cargo clippy --workspace --all-targets -- -D warnings` 通过、`cargo test --workspace --no-fail-fast` 555 passed / 0 failed；新增回归用例 `plt_x_prepay_decrypt_failure_propagates_error_code`（真实下单 → 保存合法支付组 → 篡改库内 APIv3 密文 → GET 安装损坏快照返回 503 → `/mp/orders/{id}/pay` 返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`，响应不含 env 值、不出现 `WECHAT_PAY_NOT_CONFIGURED`、不发起外部请求）。
+- 2026-12-27 三项后端小修复验（D-02-02 / O-PLT-03 / O-PLT-04）：`cargo fmt --all -- --check` 通过、`cargo clippy --workspace --all-targets -- -D warnings` 通过、`cargo test --workspace` **556 passed / 0 failed**（较上轮 +1：`platform_tests` 44→45，新增 `plt_x_non_super_delete_unknown_field_audit_normalized`；`plt_n_03_full_save_self_check_pass_and_cert_metadata` 补 `wechat_pay_platform_public_key.masked == ""` 且响应不含 PEM；`domain::platform::tests::masking_never_exposes_sensitive_values` 补平台证书/公钥 PEM 空串断言；`user_tests::user_agreements_required_and_profile_version_idempotent` 补 `/mp/me` version 与 409 `field=version`、不传 version 兼容断言）。
 - 覆盖矩阵：正常 `PLT-N-01..16`（GET 结构、加密落库与掩码、三组整组保存与 13 项自检、证书元数据、分享组、部分更新与版本递增、热生效登录行为变化、删除回落 env/missing、自检接口与最近结果、有效期展示、密文版本/往返、库>env、env 兜底、审计无明文、会话不失效、`platform:read` 只读、权限种子菜单型）；异常 `PLT-E-01..22`（401 ×4、403 读缺失/非超管写 403 + 审计、非法组/空提交/未知字段/跨组、AppID/Secret/商户号/序列号/APIv3/私钥 PEM/RSA 1024/证书损坏/证书过期/回调 http 与路径/分享域名 400 且整组回滚）；专项（confirm=true 必填、解密失败 503 不回落 env、切换校验失败整组回滚并保留旧运行时值、迁移 down/up 可逆、生产 env 与库都缺启动失败列出 9 字段）。
 - 「配错被拦」实测摘要（均由集成测试真实库+HTTP 断言）：
   - `wechat_app_id="bad-id"` 同组附带合法 Secret → `400 PLATFORM_FIELD_INVALID`（`field=wechat_app_id`），两字段均未落库（`platform_config` 0 行），失败审计 `module=platform / result=0 / error_code=PLATFORM_FIELD_INVALID`，审计含字段名不含 Secret 值。
