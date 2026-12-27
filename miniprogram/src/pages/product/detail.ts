@@ -2,7 +2,7 @@ import { MpApiError, fetchMpCategories, fetchMpProductDetail } from '../../api/r
 import { bindDistribution } from '../../api/distribution';
 import { addProductSkuToCart, getCartBadgeText } from '../../api/cart';
 import { getAccessToken } from '../../utils/session';
-import { cartMaxQtyReason } from '../../utils/cart';
+import { cartMaxQtyReason, cartRowMaxQty } from '../../utils/cart';
 import { bindNoticeFromResponse, distMpErrorMessage, extractDistFromQuery } from '../../utils/distribution';
 import type { MpCategoryNode, MpProductDetail, MpSkuDto } from '../../types';
 import { findCategoryPath } from '../../utils/format';
@@ -147,7 +147,12 @@ Page({
   sheetQtyMeta(product: MpProductDetail, sheetState: ReturnType<typeof computeSheetState>, desiredQty: number) {
     const sku = product.skus.find((s) => s.id === sheetState.selectedSkuId) || null;
     const stock = sku && sku.available_stock !== null && sku.available_stock !== undefined ? sku.available_stock : null;
-    const maxQty = stock !== null && stock > 0 ? Math.min(stock, 99) : 99;
+    const purchaseLimit = product.purchase_limit || 0;
+    const maxQty = cartRowMaxQty({
+      available_stock: stock ?? 0,
+      purchase_limit: purchaseLimit,
+      remaining_purchasable: purchaseLimit > 0 ? purchaseLimit : undefined,
+    });
     const qty = Math.min(maxQty, Math.max(1, desiredQty));
     const stockText = stock !== null ? `库存 ${stock} 件` : '库存以服务端为准';
     const limitPart = product.purchase_limit && product.purchase_limit > 0 ? ` · 每人限购 ${product.purchase_limit} 件` : '';
