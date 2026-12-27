@@ -71,11 +71,7 @@ fn env_non_empty(name: &str) -> Option<String> {
 }
 
 fn env_mock_allowed() -> bool {
-    let env = std::env::var("APP_ENV").unwrap_or_default();
-    !matches!(
-        env.trim().to_ascii_lowercase().as_str(),
-        "production" | "prod"
-    )
+    crate::config::mock_allowed_from_env()
 }
 
 fn build_http_client(prefix: &str) -> reqwest::Client {

@@ -816,11 +816,7 @@ fn resolve_pem(raw: String) -> String {
 }
 
 fn mock_allowed() -> bool {
-    let env = std::env::var("APP_ENV").unwrap_or_default();
-    !matches!(
-        env.trim().to_ascii_lowercase().as_str(),
-        "production" | "prod"
-    )
+    crate::config::mock_allowed_from_env()
 }
 
 /// 环境装配：`WECHAT_PAY_ADAPTER=mock` 仅在非生产生效；默认 `real`（未配置时预支付返回 503）。

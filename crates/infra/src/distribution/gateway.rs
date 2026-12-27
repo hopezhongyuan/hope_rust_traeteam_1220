@@ -107,11 +107,7 @@ fn env_non_empty(name: &str) -> Option<String> {
 }
 
 fn env_mock_allowed() -> bool {
-    let env = std::env::var("APP_ENV").unwrap_or_default();
-    !matches!(
-        env.trim().to_ascii_lowercase().as_str(),
-        "production" | "prod"
-    )
+    crate::config::mock_allowed_from_env()
 }
 
 /// 推广码规范化：去空白、转大写、限制 4–16 位字母数字。

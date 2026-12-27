@@ -138,11 +138,14 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 
 ## 4. 配置与密钥
 
-- 配置样例：[.env.example](.env.example)，仅占位符；`.env` 及 `.env.*`（除 `.env.example`）已忽略。
+- 配置样例：[.env.example](.env.example)，仅占位符；`.env` 及 `.env.*`（除 `.env.example`）已忽略。生产严格校验、必需变量与失败行为见 §21.2。
+- `APP_ENV`：白名单仅 `development` / `test` / `production`（未设置或空值按 `development`）；其他值（如拼写 `prod`）启动即失败并列出合法值；`production` 下四个适配器变量任一为 `mock` 启动失败并打印变量名。非生产保持既有 mock/开发兜底行为。
 - 连接池参数（§18）：`DATABASE_MAX_CONNECTIONS`（默认 10，clamp 1–64）、`DATABASE_ACQUIRE_TIMEOUT_SECS`（默认 3，clamp 1–30）、`DATABASE_CONNECT_TIMEOUT_SECS`（默认 5，clamp 1–30）。
-- 09 设置配置：`PHONE_ENCRYPTION_KEY`（手机号密文 AES-256-GCM 密钥，生产必配）、`SERVICE_API_TOKEN`（内部接口静态服务凭证，未配置时内部接口 503）、可选 Argon2id 参数 `PASSWORD_HASH_MEMORY_KIB`（默认 19456）、`PASSWORD_HASH_ITERATIONS`（默认 2）、`PASSWORD_HASH_PARALLELISM`（默认 1）。
-- 05 OSS 配置：`OSS_ENDPOINT`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 必填（缺一即视为未配置，上传接口返回 503 `OSS_NOT_CONFIGURED`）；可选 `OSS_PUBLIC_BASE_URL`（原图公开访问基地址，默认由 bucket + endpoint 构造）、`OSS_REQUEST_TIMEOUT_SECS`（默认 10）。
-- 03 订单配置：`WECHAT_PAY_ADAPTER`（`real` 默认 / `mock` 仅非生产生效）、`WECHAT_PAY_MCH_ID`、`WECHAT_PAY_APP_ID`（缺省回退 `WECHAT_APP_ID`）、`WECHAT_PAY_MCH_SERIAL_NO`、`WECHAT_PAY_PRIVATE_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_API_V3_KEY`（32 字节）、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_NOTIFY_URL`、`WECHAT_PAY_API_BASE`（默认 `https://api.mch.weixin.qq.com`）、`WECHAT_PAY_REQUEST_TIMEOUT_SECS`（默认 10）；`MARKETING_ADAPTER`（缺省 `internal` 走进程内真实 10 网关；`http` 调 `MARKETING_API_BASE` 的 `/internal/marketing/*`；`mock` 仅非生产生效，缺省当作 `internal`）/ `MARKETING_API_BASE` / `MARKETING_REQUEST_TIMEOUT_SECS`、`COMMISSION_ADAPTER` / `COMMISSION_API_BASE` / `COMMISSION_REQUEST_TIMEOUT_SECS`（默认 `http`，`mock` 仅非生产生效，HTTP 适配沿用 `SERVICE_API_TOKEN`）。10 营销补充表与接口见 §16。
+- 09 设置配置：`PHONE_ENCRYPTION_KEY`（手机号密文 AES-256-GCM 密钥，64 位 hex 或 base64 32 字节；生产必配且禁止回退代码内 dev 常量，非生产未设置时使用开发兜底值并每次启动打印含「该密钥泄漏即数据可解密」的警告）、`SERVICE_API_TOKEN`（内部接口静态服务凭证，生产必配；非生产未配置时内部接口 503）、可选 Argon2id 参数 `PASSWORD_HASH_MEMORY_KIB`（默认 19456）、`PASSWORD_HASH_ITERATIONS`（默认 2）、`PASSWORD_HASH_PARALLELISM`（默认 1）。
+- 05 OSS 配置：`OSS_ENDPOINT`、`OSS_BUCKET`、`OSS_ACCESS_KEY_ID`、`OSS_ACCESS_KEY_SECRET` 必填（生产启动即校验，缺失/非法启动失败；非生产缺一即视为未配置，上传接口返回 503 `OSS_NOT_CONFIGURED`）；可选 `OSS_PUBLIC_BASE_URL`（原图公开访问基地址，默认由 bucket + endpoint 构造）、`OSS_REQUEST_TIMEOUT_SECS`（默认 10）。
+- 03 订单配置：`WECHAT_PAY_ADAPTER`（`real` 默认 / `mock` 仅非生产生效；生产设为 `mock` 启动失败）、`WECHAT_PAY_MCH_ID`、`WECHAT_PAY_APP_ID`（缺省回退 `WECHAT_APP_ID`）、`WECHAT_PAY_MCH_SERIAL_NO`、`WECHAT_PAY_PRIVATE_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_API_V3_KEY`（32 字节）、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`（PEM 内容或文件路径）、`WECHAT_PAY_NOTIFY_URL`、`WECHAT_PAY_API_BASE`（默认 `https://api.mch.weixin.qq.com`）、`WECHAT_PAY_REQUEST_TIMEOUT_SECS`（默认 10）；`MARKETING_ADAPTER`（缺省 `internal` 走进程内真实 10 网关；`http` 调 `MARKETING_API_BASE` 的 `/internal/marketing/*`；`mock` 仅非生产生效，生产设为 `mock` 启动失败，缺省当作 `internal`）/ `MARKETING_API_BASE` / `MARKETING_REQUEST_TIMEOUT_SECS`、`COMMISSION_ADAPTER` / `COMMISSION_API_BASE` / `COMMISSION_REQUEST_TIMEOUT_SECS`（默认 `http`，`mock` 仅非生产生效，HTTP 适配沿用 `SERVICE_API_TOKEN`）。10 营销补充表与接口见 §16。
+- 07 数据分析配置：`ANALYTICS_CAL_VERSION`（默认 `v1`，可选）、`ANALYTICS_QUERY_TIMEOUT_MS`（默认 8000，可选）、`ANALYTICS_EXPORT_SIGNING_SECRET`（导出签名密钥；生产必填且禁止回退 `SERVICE_API_TOKEN`/代码内 dev 常量，非生产未设置时回退并在每次启动打印含「该密钥泄漏即数据可解密」的警告）。
+- 缓存：`REDIS_URL`（`redis://` 连接串；生产启用缓存且启动必填并校验格式，非生产可选，未配置或不可达降级 `NoopCache`）。
 - 测试读取 `TEST_DATABASE_URL` 或 `DATABASE_URL`；未设置时集成测试打印跳过提示并返回（CI 已配置 PostgreSQL 服务，不会跳过）。
 
 ## 5. CI 与本地检查
@@ -570,7 +573,7 @@ cargo test --workspace
 
 - 契约：`shop_domain::user::WechatGateway`（`exchange_login_code` 与 `resolve_phone`），测试与运行可通过 `AppState::with_user_service` / 环境变量装配。
 - `RealWechatGateway`（`WECHAT_ADAPTER=real`，默认）：按微信官方协议调用 `GET /sns/jscode2session` 与 `POST /wxa/business/getuserphonenumber`（access_token 由 `GET /cgi-bin/token` 获取并按 `expires_in-120s` 缓存）；配置项 `WECHAT_APP_ID`、`WECHAT_APP_SECRET`、`WECHAT_API_BASE`（默认 `https://api.weixin.qq.com`）、`WECHAT_REQUEST_TIMEOUT_SECS`（默认 10）；未配置时返回 503 `WECHAT_NOT_CONFIGURED`。**本环境无法访问微信平台，Real 适配仅编译与单测「未配置返回 NotConfigured」，未与真实微信接口/真机小程序联调，不得视为已联调。**
-- `MockWechatGateway`（测试替身）：集成测试直接注入；`WECHAT_ADAPTER=mock` 仅在 `APP_ENV` 非 production/prod 时生效，用于本地/隔离环境手工验证。约定格式：
+- `MockWechatGateway`（测试替身）：集成测试直接注入；`WECHAT_ADAPTER=mock` 仅在 `APP_ENV` 为 `development`/`test`（或未设置）时生效，用于本地/隔离环境手工验证；`production` 下设 mock 启动直接失败（§21.1）。约定格式：
   - 登录 code：`mock-login:<unix_secs>:<openid>:<nonce>[:<unionid>]`（5 分钟窗口，nonce 保证同秒多请求 code 不同）；
   - 手机号 code：`mock-phone:<unix_secs>:<11 位手机号>:<nonce>`；`mock-phone-denied` → 授权拒绝；`mock-phone-decrypt-fail` → 解密失败。
 - **不落微信临时链接**：头像走「`POST /mp/me/avatar-ticket` → 客户端直传 OSS → `PATCH /mp/me/profile` 提交 `avatar_object_key`」，服务端按 OSS HEAD 长度、文件头真实类型与真实宽高校验；默认头像为占位路径 `/assets/default-avatar.png`（前端按 `avatar_is_default` 渲染默认态）。
@@ -681,7 +684,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 ### 13.4 微信支付、10 营销与 04 佣金适配边界（均未真实联调）
 
 - **微信支付（`WECHAT_PAY_ADAPTER=real`，默认）**：`RealWechatPayGateway` 按微信支付 API v3 官方协议实现：商户私钥 SHA256-RSA 请求签名（`METHOD\nURL\nTIMESTAMP\nNONCE\nBODY\n` 与 `WECHATPAY2-SHA256-RSA2048` Authorization）、JSAPI 预支付 `/v3/pay/transactions/jsapi`、调起参数 `paySign` 签名（`appId\ntimeStamp\nnonceStr\npackage\n`）、回调 `Wechatpay-Timestamp/Nonce/Signature/Serial` 验签（时间戳 5 分钟窗口）与 `AEAD_AES_256_GCM` 解密、退款 `/v3/refund/domestic/refunds`。未配置必需环境变量时 `is_configured=false`，预支付返回 503 `WECHAT_PAY_NOT_CONFIGURED`。**本环境无法访问微信支付商户平台，仅以单元/集成测试验证协议实现，不得视为已与微信支付联调。**
-- **微信支付模拟实现（`WECHAT_PAY_ADAPTER=mock`，仅非 production/prod 生效）**：`MockWechatPayGateway` 内置测试 RSA 密钥对与测试 APIv3 密钥（仅测试/本地模拟，非生产凭据），同样走官方 v3 签名/验签/AES-GCM 协议；提供 `notification_request` 构造签名回调报文供集成测试注入，记录预支付/退款/验签次数并支持模拟退款通道失败（Q-07 转人工）。
+- **微信支付模拟实现（`WECHAT_PAY_ADAPTER=mock`，仅 `APP_ENV` 为 `development`/`test` 或未设置时生效；`production` 下设 mock 启动失败，§21.1）**：`MockWechatPayGateway` 内置测试 RSA 密钥对与测试 APIv3 密钥（仅测试/本地模拟，非生产凭据），同样走官方 v3 签名/验签/AES-GCM 协议；提供 `notification_request` 构造签名回调报文供集成测试注入，记录预支付/退款/验签次数并支持模拟退款通道失败（Q-07 转人工）。
 - **10 营销适配**：`HttpMarketingGateway` 调用 `POST {MARKETING_API_BASE}/internal/marketing/{quote,paid,refund}`（`x-service-token`，请求体含上述幂等键与订单/商品/用户/券/地址字段），409 `COUPON_UNAVAILABLE` 直接映射为下单冲突；`MockMarketingGateway` 为非生产模拟实现（quote 无优惠、paid 按实付每 1 元返 1 积分、refund 幂等缓存）。**10 模块已实现（见 §16）**：生产二进制默认 `MARKETING_ADAPTER` 缺省（或 `internal`）注入 `MarketingContractGateway`，在进程内调用真实 10 `quote/paid/refund`（幂等键 `quote:{order_no}` / `paid:{order_no}` / `refund:{refund_no}` 与 HTTP 契约一致）；`http` 仍可指向外部或本地 10 模拟桩（兼容旧环境；当前 e2e 使用缺省 `internal` 真实 10 网关），`mock` 仅非生产。03 → 10 全链路（下单报价 → 支付回调返积分/成长值/核销券 → 售后退款退券/扣回）由 `marketing_tests` 真实网关用例覆盖。**未与外部独立部署的 10 HTTP 服务联调。**
 - **04 佣金适配**：`HttpCommissionGateway` 调用 `POST {COMMISSION_API_BASE}/internal/commission/snapshot`（传订单号、买家、实付、分销员，返回 `l1_bps/l1_amount/l2_bps/l2_amount` 由 03 落库）与 `/internal/commission/reversal`（退款完成传订单号、退款单号、售后单号、退款金额、实付）。`MockCommissionGateway` 仅在非生产模拟 04 两级 10%/5% 计算；03 自身不计算佣金。`DistributorResolver` 为 04 分销关系预留契约，04 未实现时默认返回 `None`（`distributor_id` 为空，不接受客户端传入）。**真实 04 HTTP 联调未开始。**
 
@@ -811,7 +814,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 - **04 微信分享参数适配层**：契约 `shop_domain::distribution::DistributionShareGateway`（`adapter_name` / `normalize_dist` / `build_product_share`）。
   - `RealDistributionShareGateway`（`DISTRIBUTION_WECHAT_ADAPTER=real`，默认）：按 `SHARE_LINK_BASE`（默认 `https://hopemall.cn`）生成 `/p/{spu_code或product_id}?dist={dist_code}` 路径、查询串、链接与标题，`app_id` 取 `WECHAT_APP_ID`/`MINIPROGRAM_APP_ID`（可选）。**不调用微信服务端接口**（二维码/海报归 05）。
-  - `MockDistributionShareGateway`（`DISTRIBUTION_WECHAT_ADAPTER=mock`，仅 `APP_ENV` 非 production/prod 生效）：返回 `https://mock.hopemall.local/p/...` 与 `adapter='mock'`，用于测试与本地验证。
+  - `MockDistributionShareGateway`（`DISTRIBUTION_WECHAT_ADAPTER=mock`，仅 `APP_ENV` 为 `development`/`test` 或未设置时生效；`production` 下设 mock 启动失败，§21.1）：返回 `https://mock.hopemall.local/p/...` 与 `adapter='mock'`，用于测试与本地验证。
   - **未联调边界**：本环境没有微信小程序运行时/真机/开发者工具，`onShareAppMessage` 分享卡片渲染、`dist` 参数经微信转发实际透传、`wx.login` 会话（由 02 的 `WECHAT_ADAPTER` 负责）均未真实联调；后端只保证推广码规范化、分享路径/查询串/链接生成与绑定校验，**不得视为已与微信平台联调**。
 - **02 余额同事务扩展（实现补充）**：为满足「余额不足扣至 0 并生成待抵扣」与跨表原子性，在 02 `UserService` 增加同连接事务方法 `internal_balance_credit_on` 与 `internal_balance_debit_up_to_on`（在 04 的业务事务连接上执行，不自行提交；后者扣减 `min(余额, 请求额)`、余额为 0 不写流水、同幂等键幂等返回）。未新增 `balance_ledger.biz_type`（仍为 `commission`/`commission_reversal`），02 既有 HTTP 内部接口、表结构与 02 文档口径不变。
 - **03 订单接线**：`order_service_with` 在 `AppState` 默认装配中使用进程内 `DistributionCommissionGateway`（调用 04 `snapshot_commission`/`reversal_commission`）与 `SqlDistributorResolver`（按 `distributor_relation.parent_id` 返回买家上级分销员 ID）；`CommissionSnapshotRequest` 增加可选 `product_id`（`#[serde(default)]`，03 不传时 04 查 `orders/order_item`）。原 `order_service_from_env`（HTTP/mock 佣金 + `NoDistributorResolver`）保留供显式环境变量装配；03 既有测试注入替身不受影响。
@@ -1353,7 +1356,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 - **请求上下文传递**：新增 `shop_infra::request_context`（Tokio task-local 保存 `RequestMeta`），由 `crates/api/src/routes.rs` 的 `build_router` 统一挂载 `request_context_middleware`（`crates/api/src/auth.rs`）。中间件对每个 HTTP 请求解析一次 `RequestMeta`：
   - `x-request-id` 缺失、空串或纯空白时一律生成新 id（合法值 trim 后截断 40 保持原值），中间件**无条件**将解析结果回填请求头并回写响应头 `x-request-id`，保证同请求内后续 `request_meta(&headers)`（含 02/09 直写路径）与统一网关读取同一个值，日志 `request_id` 与响应头一致。
-  - `ip/user_agent` 解析沿用既有 `request_meta` 规则（`x-forwarded-for` 首项 / `x-real-ip` / 默认 `127.0.0.1`；UA 截断 255），不改变原字段含义。
+  - `ip/user_agent` 解析：`x-forwarded-for` 首项（多级代理取网关覆盖后的客户端值）/ `x-real-ip` / socket 地址回退（无 socket 上下文时 `127.0.0.1`），支持 IPv4 带端口、IPv6 带/不带方括号与 zone，非法头回退 socket IP 并记一次 WARN（详见 §21.4）；UA 截断 255，不改变原字段含义。
   - 异步任务内通过 `scope_request_meta(meta, future)` 绑定，请求结束自动恢复，不跨请求泄漏；定时任务、后台 worker 等无请求上下文场景读取为 `None`，日志三字段保持 NULL。
 - **统一网关落库**：`SqlOperationLogGateway::record` 从 `current_request_meta()` 读取上下文，按与 09 直接写入一致的口径写入 `operation_log.request_id`（截断 40）、`ip`（校验为合法 IP 后绑定 `$::inet`）、`user_agent`（截断 255）。该网关是 01/03/04/05/06/07/08/10 成功日志的统一出口，因此一次改动覆盖上述 8 个模块；失败/拒绝日志与 02/09 的直接写入路径未改。
 - **测试支撑**：`crates/api/tests/common/mod.rs` 新增 `TestEnv::new_with_sql_logs()`（01/05/08 使用真实 `SqlOperationLogGateway` + 真实库存/素材联调），用于验证实际落库列值。
@@ -1369,7 +1372,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 ### 19.4 部署与安全要求（本轮不改代码）
 
-- **`X-Forwarded-For` 策略（负责人已决定）**：生产部署的网关（Nginx/SLB/API Gateway）必须**强制剥离并覆盖**客户端传入的 `X-Forwarded-For`、`X-Real-IP`，再写入真实客户端地址；应用层只信任网关传入值。无网关直连时，兜底方案为应用只取 socket IP，或维护可信代理白名单后仅对白名单代理采信转发头；本轮不修改代码，作为部署配置与上线检查项执行。
+- **`X-Forwarded-For` 策略（负责人已决定）**：生产部署的网关（Nginx/SLB/API Gateway）必须**强制剥离并覆盖**客户端传入的 `X-Forwarded-For`、`X-Real-IP`，再写入真实客户端地址；应用层只信任网关传入值。无网关直连时，兜底方案为应用只取 socket IP，或维护可信代理白名单后仅对白名单代理采信转发头；网关强制覆盖仍作为部署配置与上线检查项执行。应用层解析修复（IPv6/方括号/端口/zone、非法回退 socket IP 并记一次警告）见 §21.4。
 - **操作日志账号权限**：延续 §11.1 约定，应用 DML 账号建议 `REVOKE UPDATE, DELETE, TRUNCATE ON operation_log`，迁移账号与应用账号分离。
 - **历史数据**：历史成功日志的 NULL 三字段与历史压测脏数据（55 笔已支付未扣减、17 笔无主锁定、81 笔缺营销入账、2 笔历史 pending 退款）按负责人决定**不删除、不写迁移改写、保留原样**，需要时由运维按对账流程处理，详见 [PROJECT.md](PROJECT.md) §7。
 
@@ -1412,3 +1415,74 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - npm 实跑：20 个脆弱包（**critical=3 / high=2 / moderate=13 / low=2**），去重 30 条公告（critical=5 / high=3 / moderate=18 / low=4），8 条 high/critical 全部命中基线，`new_blocking=0`；中低危 22 条仅报告；门禁结论 PASS（存量债务见 20.3）。
 - 未执行/阻断分支已本地验证：Rust 空输出（模拟漏洞库不可达）→ `NOT_EXECUTED` exit 3；npm 不可达/镜像 404 JSON → `NOT_EXECUTED` exit 3；空基线 → 8 条 high/critical 触发 `BLOCK` exit 2；Rust 模拟 CVSS 9.8 与无 CVSS → `BLOCK` exit 2；SBOM 缺失 → exit 1。
 - 限制：`npm audit` 依赖 registry 审计接口，`cargo audit` 依赖 GitHub 上的 RustSec 漏洞库；在无外网/自建 runner 环境需放行 `github.com`、`registry.npmjs.org` 或配置代理，否则门禁按「未执行」失败（不会静默通过）。SBOM 为依赖清单快照，不包含构建产物签名与 VEX；存量高危/中危漏洞需独立依赖升级任务修复。
+
+## 21. 发布前 P0 后端修复：生产严格配置校验、密钥兜底移除与审计 IP 解析（2026-12-27）
+
+### 21.1 范围与行为
+
+- **适配器生产强制 + 启动 fail-fast**：`APP_ENV` 白名单仅 `development` / `test` / `production`（未设置或空值按 `development` 处理）；其他值（如拼写 `prod`、`staging`）启动即失败并列出合法值。`production` 下 `WECHAT_ADAPTER` / `WECHAT_PAY_ADAPTER` / `MARKETING_ADAPTER` / `DISTRIBUTION_WECHAT_ADAPTER` 任一为 `mock`（大小写不敏感）启动直接失败并逐项打印变量名；库内 mock 门禁同步收紧为「仅 `development`/`test` 允许，`production` 与非法 `APP_ENV` 一律禁止」。
+- **启动期必需配置校验**：`production` 启动时在连接数据库前执行校验，缺失/非法项一次性汇总输出到 stderr 并 `exit 1`，不再等到具体接口调用时才返回 503；`APP_ENV` 非法单独立即失败。
+- **非生产兼容**：未设置 `APP_ENV` 或 `APP_ENV=development`/`test` 时不执行生产必需变量校验，保持既有开发/测试/e2e 行为（含 mock 适配器与开发兜底密钥）。
+
+### 21.2 部署前置校验（`APP_ENV=production` 必需变量与失败行为）
+
+实现位置：`crates/infra/src/config.rs`（`validate_startup_from_env` / `AppEnv`），由 `crates/api/src/bin/shop-api.rs` 在 dotenv、tracing 初始化之后、读取 `DATABASE_URL` 与建立连接池之前调用。
+
+| 变量 | 生产要求 | 校验规则与失败行为 |
+| --- | --- | --- |
+| `APP_ENV` | 必填 | 白名单 `development`/`test`/`production`（未设置/空值按 `development`）；其他值启动失败并列出合法值 |
+| `WECHAT_ADAPTER` / `WECHAT_PAY_ADAPTER` / `MARKETING_ADAPTER` / `DISTRIBUTION_WECHAT_ADAPTER` | 不得为 `mock` | 任一为 `mock`（忽略大小写）启动失败并打印对应变量名 |
+| `DATABASE_URL` | 必填 | 以 `postgres://` 或 `postgresql://` 开头且可被 `PgConnectOptions` 解析，拒绝占位符 |
+| `PHONE_ENCRYPTION_KEY` | 必填 | 64 位 hex 或 base64 编码的 32 字节，拒绝占位符；缺失/非法启动失败，不回退代码内 dev 常量 |
+| `SERVICE_API_TOKEN` | 必填 | 至少 8 位、不含空白/控制字符/占位符 |
+| `ANALYTICS_EXPORT_SIGNING_SECRET` | 必填 | 至少 8 位、不含空白/控制字符/占位符；不回退 `SERVICE_API_TOKEN` 或 dev 常量 |
+| `WECHAT_APP_ID` | 必填 | 以 `wx` 开头、至少 8 位、仅字母数字 |
+| `WECHAT_APP_SECRET` | 必填 | 至少 8 位、不含空白/控制字符/占位符 |
+| `WECHAT_PAY_MCH_ID` | 必填 | 至少 6 位纯数字 |
+| `WECHAT_PAY_API_V3_KEY` | 必填 | 32 字节 ASCII、不含空白/控制字符 |
+| `WECHAT_PAY_MCH_SERIAL_NO` | 必填 | 至少 4 位、不含空白/控制字符/占位符 |
+| `WECHAT_PAY_PRIVATE_KEY` | 必填 | 含 `PRIVATE KEY` 的 PEM 内容（支持 `\n` 转义）或可读 PEM 文件路径 |
+| `WECHAT_PAY_PLATFORM_PUBLIC_KEY` | 必填 | 含 `PUBLIC KEY` 的 PEM 内容（支持 `\n` 转义）或可读 PEM 文件路径 |
+| `WECHAT_PAY_NOTIFY_URL` | 必填 | 合法 `http`/`https` URL |
+| `OSS_ENDPOINT` | 必填 | 合法 `http`/`https` URL |
+| `OSS_BUCKET` | 必填 | 3–63 位，仅字母数字、`-`、`_`、`.` |
+| `OSS_ACCESS_KEY_ID` | 必填 | 至少 8 位、不含空白/控制字符/占位符 |
+| `OSS_ACCESS_KEY_SECRET` | 必填 | 至少 8 位、不含空白/控制字符/占位符 |
+| `OSS_PUBLIC_BASE_URL` | 可选 | 若配置须为合法 `http`/`https` URL，否则启动失败 |
+| `REDIS_URL` | 必填（生产启用缓存） | 合法 `redis://[user:password@]host[:port][/db]`；缺失/非法启动失败 |
+
+- 非必需（有代码默认值或可选）：`DATABASE_MAX_CONNECTIONS`（10，clamp 1–64）、`DATABASE_ACQUIRE_TIMEOUT_SECS`（3，clamp 1–30）、`DATABASE_CONNECT_TIMEOUT_SECS`（5，clamp 1–30）、`WECHAT_PAY_APP_ID`（缺省回退 `WECHAT_APP_ID`）、`WECHAT_API_BASE`、`WECHAT_PAY_API_BASE`、`MARKETING_API_BASE`、`COMMISSION_API_BASE`、`*_REQUEST_TIMEOUT_SECS`、`PASSWORD_HASH_*`、`ANALYTICS_CAL_VERSION`、`ANALYTICS_QUERY_TIMEOUT_MS`、`SHARE_LINK_BASE`、`OSS_REQUEST_TIMEOUT_SECS`、`COMMISSION_ADAPTER`。
+- 失败输出示例（实测见 §21.6）：`生产环境启动配置校验失败（共 N 项）：` 后逐行列出变量名与原因，进程退出码 1。
+
+### 21.3 密钥开发兜底移除与旧数据不可换钥风险
+
+- **生产**：`PHONE_ENCRYPTION_KEY` 与 `ANALYTICS_EXPORT_SIGNING_SECRET` 必须显式提供；除启动校验外，`phone_key_from_env()` 与 `AnalyticsServiceDeps::from_env()` 在 `production` 下也禁止回退代码内 dev 常量（缺失/非法直接 panic 兜底，正常启动路径先由 §21.2 拦截）。
+- **非生产**：保留既有默认值（`PHONE_ENCRYPTION_KEY` 缺失时使用开发兜底种子 SHA-256；`ANALYTICS_EXPORT_SIGNING_SECRET` 缺失时依次回退 `SERVICE_API_TOKEN` 与 `analytics-export-signing-secret` dev 常量），但每次启动分别打印一条明确 WARN，包含「该密钥泄漏即数据可解密」。
+- **不可换钥与迁移风险（不提供重加密工具）**：已有 `phone_cipher` 若由旧开发兜底密钥加密，切换 `PHONE_ENCRYPTION_KEY` 后旧密文无法解密（手机号检索虽走 `phone_hash`，但密文解密/展示会失败）；本期不做重加密工具或双密钥兼容，生产启用正式密钥前须先确认存量数据策略（新库直接使用正式密钥，或另行评估离线重加密方案），**禁止在已有密文数据上直接轮换密钥**。变更 `ANALYTICS_EXPORT_SIGNING_SECRET` 会使既有导出签名 URL 立即失效（重新生成即可）。
+
+### 21.4 审计 IP 解析（IPv6 / 端口 / zone / socket 回退）
+
+- **解析顺序**：`X-Forwarded-For` 首个非空项（多级代理时取网关覆盖后的客户端值）→ `X-Real-IP` → socket 地址（`ConnectInfo<SocketAddr>`；无 socket 上下文的测试/非 HTTP 调用回退 `127.0.0.1`）。
+- **支持形态**：IPv4、`IPv4:port`、IPv6、`[IPv6]`、`[IPv6]:port`、含 zone 的 IPv6（`fe80::1%eth0`、`[fe80::1%eth0]:8080`）；输出统一为不带端口与 zone 的规范 IP（兼容 `operation_log.ip inet`）。
+- **非法回退与告警**：转发头存在但无法解析时回退 socket IP 并记录一次 WARN（`invalid client IP header; falling back to socket IP`，值截断 64 字符）；请求内后续 `request_meta(&headers)` 复用中间件已解析的 `RequestMeta`，不重复告警、不出现网关路径与 02/09 直写路径 IP 不一致。
+- **部署配合**：`shop-api` 通过 `into_make_service_with_connect_info::<SocketAddr>()` 暴露 socket 地址；生产网关仍须按 §19.4 强制剥离并覆盖客户端传入的 `X-Forwarded-For`/`X-Real-IP`。
+
+### 21.5 部署前置事项引用（不新增分册）
+
+- **迁移账号与应用账号分离**：`MIGRATION_DATABASE_URL` 仅 `migrate` 使用；应用账号仅 DML。`migrate` 不自动执行应用账号授权，部署时须手工执行：`REVOKE CREATE ON SCHEMA public FROM PUBLIC; GRANT CONNECT ON DATABASE <db> TO <app_user>; GRANT USAGE ON SCHEMA public TO <app_user>; GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO <app_user>; REVOKE UPDATE, DELETE, TRUNCATE ON operation_log FROM <app_user>; GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO <app_user>;`（沿用 §11.1、§16.1 口径）。
+- **4 条不可逆迁移（发布预检口径；生产回退前须备份并单独审批，勿直接执行 down）**：
+  1. `20261225160000_order_doc_no_sequences`：down 将 `order_doc_seq` 同步到已落库最大单号后删除序列，已消耗未落库序号丢失，重新 up 可能复用单号。
+  2. `20261225170000_order_anomaly_cancelled_paid_idem`：up 将历史重复 `transaction_id` 置空且不回填，down 仅删除索引，原值不可恢复。
+  3. `20261225210000_relax_coupon_instance_expired_used_check`：down 会清理 `expired` 券的 `used_order_no/used_at` 后恢复旧约束，核销痕迹仅剩退款记录。
+  4. `20261226230000_order_side_effect_task`：down 删除 `order_side_effect_task`，存在 `pending` 副作用任务时会丢失待补偿的营销入账/佣金快照任务。
+- 其余模块迁移的 down 会 `DROP` 对应模块表，生产回退前同样须备份；各模块表/迁移/回滚细节见 §3.1、§9.1、§10.1、§11.1、§12.1、§13.1、§14.1、§15.1、§16.1、§17.3、§18.2。
+
+### 21.6 测试与证据（2026-12-27，本地隔离环境）
+
+- 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 工作区测试：`cargo test --workspace` **498 项通过、0 失败**（基线 475 项零回退 + 新增 23 项：`config::tests` 8 项、`auth::tests` IP 解析 9 项、`config_startup_tests` 独立进程 6 项）。
+- 前端 e2e：`npm run test:e2e` **186 项通过、0 失败（EXIT=0）**（隔离库 `hope_p0_e2e` + 种子超管 + `seed-demo` + 真实 05 上传 8 张素材 + 本地 OSS 替身 + `APP_ENV=development` 与 mock 适配器；未影响开发/测试/e2e 行为）。
+- 「生产模式故意配错」实测输出摘要：
+  - `APP_ENV=prod` → `APP_ENV=prod 非法：合法值仅为 development / test / production（未设置或空值按 development 处理）`，exit 1。
+  - `APP_ENV=production` 且未提供必需变量 → `生产环境启动配置校验失败（共 17 项）`，逐项列出 `DATABASE_URL`、`PHONE_ENCRYPTION_KEY`、`SERVICE_API_TOKEN`、`ANALYTICS_EXPORT_SIGNING_SECRET`、`WECHAT_*`、`OSS_*`、`REDIS_URL` 等 17 项，exit 1。
+  - `APP_ENV=production` + 其余配置齐全 + `WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=mock` → `生产环境启动配置校验失败（共 2 项）：生产环境禁止使用 mock 适配器：WECHAT_PAY_ADAPTER=mock…；MARKETING_ADAPTER=mock…`，exit 1。

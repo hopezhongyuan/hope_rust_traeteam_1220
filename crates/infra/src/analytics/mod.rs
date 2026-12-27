@@ -67,15 +67,23 @@ impl AnalyticsServiceDeps {
             .and_then(|value| value.trim().parse::<u64>().ok())
             .filter(|value| *value > 0)
             .unwrap_or(QUERY_TIMEOUT_MS);
-        let export_signing_secret = std::env::var("ANALYTICS_EXPORT_SIGNING_SECRET")
+        let explicit_signing_secret = std::env::var("ANALYTICS_EXPORT_SIGNING_SECRET")
             .ok()
-            .filter(|value| !value.trim().is_empty())
-            .or_else(|| {
-                std::env::var("SERVICE_API_TOKEN")
-                    .ok()
-                    .filter(|value| !value.trim().is_empty())
-            })
-            .unwrap_or_else(|| "dev-analytics-export-signing-secret".to_string());
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
+        let export_signing_secret = match explicit_signing_secret {
+            Some(value) => value,
+            None if crate::config::is_production_from_env() => {
+                panic!(
+                    "生产环境必须显式配置 ANALYTICS_EXPORT_SIGNING_SECRET，禁止回退 SERVICE_API_TOKEN 或代码内 dev 常量"
+                )
+            }
+            None => std::env::var("SERVICE_API_TOKEN")
+                .ok()
+                .map(|value| value.trim().to_string())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "dev-analytics-export-signing-secret".to_string()),
+        };
         Self {
             pool,
             operation_log,

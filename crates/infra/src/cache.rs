@@ -23,6 +23,14 @@ struct RedisTarget {
     db: i64,
 }
 
+/// 校验 `REDIS_URL` 格式是否可被 `RedisTarget` 解析（`redis://` 协议、非空主机与合法端口）。
+pub fn is_valid_redis_url(url: &str) -> bool {
+    if url.contains('<') || url.contains('>') {
+        return false;
+    }
+    RedisTarget::parse(url).is_some()
+}
+
 impl RedisTarget {
     fn parse(url: &str) -> Option<Self> {
         let trimmed = url.trim();

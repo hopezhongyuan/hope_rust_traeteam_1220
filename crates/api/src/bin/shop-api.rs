@@ -21,6 +21,19 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .init();
 
+    // 启动期配置校验：APP_ENV 白名单 + 生产严格模式（mock 适配器/必需密钥/格式），
+    // 失败时一次列全并立即退出，避免拼写错误静默启用 mock 或开发兜底密钥。
+    let app_env = match shop_infra::config::validate_startup_from_env() {
+        Ok(env) => env,
+        Err(err) => {
+            eprintln!("{err}");
+            std::process::exit(1);
+        }
+    };
+    if !app_env.is_production() {
+        shop_infra::config::warn_insecure_dev_defaults_from_env();
+    }
+
     let database_url = std::env::var("DATABASE_URL")
         .map_err(|_| "缺少 DATABASE_URL（应用运行账号，仅 DML 权限）")?;
     let bind_addr = std::env::var("APP_BIND_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
@@ -216,9 +229,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!(%bind_addr, "shop-api listening");
-    axum::serve(listener, build_router(state))
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    axum::serve(
+        listener,
+        build_router(state).into_make_service_with_connect_info::<std::net::SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
     Ok(())
 }
 

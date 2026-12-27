@@ -17,11 +17,7 @@ pub fn wechat_gateway_from_env() -> Arc<dyn WechatGateway> {
         .unwrap_or_default()
         .trim()
         .to_ascii_lowercase();
-    let app_env = std::env::var("APP_ENV")
-        .unwrap_or_default()
-        .trim()
-        .to_ascii_lowercase();
-    if adapter == "mock" && app_env != "production" && app_env != "prod" {
+    if adapter == "mock" && crate::config::mock_allowed_from_env() {
         Arc::new(MockWechatGateway::new())
     } else {
         Arc::new(RealWechatGateway::from_env())

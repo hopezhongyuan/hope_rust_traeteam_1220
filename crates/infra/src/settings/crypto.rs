@@ -65,20 +65,28 @@ pub fn decrypt_phone(cipher_text: &str, key: &[u8; 32]) -> Result<String, AppErr
 
 pub fn phone_key_from_env() -> [u8; 32] {
     let raw = std::env::var("PHONE_ENCRYPTION_KEY").unwrap_or_default();
+    if crate::config::is_production_from_env() {
+        return parse_phone_key_strict(&raw).unwrap_or_else(|| {
+            panic!(
+                "生产环境 PHONE_ENCRYPTION_KEY 缺失或格式非法（需 64 位 hex 或 base64 编码的 32 字节密钥）"
+            )
+        });
+    }
     phone_key_from_str(&raw)
 }
 
-pub fn phone_key_from_str(raw: &str) -> [u8; 32] {
+/// 严格解析手机号加密密钥：仅接受 64 位 hex 或 base64 编码的 32 字节；不接受占位符或任意字符串。
+pub fn parse_phone_key_strict(raw: &str) -> Option<[u8; 32]> {
     let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return *sha256(DEV_PHONE_KEY_SEED);
+    if trimmed.is_empty() || trimmed.contains('<') || trimmed.contains('>') {
+        return None;
     }
     if trimmed.len() == 64 {
         if let Ok(bytes) = hex::decode(trimmed) {
             if bytes.len() == 32 {
                 let mut key = [0u8; 32];
                 key.copy_from_slice(&bytes);
-                return key;
+                return Some(key);
             }
         }
     }
@@ -86,8 +94,19 @@ pub fn phone_key_from_str(raw: &str) -> [u8; 32] {
         if bytes.len() == 32 {
             let mut key = [0u8; 32];
             key.copy_from_slice(&bytes);
-            return key;
+            return Some(key);
         }
+    }
+    None
+}
+
+pub fn phone_key_from_str(raw: &str) -> [u8; 32] {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return *sha256(DEV_PHONE_KEY_SEED);
+    }
+    if let Some(key) = parse_phone_key_strict(trimmed) {
+        return key;
     }
     *sha256(trimmed)
 }

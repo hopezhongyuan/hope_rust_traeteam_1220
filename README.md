@@ -47,4 +47,4 @@ cargo test --workspace
 
 说明：集成测试使用 `TEST_DATABASE_URL` 或 `DATABASE_URL`，每个测试创建独立 schema 并执行迁移；未配置数据库时测试打印跳过提示并返回。CI 通过 PostgreSQL 17 service 提供数据库，不会跳过。
 
-配置样例见 [.env.example](.env.example)，仅含占位符，不含真实密钥或凭据。
+配置样例见 [.env.example](.env.example)，仅含占位符，不含真实密钥或凭据。部署前置校验（`APP_ENV` 白名单、`production` 必需变量与失败行为、4 条不可逆迁移与手工 GRANT 引用）见 [TECH.md](TECH.md) §21。
