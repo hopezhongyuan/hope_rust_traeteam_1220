@@ -162,6 +162,8 @@ MIGRATION_DATABASE_URL="$DATABASE_URL" cargo run --bin migrate
 cargo test --workspace
 ```
 
+- 依赖漏洞扫描与 SBOM 门禁见 §20（独立并行 job `security`，不改变上述 `rust` job 的 4 个步骤）。
+
 ## 6. 冻结文档入库
 
 - 23 份冻结文档原样存于 `docs/product/`，未修改内容；01 实现未触碰 `docs/product/`。
@@ -1363,3 +1365,43 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - **`X-Forwarded-For` 策略（负责人已决定）**：生产部署的网关（Nginx/SLB/API Gateway）必须**强制剥离并覆盖**客户端传入的 `X-Forwarded-For`、`X-Real-IP`，再写入真实客户端地址；应用层只信任网关传入值。无网关直连时，兜底方案为应用只取 socket IP，或维护可信代理白名单后仅对白名单代理采信转发头；本轮不修改代码，作为部署配置与上线检查项执行。
 - **操作日志账号权限**：延续 §11.1 约定，应用 DML 账号建议 `REVOKE UPDATE, DELETE, TRUNCATE ON operation_log`，迁移账号与应用账号分离。
 - **历史数据**：历史成功日志的 NULL 三字段与历史压测脏数据（55 笔已支付未扣减、17 笔无主锁定、81 笔缺营销入账、2 笔历史 pending 退款）按负责人决定**不删除、不写迁移改写、保留原样**，需要时由运维按对账流程处理，详见 [PROJECT.md](PROJECT.md) §7。
+
+## 20. CI 依赖漏洞扫描与 SBOM 门禁（2026-12-27）
+
+### 20.1 位置与触发
+
+- [.github/workflows/ci.yml](.github/workflows/ci.yml) 新增独立并行 job `security`（name `dependency-security`），与原 `rust` job（fmt/clippy/migrate/test）并行，不改变原 4 步、不设置 `needs` 依赖；`push`/`pull_request` 到 `main` 均执行，`timeout-minutes: 20`。
+- 实现脚本：[.github/scripts/security_gate.py](.github/scripts/security_gate.py)；npm 存量高危豁免清单：[.github/security/npm-audit-baseline.json](.github/security/npm-audit-baseline.json)。不触碰 `crates/`、`admin-web/`、`miniprogram/`、`migrations/` 与冻结文档。
+
+### 20.2 扫描项与固定版本
+
+- Rust：`cargo-audit v0.23.0`（RustSec 预编译包，工作流校验 SHA256 `b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59`），运行时拉取/更新 `rustsec/advisory-db`（默认 GitHub 源），扫描根 `Cargo.lock`。
+- npm：`npm audit --json --audit-level=high --registry=https://registry.npmjs.org`（Node 22 / npm 10，覆盖根 `workspaces`：`admin-web`、`miniprogram`）。**必须显式使用官方 registry**：npmmirror 未实现 `/-/npm/v1/security/audits/quick`，返回 404。
+- 漏洞分级：Rust 使用 `cvss==3.6` 对 advisory 的 CVSS v2/v3/v4 向量计算 base score 与等级；npm 使用 audit 返回的 severity。
+- SBOM：`cargo-cyclonedx 0.5.10`（预编译包，工作流校验 SHA256 `2e4ef64a53c0a38d4b7d805c593b5f47ecd29821e98d81e484d03abaa0edb95f`，`--spec-version 1.5 --override-filename sbom`）为 `crates/{api,domain,infra}` 生成 CycloneDX 1.5 JSON；`npm sbom --sbom-format=cyclonedx --package-lock-only` 生成根 workspaces 的 CycloneDX 1.5 JSON（无需 `npm ci`）。
+
+### 20.3 分级与阻断口径
+
+- 阻断合并：`critical` / `high`；Rust advisory 缺少 CVSS 向量或解析失败按 `unknown` 保守阻断。
+- 只报告不阻断：`medium`/`moderate`/`low`/`info`；`cargo-audit` 的 `unmaintained`/`unsound`/`notice` 告警只报告。
+- npm 存量豁免：当前 `main` 已有 3 critical + 2 high 个脆弱包（去重后 5 critical + 3 high 共 8 个 GHSA，含生产依赖 `vue@3.5.13` 的 high XSS 公告）登记于 `.github/security/npm-audit-baseline.json`，仅豁免清单内 GHSA；新出现未登记的 high/critical 一律阻断。修复依赖升级后应删除对应条目；`review_by` 过期仅打印告警、不自动失败。Rust 当前无 high/critical，不设豁免清单。
+- 脚本退出码：`0` 通过；`2` 阻断（未豁免 high/critical/unknown）；`3` 扫描未执行或结果不可判定（漏洞库/registry 不可达、输出缺失或损坏、基线配置无效）。
+
+### 20.4 「未执行」与「通过」的区分
+
+- 日志固定输出 `SCAN_STATUS: EXECUTED` 或 `SCAN_STATUS: NOT_EXECUTED`，并输出漏洞清单、包级/公告级数量与 `RESULT: PASS/BLOCK/FAIL`。
+- Rust：`cargo-audit` 无输出、JSON 无法解析、或缺少 `database.advisory-count` / `lockfile.dependency-count` / `vulnerabilities.list` 时判 `NOT_EXECUTED`（exit 3），绝不按 0 漏洞通过；`cargo-audit` 自身退出码记录在 `security-reports/rust-audit.exit`，是否阻断由脚本按分级判定（cargo-audit 发现任意漏洞即返回 1，不能直接作为门禁退出码）。
+- npm：JSON 缺少 `metadata.vulnerabilities`/`vulnerabilities`，或返回 `{message, error}`（registry 不可达/404）时判 `NOT_EXECUTED`（exit 3）；`npm audit` 发现任意 high 即返回 1，是否阻断由脚本按分级与基线判定。
+- SBOM：校验每个 `*.cdx.json` 的 `bomFormat=CycloneDX`、`specVersion`、`components` 非空；任一缺失/无效则 `SBOM_STATUS: FAILED` 并失败。
+
+### 20.5 构建产物
+
+- `actions/upload-artifact@v4`（`if: always()`，`if-no-files-found: error`，保留 90 天）上传 artifact `dependency-security-sbom`：`sbom/rust-{api,domain,infra}.cdx.json`、`sbom/npm.cdx.json`、`security-reports/`（原始 audit JSON、stderr、退出码、门禁报告 JSON、SBOM 报告 JSON）。
+
+### 20.6 本地验证与当前基线（2026-12-27 沙箱实测）
+
+- 网络：GitHub `rustsec/advisory-db` 可达（`cargo-audit 0.23.0` 拉取成功，`advisory-count=1691`，`last-updated=2026-12-27T01:01:15+01:00`）；`registry.npmjs.org` 可达且审计接口正常；`registry.npmmirror.com` 的 audit 接口返回 404（开发机默认镜像不可用）。
+- Rust 实跑：274 个依赖，**high=0 / critical=0，medium=2**（`RUSTSEC-2026-0459 libsqlite3-sys` CVSS 6.8；`RUSTSEC-2023-0071 rsa` CVSS 5.9），另有 1 条 `unmaintained` 告警（`RUSTSEC-2026-0543 chrono`）；门禁结论 PASS。
+- npm 实跑：20 个脆弱包（**critical=3 / high=2 / moderate=13 / low=2**），去重 30 条公告（critical=5 / high=3 / moderate=18 / low=4），8 条 high/critical 全部命中基线，`new_blocking=0`；中低危 22 条仅报告；门禁结论 PASS（存量债务见 20.3）。
+- 未执行/阻断分支已本地验证：Rust 空输出（模拟漏洞库不可达）→ `NOT_EXECUTED` exit 3；npm 不可达/镜像 404 JSON → `NOT_EXECUTED` exit 3；空基线 → 8 条 high/critical 触发 `BLOCK` exit 2；Rust 模拟 CVSS 9.8 与无 CVSS → `BLOCK` exit 2；SBOM 缺失 → exit 1。
+- 限制：`npm audit` 依赖 registry 审计接口，`cargo audit` 依赖 GitHub 上的 RustSec 漏洞库；在无外网/自建 runner 环境需放行 `github.com`、`registry.npmjs.org` 或配置代理，否则门禁按「未执行」失败（不会静默通过）。SBOM 为依赖清单快照，不包含构建产物签名与 VEX；存量高危/中危漏洞需独立依赖升级任务修复。

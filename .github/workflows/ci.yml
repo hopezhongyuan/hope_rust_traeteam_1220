@@ -42,3 +42,82 @@ jobs:
         run: cargo run --bin migrate
       - name: Test
         run: cargo test --workspace
+
+  security:
+    name: dependency-security
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install pinned scan and SBOM tools
+        run: |
+          set -euo pipefail
+          mkdir -p "$HOME/.cargo/bin" sbom security-reports
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          curl -sSL -o /tmp/cargo-audit.tgz https://github.com/rustsec/rustsec/releases/download/cargo-audit%2Fv0.23.0/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0.tgz
+          echo "b77993532b253fcbf550996d7716465ec3d734d4e74e7f87bfb65a19add0fb59  /tmp/cargo-audit.tgz" | sha256sum -c -
+          tar xzf /tmp/cargo-audit.tgz -C /tmp
+          install -m 0755 /tmp/cargo-audit-x86_64-unknown-linux-gnu-v0.23.0/cargo-audit "$HOME/.cargo/bin/cargo-audit"
+          curl -sSL -o /tmp/cargo-cyclonedx.tar.xz https://github.com/CycloneDX/cyclonedx-rust-cargo/releases/download/cargo-cyclonedx-0.5.10/cargo-cyclonedx-x86_64-unknown-linux-gnu.tar.xz
+          echo "2e4ef64a53c0a38d4b7d805c593b5f47ecd29821e98d81e484d03abaa0edb95f  /tmp/cargo-cyclonedx.tar.xz" | sha256sum -c -
+          tar xJf /tmp/cargo-cyclonedx.tar.xz -C /tmp
+          install -m 0755 /tmp/cargo-cyclonedx-x86_64-unknown-linux-gnu/cargo-cyclonedx "$HOME/.cargo/bin/cargo-cyclonedx"
+          python3 -m pip install --quiet --disable-pip-version-check --break-system-packages cvss==3.6
+      - name: Generate SBOM (CycloneDX)
+        run: |
+          set -euo pipefail
+          cargo cyclonedx --format json --spec-version 1.5 --override-filename sbom
+          rust_sbom_count=0
+          for f in crates/*/sbom.json; do
+            [ -f "$f" ] || continue
+            crate="$(basename "$(dirname "$f")")"
+            mv "$f" "sbom/rust-${crate}.cdx.json"
+            rust_sbom_count=$((rust_sbom_count + 1))
+          done
+          if [ "$rust_sbom_count" -eq 0 ]; then
+            echo "SBOM_STATUS: FAILED (no Rust SBOM generated)"
+            exit 1
+          fi
+          npm sbom --sbom-format=cyclonedx --package-lock-only > sbom/npm.cdx.json
+          python3 .github/scripts/security_gate.py sbom --dir sbom --report security-reports/sbom-report.json
+      - name: Rust dependency audit
+        if: always()
+        run: |
+          set +e
+          cargo audit --color never --json > security-reports/rust-audit.json 2> security-reports/rust-audit.stderr
+          audit_rc=$?
+          echo "$audit_rc" > security-reports/rust-audit.exit
+          set -e
+          python3 .github/scripts/security_gate.py rust \
+            --input security-reports/rust-audit.json \
+            --stderr security-reports/rust-audit.stderr \
+            --report security-reports/rust-audit-report.json
+      - name: npm dependency audit
+        if: always()
+        run: |
+          set +e
+          npm audit --json --audit-level=high --registry=https://registry.npmjs.org \
+            > security-reports/npm-audit.json 2> security-reports/npm-audit.stderr
+          audit_rc=$?
+          echo "$audit_rc" > security-reports/npm-audit.exit
+          set -e
+          python3 .github/scripts/security_gate.py npm \
+            --input security-reports/npm-audit.json \
+            --stderr security-reports/npm-audit.stderr \
+            --baseline .github/security/npm-audit-baseline.json \
+            --registry https://registry.npmjs.org \
+            --report security-reports/npm-audit-report.json
+      - name: Upload SBOM and scan reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dependency-security-sbom
+          path: |
+            sbom/
+            security-reports/
+          retention-days: 90
+          if-no-files-found: error

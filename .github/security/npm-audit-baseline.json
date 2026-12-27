@@ -1,0 +1,55 @@
+{
+  "schema": 1,
+  "review_by": "2027-03-31",
+  "description": "npm 存量高危/严重漏洞豁免清单（仅豁免下列 GHSA；新出现的高危/严重漏洞仍阻断合并，中低危只报告）。依赖升级修复后请删除对应条目；到期仅告警不自动失败。",
+  "advisories": [
+    {
+      "id": "GHSA-g2v6-rqmx-r4w6",
+      "package": "vue / @vue/server-renderer",
+      "severity": "high",
+      "reason": "admin-web 生产依赖 vue 3.5.13 的 XSS 公告；修复需升级 vue >=3.5.42 并改 admin-web/package.json 与锁文件，超出本轮 CI 门禁范围"
+    },
+    {
+      "id": "GHSA-5gmw-xhrv-c9v3",
+      "package": "tinypool (via vitest)",
+      "severity": "critical",
+      "reason": "vitest 2.1.8 传递依赖；修复需升级 vitest/tinypool，涉及前端测试依赖升级，待独立任务处理"
+    },
+    {
+      "id": "GHSA-85c8-ppgw-ccpr",
+      "package": "tinypool (via vitest)",
+      "severity": "critical",
+      "reason": "vitest 2.1.8 传递依赖；修复需升级 vitest/tinypool，涉及前端测试依赖升级，待独立任务处理"
+    },
+    {
+      "id": "GHSA-p9ff-h696-f583",
+      "package": "vite",
+      "severity": "high",
+      "reason": "根 devDependency vite 6.0.7；修复需升级 vite，涉及前端构建/测试依赖升级，待独立任务处理"
+    },
+    {
+      "id": "GHSA-587h-7wmj-h5pm",
+      "package": "launch-editor (via vite)",
+      "severity": "high",
+      "reason": "vite 传递依赖；随 vite 升级一并修复"
+    },
+    {
+      "id": "GHSA-p4f5-76q4-ffq7",
+      "package": "vite",
+      "severity": "critical",
+      "reason": "根 devDependency vite 6.0.7；修复需升级 vite >=6.4.6，涉及前端构建/测试依赖升级，待独立任务处理"
+    },
+    {
+      "id": "GHSA-9crc-q9x8-hgqq",
+      "package": "vitest",
+      "severity": "critical",
+      "reason": "根 devDependency vitest 2.1.8；修复需升级 vitest >=2.1.9，涉及前端测试依赖升级，待独立任务处理"
+    },
+    {
+      "id": "GHSA-5xrq-8626-4rwp",
+      "package": "vitest",
+      "severity": "critical",
+      "reason": "根 devDependency vitest 2.1.8；修复需升级 vitest >=3.2.6，涉及前端测试依赖升级，待独立任务处理"
+    }
+  ]
+}
