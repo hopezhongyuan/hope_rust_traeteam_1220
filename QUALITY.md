@@ -1809,3 +1809,104 @@ F-01 回归测试：
 - 推送状态：仓库未配置 git 推送凭据（https 远端无内嵌凭据、无 credential helper），按约定本地提交并复制本文件到 `/home/trae/qa-p0-docs/QUALITY.md`（sha256 随交付汇报）。
 
 **证据路径**：`/home/trae/qa-p0-evidence/`：`scripts/`（`env_inventory.py`、`tech21_alignment.py`、`dev_constants_audit.py`、`probe_config_matrix.py`、`probe_ipv6.py`、`init_pg.sh`、`setup_db.sh`、`setup_e2e_db.sh`、`start_api_main.sh`、`start_api_e2e.sh`、`start_services_e2e.sh`、`run_e2e.sh`、`oss_stub.mjs`、`seed_assets.mjs`）；`logs/`（`00-npm-ci.log`、`01-cargo-build.log`、`03/04/06/07/08/09-*.log`、`15/16-seed-*.log`、`20-config-matrix.log`、`20`–`28-cfg-*.log`、`29/30-cfg-nonprod-*.log`、`32-ipv6-audit-probe.log`、`33-cfg-unset-mock-start.log`、`34-cfg-prod-commission-mock.log`、`35-cfg-prod-mixed.log`、`36-xff-leading-comma.log`、`40-cargo-test-workspace.log`、`42-e2e.log`）；`data/`（`config-matrix-report.json`、`ipv6-audit-probe-report.json`、`env-inventory.json`、`tech21-alignment.json`、`dev-constants-and-ip-tests-audit.json`、`e2e-results-186.json`）；`QUALITY.md` 副本 `/home/trae/qa-p0-docs/QUALITY.md`。
+
+---
+
+## 09 平台参数后端独立验收（2026-12-27，main `9857eaa`）
+
+- **结论：后端通过（无阻断、无高风险缺陷；1 项中风险实现偏差 D-PLT-01 建议发布前修复；需求 v0.7 与 TECH §22 多处口径差异及 5 项低风险观察见下）。** 未采信开发自测，全部由独立隔离环境实跑取证：`main = 9857eaa` 独立编译、全新隔离 PG 17（端口 55445，迁移/应用账号分离）、`npm ci`、5 套自写独立探针（主接口/DB 45 项、启动校验 7 项、运行时 12 项、补充 6 项；真实 HTTP + 直查库 + 独立 Python AES-256-GCM 解密 + 本地假微信/假支付上游记录外发请求）。规格断言 38 条逐条结果见下表：**后端/接口/DB/运行时层全部有独立证据；UI 层因 `admin-web` 本提交未实现平台参数页面（`grep settings/platform` 0 命中），未覆盖，单列**。关键专项：① 库内密文篡改 + 同名 env 合法 → GET/自检/登录均 503 `PLATFORM_SECRET_DECRYPT_FAILED`、无任何字段数据、假上游 0 次请求、不回落 env；② 生产缺/非法 `CONFIG_ENCRYPTION_KEY` exit 1 且自建 TCP 探针 **0 次连接**（校验先于连库）；③ 同组非法值整组不落库（0 行/库快照不变），损坏行存在时保存 503 整组回滚且旧运行时快照保留（登录仍用旧 Secret），失败审计/应用日志/错误响应哨兵扫描 0 泄露；④ 写/删仅超管（只读账号 403 `SUPER_ADMIN_ONLY` + 失败审计），`platform:read` 仅看掩码 + 跑自检（按 TECH §22.2/CTO 口径），私钥 21 组查看/下载路径 404/405 无 PEM；⑤ 30/7 天预警、过期 400 阻止保存；13 项本地自检 + 3 项 `unverified`，禁用文案「已联通/已连接/联通成功/支付可用」在响应与平台源码 0 命中；⑥ 回归：`cargo test --workspace` **554 passed / 0 failed / 0 ignored（EXIT=0）**、`cargo fmt --all -- --check` 通过、`npm run test:e2e` **186 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 186 checks`，`failed=0`、`fontViolations=0`）**、权限树 **42 节点（10 菜单 + 32 子节点）**（API 与浏览器 UI 双证）。未改产品代码/迁移/其它文档，未推送，未发布。
+
+### 独立环境与可复现性
+- 复核对象：`main = 9857eaa`（`9857eaa4dbb7969780305096080f4bf35917ec35`）；工作树仅追加本文件（`node_modules/`、`artifacts/` 为 gitignore 产物）。
+- 隔离环境：全新 PG 17.12（`/tmp/qa-platform-pgdata`，端口 55445；`qa_plat_migrator` 迁移 / `qa_plat_app` 应用账号分离；库 `hope_plat_main`（接口/审计/生产启动）、`hope_plat_runtime`（真实适配器 + 本地假上游）、`hope_plat_test`（cargo test，独立 schema）、`hope_plat_e2e`（e2e）、`hope_plat_prodempty/prodcert/prodenv`（启动矩阵）、`hope_plat_migtest`（迁移可逆））；`CARGO_TARGET_DIR=/tmp/qa-platform-target` 从零 `cargo build --workspace --tests --bins`（EXIT=0）；`npm ci` 204 包（EXIT=0）；e2e 为全新 `hope_plat_e2e` + 种子超管 + `seed-demo` 31 商品 + 真实 05 上传 8 张素材（自写 OSS 替身 19030）+ 真实 admin-web(5173)/小程序预览(5174)/shop-api(8080，`APP_ENV=development` + mock 适配器)。
+- 证据目录：`/home/trae/qa-platform-evidence/`（`scripts/`、`logs/`、`data/`）；本文件副本 `/home/trae/qa-platform-docs/QUALITY.md`（sha256 随交付汇报）。
+
+### 1. 规格断言逐条结果（38 条，后端/接口/DB/运行时层）
+说明：字段 key/分组/错误码/响应结构以 TECH §22 为准（CTO 指定）；与需求 v0.7 文本不一致处标「TECH 口径」并在 O-PLT-01 汇总。
+
+#### 1.1 正常路径 PLT-N-01..16
+
+| ID | 结果 | 独立证据（探针项 / 实测值） |
+| --- | --- | --- |
+| PLT-N-01 | 通过（后端；UI 未实现） | `main-probe` PLT-N-01：GET 200，分组顺序/字段数 `miniprogram 2 / pay 6 / share 1`，9 个规范 key 与 TECH §22.2 完全一致；初始混合来源 `env ×7 / missing ×2`，`configured` 与来源一致；敏感字段（已配置）`masked="********"`；非敏感掩码 `wx****0001`、`11****11`、`ENVS****AABB`、`https://env.example.com/****`、`https://env-share.example.com/****`；`last_self_check` 含 `checked_at/overall=fail/items[13]/unverified[3]`；响应无 env 明文。页面展示未实现（O-PLT-08） |
+| PLT-N-02 | 通过 | `main-probe` PLT-N-02：`wechat_pay_api_v3_key`（仅 env）`source=env`、`configured=true`、`masked=********`，响应不含 env 值；运行时 env 兜底 `runtime-probe` RUNTIME-DELETE-FALLBACK-ENV（删库值后登录上游收到 env Secret） |
+| PLT-N-03 | 通过（TECH 口径） | `main-probe` PLT-N-03：保存小程序组 200 `saved=true`、`self_check.overall=pass`、首次 `version=1`、再次保存 `version=2`（+1）、两次密文不同且独立 AES-GCM 解密回读一致、响应无禁用文案；热生效 `runtime-probe` RUNTIME-HOT-RELOAD（改 Secret 后下一登录上游收到新值）。TECH 用 `overall=pass`（需求写 `status=passed`，O-PLT-01） |
+| PLT-N-04 | 通过 | `main-probe` PLT-N-04：库空时支付组 6 字段整组保存 200、`self_check.overall=pass`、6 字段 `source=db`；密文均 `v1:<24hex>:<hex>` 非明文、独立解密回读一致；证书解析 `serial_no=1A2B3C4D5E6F708192A3B4C5D6E7F809`、`rsa_bits=2048`、`not_before/not_after`、`expiry_status=valid`、`days_remaining=364`；运行时库>env `runtime-probe` RUNTIME-DB-OVER-ENV（上游收到库内 appid/secret） |
+| PLT-N-05 | 通过（后端；UI 未实现） | `main-probe` PLT-N-05：合法证书 PEM 保存 200；GET 元数据序列号（去前导零大写）、有效期、剩余天数、`expiry_status=valid`；GET 响应无 `BEGIN CERTIFICATE`/PEM 原文；下载路径见 PLT-N-16 |
+| PLT-N-06 | 通过（后端；UI 未实现） | `main-probe` PLT-N-06：18 天证书保存 200、`self_check.overall=warn`、`PLATFORM_CERT_EXPIRY=warn/warning_level=30d`、`metadata.expiry_status=warn_30d`、`days_remaining=17`；黄色预警样式属前端未实现 |
+| PLT-N-07 | 通过（后端；UI 未实现） | `main-probe` PLT-N-07：5 天证书保存 200、`overall=warn`、`warning_level=7d`、`metadata.expiry_status=warn_7d`、`days_remaining=4`、GET 仍可读；红色预警样式属前端未实现 |
+| PLT-N-08 | 通过 | `main-probe` PLT-N-08：仅改 `wechat_pay_platform_public_key` → 200 `updated_fields` 仅该字段；私钥密文与 `version=1` 不变、仍 `configured/db`；证书元数据更新为新 serial；审计 `after_json.fields` 仅该字段、`source_before/source_after` 均为 `db` |
+| PLT-N-09 | 通过 | `main-probe` PLT-N-09 + PLT-E-22：全部平台审计载荷键集合 ⊆ `{fields,sources,source_before,source_after,result}`；成功记录 `module=platform/action=platform.config_update/result=1`；`GET /admin/settings/logs?module=platform` 可查（items=13）、详情 200、DELETE 405 只读；哨兵扫描审计/日志无值、密文、掩码、指纹、PEM、serial |
+| PLT-N-10 | 通过 | `main-probe` PLT-N-10：保存 `share_link_base` 与 `wechat_pay_notify_url` 均 200，立即 GET 生效（`source=db`、新 masked、version 1/2、`updated_by_name=系统超管`）；运行时热生效 RUNTIME-HOT-RELOAD / RUNTIME-SHARE-DB-ENV |
+| PLT-N-11 | 通过（后端；UI 未实现） | `main-probe` PLT-N-11：仅 `platform:read` 非超管 GET 200、敏感 `masked=********`、无明文/PEM、13+3 自检；POST self-check 200（TECH §22.2/CTO 口径）；PUT/DELETE 403 `SUPER_ADMIN_ONLY`。页面只读/按钮隐藏属前端未实现 |
+| PLT-N-12 | 通过（TECH 口径） | `main-probe` PLT-N-12：POST self-check 200、13+3、`overall=pass`、配置与 `version` 不变、最近自检 `checked_at` 更新；**自检审计 0 条**（TECH §22.2/§22.7 未列 `self_check` 动作；需求 PLT-N-12 要求写审计，O-PLT-01） |
+| PLT-N-13 | 通过 | `startup-probe` PLT-N-13：生产（env 无任何平台变量、库内 9 字段完整）启动 healthz 200、admin GET 9 字段全 `source=db`、`/mp/auth/login` 假上游收到库内 appid/secret（运行时用库内配置） |
+| PLT-N-14 | 通过 | `startup-probe` PLT-N-14：生产（env 完整合法、库空）启动 healthz 200、GET 9 字段全 `source=env`、运行时上游收到 env 凭据 |
+| PLT-N-15 | 通过（TECH 口径） | `main-probe` PLT-N-15：两笔同组并发保存均 200（`pg_advisory_xact_lock` 串行）、最终为单笔完整值无混合字段、version 各 +2、成功审计 2 条；TECH §22 无 version 入参/409 `VERSION_CONFLICT`（需求乐观锁口径未实现，O-PLT-01） |
+| PLT-N-16 | 通过（后端；UI 未实现） | `main-probe` PLT-N-16：GET 私钥仅 `masked=********` + `metadata={pem_type,rsa_bits,fingerprint}`（TECH §22.2；需求称敏感字段不返回指纹 → O-PLT-01），无 PEM/明文/密文；7 类查看/下载路径 × 超管/只读/匿名 = 21 组均 404/405 且无 PEM；页面无下载按钮属前端未实现 |
+
+#### 1.2 异常与边界 PLT-E-01..22
+
+| ID | 结果 | 独立证据（探针项 / 实测值） |
+| --- | --- | --- |
+| PLT-E-01 | 部分通过（403 通过；失败审计未写） | `main-probe` PLT-E-01 + `extra-probe` AUDIT-READ-403：无 `platform:read` GET/自检均 403 `FORBIDDEN`、响应无字段/来源/元数据；**该账号失败审计 0 条**（仅越权写写失败审计；需求 PLT-E-01 要求写失败审计，O-PLT-02） |
+| PLT-E-02 | 通过（TECH 口径） | `main-probe` PLT-E-02：只读账号 PUT/DELETE 403 `SUPER_ADMIN_ONLY`、配置与版本不变、失败审计 2 条 `result=0/error_code=SUPER_ADMIN_ONLY` 无提交内容；POST self-check 200（TECH §22.2/CTO 口径；需求写 403，O-PLT-01） |
+| PLT-E-03 | 通过 | `main-probe` PLT-E-03：未登录与 C 端 token 对 GET/PUT/POST self-check/DELETE 共 8 组均 401 `UNAUTHORIZED`，无配置数据 |
+| PLT-E-04 | 通过（TECH 口径） | `main-probe` PLT-E-04：TECH §22.2 允许部分字段保存——删证书后仅保存 `wechat_pay_notify_url` 返回 200 `saved=true` 但 `self_check.overall=fail`、`PLATFORM_KEY_PARSE=fail`；需求 400 `PLATFORM_VALIDATION_FAILED` 整组必填口径未实现（O-PLT-01） |
+| PLT-E-05 | 通过（TECH 口径） | `main-probe` PLT-E-05a/b/c/d：未知字段、跨组、已删 `pay.app_id`、非法组、空提交、空串 8 例；格式非法 27 例（AppID/Secret/商户号 10 位/序列号 8–64 hex/APIv3 32B/https 与路径/分享域名）；RSA1024 私钥与证书；全部 400 对应码 + `details.rule`、不回显提交值、整组不落库；`bad-id`+合法 Secret → 0 行、失败审计含字段名不含 Secret |
+| PLT-E-06 | 通过（TECH 码） | `main-probe` PLT-E-06：伪造证书 3 例（乱码/非证书/私钥冒充）400 `PLATFORM_FIELD_INVALID` `rule=PLATFORM_KEY_PARSE`，无元数据写入、整组不保存（需求码 `PLATFORM_CERT_INVALID` 差异，O-PLT-01） |
+| PLT-E-07 | 通过 | `main-probe` PLT-E-07：已过期证书 400 `PLATFORM_CERT_EXPIRED`，旧证书密文/版本/元数据不变 |
+| PLT-E-08 | 通过（TECH 码/状态） | `main-probe` PLT-E-08：证书 >16KB、私钥 >8KB 均 400 `PLATFORM_FILE_TOO_LARGE`；`PKCS12` 标记内容 400 `PLATFORM_FIELD_INVALID`；均未入库（需求 413/`PLATFORM_FILE_TYPE_INVALID` 差异；后端按内容解析、无文件名/扩展名，O-PLT-01） |
+| PLT-E-09 | 通过（TECH 码） | `main-probe` PLT-E-09：损坏私钥、证书冒充私钥、EC 非 RSA 私钥 3 例 400 `PLATFORM_FIELD_INVALID` `rule=PRIVATE_KEY_PEM`，旧私钥密文保留（需求码 `PLATFORM_KEY_INVALID` 差异，O-PLT-01） |
+| PLT-E-10 | 通过（TECH 码/状态） | `main-probe` PLT-E-10：私钥 >8KB 400 `PLATFORM_FILE_TOO_LARGE`，无部分保存（需求 413 差异） |
+| PLT-E-11 | 通过（TECH 口径） | `main-probe` PLT-E-11 + ATOMIC-CORRUPT：TECH 强校验先于事务，同组含非法值 400 `PLATFORM_FIELD_INVALID` 整组不落库；损坏行存在时保存 share 组 503 整组回滚（version 不变、失败审计）；无 `PLATFORM_SELF_CHECK_FAILED/rolled_back` 字段（需求口径未实现，O-PLT-01） |
+| PLT-E-12 | 通过 | `main-probe` PLT-E-12：撤销应用账号 `platform_config` 写权限模拟 DB 异常 → PUT 500 `INTERNAL_ERROR`、整组回滚（库快照不变）、失败审计 `result=0`、响应/审计无提交值；恢复授权后正常 |
+| PLT-E-13 | 通过（TECH 口径） | `main-probe` PLT-E-13：两笔同组并发保存均 200、串行、最终单笔完整值无混合、version 各 +2；TECH §22.2 无 409 `PLATFORM_CONFIG_BUSY` 分支 |
+| PLT-E-14 | 通过（TECH 口径） | `main-probe` PLT-E-14：TECH §22.2 未定义 `Idempotency-Key`，同 key 两次 PUT 均 200、version +2、成功审计 +2（不幂等）；需求幂等口径未实现（O-PLT-01） |
+| PLT-E-15 | 通过 | `main-probe` PLT-E-15 + `runtime-probe` RUNTIME-DECRYPT-NO-FALLBACK：篡改库内密文且同名 env 合法 → GET 503、自检 503、运行时登录 503 均 `PLATFORM_SECRET_DECRYPT_FAILED`，无字段数据、无 env 值、假上游 0 请求；不回落 env |
+| PLT-E-16 | 通过 | `startup-probe` PLT-E-16：生产空库且无平台 env → exit 1，`生产环境启动配置校验失败（连库后，共 9 项平台参数在 env 与数据库均缺失）`，9 个 env 名 + 9 个字段名齐全，未监听，无值打印 |
+| PLT-E-17 | 通过 | `startup-probe` PLT-E-17 + STARTUP-DEV-CORRUPT：生产库内密文损坏且同名 env 合法 → exit 1 `平台参数加载失败（PLATFORM_SECRET_DECRYPT_FAILED）`，不回落 env，输出无明文/密文/密钥/PEM；非生产同样启动失败 |
+| PLT-E-18 | 通过 | `main-probe` PLT-E-18：7 路径 × 3 身份 = 21 组下载/导出/查看请求均 404/405，响应无 PEM/私钥/证书 |
+| PLT-E-19 | 通过 | `main-probe` PLT-E-19/19b：30d−2h→`warn_30d`、30d+2h→`valid`、7d−2h→`warn_7d`、7d+2h→`warn_30d`；过期 400 `PLATFORM_CERT_EXPIRED` 整组不落库；未生效 400 `PLATFORM_CERT_NOT_YET_VALID`；公钥 `no_expiry` 自检 pass；精确等号（=30d/=7d/0/−1）由独立复跑单测 `cert::tests::expiry_status_thresholds` 覆盖 |
+| PLT-E-20 | 通过 | `main-probe` PLT-E-20：未提交敏感字段保持原值（密文/版本不变）；显式空串 400 `PLATFORM_FIELD_INVALID`（`rule=EMPTY_VALUE`）；留空不清空、不降级 env |
+| PLT-E-21 | **部分通过** | `runtime-probe` RUNTIME-PREPAY-OK / PLT-E-21：篡改 APIv3 密文且 env 合法 → 登录 503 `PLATFORM_SECRET_DECRYPT_FAILED`、假上游 0 请求；**预支付 503 `WECHAT_PAY_NOT_CONFIGURED`**（`is_configured()` 吞掉解密错误）、0 外发、不回落 env、无密钥材料；退款/回调验签路径 `load_runtime()?` 返回 `PLATFORM_SECRET_DECRYPT_FAILED`（代码审阅）。错误码未携带解密原因 → **D-PLT-01** |
+| PLT-E-22 | 通过（TECH 口径） | `main-probe` PLT-E-22：带哨兵值的成功/失败提交后，审计、应用日志、错误响应均不含明文、密文、掩码片段、长度、指纹、PEM、证书序列号；仅字段名/来源/错误码。成功响应 `settings` 按 TECH §22.2 含证书 `serial_no/fingerprint` 与私钥 `fingerprint` 元数据（需求措辞「响应不含指纹/序列号」差异，O-PLT-01） |
+
+### 2. 必测专项核对（任务清单）
+- **加密与回落（通过）**：密文格式 `v1:<24 位 nonce hex>:<密文 hex>`（AES-256-GCM，随机 nonce，两次加密不同），独立 Python AESGCM 解密与提交值一致；库内密文篡改 + 同名 env 合法 → GET/自检/登录 503 `PLATFORM_SECRET_DECRYPT_FAILED`、无字段数据、不回落 env、假上游 0 请求；生产缺/非法 `CONFIG_ENCRYPTION_KEY` exit 1 且自建 TCP 探针 **0 次连接**（校验先于连库），非生产缺失密钥回退 dev 密钥并启动成功、WARN 含「固定测试密钥…该密钥泄漏即数据可解密」（`logs/api-DEVNOKEY.log`）。预支付错误码偏差见 D-PLT-01。
+- **原子性与半条（通过）**：同组非法值（非法 AppID + 合法 Secret）400 后 `platform_config` 0 行、失败审计仅字段名/来源/错误码（哨兵扫描无 Secret/PEM/指纹）；27 例非法格式与超限/过期/1024 位密钥/证书均整组不落库（库快照逐字节一致）；损坏行存在时保存 share 组 503 整组回滚（share 密文/version 不变），运行时旧快照保留（`runtime-probe` ATOMIC-CORRUPT-RUNTIME：登录仍用旧 Secret 03，上游收到 03）；随后 GET 触发重载安装损坏行 → 503 且不回落 env；修复密文后恢复 200。
+- **权限（通过）**：PUT/DELETE 仅 `is_super=1`；仅 `platform:read` 非超管 PUT/DELETE 403 `SUPER_ADMIN_ONLY` 且写失败审计（result=0，无提交内容）；`platform:read` 可 GET（仅掩码/元数据）与 POST self-check（TECH §22.2）；无权限账号 GET/自检 403 `FORBIDDEN`（失败审计未写，O-PLT-02）；未登录/C 端 token 401；权限种子 `platform:read` 为 `menu`、父 `setting:menu`、`module=platform`、`sort_no=95`，权限树 42 节点（10 菜单 + 32 子节点，API 与 e2e UI 双证）；私钥无查看/下载/导出接口（21 组 404/405，无 PEM），GET 仅 `********` + 元数据。
+- **证书与自检（通过）**：30/7 天预警（18 天→`warn_30d/30d`、5 天→`warn_7d/7d`，边界 30d±2h、7d±2h 符合阈值），过期 400 `PLATFORM_CERT_EXPIRED` 阻止保存且旧证书保留；13 项本地自检 code/顺序与 TECH §22.5 完全一致（`APP_ID_FORMAT`…`CONFIG_ENCRYPTION_KEY`）+ 3 项 `unverified`（`MCH_KEY_MATCH`/`CREDENTIAL_VALIDITY`/`PUBLIC_REACHABILITY`，文案「未验证：…」）；`overall ∈ pass/warn/fail`；响应与平台模块源码均无「已联通/已连接/联通成功/支付可用」。
+- **迁移与 schema（通过）**：`platform_config` 9 列 + 主键 + 2 索引 + 3 CHECK（`group_code ∈ miniprogram/pay/share`、`version≥1`、`length(cipher_text)>0`）；`down` 后表删除、`platform:read` 0 条，`up` 后恢复（表存在、`platform:read` menu 1 条、权限总数 42），可逆。
+- **回归（通过）**：`npm ci` EXIT=0（204 包）；`cargo build --workspace --tests --bins` EXIT=0；`cargo test --workspace --no-fail-fast` **554 passed / 0 failed / 0 ignored（EXIT=0；含 `platform_tests` 43 项、既有 498 项零回退）**；`cargo fmt --all -- --check` EXIT=0；隔离 PG 17 + 当前 main 编译 `shop-api` + OSS 替身 + Chrome 跑 `npm run test:e2e`：**186 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 186 checks`，`artifacts/e2e-results.json` `failed=0`、`fontViolations=0`）**，含 03 用例 19 项零回退（03 独立验收脚本未在本沙箱单独复跑）；权限树 UI 断言 PASS「42 项含 10 结构码」；6 条 console error 均为用例刻意触发的 409/403/404 业务响应。
+
+### 3. 缺陷与观察项（分级）
+
+| 编号 | 级别 | 是否阻断 | 摘要 |
+| --- | --- | --- | --- |
+| D-PLT-01 | 中 | 否（建议发布前修复） | 预支付路径解密失败被 `is_configured()` 吞为 503 `WECHAT_PAY_NOT_CONFIGURED`，未按 TECH §22.4 / PLT-E-21 返回 `PLATFORM_SECRET_DECRYPT_FAILED`；仍 fail-closed（503、不回落 env、0 外发、无密钥材料），退款/回调验签/登录/GET/自检均正确 |
+| O-PLT-01 | 观察（口径） | 否 | 需求 v0.7 与 TECH §22 多处口径差异（按 CTO 指示以 TECH §22 判定，建议回写需求文档）：自检权限、保存契约（version/幂等/错误码/整组必填/自检回滚码）、`overall` vs `status` 枚举、`self_check` 审计动作、响应证书 serial/fingerprint 元数据 |
+| O-PLT-02 | 低 | 否 | 无权限 GET 403 未写失败审计（PLT-E-01 期望写失败审计）；越权写已写失败审计 |
+| O-PLT-03 | 低 | 否 | 非超管 DELETE 未知字段时路径段原样写入 `operation_log.object_id/object_label`（实测 `PathSegmentMarker-9f2c` 入审计；body 值不入审计）；建议未知字段不落或归一化 |
+| O-PLT-04 | 低 | 否 | `wechat_pay_platform_public_key` 的 GET `masked` 返回 PEM 首尾 2 字符 `--****--`（无实质泄露，语义为 PEM 片段）；建议返回 null 或仅元数据 |
+| O-PLT-05 | 低 | 否 | 输入宽松口径：`wechat_pay_notify_url` 允许 query（`?x=1` 实测 200）；Secret/APIv3 首尾空白 trim 后接受（实测 200 入库去空白）；内部空白/占位符拒绝 |
+| O-PLT-06 | 低 | 否 | 并发快照竞争：`PlatformConfigProvider::reload()` 独立连接读取后 `install_rows`，与写入提交后 `install_rows` 无互斥；并发 GET 旧行可能短暂覆盖新快照（下一请求/重载自愈） |
+| O-PLT-07 | 低 | 否 | 文档滞后：`PROGRESS.md` 第 101–102 行仍记 09 平台参数 v0.6「设计已确认，待开发/未派工」；仓库需求 §12 仍为 v0.6（v0.7 patch 未合入）；TECH §22.8 已记实现 |
+| O-PLT-08 | 说明 | 否 | 本提交仅后端：`admin-web`/`miniprogram` 无平台参数页面/API 封装（`grep settings/platform` 0 命中），UI 层断言（页面展示、预警配色、按钮隐藏、上传弹层）未覆盖，待前端验收 |
+
+**D-PLT-01（中，非阻断，建议修复）：预支付解密失败错误码被 `is_configured()` 吞为 `WECHAT_PAY_NOT_CONFIGURED`**
+- 位置：[wechat_pay.rs](crates/infra/src/order/wechat_pay.rs#L530-L536)（`is_configured()` 对 `load_runtime()` 用 `unwrap_or(false)` 吞掉 `PLATFORM_SECRET_DECRYPT_FAILED`）与 [payment.rs](crates/infra/src/order/payment.rs#L180-L195)（`mp_prepay` 先判 `is_configured()` 返回 503 `WECHAT_PAY_NOT_CONFIGURED`，未进入 `prepay_jsapi` 的 `load_runtime()?`）。
+- 复现（`probe_runtime.py` → PLT-E-21）：库内有效配置下正常预支付 200 `prepay_id=wx_fake_prepay_001`（假上游 `/pay/v3/pay/transactions/jsapi` 1 次）→ 篡改 `wechat_pay_api_v3_key` 密文且 env 同名合法 → GET 503 安装损坏快照 → `POST /mp/orders/1/pay` 返回 **503 `{"code":"WECHAT_PAY_NOT_CONFIGURED","message":"微信支付适配未配置"}`**，假上游支付请求 0 次、响应无 env 值/密钥材料。
+- 期望（TECH §22.4 / PLT-E-21）：预支付/退款/回调验签解密失败均返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`（或业务错误码携带该原因），不回落 env、不发起外部请求。
+- 影响与建议：安全上 fail-closed（无回落、无外发、无泄露），但错误码误导排障（似「未配置」而非「解密失败」），与 CTO「解密失败必须明确报错」口径有偏差；建议 `is_configured()` 保留/区分解密错误（如返回 `Result`）或 `mp_prepay` 去掉前置 `is_configured()` 直接由 `prepay_jsapi` 的 `load_runtime()?` 传播，并补「预支付遇损坏密文」回归用例；修复后按原路径定向复验即可关闭。
+
+**观察项（不阻断，摘要见上表）**：O-PLT-01 需求/TECH 口径差异（TECH 为准）；O-PLT-02 读 403 未写失败审计；O-PLT-03 未知字段路径段入审计 object_id/label；O-PLT-04 公钥 masked `--****--`；O-PLT-05 notify query/trim 宽松；O-PLT-06 reload 与写入安装快照无互斥；O-PLT-07 PROGRESS/需求文档滞后；O-PLT-08 前端页面未实现（UI 未覆盖）。
+
+### 4. 未验证项与范围外
+- **未验证（不得记为已联调）**：真实微信小程序平台（jscode2session/手机号接口）——用本地假上游验证协议路径，未真实联调；真实微信支付商户平台（预支付、退款、回调验签、真实平台证书签发）——未测；真实 OSS——本地 PostObject 替身（19030），未测真实云 OSS；真实 Redis——未启动（连接拒绝降级）；生产网关/反向代理与回调公网可达——未测；真机小程序 / 微信开发者工具——未测；生产部署、真实密钥托管与 `CONFIG_ENCRYPTION_KEY` 轮换存量密文重加密方案——未测（TECH §22.3 声明不自动重加密）；03 独立验收未在本沙箱单独复跑（全量 e2e 186 项含 03 用例 19 项零回退）；压测/长稳/性能——按要求未做。
+- **按要求未做**：未改产品代码/迁移/其它文档；未触碰 1224/1221 仓库；未推送、未发布；仅原位更新本文件（新增 09 平台参数后端小节）并复制到 `/home/trae/qa-platform-docs/QUALITY.md`。
+- **证据路径**：`/home/trae/qa-platform-evidence/`：
+  - `scripts/`：`env.sh`、`setup_dbs.sh`、`reset_db.sh`、`start_api.sh`、`upstream.mjs`（假微信/假支付上游，记录全部外发请求）、`probe_main.py`、`probe_startup.py`、`probe_runtime.py`、`probe_extra.py`、`oss_stub.mjs`、`seed_assets.mjs`、`env-M.sh`、`env-R.sh`、`env-E2E.sh`、`env-DEV-NOKEY.sh`
+  - `logs/`：`00-npm-ci.log`、`01-cargo-build.log`、`03-initdb.log`、`04-pg.log`、`07-migrate-*.log`、`08-grant-*.log`、`09-seed-admin-*.log`、`10-upstream.log`、`10-oss-stub.log`、`12-vite-admin.log`、`13-vite-mp.log`、`15-seed-demo.log`、`16-seed-assets.log`、`20-probe-main.log`、`21-probe-startup.log`、`22-probe-runtime.log`、`23-probe-extra.log`、`40-cargo-test-workspace.log`、`41-cargo-fmt.log`、`42-e2e.log`、`startup-*.log`、`api-*.log`
+  - `data/`：`materials.json`（独立生成 RSA 2048/1024、SPKI/PKCS#1 公钥、10 张不同有效期/序列号/位数证书）、`main-probe-report.json`（45/45）、`main-http-log.jsonl`、`startup-probe-report.json`（7/7）、`runtime-probe-report.json`（11/12，唯一失败=PLT-E-21/D-PLT-01）、`runtime-http-log.jsonl`、`extra-probe-report.json`（6/6）、`db-schema.txt`、`17-seed-assets.json`、`e2e-results-186.json`、`upstream-log.jsonl`
+  - 本文件副本：`/home/trae/qa-platform-docs/QUALITY.md`（sha256 随交付汇报）。
