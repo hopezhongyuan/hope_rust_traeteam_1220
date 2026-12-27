@@ -1755,8 +1755,8 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | PATCH | `/mp/cart/items/{sku_id}/selected` | `{ selected: bool }` | 单项勾选/取消勾选；失效项勾选为真 `409 CART_ITEM_INVALID`；返回 `{ selected, updated_count, summary }` |
 | POST | `/mp/cart/items/remove` | `{ sku_ids: i64[] }` | 去重后按 `user_id + sku_id` 删除，幂等；返回 `{ removed, removed_count, sku_ids }`（重复删除返回 0） |
 | POST | `/mp/cart/invalid/clear` | 无 | 一键清理全部失效项，返回同删除响应结构的 `removed/removed_count/sku_ids` |
-| POST | `/mp/cart/select` | `{ selected: bool, sku_ids?: i64[] }` | 批量勾选/取消；`sku_ids` 缺省等价全选/全不选；勾选为真时只作用于有效项 |
-| POST | `/mp/cart/select-all` | `{ selected: bool }` | 全选/取消全选，仅作用于有效项；返回 `{ selected, updated_count, summary }` |
+| POST | `/mp/cart/select` | `{ selected: bool, sku_ids?: i64[] }` | 批量勾选/取消；`sku_ids` 缺省等价全选/全不选；仅作用于有效项（勾选与取消均跳过失效项） |
+| POST | `/mp/cart/select-all` | `{ selected: bool }` | 全选/取消全选，仅作用于有效项；`updated_count` 为实际更新的有效项数（不含失效项），失效行 `updated_at` 不改写、对外 `selected` 恒为 `false`；返回 `{ selected, updated_count, summary }` |
 | POST | `/mp/cart/merge` | `{ batch_id, items: [{ sku_id, qty }] }` | 登录合并：`batch_id` 1–64 字符无空白；`items` 最多 100 条、重复 SKU 先累加；返回合并后购物车字段（`items/valid_items/invalid_cart_items/summary/adjustments/...`）+ 摘要（顶层与 `merge_summary`）：`merged_qty/clamped_qty/invalid_items/limit_clamped_qty/invalid_sku_ids/limit_rejected_sku_ids`。同 `(user_id,batch_id)` 重放直接返回首次快照，不重复累加 |
 
 - 购物车写操作（POST/PATCH）限流：同一用户 60 秒滚动窗口最多 30 次，超限 `429 CART_RATE_LIMITED`（进程内滑窗，多实例不共享，见 §23.3 限制）。GET 列表不计入写限流。

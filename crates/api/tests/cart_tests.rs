@@ -418,6 +418,14 @@ async fn cart_list_invalid_grouping_auto_truncation_and_selection() {
     assert_eq!(res["summary"]["all_selected"], false);
 
     // 全选/取消全选仅作用于有效项
+    let invalid_updated_before: String = sqlx::query_scalar(
+        "SELECT updated_at::text FROM cart_item WHERE user_id = $1 AND sku_id = $2",
+    )
+    .bind(user_id)
+    .bind(sku_c)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
     let (status, res) = mp_authed(
         &env,
         Method::POST,
@@ -427,6 +435,7 @@ async fn cart_list_invalid_grouping_auto_truncation_and_selection() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{res}");
+    assert_eq!(res["updated_count"], 2);
     assert_eq!(res["summary"]["selected_qty"], 3);
     assert_eq!(res["summary"]["all_selected"], true);
     let (status, res) = mp_authed(
@@ -438,8 +447,24 @@ async fn cart_list_invalid_grouping_auto_truncation_and_selection() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{res}");
+    assert_eq!(res["updated_count"], 2);
     assert_eq!(res["summary"]["selected_qty"], 0);
     assert_eq!(res["summary"]["selected_amount_cents"], 0);
+    let invalid_updated_after: String = sqlx::query_scalar(
+        "SELECT updated_at::text FROM cart_item WHERE user_id = $1 AND sku_id = $2",
+    )
+    .bind(user_id)
+    .bind(sku_c)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        invalid_updated_after, invalid_updated_before,
+        "失效行 updated_at 不应被全选/取消全选改写"
+    );
+    let (_, cart) = cart_get(&env, &token).await;
+    assert_eq!(cart["invalid_items"][0]["sku_id"], sku_c);
+    assert_eq!(cart["invalid_items"][0]["selected"], false);
 
     // 勾选批量接口
     let (status, res) = mp_authed(

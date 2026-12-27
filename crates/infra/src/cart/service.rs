@@ -834,21 +834,12 @@ impl CartService {
             Some(ids) => ids
                 .iter()
                 .copied()
-                .filter(|id| !cmd.selected || valid_ids.contains(id))
+                .filter(|id| valid_ids.contains(id))
                 .collect(),
             None => {
-                if cmd.selected {
-                    valid_ids.iter().copied().collect()
-                } else {
-                    let mut all_ids: Vec<i64> =
-                        sqlx::query_scalar("SELECT sku_id FROM cart_item WHERE user_id = $1")
-                            .bind(user_id)
-                            .fetch_all(&mut *tx)
-                            .await
-                            .map_err(db_error)?;
-                    all_ids.sort_unstable();
-                    all_ids
-                }
+                let mut valid: Vec<i64> = valid_ids.iter().copied().collect();
+                valid.sort_unstable();
+                valid
             }
         };
         let updated = if target_ids.is_empty() {
