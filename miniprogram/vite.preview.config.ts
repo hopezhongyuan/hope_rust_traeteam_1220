@@ -80,7 +80,7 @@ export default defineConfig({
             next();
             return;
           }
-          res.setHeader('Content-Type', 'image/svg+xml');
+          res.setHeader('Content-Type', path.extname(file).toLowerCase() === '.png' ? 'image/png' : 'image/svg+xml');
           res.end(fs.readFileSync(file));
         });
       },

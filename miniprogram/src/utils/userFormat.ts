@@ -1,6 +1,7 @@
 export const DEFAULT_NICKNAME = '微信用户';
 export const MAX_AVATAR_BYTES = 2 * 1024 * 1024;
 export const AGREEMENT_VERSION = 'terms-v3/privacy-v2';
+export const PROFILE_VERSION_CONFLICT_MESSAGE = '资料已在其他端更新，请刷新后重试';
 
 /** 登录上报协议版本标识（取 06 /api/terms/current 实时版本，缺省回退旧常量格式，长度 ≤32）。 */
 export function buildAgreementVersionParam(agreementVersionNo?: string, privacyVersionNo?: string): string {
@@ -118,7 +119,7 @@ export function mpUserErrorMessage(err: unknown): string {
     AVATAR_NOT_SQUARE: '头像需为 1:1 正方形图片',
     AVATAR_OBJECT_MISSING: '头像尚未上传成功，请重新选择头像',
     AVATAR_URL_NOT_ALLOWED: '不支持直接保存微信临时头像链接',
-    VERSION_CONFLICT: '资料已被修改，请刷新后重试',
+    VERSION_CONFLICT: PROFILE_VERSION_CONFLICT_MESSAGE,
     NETWORK_ERROR: '网络异常，请检查网络连接后重试',
   };
   if (map[code]) return map[code];

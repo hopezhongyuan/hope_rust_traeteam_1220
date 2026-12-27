@@ -1,5 +1,5 @@
 /**
- * 02 用户模块前端端到端补充用例（由 e2e/verify.mjs 在既有 52 项全部通过后调用）。
+ * 02 用户模块前端端到端补充用例（由 e2e/verify.mjs 在既有 54 项全部通过后调用）。
  * 全部连接真实 shop-api（WECHAT_ADAPTER=mock）与 PostgreSQL：
  * - 微信侧 jscode2session / getuserphonenumber 为后端 MockWechatGateway 模拟口径（非真实微信联调）；
  * - 后台登录为 09 真实会话 Bearer 鉴权，权限码实时校验；
@@ -589,6 +589,55 @@ export async function runUser02E2e(ctx) {
     assert((await mp.textContent('[data-testid="mine-nickname"]')).trim() === '小满', '个人中心应展示保存后的昵称');
     assert((await mp.locator('[data-testid="mine-profile-banner"]').count()) === 0, '头像昵称均完善后不再提示完善资料');
     pass('[02] U-N-03/U-E-11/U-E-12 昵称 1/21 字本地拦截不提交、3MB 与非同图比例头像拒绝且保留原头像、合规头像直传 OSS 后展示');
+
+    // D-02-02：真实后端跨端修改同一资料版本 -> 小程序回传旧 version 触发 409 -> 自动刷新 -> 用新版本重试成功
+    const versionUser = await createMpUser('version409');
+    const meBefore = await fetch(`${API}/mp/me`, { headers: { authorization: `Bearer ${versionUser.token}` } }).then((r) => r.json());
+    assert(Number.isInteger(meBefore.version), `/mp/me 未按契约返回整数 version：${JSON.stringify(meBefore)}`);
+    await setPreviewToken(versionUser.token, meBefore);
+    await openPreview('pages/profile/setup');
+    await mp.waitForSelector('[data-testid="setup-nickname-input"]');
+    await mp.waitForFunction((expected) => document.querySelector('[data-testid="setup-nickname-input"]')?.value === expected, meBefore.nickname);
+
+    const otherNickname = `他端昵称${String(runTag).slice(-2)}`;
+    const otherUpdate = await fetch(`${API}/mp/me/profile`, {
+      method: 'PUT',
+      headers: { authorization: `Bearer ${versionUser.token}`, 'content-type': 'application/json' },
+      body: JSON.stringify({ nickname: otherNickname, version: meBefore.version }),
+    }).then(async (r) => ({ status: r.status, body: await r.json() }));
+    assert(otherUpdate.status === 200 && otherUpdate.body.version === meBefore.version + 1, `模拟他端更新失败：${JSON.stringify(otherUpdate)}`);
+
+    const draftNickname = `本端草稿${String(runTag).slice(-2)}`;
+    await mp.fill('[data-testid="setup-nickname-input"]', draftNickname);
+    const [conflictResp, refreshedMeResp] = await Promise.all([
+      mp.waitForResponse((r) => r.url().split('?')[0].endsWith('/mp/me/profile') && r.request().method() === 'PUT', { timeout: 15000 }),
+      mp.waitForResponse((r) => r.url().split('?')[0].endsWith('/mp/me') && r.request().method() === 'GET', { timeout: 15000 }),
+      mp.click('[data-testid="setup-save-btn"]'),
+    ]);
+    const conflictBody = await conflictResp.json();
+    const sentConflictBody = conflictResp.request().postDataJSON();
+    assert(conflictResp.status() === 409 && conflictBody.code === 'VERSION_CONFLICT', `旧版本保存未收到真实 409：${conflictResp.status()} ${JSON.stringify(conflictBody)}`);
+    assert(sentConflictBody.version === meBefore.version && sentConflictBody.nickname === draftNickname, `保存未回传页面加载时的 version：${JSON.stringify(sentConflictBody)}`);
+    assert((await refreshedMeResp.json()).version === otherUpdate.body.version, '409 后未请求到最新 /mp/me 版本');
+    await mp.waitForFunction(
+      ({ nickname, message }) => document.querySelector('[data-testid="setup-nickname-input"]')?.value === nickname
+        && document.querySelector('[data-testid="setup-save-error"]')?.textContent?.trim() === message,
+      { nickname: otherNickname, message: '资料已在其他端更新，请刷新后重试' },
+      { timeout: 15000 },
+    );
+    assert(await mp.locator('[data-testid="setup-save-btn"]').isEnabled(), '409 刷新后保存按钮未恢复可重试状态');
+
+    const retryNickname = `重试昵称${String(runTag).slice(-2)}`;
+    await mp.fill('[data-testid="setup-nickname-input"]', retryNickname);
+    const [retryResp] = await Promise.all([
+      mp.waitForResponse((r) => r.url().split('?')[0].endsWith('/mp/me/profile') && r.request().method() === 'PUT', { timeout: 15000 }),
+      mp.click('[data-testid="setup-save-btn"]'),
+    ]);
+    const sentRetryBody = retryResp.request().postDataJSON();
+    assert(retryResp.status() === 200 && sentRetryBody.version === otherUpdate.body.version, `刷新后重试未携带新版本或保存失败：${retryResp.status()} ${JSON.stringify(sentRetryBody)}`);
+    await mp.waitForSelector('[data-testid="mine-nickname"]', { timeout: 15000 });
+    assert((await mp.textContent('[data-testid="mine-nickname"]')).trim() === retryNickname, '刷新后重试成功但个人中心昵称未更新');
+    pass('[02] D-02-02 真实后端：保存回传 version，旧版本 409 明确提示并刷新最新资料，携带新版本重试成功');
 
     // ================= U-N-05 积分流水分页、筛选与类型（无抵现/签到） =================
     const pointUser = await createMpUser('point25');

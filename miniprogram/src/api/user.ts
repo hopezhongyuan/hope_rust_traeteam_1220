@@ -100,6 +100,7 @@ export function fetchMpMe(): Promise<MpUserProfile> {
 export function updateMpProfile(body: {
   nickname?: string;
   avatar_object_key?: string;
+  version?: number;
 }): Promise<MpUserProfile> {
   return authApiRequest<MpUserProfile>('/mp/me/profile', {
     method: 'PUT',

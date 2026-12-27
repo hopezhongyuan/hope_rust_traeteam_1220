@@ -13,10 +13,19 @@ import {
   formatYuan,
   presetRange,
   rangeDays,
+  resolveForbiddenHomeTarget,
   scopeFilterLabel,
   scopeKindLabel,
   shanghaiToday,
 } from '../analytics';
+
+describe('OBS-07-06 403 返回落地页权限判断', () => {
+  it('analytics 有读权限回总览，无读权限不提供总览按钮目标，非 analytics 回工作台', () => {
+    expect(resolveForbiddenHomeTarget({ isAnalyticsContext: true, canAnalyticsRead: true })).toBe('/admin/analytics/overview');
+    expect(resolveForbiddenHomeTarget({ isAnalyticsContext: true, canAnalyticsRead: false })).toBeNull();
+    expect(resolveForbiddenHomeTarget({ isAnalyticsContext: false, canAnalyticsRead: false })).toBe('/admin/product');
+  });
+});
 
 describe('07 数据分析日期范围与边界', () => {
   it('固定 Asia/Shanghai 自然日，不受 UTC 跨日影响', () => {
