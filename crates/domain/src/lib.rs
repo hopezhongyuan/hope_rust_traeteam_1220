@@ -2,6 +2,7 @@
 
 pub mod analytics;
 pub mod asset;
+pub mod cart;
 pub mod decoration;
 pub mod distribution;
 pub mod inventory;

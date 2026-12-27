@@ -181,6 +181,29 @@ pub async fn generate_sku_codes(
     ))
 }
 
+pub async fn get_purchase_limit(
+    State(state): State<AppState>,
+    _principal: Principal,
+    Path(id): Path<i64>,
+) -> Result<Json<PurchaseLimitView>, ApiError> {
+    Ok(Json(state.service.get_purchase_limit(id).await?))
+}
+
+pub async fn update_purchase_limit(
+    State(state): State<AppState>,
+    principal: Principal,
+    Path(id): Path<i64>,
+    Json(req): Json<PurchaseLimitUpdateRequest>,
+) -> Result<Json<PurchaseLimitView>, ApiError> {
+    principal.require(PERM_PRODUCT_WRITE)?;
+    Ok(Json(
+        state
+            .service
+            .update_purchase_limit(principal.operator_id, id, req.purchase_limit)
+            .await?,
+    ))
+}
+
 pub async fn set_schedule(
     State(state): State<AppState>,
     principal: Principal,

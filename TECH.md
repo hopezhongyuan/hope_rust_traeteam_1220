@@ -1723,3 +1723,80 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
   - 非超管调用 PUT/DELETE → `403 SUPER_ADMIN_ONLY` 并写失败审计（`result=0`，无值）；删除不带 `confirm=true` → `400 CONFIRM_REQUIRED` 且库内值保留。
   - `APP_ENV=production`、合法硬依赖、空库且未提供任何 `WECHAT_*` / `SHARE_LINK_BASE` → 进程 exit 1，`stderr` 含 `生产环境启动配置校验失败（连库后，共 9 项平台参数在 env 与数据库均缺失）` 及 9 个变量名/字段名，不打印配置值。
 - 前端 e2e：`e2e/verify.mjs` 中权限树节点断言同步为 42 项（10 菜单结构码 + 32 子节点，新增 `platform:read` 菜单权限）；完整 186 项浏览器 e2e 需安装前端依赖与启动隔离环境，由 QA 独立复跑确认（本记录不将未复跑项标为通过）。
+
+## 23. 11 购物车与商品级限购模块实现（2026-12-27）
+
+> 本节为 11 模块立项后的现行口径，替代 §13.5 第 1 条「本期不做购物车」的历史结论；范围以 `docs/product/product-11-requirements.md` v0.1 与负责人 2026-12-27 确认口径为准。仅新增 `crates/` 代码与迁移脚本，未改动 `admin-web/`、`miniprogram/`、`e2e/`，未新增依赖。
+
+### 23.1 数据表、索引与迁移
+
+迁移文件：`migrations/20261227210000_cart_and_purchase_limit.up.sql` / `.down.sql`（可逆；按逆序 down 后重建验证通过）。执行账号与运行账号分离沿用既有 `migrate` 二进制（`MIGRATION_DATABASE_URL`）与 `DATABASE_URL` 隔离要求。
+
+| 对象 | 结构与约束/索引 | 说明 |
+| --- | --- | --- |
+| `product.purchase_limit` | `INT NOT NULL DEFAULT 0`，`ck_product_purchase_limit CHECK (purchase_limit >= 0 AND purchase_limit <= 9999)` | 商品级每人限购件数，`0` 表示不限；后台创建/编辑/专用接口可读写 |
+| `cart_item` | `id BIGSERIAL PK`、`user_id BIGINT NOT NULL`、`sku_id BIGINT NOT NULL`、`qty INT NOT NULL`、`selected BOOLEAN NOT NULL DEFAULT true`、`created_at/updated_at TIMESTAMPTZ`；`uk_cart_user_sku UNIQUE (user_id, sku_id)`、`ck_cart_qty CHECK (qty BETWEEN 1 AND 99)`；`idx_cart_user_updated (user_id, updated_at DESC, id DESC)` | 服务端购物车；一用户一 SKU 唯一；按最近改量排序 |
+| `cart_merge_batch` | `id BIGSERIAL PK`、`user_id BIGINT`、`batch_id VARCHAR(64)`、`result JSONB NOT NULL`、`created_at`；`uk_cart_merge_user_batch UNIQUE (user_id, batch_id)`；`idx_cart_merge_user_created (user_id, created_at DESC)` | 登录合并幂等键 + 首次返回快照（重放返回完全相同响应） |
+| `cart_clear_log` | `order_no VARCHAR(32) PK`、`user_id BIGINT NOT NULL`、`removed_count INT NOT NULL DEFAULT 0 CHECK (removed_count >= 0)`、`created_at` | 下单成功后按订单号幂等清理已结算 SKU，同一订单号只执行一次 |
+
+- 不建商品/SKU 外键（保持 01/03/08 模块边界，失效判断由 JOIN 快照得出）；`cart_item` 不存价格快照，列表/合并/下单价格始终读取服务端 `sku.price_cents`。
+- 金额全部以「分」为整数计算与存储（`i32`/`i64`），展示字符串由 `format_cents` 整数拼接，全链路无浮点。
+- Down 回退：`DROP TABLE cart_clear_log, cart_merge_batch, cart_item; ALTER TABLE product DROP CONSTRAINT ck_product_purchase_limit; ALTER TABLE product DROP COLUMN purchase_limit`。
+
+### 23.2 接口清单
+
+#### 小程序购物车（均需 02 登录态 `Authorization: Bearer <token>`，未登录 401；归属登录 `user_id`）
+
+| 方法 | 路径 | 请求 | 行为与响应 |
+| --- | --- | --- | --- |
+| GET | `/mp/cart?page=&page_size=` | 查询参数可选，默认 `page=1,page_size=20`（上限 100） | 返回 `items`（有效项在前、失效项置底，分页）、`valid_items`、`invalid_items`、`summary`、`adjustments`、`page/page_size/total/has_more`。有效项 `status=valid`；失效项 `status/invalid_reason ∈ off_shelf|sold_out`、`invalid_label ∈ 已下架|已售罄`、`selected=false`、`line_amount_cents=0`。`summary` 含 `selected_qty/selected_amount_cents/selected_amount/valid_count/invalid_count/valid_qty/total_qty/all_selected`。读取时若有效项 `qty` 超过 `min(可售库存, 99)` 自动写回截断值并返回 `adjustments[] { sku_id, previous_qty, qty, reason: stock|qty_limit, message }` |
+| POST | `/mp/cart/items` | `{ sku_id, qty }`（`qty` 必须为 1–99 整数） | 同 SKU 数量相加后按 `min(可售库存, 99)` 截断（返回 `requested_qty/qty/adjusted/adjusted_reason/available_stock/created/item`）；SKU 不存在 `404 SKU_NOT_FOUND`；下架/软删/价格无效 `409 CART_SKU_OFF_SHELF`；可售 0 `409 CART_SKU_SOLD_OUT`；`qty>99` `400 CART_QTY_LIMIT_EXCEEDED`；非正整数/小数 `400 VALIDATION_ERROR`；新 SKU 且已有 100 项 `409 CART_LIMIT_EXCEEDED`；超限购 `409 PURCHASE_LIMIT_EXCEEDED` |
+| PATCH | `/mp/cart/items/{sku_id}` | `{ qty }`（1–99 整数） | 购物车项不存在 `404 CART_ITEM_NOT_FOUND`；失效项不可改量（`409 CART_SKU_OFF_SHELF|CART_SKU_SOLD_OUT`）；超库存截断至可售并标记 `adjusted`；超限购 `409 PURCHASE_LIMIT_EXCEEDED` |
+| PATCH | `/mp/cart/items/{sku_id}/selected` | `{ selected: bool }` | 单项勾选/取消勾选；失效项勾选为真 `409 CART_ITEM_INVALID`；返回 `{ selected, updated_count, summary }` |
+| POST | `/mp/cart/items/remove` | `{ sku_ids: i64[] }` | 去重后按 `user_id + sku_id` 删除，幂等；返回 `{ removed, removed_count, sku_ids }`（重复删除返回 0） |
+| POST | `/mp/cart/invalid/clear` | 无 | 一键清理全部失效项，返回同删除响应结构的 `removed/removed_count/sku_ids` |
+| POST | `/mp/cart/select` | `{ selected: bool, sku_ids?: i64[] }` | 批量勾选/取消；`sku_ids` 缺省等价全选/全不选；勾选为真时只作用于有效项 |
+| POST | `/mp/cart/select-all` | `{ selected: bool }` | 全选/取消全选，仅作用于有效项；返回 `{ selected, updated_count, summary }` |
+| POST | `/mp/cart/merge` | `{ batch_id, items: [{ sku_id, qty }] }` | 登录合并：`batch_id` 1–64 字符无空白；`items` 最多 100 条、重复 SKU 先累加；返回合并后购物车字段（`items/valid_items/invalid_cart_items/summary/adjustments/...`）+ 摘要（顶层与 `merge_summary`）：`merged_qty/clamped_qty/invalid_items/limit_clamped_qty/invalid_sku_ids/limit_rejected_sku_ids`。同 `(user_id,batch_id)` 重放直接返回首次快照，不重复累加 |
+
+- 购物车写操作（POST/PATCH）限流：同一用户 60 秒滚动窗口最多 30 次，超限 `429 CART_RATE_LIMITED`（进程内滑窗，多实例不共享，见 §23.3 限制）。GET 列表不计入写限流。
+
+#### 下单接口多明细扩展（03）
+
+- `POST /mp/orders` 新增可选 `items: [{ sku_id, qty }]`（最多 100 条、`qty` 1–99、同单 SKU 不可重复）；`items` 非空时优先，旧版 `{ sku_id, qty }` 入参完全保留兼容。返回仍为原订单详情结构，`items[]` 为多条明细。
+- 多明细幂等键：`create:{user_id}:items:{sku-qty_...}:{nonce}`（超 128 字符退化为条数+nonce），与旧版单 SKU 键空间隔离；同 nonce 重放返回原订单，不重复报价/锁库/清理购物车。
+- 一笔订单只调用 10 营销 `quote` 一次（`items` 全量传入），校验 `item_amount = Σ(服务端单价 × qty)` 不变；订单实付按各明细商品金额占比分摊到 `order_item.paid_amount`（向下取整，余数从后往前补齐且每行不超过该行 `item_amount`，总和恒等于 `pay_amount`）。
+- 08 按 SKU 逐条锁库，按 `sku_id` 升序加锁；任一 SKU 失败整单事务回滚（订单、明细、已锁库存、购物车清理全部不生效）。
+- 订单创建（锁库成功）后同事务按 `order_no` 幂等清理购物车已结算 `sku_id`；同一订单号只清理一次，失败重试/幂等重放不重复删除、不误删之后新加购项。
+
+#### 商品限购后台读写（01 扩展）
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| GET | `/admin/products/{id}/purchase-limit` | 登录后台会话（与商品详情一致） | 返回 `{ product_id, purchase_limit, updated_at }`；不存在/已删除 `404 PRODUCT_NOT_FOUND` |
+| PUT / PATCH | `/admin/products/{id}/purchase-limit` | `product:write` | 请求 `{ purchase_limit }`（0 不限，1–9999）；校验失败 `400 VALIDATION_ERROR field=purchase_limit`；写操作日志 `product.update_purchase_limit`（before/after 仅含限购值），`version + 1` |
+| — | `POST /admin/products`、`PATCH /admin/products/{id}` | 同上 | 新增可选 `purchase_limit`（缺省 0 / 更新时缺省保持原值）；`GET /admin/products`、`GET /admin/products/{id}`、`GET /mp/products/{id}` 返回 `purchase_limit` |
+
+### 23.3 口径、并发、幂等与实现取舍
+
+- **限购口径（商品级，跨 SKU 累计）**：`purchase_limit = 0` 不限；`>0` 时按「该用户在该商品上的占用件数」计算：
+  - 计入：待支付 `pending_pay`（支付窗口内预占额度，保证并发下单不超额；取消/超时/关单自动释放）、待发货 `paid`、已发货 `shipped`、已完成 `completed`；
+  - 扣减：`order_item.refunded_qty`（部分/全额退款成功后自动释放）；已取消 `cancelled`、已全额退款 `refunded` 订单不计入；
+  - 公式：`占用 = Σ(order_item.qty - order_item.refunded_qty)`，条件 `orders.user_id = ? AND order_item.spu_id = ? AND orders.status IN ('pending_pay','paid','shipped','completed')`；
+  - 购物车加购/改量/合并、直接购买（旧版单 SKU）与多明细下单使用同一占用 SQL 与错误结构。加购按 `占用 + 同商品其他购物车项 + 本 SKU 改后数量 ≤ limit` 校验；下单按商品聚合本单请求件数校验。
+  - 超限错误：`409 PURCHASE_LIMIT_EXCEEDED`，`details = { product_id, sku_id, purchase_limit, purchased_qty, occupied_qty, cart_other_qty, requested_qty, remaining_qty, remaining_purchasable }`（明确返回剩余可购数；加购错误中 `remaining` 已扣除该 SKU 购物车已有数量与同商品其他项）。
+  - 并发防超额：`pg_advisory_xact_lock(hashtext('purchase_limit:{user_id}:{product_id}'))`；下单与购物车写操作共用该键，多商品按 `product_id` 升序加锁避免死锁；在事务内持锁后重新计算占用再落单，4 并发下 `limit=2` 实测恰好 2 单成功、2 单 `409 PURCHASE_LIMIT_EXCEEDED`，库存锁定 2 件。
+  - 限购字段值范围 `0..=9999`；单 SKU 购物车 `qty` 上限仍为 99（schema 与校验双重约束）。
+- **合并规则**：同 SKU 数量相加（`existing + local`），最终 `min(合计, 可售库存, 99, 限购剩余)`；`merged_qty` 为本机并入件数 = `final - existing`，`clamped_qty = 合计 - final`（含库存/99/限购截断），`limit_clamped_qty` 单列限购截断；失效 SKU（不存在/已删除/非 `on_sale`/价格无效/可售 0）不写入、不改服务端已有失效项，计入 `invalid_items` 与 `invalid_sku_ids`；限购剩余为 0 无法并入时同样计入不可并入并记录 `limit_rejected_sku_ids`。价格/名称/规格均以服务端当前数据为准。
+- **失效处理**：列表有效项满足 `SKU 存在未删 && 商品存在未删 && product.status='on_sale' && price_cents>=1 && 可售库存>0`；否则 `off_shelf`（置灰/已下架，`invalid_label=已下架`）或 `sold_out`（已售罄，`invalid_label=已售罄`）。失效项不参与选中汇总，不可改量/勾选，可通过 `/mp/cart/invalid/clear` 或删除接口清理；原商品恢复上架且补库存后自动重新判定为有效项，保留原 `qty` 与勾选状态。列表 GET 自动截断回写只在有效项上执行。
+- **合并与清购物车幂等**：`cart_merge_batch` 唯一约束 + 购物车用户级事务锁 `pg_advisory_xact_lock(hashtext('cart:user:{user_id}'))`；`cart_clear_log` 主键 `order_no` 在订单事务内 `INSERT ... ON CONFLICT DO NOTHING`，只有首次清理执行 `DELETE`。
+- **勾选态实现差异（待确认）**：`product-11-requirements.md` v0.1 `CART-DATA-02`/`Q-01` 原设「服务端不保存勾选态」，本轮负责人交付清单明确要求「勾选/全选」接口，故实现为 `cart_item.selected` 服务端持久化（默认 `true`）并配套三组接口；如负责人/QA 确认仍由小程序本地维护勾选态，可移除 `selected` 列及接口并改为客户端传 `sku_ids` 汇总，不影响加购/合并/限购/下单主链路。
+- **实现限制与未覆盖**：① 写限流为单进程内存滑窗，多实例部署时每实例独立计数，未接入 Redis 共享计数（当前无跨实例缓存依赖注入）；② 跨 SKU 限购剩余数按「该用户该商品已占用 + 同商品其他购物车项」实时计算，未对购物车项做预占；③ 后台商品限购接口沿用商品模块权限模型（读接口与商品详情一致仅校验后台登录会话，写接口校验 `product:write`）；④ 未改动 `admin-web/`、`miniprogram/`、`e2e/` 与营销/佣金/分销逻辑，多明细订单的佣金快照仍由 04 按既有 `order_no` 契约处理；⑤ 金额分摊已加行上限保护，避免多行极小额优惠出现单行分摊超过行金额。
+
+### 23.4 测试与自检结果（2026-12-27，本地隔离 PostgreSQL 17）
+
+- 新增测试：**18 项**（`shop-domain` 单元 6 项：请求解析/合并数量规则/截断原因/限购错误剩余数/分金额格式化；`crates/api/tests/cart_tests.rs` 集成 12 项）。
+  - 集成覆盖：加购累加与库存截断、失效/售罄/下架/非法数量/不存在 SKU、列表有效与失效分组及自动截断写回、勾选/全选/批量勾选、失效清理、改量截断与错误、删除去重幂等、购物车 100 项容量、合并相加/库存截断/99 截断/失效不覆盖已有项/价格服务端/同批次幂等重放/跨用户同批次、限购 5 档合并截断、后台限购读写与校验、小程序/后台商品详情回读、创建带限购、加购/改量/跨 SKU 限购错误与剩余数、待支付预占与并发防超额（4 并发/限购 2 → 2 成功 2 冲突）、支付/发货/完成计入与退款成功释放、多明细下单一次 quote/逐条锁库/金额与实付分摊/幂等重放/不误删新加购项/旧版单 SKU 兼容/重复 SKU 与非法数量拒绝/任一 SKU 库存不足整单回滚、多明细优惠分摊无浮点、写限流第 31 次 429、迁移 down/up 可逆与索引列检查。
+- 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 工作区测试：`cargo test --workspace --no-fail-fast` **574 项通过、0 失败**（既有 556 项零回退，新增 18 项）。
+- 未完成/未验证：真实微信登录/支付、真实 Redis 共享限流、真实小程序端合并与勾选联调、压测（并发/吞吐/P95/P99）均未在本轮执行，不标为通过；需 QA 独立复核与负责人确认 §23.3 勾选态差异。

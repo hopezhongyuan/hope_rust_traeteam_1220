@@ -80,6 +80,59 @@ pub fn create_idempotency_key(user_id: i64, sku_id: i64, nonce: &str) -> String 
     format!("create:{user_id}:{sku_id}:{nonce}")
 }
 
+/// 多明细下单幂等键：仍由用户 + nonce 唯一确定，与旧版单 SKU 键空间隔离。
+pub fn create_idempotency_key_multi(user_id: i64, items: &[OrderItemInput], nonce: &str) -> String {
+    let sku_hash = items
+        .iter()
+        .map(|item| format!("{}-{}", item.sku_id, item.qty))
+        .collect::<Vec<_>>()
+        .join("_");
+    // 键长度上限 128：保留 user/nonce，明细摘要超长时退化为条数 + 首条，避免超长。
+    let candidate = format!("create:{user_id}:items:{sku_hash}:{nonce}");
+    if candidate.len() <= 128 {
+        candidate
+    } else {
+        format!("create:{user_id}:items:{}:{nonce}", items.len())
+    }
+}
+
+pub const MAX_ORDER_ITEMS: usize = 100;
+
+/// 归一化下单入参：`items[]` 非空时按多明细校验（SKU 不可重复）；否则回退旧版单 SKU 入参。
+/// 返回 (明细列表, 是否多明细入参)。
+pub fn normalize_order_items(
+    sku_id: i64,
+    qty: i32,
+    items: &[OrderItemInput],
+) -> Result<(Vec<OrderItemInput>, bool), AppError> {
+    if items.is_empty() {
+        if sku_id <= 0 {
+            return Err(AppError::validation("sku_id", "sku_id 需为正整数"));
+        }
+        let qty = validate_order_qty(qty)?;
+        return Ok((vec![OrderItemInput { sku_id, qty }], false));
+    }
+    if items.len() > MAX_ORDER_ITEMS {
+        return Err(AppError::validation(
+            "items",
+            format!("一笔订单最多 {MAX_ORDER_ITEMS} 条明细"),
+        ));
+    }
+    let mut normalized = Vec::with_capacity(items.len());
+    let mut seen = std::collections::HashSet::new();
+    for item in items {
+        if item.sku_id <= 0 {
+            return Err(AppError::validation("items", "sku_id 需为正整数"));
+        }
+        validate_order_qty(item.qty)?;
+        if !seen.insert(item.sku_id) {
+            return Err(AppError::validation("items", "明细中 SKU 不能重复"));
+        }
+        normalized.push(item.clone());
+    }
+    Ok((normalized, true))
+}
+
 pub fn validate_buyer_note(raw: Option<&str>) -> Result<Option<String>, AppError> {
     match raw.map(str::trim).filter(|value| !value.is_empty()) {
         Some(value) if value.chars().count() > MAX_BUYER_NOTE_CHARS => Err(AppError::validation(
@@ -207,23 +260,31 @@ pub fn validate_evidence_urls(urls: &[String]) -> Result<Vec<String>, AppError> 
     Ok(out)
 }
 
-/// 按各明细商品金额占比把订单实付分摊到行（向下取整，余数进最后一行）。
-/// 单 SKU 订单时该行 paid_amount 恒等于订单实付。
+/// 按各明细商品金额占比把订单实付分摊到行（向下取整，余数按行从后往前补齐）；
+/// 每行分摊不超过该行商品金额，且总和恒等于订单实付。单 SKU 订单时该行 paid_amount 恒等于订单实付。
 pub fn allocate_order_paid(pay_amount: i32, item_amounts: &[i32]) -> Vec<i32> {
-    let total: i32 = item_amounts.iter().sum();
+    let total: i64 = item_amounts.iter().map(|amount| i64::from(*amount)).sum();
     if item_amounts.is_empty() || total <= 0 {
         return vec![0; item_amounts.len()];
     }
+    let pay = pay_amount.clamp(0, total.min(i64::from(i32::MAX)) as i32);
     let mut allocated = Vec::with_capacity(item_amounts.len());
     let mut used = 0i32;
-    for (index, amount) in item_amounts.iter().enumerate() {
-        if index + 1 == item_amounts.len() {
-            allocated.push((pay_amount - used).max(0));
-        } else {
-            let share = ((pay_amount as i64 * *amount as i64) / total as i64) as i32;
-            used += share;
-            allocated.push(share);
+    for amount in item_amounts {
+        let share = ((i64::from(pay) * i64::from(*amount)) / total) as i32;
+        let alloc = share.min(*amount).max(0);
+        used += alloc;
+        allocated.push(alloc);
+    }
+    let mut remainder = pay - used;
+    for index in (0..item_amounts.len()).rev() {
+        if remainder <= 0 {
+            break;
         }
+        let capacity = (item_amounts[index] - allocated[index]).max(0);
+        let add = capacity.min(remainder);
+        allocated[index] += add;
+        remainder -= add;
     }
     allocated
 }

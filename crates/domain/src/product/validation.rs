@@ -92,6 +92,20 @@ pub fn validate_initial_stock(qty: i32) -> Result<i32, AppError> {
     Ok(qty)
 }
 
+/// 商品级限购：0 表示不限；正整数为每人累计可购件数上限（1–9999）。
+pub fn validate_purchase_limit(limit: i32) -> Result<i32, AppError> {
+    if !(0..=crate::cart::PURCHASE_LIMIT_MAX).contains(&limit) {
+        return Err(AppError::validation(
+            "purchase_limit",
+            format!(
+                "商品限购需为 0–{} 的整数（0 表示不限）",
+                crate::cart::PURCHASE_LIMIT_MAX
+            ),
+        ));
+    }
+    Ok(limit)
+}
+
 pub fn validate_status(status: i16) -> Result<i16, AppError> {
     if status == 0 || status == 1 {
         Ok(status)

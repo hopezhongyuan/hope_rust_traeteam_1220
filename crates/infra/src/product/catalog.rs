@@ -57,6 +57,7 @@ impl ProductService {
             "image_asset_ids": product.image_asset_ids,
             "detail_html": product.detail_html,
             "exclude_member_discount": product.exclude_member_discount,
+            "purchase_limit": product.purchase_limit,
             "price_min_cents": product.price_min_cents,
             "price_max_cents": product.price_max_cents,
             "sku_count": product.sku_count,
@@ -597,6 +598,7 @@ impl ProductService {
         req: ProductCreateRequest,
     ) -> Result<ProductAdminDetail, AppError> {
         let name = validate_product_name(&req.name)?;
+        let purchase_limit = validate_purchase_limit(req.purchase_limit.unwrap_or(0))?;
         let spu_code = match req
             .spu_code
             .as_deref()
@@ -650,8 +652,8 @@ impl ProductService {
             .collect::<Vec<Option<i64>>>());
         let sql = format!(
             "INSERT INTO product (spu_code, name, category_id, main_image_url, main_image_asset_id, \
-             image_urls, image_asset_ids, detail_html, exclude_member_discount, created_by, updated_by) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $10) RETURNING {PRODUCT_COLUMNS}"
+             image_urls, image_asset_ids, detail_html, exclude_member_discount, purchase_limit, created_by, updated_by) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $11) RETURNING {PRODUCT_COLUMNS}"
         );
         let mut product = sqlx::query_as::<_, ProductRow>(&sql)
             .bind(&spu_code)
@@ -663,6 +665,7 @@ impl ProductService {
             .bind(&image_asset_ids)
             .bind(req.detail_html.clone().unwrap_or_default())
             .bind(req.exclude_member_discount.unwrap_or(false))
+            .bind(purchase_limit)
             .bind(operator_id)
             .fetch_one(&mut *tx)
             .await
@@ -870,6 +873,10 @@ impl ProductService {
         let exclude_member_discount = req
             .exclude_member_discount
             .unwrap_or(before.exclude_member_discount);
+        let purchase_limit = match req.purchase_limit {
+            Some(limit) => validate_purchase_limit(limit)?,
+            None => before.purchase_limit,
+        };
 
         let existing_groups = Self::load_active_groups(&mut tx, product_id).await?;
         let existing_normalized: Vec<NormalizedSpecGroup> = existing_groups
@@ -904,7 +911,8 @@ impl ProductService {
         let sql = format!(
             "UPDATE product SET spu_code = $2, name = $3, category_id = $4, main_image_url = $5, \
              main_image_asset_id = $6, image_urls = $7, image_asset_ids = $8, detail_html = $9, \
-             exclude_member_discount = $10, version = version + 1, updated_at = now(), updated_by = $11 \
+             exclude_member_discount = $10, purchase_limit = $11, version = version + 1, \
+             updated_at = now(), updated_by = $12 \
              WHERE id = $1 RETURNING {PRODUCT_COLUMNS}"
         );
         let updated = sqlx::query_as::<_, ProductRow>(&sql)
@@ -918,6 +926,7 @@ impl ProductService {
             .bind(&image_asset_ids_json)
             .bind(&detail_html)
             .bind(exclude_member_discount)
+            .bind(purchase_limit)
             .bind(operator_id)
             .fetch_one(&mut *tx)
             .await
@@ -1163,6 +1172,67 @@ impl ProductService {
         Ok(())
     }
 
+    pub async fn get_purchase_limit(&self, product_id: i64) -> Result<PurchaseLimitView, AppError> {
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        let row: Option<(i64, i32, DateTime<Utc>)> = sqlx::query_as(
+            "SELECT id, purchase_limit, updated_at FROM product WHERE id = $1 AND deleted_at IS NULL",
+        )
+        .bind(product_id)
+        .fetch_optional(&mut *conn)
+        .await
+        .map_err(Self::db_error)?;
+        let Some((product_id, purchase_limit, updated_at)) = row else {
+            return Err(AppError::not_found("PRODUCT_NOT_FOUND", "商品不存在"));
+        };
+        Ok(PurchaseLimitView {
+            product_id,
+            purchase_limit,
+            updated_at,
+        })
+    }
+
+    pub async fn update_purchase_limit(
+        &self,
+        operator_id: i64,
+        product_id: i64,
+        purchase_limit: i32,
+    ) -> Result<PurchaseLimitView, AppError> {
+        let purchase_limit = validate_purchase_limit(purchase_limit)?;
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        let before = Self::lock_product(&mut tx, product_id).await?;
+        let row: (i64, i32, DateTime<Utc>) = sqlx::query_as(
+            "UPDATE product SET purchase_limit = $2, version = version + 1, \
+             updated_at = now(), updated_by = $3 WHERE id = $1 \
+             RETURNING id, purchase_limit, updated_at",
+        )
+        .bind(product_id)
+        .bind(purchase_limit)
+        .bind(operator_id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        tx.commit().await.map_err(Self::db_error)?;
+        self.record_operation_log(OperationLogEntry {
+            operator_id,
+            module: "product",
+            action: "product.update_purchase_limit".to_string(),
+            target_type: "spu",
+            target_id: product_id,
+            target_no: before
+                .spu_code
+                .clone()
+                .or_else(|| Some(before.name.clone())),
+            before: Some(json!({ "purchase_limit": before.purchase_limit })),
+            after: Some(json!({ "purchase_limit": purchase_limit })),
+        })
+        .await;
+        Ok(PurchaseLimitView {
+            product_id: row.0,
+            purchase_limit: row.1,
+            updated_at: row.2,
+        })
+    }
+
     pub async fn get_product_admin_detail(
         &self,
         product_id: i64,
@@ -1193,6 +1263,7 @@ impl ProductService {
             image_asset_ids: Self::parse_i64_vec(&product.image_asset_ids),
             detail_html: product.detail_html,
             exclude_member_discount: product.exclude_member_discount,
+            purchase_limit: product.purchase_limit,
             price_min_cents: product.price_min_cents,
             price_max_cents: product.price_max_cents,
             price_display: Self::price_display(product.price_min_cents, product.price_max_cents),
@@ -1368,6 +1439,7 @@ impl ProductService {
                     main_image_url: product.main_image_url,
                     main_image_asset_id: product.main_image_asset_id,
                     exclude_member_discount: product.exclude_member_discount,
+                    purchase_limit: product.purchase_limit,
                     price_min_cents: product.price_min_cents,
                     price_max_cents: product.price_max_cents,
                     price_display: Self::price_display(

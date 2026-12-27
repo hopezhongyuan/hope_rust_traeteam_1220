@@ -1397,6 +1397,7 @@ async fn external_stubs_are_explicitly_unconnected_and_do_not_fake_success() {
                 images: vec![],
                 detail_html: None,
                 exclude_member_discount: None,
+                purchase_limit: None,
                 spec_groups: vec![],
                 skus: vec![SkuInput {
                     id: None,
@@ -1435,6 +1436,7 @@ async fn external_stubs_are_explicitly_unconnected_and_do_not_fake_success() {
                 images: vec![],
                 detail_html: None,
                 exclude_member_discount: None,
+                purchase_limit: None,
                 spec_groups: vec![],
                 skus: vec![],
             },

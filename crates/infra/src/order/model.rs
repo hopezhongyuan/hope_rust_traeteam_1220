@@ -427,4 +427,5 @@ pub struct SkuSnapshotRow {
     pub product_deleted_at: Option<DateTime<Utc>>,
     pub sku_deleted_at: Option<DateTime<Utc>>,
     pub exclude_member_discount: bool,
+    pub purchase_limit: i32,
 }

@@ -42,6 +42,7 @@ pub struct ProductRow {
     pub published_at: Option<DateTime<Utc>>,
     pub off_shelf_at: Option<DateTime<Utc>>,
     pub exclude_member_discount: bool,
+    pub purchase_limit: i32,
     pub version: i32,
     pub deleted_at: Option<DateTime<Utc>>,
     pub deleted_by: Option<i64>,
@@ -94,7 +95,7 @@ pub struct SkuRelationRow {
     pub value_sort_no: i32,
 }
 
-pub const PRODUCT_COLUMNS: &str = "id, spu_code, name, category_id, main_image_url, main_image_asset_id, image_urls, image_asset_ids, detail_html, status, scheduled_action, scheduled_at, schedule_failed_at, schedule_fail_reason, price_min_cents, price_max_cents, sku_count, published_at, off_shelf_at, exclude_member_discount, version, deleted_at, deleted_by, created_at, created_by, updated_at, updated_by";
+pub const PRODUCT_COLUMNS: &str = "id, spu_code, name, category_id, main_image_url, main_image_asset_id, image_urls, image_asset_ids, detail_html, status, scheduled_action, scheduled_at, schedule_failed_at, schedule_fail_reason, price_min_cents, price_max_cents, sku_count, published_at, off_shelf_at, exclude_member_discount, purchase_limit, version, deleted_at, deleted_by, created_at, created_by, updated_at, updated_by";
 
 pub const CATEGORY_COLUMNS: &str = "id, parent_id, level, name, sort_no, status, image_url, image_asset_id, deleted_at, deleted_by, created_at, created_by, updated_at, updated_by";
 

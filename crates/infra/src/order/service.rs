@@ -6,6 +6,7 @@ use chrono::{DateTime, Utc};
 use serde_json::{json, Value};
 use sqlx::{Connection, PgConnection, PgPool};
 
+use shop_domain::cart::purchase_limit_exceeded;
 use shop_domain::inventory::InternalStockRequest;
 use shop_domain::order::*;
 use shop_domain::product::{
@@ -17,6 +18,12 @@ use crate::inventory::InventoryService;
 use crate::marketing::MarketingService;
 
 use super::model::*;
+
+struct PreparedOrderLine {
+    sku: SkuSnapshotRow,
+    qty: i32,
+    item_amount: i32,
+}
 
 pub struct OrderServiceDeps {
     pub pool: PgPool,
@@ -602,10 +609,14 @@ impl OrderService {
         user_id: i64,
         req: OrderCreateRequest,
     ) -> Result<OrderDetail, AppError> {
-        let qty = validate_order_qty(req.qty)?;
+        let (items_input, multi) = normalize_order_items(req.sku_id, req.qty, &req.items)?;
         let nonce = validate_nonce(req.nonce.as_deref())?;
         let buyer_note = validate_buyer_note(req.buyer_note.as_deref())?;
-        let create_key = create_idempotency_key(user_id, req.sku_id, &nonce);
+        let create_key = if multi {
+            create_idempotency_key_multi(user_id, &items_input, &nonce)
+        } else {
+            create_idempotency_key(user_id, items_input[0].sku_id, &nonce)
+        };
         let now = self.now();
         // 分销员解析为外部/只读适配，先于主事务完成，避免持事务连接再取连接。
         let distributor_id = self.distributor.resolve_distributor(user_id).await?;
@@ -627,37 +638,92 @@ impl OrderService {
             return self.build_order_detail(existing.id, false).await;
         }
 
-        let sku = sqlx::query_as::<_, SkuSnapshotRow>(
+        let sku_ids: Vec<i64> = items_input.iter().map(|item| item.sku_id).collect();
+        let sku_rows = sqlx::query_as::<_, SkuSnapshotRow>(
             "SELECT s.id AS sku_id, p.id AS product_id, p.name AS product_name, s.code AS sku_code, \
                     s.spec_text AS sku_spec, COALESCE(p.main_image_url, '') AS image_url, \
                     COALESCE(s.price_cents, 0) AS unit_price, p.status AS product_status, \
                     p.deleted_at AS product_deleted_at, s.deleted_at AS sku_deleted_at, \
-                    p.exclude_member_discount \
-             FROM sku s JOIN product p ON p.id = s.product_id WHERE s.id = $1",
+                    p.exclude_member_discount, p.purchase_limit \
+             FROM sku s JOIN product p ON p.id = s.product_id WHERE s.id = ANY($1)",
         )
-        .bind(req.sku_id)
-        .fetch_optional(&mut *tx)
+        .bind(&sku_ids)
+        .fetch_all(&mut *tx)
         .await
         .map_err(Self::db_error)?;
-        let Some(sku) = sku else {
-            return Err(AppError::not_found(
-                "SKU_NOT_FOUND",
-                format!("SKU {} 不存在", req.sku_id),
-            ));
-        };
-        if sku.sku_deleted_at.is_some() || sku.product_deleted_at.is_some() {
-            return Err(AppError::not_found("SKU_NOT_FOUND", "商品或 SKU 已删除"));
+        let mut sku_by_id: std::collections::HashMap<i64, SkuSnapshotRow> =
+            sku_rows.into_iter().map(|row| (row.sku_id, row)).collect();
+        let mut lines: Vec<PreparedOrderLine> = Vec::with_capacity(items_input.len());
+        for input in &items_input {
+            let Some(sku) = sku_by_id.remove(&input.sku_id) else {
+                return Err(AppError::not_found(
+                    "SKU_NOT_FOUND",
+                    format!("SKU {} 不存在", input.sku_id),
+                ));
+            };
+            if sku.sku_deleted_at.is_some() || sku.product_deleted_at.is_some() {
+                return Err(AppError::not_found("SKU_NOT_FOUND", "商品或 SKU 已删除"));
+            }
+            if sku.product_status != "on_sale" {
+                return Err(AppError::conflict("PRODUCT_OFF_SALE", "商品已下架"));
+            }
+            if sku.unit_price < 1 {
+                return Err(AppError::conflict("PRODUCT_OFF_SALE", "商品价格未设置"));
+            }
+            let item_amount = sku
+                .unit_price
+                .checked_mul(input.qty)
+                .ok_or_else(|| AppError::validation("qty", "商品金额超出范围"))?;
+            lines.push(PreparedOrderLine {
+                sku,
+                qty: input.qty,
+                item_amount,
+            });
         }
-        if sku.product_status != "on_sale" {
-            return Err(AppError::conflict("PRODUCT_OFF_SALE", "商品已下架"));
+        let total_item_amount: i64 = lines.iter().map(|line| i64::from(line.item_amount)).sum();
+        if total_item_amount < 1 || total_item_amount > i64::from(i32::MAX) {
+            return Err(AppError::validation("items", "商品金额超出范围"));
         }
-        if sku.unit_price < 1 {
-            return Err(AppError::conflict("PRODUCT_OFF_SALE", "商品价格未设置"));
+        let item_amount = total_item_amount as i32;
+        let total_qty: i32 = lines
+            .iter()
+            .map(|line| line.qty)
+            .fold(0i32, |acc, qty| acc.saturating_add(qty));
+
+        // 商品级限购强校验：按商品聚合本单请求件数，按商品 ID 升序加锁，防止并发超额。
+        let mut product_requested: std::collections::BTreeMap<i64, (i64, i64)> =
+            std::collections::BTreeMap::new();
+        for line in &lines {
+            let entry = product_requested
+                .entry(line.sku.product_id)
+                .or_insert((0, line.sku.sku_id));
+            entry.0 += i64::from(line.qty);
         }
-        let item_amount = sku
-            .unit_price
-            .checked_mul(qty)
-            .ok_or_else(|| AppError::validation("qty", "商品金额超出范围"))?;
+        let product_ids: Vec<i64> = product_requested.keys().copied().collect();
+        crate::cart::limit::lock_purchase_limit_products(&mut tx, user_id, &product_ids).await?;
+        for (product_id, (requested, first_sku_id)) in &product_requested {
+            let limit = lines
+                .iter()
+                .find(|line| line.sku.product_id == *product_id)
+                .map(|line| line.sku.purchase_limit)
+                .unwrap_or(0);
+            if limit > 0 {
+                let occupied =
+                    crate::cart::limit::occupied_purchase_qty(&mut tx, user_id, *product_id)
+                        .await?;
+                if i64::from(occupied) + *requested > i64::from(limit) {
+                    tx.rollback().await.ok();
+                    return Err(purchase_limit_exceeded(
+                        *product_id,
+                        *first_sku_id,
+                        limit,
+                        occupied,
+                        0,
+                        *requested as i32,
+                    ));
+                }
+            }
+        }
 
         let address = sqlx::query_as::<_, AddressRow>(
             "SELECT id, user_id, receiver, phone, province, city, district, detail, is_default, \
@@ -684,15 +750,18 @@ impl OrderService {
             idempotency_key: format!("quote:{order_no}"),
             order_no: order_no.clone(),
             user_id,
-            items: vec![QuoteItemInput {
-                sku_id: sku.sku_id,
-                product_id: sku.product_id,
-                product_name: sku.product_name.clone(),
-                qty,
-                unit_price_cents: sku.unit_price,
-                item_amount_cents: item_amount,
-                exclude_member_discount: sku.exclude_member_discount,
-            }],
+            items: lines
+                .iter()
+                .map(|line| QuoteItemInput {
+                    sku_id: line.sku.sku_id,
+                    product_id: line.sku.product_id,
+                    product_name: line.sku.product_name.clone(),
+                    qty: line.qty,
+                    unit_price_cents: line.sku.unit_price,
+                    item_amount_cents: line.item_amount,
+                    exclude_member_discount: line.sku.exclude_member_discount,
+                })
+                .collect(),
             coupon_instance_id: req.coupon_instance_id,
             address: QuoteAddressInput {
                 receiver: address.receiver.clone(),
@@ -703,7 +772,7 @@ impl OrderService {
                 detail: address.detail.clone(),
             },
         };
-        // 进程内 10 营销报价复用订单事务连接；外部 HTTP/模拟适配不占连接。
+        // 进程内 10 营销报价复用订单事务连接；一笔订单只 quote 一次；外部 HTTP/模拟适配不占连接。
         let quote = match &self.marketing_internal {
             Some(service) => service.quote_contract_on(&mut tx, quote_request).await,
             None => self.marketing.quote(quote_request).await,
@@ -721,25 +790,30 @@ impl OrderService {
         }
         let coupon_instance_id = quote.coupon_instance_id.or(req.coupon_instance_id);
 
-        // 锁定库存与订单单据同一事务：任一步失败/客户端超时连接断开均整体回滚，无无主锁定流水。
-        let lock_outcome = match self
-            .inventory_service
-            .lock_stock_on(
-                &mut tx,
-                None,
-                Self::inventory_request(&order_no, sku.sku_id, qty),
-            )
-            .await
-        {
-            Ok(outcome) => outcome,
-            Err(err) => {
-                tx.rollback().await.ok();
-                return Err(err);
-            }
-        };
+        // 08 按 SKU 逐条锁库，按 sku_id 升序加锁避免多明细并发死锁；与建单同一事务整体提交/回滚。
+        let mut lock_order: Vec<usize> = (0..lines.len()).collect();
+        lock_order.sort_by_key(|index| lines[*index].sku.sku_id);
         let mut inventory_logs = Vec::new();
-        if let Some(log) = lock_outcome.log {
-            inventory_logs.push(log);
+        for index in lock_order {
+            let line = &lines[index];
+            let lock_outcome = match self
+                .inventory_service
+                .lock_stock_on(
+                    &mut tx,
+                    None,
+                    Self::inventory_request(&order_no, line.sku.sku_id, line.qty),
+                )
+                .await
+            {
+                Ok(outcome) => outcome,
+                Err(err) => {
+                    tx.rollback().await.ok();
+                    return Err(err);
+                }
+            };
+            if let Some(log) = lock_outcome.log {
+                inventory_logs.push(log);
+            }
         }
 
         let inserted = sqlx::query_as::<_, OrderRow>(&format!(
@@ -776,29 +850,33 @@ impl OrderService {
             }
         };
 
-        let item_insert = sqlx::query(
-            "INSERT INTO order_item \
-             (order_id, spu_id, sku_id, product_name, sku_code, sku_spec, image_url, unit_price, qty, \
-              item_amount, paid_amount, created_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
-        )
-        .bind(order.id)
-        .bind(sku.product_id)
-        .bind(sku.sku_id)
-        .bind(&sku.product_name)
-        .bind(&sku.sku_code)
-        .bind(&sku.sku_spec)
-        .bind(&sku.image_url)
-        .bind(sku.unit_price)
-        .bind(qty)
-        .bind(item_amount)
-        .bind(quote.pay_amount)
-        .bind(now)
-        .execute(&mut *tx)
-        .await;
-        if let Err(err) = item_insert {
-            tx.rollback().await.ok();
-            return Err(Self::db_error(err));
+        let item_amounts: Vec<i32> = lines.iter().map(|line| line.item_amount).collect();
+        let paid_allocations = allocate_order_paid(quote.pay_amount, &item_amounts);
+        for (line, paid_amount) in lines.iter().zip(paid_allocations.iter()) {
+            let item_insert = sqlx::query(
+                "INSERT INTO order_item \
+                 (order_id, spu_id, sku_id, product_name, sku_code, sku_spec, image_url, unit_price, qty, \
+                  item_amount, paid_amount, created_at) \
+                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+            )
+            .bind(order.id)
+            .bind(line.sku.product_id)
+            .bind(line.sku.sku_id)
+            .bind(&line.sku.product_name)
+            .bind(&line.sku.sku_code)
+            .bind(&line.sku.sku_spec)
+            .bind(&line.sku.image_url)
+            .bind(line.sku.unit_price)
+            .bind(line.qty)
+            .bind(line.item_amount)
+            .bind(*paid_amount)
+            .bind(now)
+            .execute(&mut *tx)
+            .await;
+            if let Err(err) = item_insert {
+                tx.rollback().await.ok();
+                return Err(Self::db_error(err));
+            }
         }
 
         let address_insert = sqlx::query(
@@ -821,6 +899,33 @@ impl OrderService {
             return Err(Self::db_error(err));
         }
 
+        // 订单创建（锁库成功）后按订单号幂等清理已结算 sku_id，同一事务提交。
+        let ordered_sku_ids: Vec<i64> = lines.iter().map(|line| line.sku.sku_id).collect();
+        if let Err(err) = crate::cart::service::CartService::clear_ordered_items_on(
+            &mut tx,
+            user_id,
+            &order_no,
+            &ordered_sku_ids,
+            now,
+        )
+        .await
+        {
+            tx.rollback().await.ok();
+            return Err(err);
+        }
+
+        let items_snapshot: Vec<Value> = lines
+            .iter()
+            .map(|line| {
+                json!({
+                    "sku_id": line.sku.sku_id,
+                    "product_id": line.sku.product_id,
+                    "qty": line.qty,
+                    "unit_price": line.sku.unit_price,
+                    "item_amount": line.item_amount,
+                })
+            })
+            .collect();
         if let Err(err) = Self::insert_order_log(
             &mut tx,
             order.id,
@@ -834,8 +939,10 @@ impl OrderService {
                 "order_no": order.order_no,
                 "pay_amount": order.pay_amount,
                 "item_amount": order.item_amount,
-                "qty": qty,
-                "locked_qty": qty,
+                "item_count": lines.len(),
+                "qty": total_qty,
+                "locked_qty": total_qty,
+                "items": items_snapshot,
             })),
             now,
         )

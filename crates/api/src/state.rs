@@ -4,6 +4,7 @@ use shop_domain::asset::OssGateway;
 use shop_domain::product::{Clock, OperationLogGateway};
 use shop_infra::analytics::{AnalyticsService, AnalyticsServiceDeps};
 use shop_infra::asset::{AssetService, SqlAssetGateway};
+use shop_infra::cart::CartService;
 use shop_infra::decoration::DecorationService;
 use shop_infra::distribution::{
     distribution_service_with_provider, DistributionCommissionGateway, DistributionService,
@@ -29,6 +30,7 @@ pub struct AppState {
     pub settings: Arc<shop_infra::settings::SettingsService>,
     pub users: Arc<UserService>,
     pub order: Arc<OrderService>,
+    pub cart: Arc<CartService>,
     pub distribution: Arc<DistributionService>,
     pub decoration: Arc<DecorationService>,
     pub marketing: Arc<MarketingService>,
@@ -90,6 +92,11 @@ impl AppState {
         let operation_log: Arc<dyn OperationLogGateway> =
             Arc::new(SqlOperationLogGateway::new(pool.clone()));
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
+        let cart = Arc::new(CartService::new(
+            pool.clone(),
+            inventory.clone(),
+            clock.clone(),
+        ));
         let sql_assets = Arc::new(SqlAssetGateway::new(assets.clone()));
         let distribution = Arc::new(distribution_service_with_provider(
             pool.clone(),
@@ -148,6 +155,7 @@ impl AppState {
             settings,
             users,
             order,
+            cart,
             distribution,
             decoration,
             marketing,

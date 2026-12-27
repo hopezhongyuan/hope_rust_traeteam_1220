@@ -3,6 +3,7 @@ use axum::{Json, Router};
 
 use crate::analytics;
 use crate::asset::{admin as asset_admin, internal as asset_internal};
+use crate::cart;
 use crate::decoration::{admin as deco_admin, internal as deco_internal, mp as deco_mp};
 use crate::distribution::{admin as dist_admin, internal as dist_internal, mp as dist_mp};
 use crate::inventory::{admin as inventory_admin, internal as inventory_internal};
@@ -121,12 +122,31 @@ pub fn build_router(state: AppState) -> Router {
             post(admin::set_schedule).delete(admin::cancel_schedule),
         )
         .route(
+            "/admin/products/{id}/purchase-limit",
+            get(admin::get_purchase_limit)
+                .put(admin::update_purchase_limit)
+                .patch(admin::update_purchase_limit),
+        )
+        .route(
             "/admin/products/{id}/skus/generate-codes",
             post(admin::generate_sku_codes),
         )
         .route("/mp/categories", get(mp::list_categories))
         .route("/mp/products", get(mp::list_products))
         .route("/mp/products/{id}", get(mp::get_product))
+        // 11 购物车与商品级限购（02 用户会话，归属登录 user_id）
+        .route("/mp/cart", get(cart::get_cart))
+        .route("/mp/cart/items", post(cart::add_item))
+        .route("/mp/cart/items/remove", post(cart::remove_items))
+        .route("/mp/cart/items/{sku_id}", patch(cart::update_item))
+        .route(
+            "/mp/cart/items/{sku_id}/selected",
+            patch(cart::set_item_selected),
+        )
+        .route("/mp/cart/invalid/clear", post(cart::clear_invalid))
+        .route("/mp/cart/select", post(cart::select_items))
+        .route("/mp/cart/select-all", post(cart::select_all))
+        .route("/mp/cart/merge", post(cart::merge))
         // 02 用户：小程序登录、个人中心、资料与流水
         .route("/mp/auth/login", post(user_mp::login))
         .route("/mp/auth/refresh", post(user_mp::refresh))

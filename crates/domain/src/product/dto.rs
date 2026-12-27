@@ -140,6 +140,9 @@ pub struct ProductCreateRequest {
     pub detail_html: Option<String>,
     #[serde(default)]
     pub exclude_member_discount: Option<bool>,
+    /// 商品级每人限购件数，0 表示不限（默认 0）。
+    #[serde(default)]
+    pub purchase_limit: Option<i32>,
     #[serde(default)]
     pub spec_groups: Vec<SpecGroupInput>,
     #[serde(default)]
@@ -164,10 +167,25 @@ pub struct ProductUpdateRequest {
     pub detail_html: Option<String>,
     #[serde(default)]
     pub exclude_member_discount: Option<bool>,
+    /// 商品级每人限购件数，0 表示不限。
+    #[serde(default)]
+    pub purchase_limit: Option<i32>,
     #[serde(default)]
     pub spec_groups: Option<Vec<SpecGroupInput>>,
     #[serde(default)]
     pub skus: Option<Vec<SkuInput>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PurchaseLimitUpdateRequest {
+    pub purchase_limit: i32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PurchaseLimitView {
+    pub product_id: i64,
+    pub purchase_limit: i32,
+    pub updated_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -212,6 +230,7 @@ pub struct ProductAdminListItem {
     pub main_image_url: Option<String>,
     pub main_image_asset_id: Option<i64>,
     pub exclude_member_discount: bool,
+    pub purchase_limit: i32,
     pub price_min_cents: Option<i32>,
     pub price_max_cents: Option<i32>,
     pub price_display: Option<String>,
@@ -247,6 +266,7 @@ pub struct ProductAdminDetail {
     pub image_asset_ids: Vec<i64>,
     pub detail_html: String,
     pub exclude_member_discount: bool,
+    pub purchase_limit: i32,
     pub price_min_cents: Option<i32>,
     pub price_max_cents: Option<i32>,
     pub price_display: Option<String>,
@@ -413,6 +433,7 @@ pub struct MpProductDetail {
     pub purchasable: Option<bool>,
     pub published_at: Option<DateTime<Utc>>,
     pub exclude_member_discount: bool,
+    pub purchase_limit: i32,
     pub sales_30d: i64,
     pub sales_pending: bool,
     pub spec_groups: Vec<SpecGroupDto>,

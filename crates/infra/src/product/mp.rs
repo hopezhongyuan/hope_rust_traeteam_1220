@@ -357,6 +357,7 @@ impl ProductService {
             purchasable,
             published_at: product.published_at,
             exclude_member_discount: product.exclude_member_discount,
+            purchase_limit: product.purchase_limit,
             sales_30d: 0,
             sales_pending: true,
             spec_groups,

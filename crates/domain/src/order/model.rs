@@ -112,10 +112,22 @@ pub struct AddressListResponse {
 // ---------------- 下单与订单 ----------------
 
 #[derive(Debug, Clone, Deserialize)]
-pub struct OrderCreateRequest {
+pub struct OrderItemInput {
     pub sku_id: i64,
     pub qty: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct OrderCreateRequest {
+    /// 旧版单 SKU 入参（保留兼容）；与 `items[]` 二选一，`items[]` 非空时优先。
+    #[serde(default)]
+    pub sku_id: i64,
+    #[serde(default)]
+    pub qty: i32,
     pub address_id: i64,
+    /// 多明细入参（购物车结算）：一笔订单多明细行。
+    #[serde(default)]
+    pub items: Vec<OrderItemInput>,
     #[serde(default)]
     pub coupon_instance_id: Option<i64>,
     #[serde(default)]

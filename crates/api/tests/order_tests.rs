@@ -3327,6 +3327,7 @@ async fn ord_doc_no_unique_under_concurrent_orders() {
                             sku_id,
                             qty: 1,
                             address_id,
+                            items: Vec::new(),
                             coupon_instance_id: None,
                             nonce: Some(format!("concurrent-{round}-{index}")),
                             buyer_note: None,

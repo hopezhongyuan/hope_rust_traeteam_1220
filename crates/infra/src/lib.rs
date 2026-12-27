@@ -3,6 +3,7 @@
 pub mod analytics;
 pub mod asset;
 pub mod cache;
+pub mod cart;
 pub mod config;
 pub mod db;
 pub mod decoration;
