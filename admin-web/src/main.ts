@@ -11,6 +11,7 @@ import './styles/distribution.css';
 import './styles/decoration.css';
 import './styles/marketing.css';
 import './styles/analytics.css';
+import './styles/platform.css';
 
 restoreSession().finally(() => {
   createApp(App).mount('#app');

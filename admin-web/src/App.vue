@@ -20,6 +20,7 @@ import LoginView from './views/LoginView.vue';
 import SettingsAccountView from './views/SettingsAccountView.vue';
 import SettingsRoleView from './views/SettingsRoleView.vue';
 import SettingsLogView from './views/SettingsLogView.vue';
+import PlatformSettingsView from './views/PlatformSettingsView.vue';
 import UserListView from './views/UserListView.vue';
 import UserDetailView from './views/UserDetailView.vue';
 import OrderListView from './views/OrderListView.vue';
@@ -161,9 +162,13 @@ function requiredAssetPermission(path: string): string | null {
   return path === '/admin/assets/upload' ? 'asset:upload' : null;
 }
 
+function requiredPlatformPermission(path: string): string | null {
+  return path === '/admin/settings/platform' ? 'platform:read' : null;
+}
+
 const routeDeniedPermission = computed(() => {
   if (!session.isAuthenticated || session.mustChangePassword) return null;
-  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path) || requiredDistributionPermission(route.path) || requiredDecorationPermission(route.path) || requiredMarketingPermission(route.path) || requiredAssetPermission(route.path);
+  const perm = requiredInventoryPermission(route.path, route.query) || requiredUserPermission(route.path) || requiredOrderPermission(route.path) || requiredDistributionPermission(route.path) || requiredDecorationPermission(route.path) || requiredMarketingPermission(route.path) || requiredAssetPermission(route.path) || requiredPlatformPermission(route.path);
   if (!perm || route.path === '/admin/403') return null;
   return session.hasPermission(perm) ? null : perm;
 });
@@ -187,7 +192,9 @@ watch(
                   ? `当前角色缺少 ${denied} 权限，无法访问营销管理页面。`
                   : denied === 'asset:upload'
                     ? `当前角色缺少 ${denied} 权限，无法访问素材上传页面。`
-                    : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
+                    : denied === 'platform:read'
+                      ? '当前角色缺少 platform:read 权限，无法访问平台参数配置页面。'
+                      : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
         from: route.fullKey,
       }, { replace: true });
     }
@@ -214,6 +221,7 @@ const activeView = computed(() => {
   if (route.path === '/admin/settings/account') return SettingsAccountView;
   if (route.path === '/admin/settings/role') return SettingsRoleView;
   if (route.path === '/admin/settings/log') return SettingsLogView;
+  if (route.path === '/admin/settings/platform') return PlatformSettingsView;
   if (route.path === '/admin/user') return UserListView;
   if (route.path === '/admin/user/detail') return UserDetailView;
   if (route.path === '/admin/order') return OrderListView;
@@ -326,6 +334,7 @@ const crumb = computed(() => {
   if (route.path === '/admin/settings/account') return '子账号';
   if (route.path === '/admin/settings/role') return '角色与权限';
   if (route.path === '/admin/settings/log') return '操作日志';
+  if (route.path === '/admin/settings/platform') return '平台参数';
   if (route.path === '/admin/user') return '用户列表';
   if (route.path === '/admin/user/detail') return '用户详情';
   if (route.path === '/admin/order') return '订单列表';
@@ -512,6 +521,15 @@ watch(
         @click="navigate('/admin/settings/log')"
       >
         <Icon name="list" :size="15" />操作日志
+      </button>
+      <button
+        v-if="session.canPlatformRead"
+        class="nav-item is-sub"
+        :class="{ 'is-active': route.path === '/admin/settings/platform' }"
+        data-testid="nav-settings-platform"
+        @click="navigate('/admin/settings/platform')"
+      >
+        <Icon name="shield" :size="15" />平台参数
       </button>
 
       <template v-if="session.canOrderRead">

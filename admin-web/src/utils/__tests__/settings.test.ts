@@ -39,9 +39,10 @@ const tree: PermissionNode[] = [
 ];
 
 describe('09 权限与密码纯函数', () => {
-  it('权威业务码为 31 个且无菜单结构码 / 清单外码', () => {
-    expect(AUTHORITATIVE_BUSINESS_CODES).toHaveLength(31);
-    expect(new Set(AUTHORITATIVE_BUSINESS_CODES).size).toBe(31);
+  it('权威业务码为 32 个（含 platform:read）且无菜单结构码 / 清单外码', () => {
+    expect(AUTHORITATIVE_BUSINESS_CODES).toHaveLength(32);
+    expect(new Set(AUTHORITATIVE_BUSINESS_CODES).size).toBe(32);
+    expect(AUTHORITATIVE_BUSINESS_CODES).toContain('platform:read');
     expect(AUTHORITATIVE_BUSINESS_CODES).toContain('user:phone:read');
     expect(AUTHORITATIVE_BUSINESS_CODES).toContain('role:write');
     expect(AUTHORITATIVE_BUSINESS_CODES).not.toContain('product:menu');
@@ -91,6 +92,24 @@ describe('09 权限与密码纯函数', () => {
     const payload = buildPermissionPayload([...checked, 'product:menu', 'order:export'], tree);
     expect(payload).toEqual(['order:read', 'product:schedule', 'product:write']);
     expect(allBusinessCodes(tree)).toEqual(['order:read', 'product:schedule', 'product:write']);
+  });
+
+  it('platform:read 虽为菜单型种子但参与子账号鉴权，可勾选与提交', () => {
+    const platformNode: PermissionNode = { code: 'platform:read', name: '平台参数', type: 'menu', module: 'platform', children: [] };
+    const settingMenu: PermissionNode = {
+      code: 'setting:menu',
+      name: '设置',
+      type: 'menu',
+      module: 'settings',
+      children: [platformNode, tree[0].children[0]],
+    };
+    const checked = toggleNodeSelection(settingMenu, true, []);
+    expect(checked).toContain('platform:read');
+    expect(checked).toContain('product:write');
+    expect(nodeCheckState(platformNode, new Set(['platform:read']))).toBe('checked');
+    expect(allBusinessCodes([settingMenu])).toEqual(['platform:read', 'product:write']);
+    expect(buildPermissionPayload(checked, [settingMenu])).toEqual(['platform:read', 'product:write']);
+    expect(toggleNodeSelection(platformNode, false, checked)).toEqual(['product:write']);
   });
 
   it('锁定倒计时与只追加日志差异脱敏', () => {

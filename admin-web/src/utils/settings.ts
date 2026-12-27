@@ -4,8 +4,9 @@ export const ROLE_WRITE_PERMISSION = 'role:write';
 export const PASSWORD_RULE_TEXT = '密码需为 8–20 位，且包含大小写字母与数字';
 export const DISABLE_REASON_OPTIONS = ['离职', '岗位调整', '权限回收', '安全事件', '其他'];
 
-/** §5.4 权威业务权限码（31 个，不含 10 个菜单结构码）。 */
+/** §5.4 权威业务权限码（32 个，含平台参数只读码，不含 10 个菜单结构码）。 */
 export const AUTHORITATIVE_BUSINESS_CODES: string[] = [
+  'platform:read',
   'user:write',
   'user:phone:read',
   'user:read',
@@ -42,7 +43,7 @@ export const AUTHORITATIVE_BUSINESS_CODES: string[] = [
 const AUTHORITATIVE_SET = new Set(AUTHORITATIVE_BUSINESS_CODES);
 
 export function isMenuNode(node: PermissionNode): boolean {
-  return node.type === 'menu' || node.code.endsWith(':menu');
+  return node.code !== 'platform:read' && (node.type === 'menu' || node.code.endsWith(':menu'));
 }
 
 export function passwordChecks(password: string): {
@@ -181,6 +182,7 @@ export function buildPermissionPayload(selected: Iterable<string>, tree: Permiss
 export const LOG_MODULE_OPTIONS: Array<{ value: string; label: string }> = [
   { value: 'auth', label: '登录认证' },
   { value: 'settings', label: '系统设置' },
+  { value: 'platform', label: '平台参数' },
   { value: 'product', label: '商品管理' },
   { value: 'inventory', label: '库存管理' },
   { value: 'asset', label: '素材中心' },
@@ -188,6 +190,7 @@ export const LOG_MODULE_OPTIONS: Array<{ value: string; label: string }> = [
 
 const MODULE_LABELS: Record<string, string> = {
   auth: '登录认证',
+  platform: '平台参数',
   settings: '系统设置',
   setting: '设置权限',
   product: '商品',
@@ -216,6 +219,10 @@ const ACTION_LABELS: Record<string, string> = {
   'role.update': '编辑角色',
   'role.delete': '删除角色',
   'role.permissions_update': '保存角色权限',
+  'platform.config_update': '平台参数保存',
+  'platform.config_delete': '平台参数删除',
+  config_save: '平台参数保存',
+  self_check: '平台参数自检',
 };
 
 export function moduleLabel(code: string): string {

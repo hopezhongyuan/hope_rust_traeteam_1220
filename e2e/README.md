@@ -195,3 +195,10 @@ npm run test:e2e
 - 后台深链：`#dec-pages`、`#dec-editor?id=`、`#dec-preview?id=`、`#dec-nav`、`#dec-theme`、`#dec-shop`、`#dec-terms`、`#dec-consents`、`#dec-states`（亦支持 `#pages`/`#editor` 等短别名，`#states` 保留给 01 库存）。
 - 375 预览 06 深链：`#dec1`–`#dec6`（首页微页面、店铺信息、条款页、首次登录、版本更新态、导航主题态），微页面完整路由 `#/pages/index/index?id={页面ID}`，首页 `#dec1`（注意 `#m1–#m6` 为 01 既有路由未占用）。
 
+
+## 8. 09 平台参数前端补充 e2e（含在 `npm run test:e2e` 内）
+
+`e2e/verify.mjs` 在既有 **186 项**通过后继续执行 `e2e/platform09-verify.mjs` 的 **10 项**平台参数用例（合计 **196 项**，以 `artifacts/e2e-results.json` 实际 `passed` 为准）。
+
+- 覆盖：菜单与路由 `platform:read`、权限树 42 节点（10 菜单 + 32 子）及 `platform:read` 勾选保存、3 组 9 字段掩码与来源徽标、自检「通过/失败/未验证」三态与禁用「已联通 / 支付可用」文案、私钥无查看/复制/下载入口与下载端点 404/405、本地格式与 PEM/RSA 位数/证书 30/7 天预警/过期拦截、保存中防重、保存失败已回滚与字段级错误定位、网络中断「结果待确认」与重新读取核对、高危变更二次确认、部分字段保存（自检 `overall=fail` 仅诊断不回滚）、显式空串 `EMPTY_VALUE` 与未接受别名拒绝、删除 `confirm=true` 与弹层确认词「确认删除」及回落 `env`/`missing`、非超管只读（可触发只读 `POST self-check` 且不写审计，PUT/DELETE 403 `SUPER_ADMIN_ONLY` 记失败审计）、无权限 GET/自检 403、审计入口跳转操作日志并带 `module=platform` 筛选且前后值不含明文/密文/序列号、篡改库内 `cipher_text` 后 GET/自检/保存 503 不回落 env 并验证清除损坏行后恢复（对齐需求 v0.7 与 TECH §22）。
+- 环境前提：后端按 TECH §22 编译启动（非生产 `development` + `WECHAT_ADAPTER=mock` / `WECHAT_PAY_ADAPTER=mock` / `DISTRIBUTION_WECHAT_ADAPTER=mock`），本地隔离环境需为 AppID / AppSecret / APIv3 配置环境变量以便验证「删除后回落 env」与「篡改密文不回落 env」（本套件本地实测后端 env 示例：`WECHAT_APP_ID=wxenvapp1234`、`WECHAT_APP_SECRET` 为合法 Secret、`WECHAT_PAY_API_V3_KEY` 为 32 字节 ASCII）。数据库连接与 `psql` 同 §6（`E2E_DATABASE_URL`、`E2E_PSQL_BIN`）；SQL 仅用于篡改/清理测试专用 `platform_config` 密文夹具与清理临时角色引用，业务写入、删除、自检与读取全部走真实 HTTP 接口。

@@ -57,6 +57,7 @@ function requestId(): string {
 
 export function inferRequiredPermission(method: string, path: string): string | undefined {
   const m = method.toUpperCase();
+  if (path === '/admin/settings/platform' || path.startsWith('/admin/settings/platform/')) return 'platform:read';
   if (path.startsWith('/admin/settings/')) return m === 'GET' ? undefined : 'role:write';
   if (path.includes('/schedule')) return 'product:schedule';
   if (path.startsWith('/admin/categories') || path.startsWith('/admin/products')) {
