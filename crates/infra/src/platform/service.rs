@@ -25,6 +25,8 @@ use super::self_check::{build_metadata, run_local_self_check, validate_field_val
 
 /// 平台参数写入串行化 advisory lock 常量。
 const PLATFORM_WRITE_LOCK_ID: i64 = 7_122_026_122_700;
+/// 非超管 DELETE 未知字段时写入审计的固定归一化标记（不记原始路径片段）。
+const UNKNOWN_FIELD_AUDIT_OBJECT: &str = "unknown_field";
 
 #[derive(Clone)]
 pub struct PlatformSettingsService {
@@ -463,14 +465,20 @@ impl PlatformSettingsService {
             Vec::new()
         };
         let before_sources = self.sources_of(&fields_vec);
+        // 非超管越权尝试的审计对象只记规范字段名；未知路径片段记为固定标记，不落原始路径。
+        let denied_audit_object = if known {
+            field
+        } else {
+            UNKNOWN_FIELD_AUDIT_OBJECT
+        };
 
         if !principal.is_super {
             let _ = self
                 .audit_failure(
                     principal,
                     action,
-                    Some(field),
-                    Some(field),
+                    Some(denied_audit_object),
+                    Some(denied_audit_object),
                     &fields_vec,
                     &before_sources,
                     "SUPER_ADMIN_ONLY",

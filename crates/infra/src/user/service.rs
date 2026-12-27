@@ -21,7 +21,7 @@ use crate::settings::crypto::{
 };
 
 const PROFILE_SELECT: &str = "SELECT u.user_no, u.nickname, u.avatar_url, u.phone_masked, \
-    u.level_value, u.level_name, u.status, u.registered_at, u.last_login_at, \
+    u.level_value, u.level_name, u.status, u.version, u.registered_at, u.last_login_at, \
     COALESCE(pa.balance, 0) AS points_balance, COALESCE(pa.total_earned, 0) AS total_earned, \
     COALESCE(pa.total_spent, 0) AS total_spent, COALESCE(ba.balance_cents, 0) AS balance_cents \
     FROM \"user\" u \
@@ -52,6 +52,7 @@ struct ProfileRow {
     level_value: i16,
     level_name: String,
     status: i16,
+    version: i32,
     registered_at: DateTime<Utc>,
     last_login_at: Option<DateTime<Utc>>,
     points_balance: i32,
@@ -84,6 +85,7 @@ impl ProfileRow {
             },
             profile_completed: completed,
             need_profile: !completed,
+            version: self.version,
             registered_at: self.registered_at,
             last_login_at: self.last_login_at,
         }
@@ -994,10 +996,10 @@ impl UserService {
                     drop(tx);
                     return self.mp_profile(user_id).await;
                 }
-                return Err(AppError::conflict(
-                    "VERSION_CONFLICT",
-                    "资料已被修改，请刷新后重试",
-                ));
+                return Err(
+                    AppError::conflict("VERSION_CONFLICT", "资料已被修改，请刷新后重试")
+                        .with_field("version"),
+                );
             }
         }
         if unchanged {
