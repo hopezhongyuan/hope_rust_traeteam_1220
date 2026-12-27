@@ -17,20 +17,20 @@
     "test:e2e": "node e2e/verify.mjs"
   },
   "devDependencies": {
-    "@eslint/js": "9.17.0",
-    "@types/node": "22.10.5",
-    "@vitejs/plugin-vue": "5.2.1",
-    "eslint": "9.17.0",
-    "eslint-plugin-vue": "9.32.0",
-    "globals": "15.14.0",
-    "miniprogram-api-typings": "4.0.1",
+    "@eslint/js": "9.39.5",
+    "@types/node": "22.20.8",
+    "@vitejs/plugin-vue": "5.2.4",
+    "eslint": "9.39.5",
+    "eslint-plugin-vue": "9.33.0",
+    "globals": "15.15.0",
+    "miniprogram-api-typings": "4.1.3",
     "playwright-core": "1.66.1",
-    "tsx": "4.19.2",
-    "typescript": "5.7.2",
-    "typescript-eslint": "8.19.1",
-    "vite": "6.0.7",
-    "vitest": "2.1.8",
+    "tsx": "4.23.16",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.77.0",
+    "vite": "6.4.6",
+    "vitest": "4.1.12",
     "vue-eslint-parser": "9.4.3",
-    "vue-tsc": "2.2.0"
+    "vue-tsc": "2.2.12"
   }
 }
