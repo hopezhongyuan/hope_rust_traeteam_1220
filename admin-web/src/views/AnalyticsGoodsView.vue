@@ -267,8 +267,6 @@ onMounted(async () => {
 
 <template>
   <section class="page an-page" data-testid="analytics-goods-page">
-    <AnalyticsSubNav current="goods" />
-
     <div class="page-head">
       <div>
         <h1 class="page-title">商品与分类分析</h1>
@@ -288,6 +286,8 @@ onMounted(async () => {
 </button>
       </div>
     </div>
+
+    <AnalyticsSubNav current="goods" />
 
     <div class="an-toolbar-row an-banner-stack">
       <div class="an-seg an-subtabs" role="tablist" aria-label="商品或分类视图">

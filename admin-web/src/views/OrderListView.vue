@@ -248,16 +248,16 @@ function onDialogCompleted(label: string): void {
       </div>
 
       <div class="tbl-wrap">
-        <table class="tbl" data-testid="order-table">
+        <table class="tbl order-table" data-testid="order-table">
           <thead>
             <tr>
-              <th style="width:196px">订单号</th>
+              <th style="width:188px">订单号</th>
               <th style="width:160px">用户 / 收货人</th>
-              <th style="width:220px">商品摘要</th>
+              <th style="width:208px">商品摘要</th>
               <th class="th-right" style="width:120px">实付</th>
-              <th style="width:126px">状态</th>
+              <th style="width:156px">状态</th>
               <th style="width:150px">下单时间</th>
-              <th class="th-right" style="width:180px">操作</th>
+              <th class="th-right" style="width:160px">操作</th>
             </tr>
           </thead>
           <InventoryTableState

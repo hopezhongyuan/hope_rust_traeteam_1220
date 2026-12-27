@@ -211,7 +211,6 @@ onMounted(() => {
 
 <template>
   <section class="page" data-testid="pages-page">
-    <DecoSectionNav />
     <div class="page-head">
       <div>
         <h2 class="page-title">微页面</h2>
@@ -222,6 +221,8 @@ onMounted(() => {
         <button type="button" class="btn btn-primary" :disabled="!canEdit" data-testid="create-page-btn" @click="openCreate">新建页面</button>
       </div>
     </div>
+
+    <DecoSectionNav />
 
     <div v-if="!canEdit" class="dec-alert dec-alert-warn">
       <Icon name="lock" :size="14" /><div>当前角色无 <b>decoration:edit</b> 权限，新建 / 删除草稿入口已禁用。</div>

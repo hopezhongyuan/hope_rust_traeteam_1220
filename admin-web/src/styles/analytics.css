@@ -12,6 +12,7 @@
 }
 .an-subnav-item:hover { color: var(--text); }
 .an-subnav-item.is-active { background: #fff; color: var(--text); font-weight: 600; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.09); }
+.page-head + .an-subnav { margin-top: 0; margin-bottom: 16px; }
 
 .an-subtabs button { height: 32px; padding: 0 16px; font-size: 13px; }
 .an-seg { display: inline-flex; align-items: center; background: var(--gray-soft); border-radius: 10px; padding: 3px; gap: 2px; }
@@ -25,7 +26,7 @@
 .an-date-range { display: flex; align-items: center; gap: 7px; font-size: 12px; }
 .an-date-input { width: 140px; height: 33px; font-size: 12px; }
 .an-compare-select .select { width: 168px; height: 33px; font-size: 12px; }
-.an-apply-btn { margin-left: auto; height: 33px; }
+.an-apply-btn { margin-left: 0; height: 33px; }
 .an-filter-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 10px; padding-top: 9px; border-top: 1px solid #f2f2f5; font-size: 11px; color: var(--text-3); }
 .an-filter-meta-left, .an-filter-meta-right { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .sep-dot { color: #c7c7cc; }
@@ -57,13 +58,14 @@
 
 .an-inline-error { margin-top: 10px; padding: 8px 12px; border-radius: 9px; background: var(--red-soft); color: #8f1d2c; font-size: 12px; }
 
-.an-metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 13px; margin-top: 14px; }
-.an-metric-card { padding: 16px 17px 14px; text-align: left; min-width: 0; transition: 0.16s var(--ease); }
+.an-metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14px; margin-top: 14px; }
+.an-metric-grid > .card + .card { margin-top: 0; }
+.an-metric-card { padding: 16px 18px 15px; text-align: left; min-width: 0; transition: 0.16s var(--ease); }
 button.an-metric-card:hover { transform: translateY(-1px); box-shadow: var(--shadow); border-color: #d6e5fb; }
 .an-metric-card.an-static-card { cursor: default; }
 .an-metric-label { font-size: 12px; color: var(--text-2); font-weight: 500; }
-.an-metric-value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; margin-top: 7px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.an-metric-compare { display: flex; align-items: center; gap: 3px; font-size: 12px; color: #6e6e73; margin-top: 7px; min-height: 18px; }
+.an-metric-value { font-size: 28px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; margin-top: 6px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.an-metric-compare { display: flex; align-items: center; gap: 3px; font-size: 12px; color: #6e6e73; margin-top: 6px; min-height: 18px; }
 .an-metric-compare.up { color: var(--green); }
 .an-metric-compare.down { color: var(--red); }
 .an-metric-foot { font-size: 11px; color: var(--text-3); margin-top: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -124,6 +126,7 @@ button.an-metric-card:hover { transform: translateY(-1px); box-shadow: var(--sha
 
 .an-toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 12px; }
 .an-filter-inline { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.an-filter-inline .btn-sm { height: 36px; }
 .an-breadcrumb-bar { display: flex; align-items: center; gap: 8px; padding: 10px 15px; margin-bottom: 12px; border-radius: 11px; background: #fff; border: 1px solid var(--line); font-size: 13px; }
 .an-breadcrumb-bar .btn-link { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 

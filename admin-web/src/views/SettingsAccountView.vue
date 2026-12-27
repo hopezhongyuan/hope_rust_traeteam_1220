@@ -478,13 +478,13 @@ async function confirmUnlock(): Promise<void> {
         <table class="tbl" data-testid="account-table">
           <thead>
             <tr>
-              <th style="width:170px">姓名 / 标识</th>
-              <th style="width:130px">手机号（脱敏）</th>
-              <th style="width:130px">角色</th>
-              <th style="width:140px">状态</th>
-              <th style="width:170px">最近登录</th>
-              <th>备注</th>
-              <th style="width:290px">操作</th>
+              <th style="width:166px">姓名 / 标识</th>
+              <th style="width:132px">手机号（脱敏）</th>
+              <th style="width:136px">角色</th>
+              <th style="width:124px">状态</th>
+              <th style="width:180px">最近登录</th>
+              <th style="width:190px">备注</th>
+              <th class="th-right" style="width:214px">操作</th>
             </tr>
           </thead>
           <tbody>
@@ -518,8 +518,8 @@ async function confirmUnlock(): Promise<void> {
                   原因：{{ item.disabled_reason }}
                 </div>
               </td>
-              <td>
-                <div class="row-actions">
+              <td class="td-right">
+                <div class="row-actions" style="justify-content:flex-end;flex-wrap:nowrap">
                   <button type="button" class="btn-link" :disabled="!canWrite" :data-action="'edit'" @click="openEdit(item)">编辑</button>
                   <span :title="disableBlockReason(item)" style="display:inline-flex">
                     <button
