@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 平台参数配置 · 设计稿入口</title>
+<style>
+:root{
+  --bg:#f5f5f7;--surface:#fff;--surface-2:#fbfbfd;
+  --text:#1d1d1f;--text-2:#6e6e73;--text-3:#8e8e93;
+  --line:#ebebf0;--line-2:#d6d6dc;
+  --blue:#0071e3;--blue-deep:#0062c4;--blue-soft:#eaf1fd;
+  --green:#1a7f45;--green-soft:#e8f7ee;
+  --amber:#a05a00;--amber-soft:#fff5e6;
+  --red:#c8102e;--red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-pill:999px;
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#e9e9ec;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+a{color:inherit;text-decoration:none}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
+
+.reviewbar{position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;gap:24px;padding:0 24px;background:rgba(250,250,252,.88);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.07)}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+
+.stage{padding:30px 32px 64px}
+.wrap{width:1440px;max-width:100%;margin:0 auto}
+.kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:7px}
+h1{font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;margin:0}
+.lead{font-size:13px;color:var(--text-2);margin:10px 0 0;max-width:900px;line-height:1.65}
+.head{display:flex;align-items:flex-end;justify-content:space-between;gap:32px;margin-bottom:22px}
+.head-stats{display:flex;gap:26px;flex:0 0 auto;padding-bottom:4px}
+.hs{text-align:right}
+.hs b{display:block;font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.hs span{font-size:11px;color:var(--text-3)}
+
+.summary{display:grid;grid-template-columns:repeat(6,1fr);gap:10px;margin-bottom:22px}
+.scard{background:#fff;border:1px solid rgba(0,0,0,.05);border-radius:14px;padding:12px 14px}
+.scard .n{font-size:11px;color:var(--text-3);font-weight:600;letter-spacing:.06em}
+.scard .t{font-size:12px;font-weight:600;margin-top:5px}
+.scard .s{font-size:11px;color:var(--text-3);margin-top:3px;line-height:1.5}
+
+.doc{background:#fff;border:1px solid rgba(0,0,0,.05);border-radius:20px;box-shadow:0 1px 2px rgba(0,0,0,.03),0 24px 60px -48px rgba(0,0,0,.3);margin-bottom:16px;overflow:hidden}
+.doc-head{display:flex;align-items:flex-start;justify-content:space-between;gap:20px;padding:18px 22px 16px;border-bottom:1px solid var(--line)}
+.doc-id{font-size:11px;letter-spacing:.1em;color:var(--text-3);font-weight:600;margin-bottom:3px}
+.doc-title{font-size:17px;font-weight:600;letter-spacing:-.02em;display:flex;align-items:center;gap:9px;line-height:1.25}
+.doc-desc{font-size:12px;color:var(--text-2);margin-top:6px;line-height:1.6;max-width:900px}
+.chip{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:7px;font-size:11px;font-weight:500;white-space:nowrap;line-height:1}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.doc-actions{display:flex;align-items:center;gap:8px;flex:0 0 auto;padding-top:2px;flex-wrap:wrap;justify-content:flex-end}
+.open{height:31px;padding:0 13px;border-radius:var(--r-pill);background:var(--blue);color:#fff;font-size:12px;font-weight:500;display:inline-flex;align-items:center;gap:5px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,113,227,.25)}
+.open:hover{background:var(--blue-deep)}
+.open.ghost{background:#fff;color:var(--text);border:1px solid var(--line-2);box-shadow:none}
+.open.ghost:hover{border-color:#bcbcc4;background:#fcfcfe}
+.doc-body{padding:16px 22px 18px}
+.group-label{font-size:11px;letter-spacing:.08em;color:var(--text-3);font-weight:600;margin:2px 0 8px}
+.links{display:flex;flex-wrap:wrap;gap:7px}
+.plink{display:inline-flex;align-items:baseline;gap:6px;padding:6px 10px;border-radius:9px;border:1px solid var(--line);background:var(--surface-2);font-size:12px;color:var(--text);transition:.15s}
+.plink:hover{border-color:#c9dcf4;background:#f5f9ff;color:var(--blue-deep)}
+.plink .h{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:var(--text-3)}
+.doc-foot{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:11px 22px;border-top:1px solid var(--line);background:var(--surface-2);font-size:11px;color:var(--text-3)}
+.doc-foot code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:#5b5b60;background:#fff;border:1px solid var(--line);border-radius:5px;padding:1px 5px}
+
+.notes{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:22px}
+.note{background:rgba(255,255,255,.7);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.note h3{font-size:13px;font-weight:600;margin:0 0 6px}
+.note p{font-size:11px;color:var(--text-2);line-height:1.65;margin:0}
+.note code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:#5b5b60;background:#fff;border:1px solid var(--line);border-radius:5px;padding:1px 4px}
+.foot{margin-top:26px;text-align:center;font-size:11px;color:var(--text-3)}
+</style>
+</head>
+<body>
+<div class="reviewbar">
+  <div class="rb-left">
+    <span class="rb-dot"></span>
+    <span class="rb-title">HOPE 商城 · 平台参数配置设计稿入口</span>
+    <span class="rb-sub">09 设置 · 平台参数配置 v0.6 · 微信小程序 / 微信支付</span>
+  </div>
+  <div class="rb-right">设计已确认 · 待开发 · 2026-12-27</div>
+</div>
+
+<main class="stage">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <div class="kicker">Design Index · Platform Parameters · Desktop 1440</div>
+        <h1>平台参数配置 · 设计稿入口</h1>
+        <p class="lead">09 设置模块 v0.6 新增「平台参数配置」三份设计稿：配置总览、编辑与自检、证书与审计。固定 1440、无 emoji、仅内联 SVG、无外链；字号阶梯沿用 <span class="mono">34 / 28 / 22 / 17 / 15 / 13 / 12 / 11 / 9.5 / 9</span>。需求口径见 <a href="../product/product-09-requirements.md" style="color:var(--blue-deep)">product-09-requirements.md §12</a>；其余 12 份模块设计稿见 <a href="../product/design-index.html" style="color:var(--blue-deep)">产品设计总览</a>。</p>
+      </div>
+      <div class="head-stats">
+        <div class="hs"><b>3</b><span>设计稿</span></div>
+        <div class="hs"><b>13</b><span>页面 / 面板入口</span></div>
+        <div class="hs"><b class="num">38</b><span>PLT 验收断言</span></div>
+      </div>
+    </div>
+
+    <div class="summary">
+      <div class="scard"><div class="n">01</div><div class="t">2 组 9 字段</div><div class="s">小程序 2 + 支付 7</div></div>
+      <div class="scard"><div class="n">02</div><div class="t">读写分离</div><div class="s">读 platform:read · 写仅超管</div></div>
+      <div class="scard"><div class="n">03</div><div class="t">先保存后自检</div><div class="s">C1–C7 本地检查</div></div>
+      <div class="scard"><div class="n">04</div><div class="t">整组原子回滚</div><div class="s">失败恢复值 / 来源 / 版本</div></div>
+      <div class="scard"><div class="n">05</div><div class="t">30 / 7 天预警</div><div class="s">平台证书到期 · 私钥无下载</div></div>
+      <div class="scard"><div class="n">06</div><div class="t">审计最小化</div><div class="s">仅字段名与来源</div></div>
+    </div>
+
+    <section class="doc">
+      <div class="doc-head">
+        <div>
+          <div class="doc-id">DESIGN 01 · 配置总览</div>
+          <div class="doc-title">平台参数配置总览 <span class="chip chip-green">设计已确认</span></div>
+          <div class="doc-desc">2 组 9 字段、当前值与来源标签（库内配置 / 环境变量 / 未配置）、敏感字段仅状态与来源、平台证书 30 天预警条、只读视图与 7 天红色预警视图。</div>
+        </div>
+        <div class="doc-actions">
+          <a class="open" href="09-平台参数-01-配置总览.html#overview">打开设计稿</a>
+        </div>
+      </div>
+      <div class="doc-body">
+        <div class="group-label">超管视图 · 只读视图 · 预警</div>
+        <div class="links">
+          <a class="plink" href="09-平台参数-01-配置总览.html#overview">配置总览<span class="h">#overview</span></a>
+          <a class="plink" href="09-平台参数-01-配置总览.html#readonly">只读视图<span class="h">#readonly</span></a>
+          <a class="plink" href="09-平台参数-01-配置总览.html#warn7">7 天预警<span class="h">#warn7</span></a>
+        </div>
+      </div>
+      <div class="doc-foot"><span>文件 <code>09-平台参数-01-配置总览.html</code></span><span>需求：product-09-requirements.md §12.2–12.4 · PLT-N-01/02/05/06/07/11/16</span></div>
+    </section>
+
+    <section class="doc">
+      <div class="doc-head">
+        <div>
+          <div class="doc-id">DESIGN 02 · 编辑与自检</div>
+          <div class="doc-title">编辑整组与本地自检 <span class="chip chip-green">设计已确认</span></div>
+          <div class="doc-desc">整组表单（敏感字段留空保持原值）、先保存后自检、通过带预警、失败整组回滚对照、平台证书上传弹层、商户 API 私钥上传弹层（无下载）。</div>
+        </div>
+        <div class="doc-actions">
+          <a class="open" href="09-平台参数-02-编辑与自检.html#edit">打开设计稿</a>
+        </div>
+      </div>
+      <div class="doc-body">
+        <div class="group-label">编辑 · 自检结果 · 回滚 · 上传弹层</div>
+        <div class="links">
+          <a class="plink" href="09-平台参数-02-编辑与自检.html#edit">编辑整组<span class="h">#edit</span></a>
+          <a class="plink" href="09-平台参数-02-编辑与自检.html#passed">自检通过<span class="h">#passed</span></a>
+          <a class="plink" href="09-平台参数-02-编辑与自检.html#rollback">失败回滚<span class="h">#rollback</span></a>
+          <a class="plink" href="09-平台参数-02-编辑与自检.html#cert">平台证书上传<span class="h">#cert</span></a>
+          <a class="plink" href="09-平台参数-02-编辑与自检.html#key">商户私钥上传<span class="h">#key</span></a>
+        </div>
+      </div>
+      <div class="doc-foot"><span>文件 <code>09-平台参数-02-编辑与自检.html</code></span><span>需求：product-09-requirements.md §12.4–12.6 · PLT-N-03/04/08/10/12/15</span></div>
+    </section>
+
+    <section class="doc">
+      <div class="doc-head">
+        <div>
+          <div class="doc-id">DESIGN 03 · 证书与审计</div>
+          <div class="doc-title">证书预警、权限、审计与启动校验 <span class="chip chip-green">设计已确认</span></div>
+          <div class="doc-desc">平台证书四态与 30 / 7 天阈值判定、证书 / 私钥 / APIv3 上传规则与拒绝示例、权限与异常状态墙、只记字段名与来源的审计详情、生产启动「环境变量或库内任一有效」对照。</div>
+        </div>
+        <div class="doc-actions">
+          <a class="open" href="09-平台参数-03-证书与审计.html#expiry">打开设计稿</a>
+        </div>
+      </div>
+      <div class="doc-body">
+        <div class="group-label">证书 · 上传规则 · 权限与异常 · 审计 · 启动校验</div>
+        <div class="links">
+          <a class="plink" href="09-平台参数-03-证书与审计.html#expiry">证书状态<span class="h">#expiry</span></a>
+          <a class="plink" href="09-平台参数-03-证书与审计.html#upload">上传规则<span class="h">#upload</span></a>
+          <a class="plink" href="09-平台参数-03-证书与审计.html#states">权限与异常<span class="h">#states</span></a>
+          <a class="plink" href="09-平台参数-03-证书与审计.html#audit">审计详情<span class="h">#audit</span></a>
+          <a class="plink" href="09-平台参数-03-证书与审计.html#startup">启动校验<span class="h">#startup</span></a>
+        </div>
+      </div>
+      <div class="doc-foot"><span>文件 <code>09-平台参数-03-证书与审计.html</code></span><span>需求：product-09-requirements.md §12.5–12.8 · PLT-N-09/13/14/16 · PLT-E-01..22</span></div>
+    </section>
+
+    <div class="notes">
+      <div class="note">
+        <h3>打开方式</h3>
+        <p>页面入口为相对链接，形如 <code>09-平台参数-02-编辑与自检.html#rollback</code>。若预览器不支持跨文件锚点，先打开对应文件，再把 <code>#rollback</code> 粘贴到地址末尾。</p>
+      </div>
+      <div class="note">
+        <h3>口径来源</h3>
+        <p>负责人 2026-12-27 决策六条：读写权限分离且写仅超管；先保存后自检且整组原子回滚；自检不显示平台联通状态；解密失败不静默回落环境变量；平台证书 30 / 7 天预警且私钥无下载；审计只记字段名与来源。</p>
+      </div>
+      <div class="note">
+        <h3>边界说明</h3>
+        <p>自检仅做本地格式、密码学与装配校验，不访问微信接口；固定提示「本地配置校验通过，不代表已在微信侧生效」。本轮只交付文档与设计稿，不含业务代码。</p>
+      </div>
+    </div>
+
+    <div class="foot">HOPE 商城研发组 · 09 设置 · 平台参数配置 v0.6 · 仅设计评审使用，不含业务代码</div>
+  </div>
+</main>
+</body>
+</html>

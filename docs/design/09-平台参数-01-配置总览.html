@@ -1,0 +1,624 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>09 设置 · 平台参数配置 · 配置总览（v0.6）</title>
+<style>
+:root{
+  --bg:#f5f5f7;--surface:#ffffff;--surface-2:#fbfbfd;
+  --text:#1d1d1f;--text-2:#6e6e73;--text-3:#8e8e93;
+  --line:#ebebf0;--line-2:#d6d6dc;
+  --blue:#0071e3;--blue-deep:#0062c4;--blue-soft:#eaf1fd;
+  --green:#1a7f45;--green-soft:#e8f7ee;
+  --amber:#a05a00;--amber-soft:#fff5e6;
+  --red:#c8102e;--red-soft:#ffecec;
+  --gray-soft:#f0f0f3;
+  --r-card:18px;--r-ctrl:10px;--r-pill:999px;
+  --shadow:0 1px 2px rgba(0,0,0,.03),0 18px 48px -28px rgba(0,0,0,.22);
+  --ease:cubic-bezier(.22,.8,.24,1);
+}
+*{box-sizing:border-box}
+html,body{margin:0;padding:0}
+body{background:#e9e9ec;color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Noto Sans CJK SC","Source Han Sans SC","Microsoft YaHei",sans-serif;font-size:13px;line-height:1.5;-webkit-font-smoothing:antialiased}
+button{font:inherit;color:inherit;background:none;border:none;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.sprite{position:absolute;width:0;height:0;overflow:hidden}
+.num{font-variant-numeric:tabular-nums}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px}
+.muted{color:var(--text-2)}
+.hint{font-size:11px;color:var(--text-3);line-height:1.55}
+.hidden{display:none !important}
+
+/* review bar */
+.reviewbar{position:sticky;top:0;z-index:60;height:56px;display:flex;align-items:center;justify-content:space-between;gap:20px;padding:0 24px;background:rgba(250,250,252,.88);backdrop-filter:saturate(180%) blur(20px);border-bottom:1px solid rgba(0,0,0,.07)}
+.rb-left{display:flex;align-items:center;gap:10px;min-width:0}
+.rb-dot{width:9px;height:9px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 4px rgba(0,113,227,.12)}
+.rb-title{font-size:13px;font-weight:600;letter-spacing:-.01em;white-space:nowrap}
+.rb-sub{font-size:12px;color:var(--text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rb-right{font-size:12px;color:var(--text-3);white-space:nowrap}
+.page-switch{display:flex;gap:3px;padding:3px;background:rgba(255,255,255,.75);border:1px solid rgba(0,0,0,.06);border-radius:var(--r-pill);backdrop-filter:blur(12px);flex-wrap:wrap;justify-content:flex-end}
+.page-switch button{height:30px;padding:0 12px;border-radius:var(--r-pill);font-size:12px;color:var(--text-2);white-space:nowrap;transition:.16s}
+.page-switch button.is-active{background:var(--text);color:#fff;font-weight:500}
+
+/* stages */
+.stage{padding:26px 32px 64px}
+.stage-head{width:1440px;max-width:100%;margin:0 auto 18px;display:flex;align-items:flex-end;justify-content:space-between;gap:24px;padding:0 6px}
+.stage-kicker{font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--text-3);font-weight:600;margin-bottom:6px}
+.stage-title{font-size:28px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.stage-desc{font-size:12px;color:var(--text-2);margin:6px 0 0;max-width:860px;line-height:1.65}
+.stage-foot{width:1440px;max-width:100%;margin:14px auto 0;padding:0 6px;font-size:11px;color:var(--text-3);display:flex;gap:18px;flex-wrap:wrap}
+
+/* admin shell */
+.admin-shell{width:1440px;max-width:100%;margin:0 auto;background:var(--surface);border-radius:24px;overflow:hidden;position:relative;border:1px solid rgba(0,0,0,.06);box-shadow:0 2px 6px rgba(0,0,0,.04),0 40px 90px -50px rgba(0,0,0,.35)}
+.admin-body{display:flex;min-height:860px;background:var(--bg);position:relative}
+.sidebar{width:232px;flex:0 0 232px;background:#fff;border-right:1px solid var(--line);padding:16px 14px 18px;display:flex;flex-direction:column}
+.brand{display:flex;align-items:center;gap:10px;padding:4px 8px 16px}
+.brand-mark{width:30px;height:30px;border-radius:9px;background:linear-gradient(150deg,#0a84ff,#0052bd);color:#fff;display:grid;place-items:center;font-size:11px;font-weight:700;letter-spacing:.04em}
+.brand-name{font-size:13px;font-weight:600;line-height:1.2}
+.brand-sub{font-size:11px;color:var(--text-3);margin-top:1px}
+.nav-label{font-size:11px;letter-spacing:.08em;color:var(--text-3);padding:14px 12px 6px;font-weight:600}
+.nav-item{display:flex;align-items:center;gap:10px;height:36px;padding:0 11px;border-radius:9px;font-size:13px;color:#3c3c41;cursor:pointer;transition:.14s;white-space:nowrap}
+.nav-item:hover{background:#f5f5f7}
+.nav-item .i{width:15px;height:15px;opacity:.55}
+.nav-item.is-active{background:var(--blue-soft);color:var(--blue-deep);font-weight:600}
+.nav-item.is-active .i{opacity:.9}
+.nav-pending{opacity:.42}
+.nav-pending:hover{background:transparent}
+.nav-tail{font-size:11px;color:var(--text-3);margin-left:auto}
+.side-foot{margin-top:auto;padding:12px 10px 0;border-top:1px solid var(--line);display:flex;align-items:center;gap:9px}
+.side-name{font-size:12px;font-weight:500}
+.side-role{font-size:11px;color:var(--text-3)}
+.admin-main{flex:1;min-width:0;display:flex;flex-direction:column}
+.admin-top{height:58px;flex:0 0 58px;display:flex;align-items:center;justify-content:space-between;padding:0 26px;background:rgba(255,255,255,.9);border-bottom:1px solid var(--line);backdrop-filter:blur(16px)}
+.crumb{display:flex;align-items:center;gap:7px;font-size:12px;color:var(--text-2)}
+.crumb b{font-weight:500;color:var(--text)}
+.crumb .sep{color:#c7c7cc;font-size:11px}
+.top-right{display:flex;align-items:center;gap:12px;font-size:12px;color:var(--text-2)}
+.top-chip{display:inline-flex;align-items:center;gap:6px;height:26px;padding:0 10px;border-radius:var(--r-pill);background:var(--gray-soft);color:#5b5b60;font-size:11px}
+.avatar{width:28px;height:28px;border-radius:50%;background:linear-gradient(145deg,#d9d9e1,#b9b9c5);display:grid;place-items:center;font-size:11px;color:#fff;font-weight:600;flex:0 0 auto}
+.page{padding:24px 32px 36px}
+.panel{display:none}
+.panel.is-active{display:block}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:16px}
+.page-title{font-size:22px;font-weight:600;letter-spacing:-.02em;line-height:1.2;margin:0}
+.page-sub{font-size:12px;color:var(--text-2);margin:5px 0 0;max-width:860px;line-height:1.6}
+.page-actions{display:flex;align-items:center;gap:9px;flex:0 0 auto}
+.section-label{font-size:11px;letter-spacing:.08em;color:var(--text-3);font-weight:600;margin:18px 0 8px}
+
+/* controls */
+.btn{height:36px;padding:0 15px;border-radius:var(--r-pill);border:1px solid transparent;display:inline-flex;align-items:center;justify-content:center;gap:6px;font-size:13px;font-weight:500;white-space:nowrap;transition:.16s var(--ease)}
+.btn .i{width:14px;height:14px}
+.btn-primary{background:var(--blue);color:#fff;box-shadow:0 1px 2px rgba(0,113,227,.28)}
+.btn-primary:hover{background:var(--blue-deep)}
+.btn-secondary{background:#fff;border-color:var(--line-2);color:var(--text)}
+.btn-secondary:hover{border-color:#bcbcc4;background:#fcfcfe}
+.btn-ghost{background:transparent;color:var(--blue);padding:0 8px}
+.btn-danger{background:#fff;border-color:#f0c9cf;color:var(--red)}
+.btn-sm{height:29px;padding:0 11px;font-size:12px}
+.btn-sm .i{width:13px;height:13px}
+.btn:disabled,.btn[aria-disabled="true"]{opacity:.4;cursor:not-allowed;pointer-events:none}
+.input,.select,textarea.input{width:100%;min-width:0;height:36px;border:1px solid var(--line-2);border-radius:var(--r-ctrl);background:#fff;padding:0 11px;font-size:13px;color:var(--text);outline:none;transition:.16s;font-family:inherit}
+textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
+.input::placeholder{color:#b0b0b8}
+.input:focus,.select:focus{border-color:var(--blue);box-shadow:0 0 0 3.5px rgba(0,113,227,.13)}
+.input[readonly]{background:var(--surface-2);color:var(--text-2)}
+.input.is-error{border-color:var(--red);box-shadow:0 0 0 3.5px rgba(200,16,46,.1)}
+.field{display:flex;flex-direction:column;gap:6px;min-width:0}
+.field>label{font-size:12px;color:var(--text-2);display:flex;align-items:center;gap:6px}
+.field-hint{font-size:11px;color:var(--text-3);line-height:1.55}
+.field-err{font-size:11px;color:var(--red);display:flex;align-items:center;gap:5px;line-height:1.5}
+.req{color:var(--red);font-size:11px}
+
+/* chips / tags */
+.chip{display:inline-flex;align-items:center;gap:5px;height:23px;padding:0 8px;border-radius:7px;font-size:11px;font-weight:500;white-space:nowrap;line-height:1}
+.chip .dot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.chip-green{background:var(--green-soft);color:var(--green)}
+.chip-blue{background:var(--blue-soft);color:var(--blue-deep)}
+.chip-amber{background:var(--amber-soft);color:var(--amber)}
+.chip-red{background:var(--red-soft);color:var(--red)}
+.chip-gray{background:var(--gray-soft);color:#6e6e73}
+.tag{display:inline-flex;align-items:center;height:21px;padding:0 7px;border-radius:6px;font-size:11px;background:#f5f5f7;color:#6e6e73;white-space:nowrap}
+
+/* cards */
+.card{background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:var(--r-card);box-shadow:0 1px 2px rgba(0,0,0,.02);overflow:hidden}
+.card-head{padding:15px 20px 13px;border-bottom:1px solid var(--line);display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.card-title{font-size:15px;font-weight:600;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.card-sub{font-size:11px;color:var(--text-3);margin-top:4px;line-height:1.55}
+.card-body{padding:16px 20px}
+.card-foot{padding:11px 20px;border-top:1px solid var(--line);background:var(--surface-2);font-size:11px;color:var(--text-3);line-height:1.55}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
+.stack{display:flex;flex-direction:column;gap:14px}
+.row{display:flex;align-items:center;gap:10px}
+.row-between{display:flex;align-items:center;justify-content:space-between;gap:12px}
+
+/* stats */
+.stat{background:#fff;border:1px solid rgba(0,0,0,.06);border-radius:14px;padding:13px 15px}
+.stat .k{font-size:11px;color:var(--text-3)}
+.stat .v{font-size:17px;font-weight:600;letter-spacing:-.01em;margin-top:4px;line-height:1.25}
+.stat .s{font-size:11px;color:var(--text-2);margin-top:4px;line-height:1.5}
+
+/* banners */
+.banner{display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-radius:12px;border:1px solid transparent;font-size:12px;line-height:1.6;margin-bottom:14px}
+.banner .i{width:16px;height:16px;margin-top:2px}
+.banner b{font-weight:600}
+.banner-info{background:var(--blue-soft);border-color:#cfe1fb;color:#0b4f9e}
+.banner-success{background:var(--green-soft);border-color:#c6ebd3;color:#145c33}
+.banner-warn{background:var(--amber-soft);border-color:#f1dcb8;color:#7a4500}
+.banner-danger{background:var(--red-soft);border-color:#f3c6cc;color:#961026}
+.banner-gray{background:#f3f3f6;border-color:#e4e4ea;color:#5b5b60}
+
+/* tables */
+.tbl{width:100%;border-collapse:collapse}
+.tbl th{font-size:11px;font-weight:500;color:var(--text-3);text-align:left;padding:10px 16px;background:var(--surface-2);border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl td{padding:11px 16px;border-bottom:1px solid #f2f2f5;font-size:12px;vertical-align:middle;line-height:1.55}
+.tbl tr:last-child td{border-bottom:none}
+.tbl td.mono{font-size:11px}
+.cell-sub{font-size:11px;color:var(--text-3);margin-top:2px;line-height:1.5}
+.tbl-wrap{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
+
+/* self-check list */
+.check-list{display:flex;flex-direction:column;gap:8px}
+.check-item{display:flex;align-items:flex-start;gap:10px;padding:10px 12px;border:1px solid var(--line);border-radius:11px;background:#fff}
+.check-ico{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;flex:0 0 auto;margin-top:1px}
+.check-ico .i{width:12px;height:12px}
+.check-ico.ok{background:var(--green-soft);color:var(--green)}
+.check-ico.warn{background:var(--amber-soft);color:var(--amber)}
+.check-ico.fail{background:var(--red-soft);color:var(--red)}
+.check-ico.info{background:var(--gray-soft);color:#6e6e73}
+.check-name{font-size:12px;font-weight:600}
+.check-desc{font-size:11px;color:var(--text-2);margin-top:2px;line-height:1.55}
+
+/* steps */
+.steps{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.step{display:flex;align-items:center;gap:7px;padding:7px 11px;border:1px solid var(--line);border-radius:var(--r-pill);background:#fff;font-size:11px;color:var(--text-2)}
+.step b{width:18px;height:18px;border-radius:50%;background:var(--gray-soft);display:grid;place-items:center;font-size:9px;color:#5b5b60}
+.step.ok{border-color:#c6ebd3;background:var(--green-soft);color:#145c33}
+.step.ok b{background:#fff;color:var(--green)}
+.step.active{border-color:#cfe1fb;background:var(--blue-soft);color:#0b4f9e}
+.step.active b{background:#fff;color:var(--blue-deep)}
+.step.fail{border-color:#f3c6cc;background:var(--red-soft);color:#961026}
+.step.fail b{background:#fff;color:var(--red)}
+.step-arrow{color:#c7c7cc;font-size:11px}
+
+/* upload */
+.upload-box{border:1px dashed #c9c9d2;border-radius:12px;background:var(--surface-2);padding:14px;display:flex;align-items:center;justify-content:space-between;gap:14px}
+.upload-box.has-file{border-style:solid;border-color:#cfe1fb;background:#f7faff}
+.upload-name{font-size:12px;font-weight:600}
+.upload-meta{font-size:11px;color:var(--text-3);margin-top:3px;line-height:1.5}
+.rule-list{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:7px}
+.rule-list li{display:flex;align-items:flex-start;gap:8px;font-size:12px;color:var(--text-2);line-height:1.55}
+.rule-list .i{width:13px;height:13px;margin-top:3px;color:var(--green)}
+.rule-list .i.warn{color:var(--amber)}
+.rule-list .i.fail{color:var(--red)}
+.rule-list b{color:var(--text);font-weight:600}
+
+/* alert boxes */
+.alert{border-radius:12px;padding:12px 14px;font-size:12px;line-height:1.65;border:1px solid transparent}
+.alert strong{font-weight:600}
+.alert-blue{background:var(--blue-soft);border-color:#cfe1fb;color:#0b4f9e}
+.alert-green{background:var(--green-soft);border-color:#c6ebd3;color:#145c33}
+.alert-amber{background:var(--amber-soft);border-color:#f1dcb8;color:#7a4500}
+.alert-red{background:var(--red-soft);border-color:#f3c6cc;color:#961026}
+.alert-gray{background:#f3f3f6;border-color:#e4e4ea;color:#5b5b60}
+
+/* json / code */
+.code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;line-height:1.65;background:#f7f7fa;border:1px solid var(--line);border-radius:11px;padding:12px 14px;white-space:pre-wrap;word-break:break-word;color:#3c3c41}
+.kv{display:grid;grid-template-columns:120px 1fr;gap:6px 12px;font-size:12px;line-height:1.6}
+.kv dt{color:var(--text-3)}
+.kv dd{margin:0;color:var(--text)}
+
+/* state wall */
+.state-wall{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.state-card{background:#fff;border-radius:14px;border:1px solid rgba(0,0,0,.06);padding:14px 15px}
+.state-kicker{font-size:11px;letter-spacing:.06em;color:var(--text-3);font-weight:600}
+.state-title{font-size:13px;font-weight:600;margin-top:5px}
+.state-desc{font-size:11px;color:var(--text-2);line-height:1.6;margin-top:5px}
+.state-code{display:inline-block;margin-top:8px;padding:3px 7px;border-radius:6px;background:#f4f4f7;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11px;color:#5b5b60}
+
+/* toast */
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,16px);background:var(--text);color:#fff;font-size:12px;padding:10px 16px;border-radius:var(--r-pill);opacity:0;pointer-events:none;transition:.22s var(--ease);z-index:99;box-shadow:0 10px 30px -12px rgba(0,0,0,.4)}
+.toast.is-show{opacity:1;transform:translate(-50%,0)}
+.foot-note{font-size:11px;color:var(--text-3);line-height:1.6}
+</style>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 4.2l8.2 14.6H3.8z"/><path d="M12 9.6v4.2M12 16.8v.4"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2.4"/><path d="M8.4 10.5V8a3.6 3.6 0 017.2 0v2.5"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 11v5M12 7.9h.01"/></symbol>
+  <symbol id="i-key" viewBox="0 0 24 24"><circle cx="8.6" cy="15.4" r="3.6"/><path d="M11.2 12.8L19 5m-2.6 2.6L19 10.2M16 8l2.4 2.4"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.4V12l3.2 2"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 10.4L12 4l8 6.4V19a1.2 1.2 0 01-1.2 1.2h-4.3v-5.4H9.5v5.4H5.2A1.2 1.2 0 014 19z"/></symbol>
+  <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5.4 8.2h13.2l-1 11.6H6.4z"/><path d="M9 8.2V6.4a3 3 0 016 0v1.8"/></symbol>
+  <symbol id="i-user" viewBox="0 0 24 24"><circle cx="12" cy="8.4" r="3.5"/><path d="M5 20c1.3-3.6 4-5.4 7-5.4s5.7 1.8 7 5.4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9.2" cy="8.6" r="3.2"/><path d="M3.4 19.4c1-3.2 3.2-4.8 5.8-4.8s4.8 1.6 5.8 4.8"/><path d="M16 5.8a3 3 0 010 5.8M17.4 14.9c2 .5 3.4 2 4.1 4.5"/></symbol>
+  <symbol id="i-doc" viewBox="0 0 24 24"><path d="M6 3.8h8l4 4v12.4H6z"/><path d="M14 3.8v4.2h4"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.6l7 2.6v5.6c0 4.2-2.8 7-7 8.6-4.2-1.6-7-4.4-7-8.6V6.2z"/><path d="M9 12l2.2 2.2L15.4 10"/></symbol>
+  <symbol id="i-wallet" viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="12.5" rx="3"/><path d="M3.5 10h17"/><circle cx="17" cy="14.5" r="1.1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 4.2l2.4 4.9 5.4.8-3.9 3.8.9 5.4-4.8-2.5-4.8 2.5.9-5.4L4.2 9.9l5.4-.8z"/></symbol>
+  <symbol id="i-tag" viewBox="0 0 24 24"><path d="M4 5.5h7.6L20 14l-6 6-8.4-8.4z"/><circle cx="8.2" cy="9.4" r="1.2"/></symbol>
+  <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 3.8v2.1M12 18.1v2.1M4.8 7.8l1.8 1M17.4 15.2l1.8 1M4.8 16.2l1.8-1M17.4 8.8l1.8-1"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 11-2.2-5.3"/><path d="M19.8 4.5v4.2h-4.2"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.8 12S6 6.4 12 6.4 21.2 12 21.2 12 18 17.6 12 17.6 2.8 12 2.8 12z"/><circle cx="12" cy="12" r="2.6"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4.5 19.5l.9-3.9L16 5l3 3-10.6 10.6z"/><path d="M14.2 6.8l3 3"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8.5 6.5h11M8.5 12h11M8.5 17.5h11"/><circle cx="4.6" cy="6.5" r="1" fill="currentColor" stroke="none"/><circle cx="4.6" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="4.6" cy="17.5" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 16V5.5M7.8 9.6L12 5.4l4.2 4.2"/><path d="M4.8 16.5v1.7a1.8 1.8 0 001.8 1.8h10.8a1.8 1.8 0 001.8-1.8v-1.7"/></symbol>
+  <symbol id="i-ban" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M6.2 6.2l11.6 11.6"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M6.2 3.8h7.6l3.8 3.8v12.6H6.2z"/><path d="M13.8 3.8v3.8h3.8"/><path d="M9 12h6M9 15.2h4"/></symbol>
+</svg>
+
+<div class="reviewbar">
+  <div class="rb-left">
+    <span class="rb-dot"></span>
+    <span class="rb-title">09 设置模块 · 平台参数配置 v0.6</span>
+    <span class="rb-sub">配置总览 · 字段与来源 · 只读视图 · 30 / 7 天预警</span>
+  </div>
+  <div class="page-switch" id="globalTabs">
+    <button data-panel="overview" class="is-active">配置总览</button>
+<button data-panel="readonly">只读视图</button>
+<button data-panel="warn7">7 天预警</button>
+  </div>
+  <div class="rb-right">设计已确认 · 待开发</div>
+</div>
+
+<main class="stage">
+  <div class="stage-head">
+    <div>
+      <div class="stage-kicker">Platform Parameters · Desktop 1440</div>
+      <h1 class="stage-title">平台参数配置 <span style="font-size:13px;font-weight:500;color:var(--text-3)">v0.6 · 配置总览</span></h1>
+      <p class="stage-desc">微信小程序与微信支付 2 组 9 字段：库内配置优先、环境变量兜底；读需 platform:read、写仅超管；字段与来源、本地自检摘要与到期预警一屏总览。</p>
+    </div>
+  </div>
+
+  <div class="admin-shell">
+    <div class="admin-body">
+      <aside class="sidebar">
+        <div class="brand">
+          <div class="brand-mark">HP</div>
+          <div>
+            <div class="brand-name">HOPE 商城</div>
+            <div class="brand-sub">管理后台 · 设置</div>
+          </div>
+        </div>
+        <div class="nav-label">概览</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-home"/></svg>工作台</div>
+        <div class="nav-label">经营</div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-bag"/></svg>商品<span class="nav-tail">01</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-wallet"/></svg>佣金<span class="nav-tail">04</span></div>
+        <div class="nav-item nav-pending"><svg class="i"><use href="#i-star"/></svg>营销<span class="nav-tail">10</span></div>
+        <div class="nav-label">设置</div>
+        <a class="nav-item" href="../product/product-09-design.html#acc"><svg class="i"><use href="#i-users"/></svg>子账号<span class="nav-tail">09</span></a>
+        <a class="nav-item" href="../product/product-09-design.html#role"><svg class="i"><use href="#i-shield"/></svg>角色权限<span class="nav-tail">09</span></a>
+        <a class="nav-item" href="../product/product-09-design.html#log"><svg class="i"><use href="#i-list"/></svg>操作日志<span class="nav-tail">09</span></a>
+        <a class="nav-item is-active" href="#overview" data-panel="overview"><svg class="i"><use href="#i-gear"/></svg>平台参数<span class="nav-tail">09</span></a>
+        <div class="side-foot">
+          <div class="avatar">超</div>
+          <div>
+            <div class="side-name">超级管理员</div>
+            <div class="side-role">超管 · 138****0001</div>
+          </div>
+        </div>
+      </aside>
+      <div class="admin-main">
+        <div class="admin-top">
+          <div class="crumb"><span>系统</span><span class="sep">/</span><span>设置</span><span class="sep">/</span><b>平台参数配置</b></div>
+          <div class="top-right">
+            <span class="top-chip"><svg class="i" style="width:12px;height:12px"><use href="#i-shield"/></svg>仅超管可写</span>
+            <span class="top-chip">production</span>
+            <span class="avatar">超</span>
+          </div>
+        </div>
+        <div class="page">
+<section class="panel is-active" id="overview">
+  <div class="page-head">
+    <div>
+      <h2 class="page-title">平台参数配置</h2>
+      <p class="page-sub">微信小程序与微信支付凭据集中配置。库内配置优先、环境变量兜底；同一字段两者都没有才算未配置；库内密文解密失败必须报错，不回落环境变量。</p>
+    </div>
+    <div class="page-actions">
+      <span class="chip chip-blue"><span class="dot"></span>当前版本 v7</span>
+      <button class="btn btn-secondary btn-sm" data-toast="重新校验：仅执行本地格式与密码学校验，不写配置、不改版本"><svg class="i"><use href="#i-refresh"/></svg>重新校验</button>
+      <button class="btn btn-primary btn-sm" data-panel="edit-entry" data-toast="整组编辑：保存后执行本地自检，自检失败整组回滚"><svg class="i"><use href="#i-edit"/></svg>编辑配置</button>
+    </div>
+  </div>
+
+  <div class="banner banner-warn">
+    <svg class="i"><use href="#i-alert"/></svg>
+    <div><b>平台证书将在 28 天后过期（2027-01-24 到期）。</b>当前为 30 天预警，配置仍可使用；建议尽快上传新平台证书替换。本地自检结论：通过（带预警）——本地校验不代表已在微信侧生效。</div>
+  </div>
+
+  <div class="grid4">
+    <div class="stat">
+      <div class="k">微信小程序</div>
+      <div class="v">2 / 2 已配置</div>
+      <div class="s">来源：库内配置 2 项</div>
+    </div>
+    <div class="stat">
+      <div class="k">微信支付</div>
+      <div class="v">7 / 7 已配置</div>
+      <div class="s">来源：库内配置 6 项 · 环境变量 1 项</div>
+    </div>
+    <div class="stat">
+      <div class="k">最近本地自检</div>
+      <div class="v">通过（带预警）</div>
+      <div class="s">2026-12-27 16:10 · 7 项本地检查</div>
+    </div>
+    <div class="stat">
+      <div class="k">写权限</div>
+      <div class="v">仅超管可写</div>
+      <div class="s">读取需 platform:read · 写不通过角色授予</div>
+    </div>
+  </div>
+
+  <div class="section-label">字段与来源（2 组 9 字段）</div>
+  <div class="stack">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">微信小程序 <span class="chip chip-green"><span class="dot"></span>本地配置校验通过</span></div>
+          <div class="card-sub">小程序登录与手机号授权依赖此组凭据；敏感字段只显示配置状态与来源，不回显任何内容。</div>
+        </div>
+        <span class="tag">组 key：mp</span>
+      </div>
+      <table class="tbl">
+        <thead><tr><th>字段</th><th>当前值 / 状态</th><th>来源</th><th>规则与提示</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>小程序 AppID</b><div class="cell-sub">mp.app_id</div></td>
+            <td><span class="mono">wx9f1c2b7d4e6a0f21</span></td>
+            <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
+            <td>以 wx 开头、至少 8 位、仅字母数字</td>
+          </tr>
+          <tr>
+            <td><b>小程序 AppSecret</b><div class="cell-sub">mp.app_secret</div></td>
+            <td><span class="row"><svg class="i" style="width:13px;height:13px;color:var(--text-3)"><use href="#i-lock"/></svg>已配置 · 不回显</span></td>
+            <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
+            <td>至少 8 位；不返回明文、密文或掩码片段</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">微信支付 <span class="chip chip-amber"><span class="dot"></span>本地配置校验通过（带预警：30 天）</span></div>
+          <div class="card-sub">支付预支付、回调验签与退款依赖此组凭据；商户 API 私钥仅可上传与替换，无查看、复制、下载、导出入口。</div>
+        </div>
+        <span class="tag">组 key：pay</span>
+      </div>
+      <table class="tbl">
+        <thead><tr><th>字段</th><th>当前值 / 状态</th><th>来源</th><th>规则与提示</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>商户号</b><div class="cell-sub">pay.mch_id</div></td>
+            <td><span class="mono">1900009821</span></td>
+            <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
+            <td>至少 6 位纯数字</td>
+          </tr>
+          <tr>
+            <td><b>支付 AppID</b><div class="cell-sub">pay.app_id</div></td>
+            <td><span class="mono">继承小程序 AppID（wx9f1c…0f21）</span></td>
+            <td><span class="chip chip-blue"><span class="dot"></span>继承 · 库内配置</span></td>
+            <td>留空继承 mp.app_id；来源跟随小程序 AppID</td>
+          </tr>
+          <tr>
+            <td><b>商户证书序列号</b><div class="cell-sub">pay.mch_serial_no</div></td>
+            <td><span class="mono">4A7E9C31D2F0B865</span></td>
+            <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
+            <td>至少 4 位，不含空白 / 控制字符</td>
+          </tr>
+          <tr>
+            <td><b>商户 API 私钥</b><div class="cell-sub">pay.private_key</div></td>
+            <td><span class="row"><svg class="i" style="width:13px;height:13px;color:var(--text-3)"><use href="#i-lock"/></svg>已上传 · 不可查看 / 不可下载</span></td>
+            <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
+            <td>仅上传与替换；无下载、导出、复制入口</td>
+          </tr>
+          <tr>
+            <td><b>APIv3 密钥</b><div class="cell-sub">pay.api_v3_key</div></td>
+            <td><span class="row"><svg class="i" style="width:13px;height:13px;color:var(--text-3)"><use href="#i-lock"/></svg>已配置 · 不回显</span></td>
+            <td><span class="chip chip-gray"><span class="dot"></span>环境变量</span></td>
+            <td>32 字节 ASCII；库内未配置时使用 WECHAT_PAY_API_V3_KEY</td>
+          </tr>
+          <tr>
+            <td><b>微信支付平台证书</b><div class="cell-sub">pay.platform_cert</div></td>
+            <td>
+              <div class="row"><span class="mono">7132A0F4C9E8B671</span><span class="chip chip-amber"><span class="dot"></span>30 天内过期</span></div>
+              <div class="cell-sub">有效期至 2027-01-24 · 剩余 28 天 · 仅展示元数据</div>
+            </td>
+            <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
+            <td>X.509 PEM、≤16KB、RSA ≥2048；不回显 PEM、不提供下载</td>
+          </tr>
+          <tr>
+            <td><b>支付回调地址</b><div class="cell-sub">pay.notify_url</div></td>
+            <td><span class="mono">https://api.hopemall.cn/mp/payments/wechat/notify</span></td>
+            <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
+            <td>合法 http / https URL</td>
+          </tr>
+        </tbody>
+      </table>
+      <div class="card-foot">操作日志只记录本次变更的字段名与来源（db / env / none），不记录字段值、密文、掩码片段、长度、指纹、PEM 或证书序列号。</div>
+    </div>
+  </div>
+
+  <div class="grid2" style="margin-top:14px">
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">来源优先级与解密口径</div><div class="card-sub">字段级独立判定，顺序固定</div></div></div>
+      <div class="card-body">
+        <table class="tbl" style="margin:-6px -4px 0">
+          <thead><tr><th>场景</th><th>使用值</th><th>source</th></tr></thead>
+          <tbody>
+            <tr><td>库内有值且可解密 / 可读</td><td>库内值，覆盖环境变量</td><td><span class="chip chip-blue">db</span></td></tr>
+            <tr><td>库内无值、环境变量合法</td><td>环境变量值</td><td><span class="chip chip-gray">env</span></td></tr>
+            <tr><td>两者都无 / 均非法</td><td>无</td><td><span class="chip chip-gray">none</span></td></tr>
+            <tr><td>库内有密文但解密失败</td><td>明确报错，不回落环境变量</td><td><span class="chip chip-red">db 错误态</span></td></tr>
+          </tbody>
+        </table>
+        <div class="alert alert-gray" style="margin-top:12px">保存通过后立即刷新运行时配置，下一请求生效，无需重启。解密失败返回 503 <span class="mono">PLATFORM_SECRET_DECRYPT_FAILED</span>，页面以红色错误指明字段名。</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">本地自检边界</div><div class="card-sub">最近一次：2026-12-27 16:10 · 通过（带预警）</div></div><span class="chip chip-amber">warning</span></div>
+      <div class="card-body">
+        <div class="check-list">
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">必填与格式 · 密文回读 · 配置装配</div><div class="check-desc">C1 / C3 / C7 通过；敏感字段加密后回读一致，装配结果可被适配器读取。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">商户私钥本地签名验签</div><div class="check-desc">C4 通过；仅本地对固定挑战串签名与验签，不调用微信接口。</div></div></div>
+          <div class="check-item"><span class="check-ico warn"><svg class="i"><use href="#i-alert"/></svg></span><div><div class="check-name">平台证书到期预警</div><div class="check-desc">C6 预警：剩余 28 天，处于 30 天预警区间；允许保存生效。</div></div></div>
+        </div>
+        <div class="alert alert-blue" style="margin-top:12px"><strong>本地配置校验通过，不代表已在微信侧生效。</strong>自检不发起任何微信网络请求，不检测平台联通性，不验证商户号 / 证书 / 密钥在微信侧真伪，也不验证回调地址公网可达。</div>
+      </div>
+    </div>
+  </div>
+  <div class="foot-note" style="margin-top:12px">深链：<span class="mono">#overview</span> · 只读视图 <span class="mono">#readonly</span> · 7 天预警 <span class="mono">#warn7</span> · 编辑与自检见 09-平台参数-02，证书与审计见 09-平台参数-03</div>
+</section>
+
+<section class="panel" id="edit-entry">
+  <div class="page-head">
+    <div>
+      <h2 class="page-title">编辑入口说明</h2>
+      <p class="page-sub">总览页的「编辑配置」进入整组编辑与保存自检流程，完整界面见 09-平台参数-02-编辑与自检.html。</p>
+    </div>
+    <div class="page-actions"><button class="btn btn-secondary btn-sm" data-panel="overview">返回配置总览</button></div>
+  </div>
+  <div class="grid3">
+    <div class="state-card"><div class="state-kicker">STEP 01</div><div class="state-title">仅超管可编辑</div><div class="state-desc">非超管即使具备 platform:read 也只读；直接调用保存 / 上传接口返回 403 SUPER_ADMIN_ONLY。</div></div>
+    <div class="state-card"><div class="state-kicker">STEP 02</div><div class="state-title">整组保存后本地自检</div><div class="state-desc">保存整组 2 / 7 字段到同一原子单元，随后对本次保存值执行 C1–C7 本地检查。</div></div>
+    <div class="state-card"><div class="state-kicker">STEP 03</div><div class="state-title">失败整组回滚</div><div class="state-desc">自检未通过返回 400 PLATFORM_SELF_CHECK_FAILED 且 rolled_back=true，值、来源、证书元数据与 version 全部恢复。</div></div>
+  </div>
+</section>
+
+<section class="panel" id="readonly">
+  <div class="page-head">
+    <div>
+      <h2 class="page-title">平台参数配置 <span class="chip chip-gray"><span class="dot"></span>只读视图</span></h2>
+      <p class="page-sub">当前账号仅具备 <span class="mono">platform:read</span>，不展示保存、上传、替换、重新校验入口；读取接口不返回任何敏感字段值。</p>
+    </div>
+    <div class="page-actions">
+      <span class="tag">角色：只读审计</span>
+      <span class="tag">权限：platform:read</span>
+    </div>
+  </div>
+  <div class="banner banner-info">
+    <svg class="i"><use href="#i-info"/></svg>
+    <div><b>只读模式：</b>可查看字段来源、非敏感字段生效值、平台证书解析元数据与最近自检结果。敏感字段仅显示「已配置 / 未配置」与来源；编辑、上传与重新校验入口已隐藏。</div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">微信小程序</div><div class="card-sub">2 / 2 已配置 · 来源：库内配置</div></div><span class="chip chip-green"><span class="dot"></span>已生效</span></div>
+      <table class="tbl">
+        <tbody>
+          <tr><td><b>小程序 AppID</b><div class="cell-sub">mp.app_id</div></td><td><span class="mono">wx9f1c2b7d4e6a0f21</span></td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td><b>小程序 AppSecret</b><div class="cell-sub">mp.app_secret</div></td><td>已配置 · 不回显</td><td><span class="chip chip-blue">db</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">微信支付</div><div class="card-sub">7 / 7 已配置 · 1 项来自环境变量</div></div><span class="chip chip-amber"><span class="dot"></span>30 天预警</span></div>
+      <table class="tbl">
+        <tbody>
+          <tr><td><b>商户号</b></td><td><span class="mono">1900009821</span></td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td><b>商户 API 私钥</b></td><td>已上传 · 不可查看 / 不可下载</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td><b>APIv3 密钥</b></td><td>已配置 · 不回显</td><td><span class="chip chip-gray">env</span></td></tr>
+          <tr><td><b>平台证书</b></td><td><span class="mono">7132A0F4C9E8B671</span> · 剩余 28 天</td><td><span class="chip chip-blue">db</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+  <div class="alert alert-gray" style="margin-top:14px">只读账号直接调用保存、证书上传、私钥上传或重新校验接口：403 <span class="mono">SUPER_ADMIN_ONLY</span>，配置与版本不变，并写失败审计（不含提交内容）。</div>
+</section>
+
+<section class="panel" id="warn7">
+  <div class="page-head">
+    <div>
+      <h2 class="page-title">平台证书 7 天预警</h2>
+      <p class="page-sub">平台证书剩余 0 &lt; remaining ≤ 7 天时为红色严重预警；仍允许读取与保存生效，但必须立即更换证书。</p>
+    </div>
+    <div class="page-actions"><button class="btn btn-secondary btn-sm" data-panel="overview">返回 30 天预警视图</button></div>
+  </div>
+  <div class="banner banner-danger">
+    <svg class="i"><use href="#i-alert"/></svg>
+    <div><b>平台证书将在 5 天内过期（2027-01-05 到期）。</b>当前处于 7 天预警区间，请立即上传新平台证书替换；已过期（remaining ≤ 0）时保存会因自检失败整组回滚。</div>
+  </div>
+  <div class="grid2">
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">微信支付平台证书</div><div class="card-sub">组 key：pay · 来源：库内配置</div></div><span class="chip chip-red"><span class="dot"></span>7 天内过期</span></div>
+      <div class="card-body">
+        <dl class="kv">
+          <dt>证书序列号</dt><dd class="mono">7132A0F4C9E8B671</dd>
+          <dt>有效期</dt><dd class="num">2026-01-06 00:00 至 2027-01-05 00:00</dd>
+          <dt>剩余时间</dt><dd class="num">5 天（≤ 7×24h）</dd>
+          <dt>expiry_state</dt><dd><span class="chip chip-red">warn_7</span></dd>
+          <dt>最近自检</dt><dd>通过（带预警）· 2026-12-27 16:10</dd>
+          <dt>展示边界</dt><dd>仅解析元数据；不回显 PEM 原文、不提供下载</dd>
+        </dl>
+        <div class="alert alert-amber" style="margin-top:12px">保存与自检结果级别为 <b>warning</b>，不阻断生效；到期日为服务端按 UTC 时刻计算，阈值精确按 30×24h 与 7×24h 判定。</div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><div><div class="card-title">到期预警阈值</div><div class="card-sub">remaining = not_after − 服务端当前时间</div></div></div>
+      <div class="card-body">
+        <table class="tbl" style="margin:-6px -4px 0">
+          <thead><tr><th>区间</th><th>expiry_state</th><th>表现</th><th>保存 / 生效</th></tr></thead>
+          <tbody>
+            <tr><td>&gt; 30 天</td><td><span class="chip chip-green">ok</span></td><td>正常</td><td>passed</td></tr>
+            <tr><td>≤ 30 天且 &gt; 7 天</td><td><span class="chip chip-amber">warn_30</span></td><td>黄色预警</td><td>warning，可生效</td></tr>
+            <tr><td>≤ 7 天且 &gt; 0</td><td><span class="chip chip-red">warn_7</span></td><td>红色预警</td><td>warning，可生效</td></tr>
+            <tr><td>≤ 0</td><td><span class="chip chip-red">expired</span></td><td>红色错误</td><td>失败并整组回滚</td></tr>
+          </tbody>
+        </table>
+        <div class="alert alert-blue" style="margin-top:12px">临界值边界：恰为 30×24h 归入 <span class="mono">warn_30</span>，恰为 7×24h 归入 <span class="mono">warn_7</span>，≤ 0 归入 <span class="mono">expired</span>；对应验收断言 PLT-E-19。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage-foot">
+    <span>画布固定 1440</span><span>无 emoji · 内联 SVG</span><span>字号阶梯 34/28/22/17/15/13/12/11/9.5/9</span><span>对应需求 §12 · PLT-N-01..16</span>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script>
+(function(){
+  var $ = function(s){ return document.querySelector(s); };
+  var $$ = function(s){ return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  function toast(msg){
+    var t = $('#toast'); if(!t || !msg) return;
+    t.textContent = msg; t.classList.add('is-show');
+    clearTimeout(window.__tt); window.__tt = setTimeout(function(){ t.classList.remove('is-show'); }, 2200);
+  }
+  function setPanel(name){
+    if(!name || !document.getElementById(name)) return;
+    $$('.panel').forEach(function(p){ p.classList.toggle('is-active', p.id === name); });
+    $$('.page-switch [data-panel]').forEach(function(b){ b.classList.toggle('is-active', b.getAttribute('data-panel') === name); });
+    if(window.history && history.replaceState) history.replaceState(null, '', '#' + name);
+  }
+  document.addEventListener('click', function(e){
+    var p = e.target.closest('[data-panel]');
+    if(p){ e.preventDefault(); setPanel(p.getAttribute('data-panel')); }
+    var t = e.target.closest('[data-toast]');
+    if(t){ toast(t.getAttribute('data-toast')); }
+  });
+  function applyHash(){
+    var h = (location.hash || '').replace('#', '');
+    if(h && document.getElementById(h)) setPanel(h);
+  }
+  window.addEventListener('hashchange', applyHash);
+  applyHash();
+})();
+</script>
+</body>
+</html>
