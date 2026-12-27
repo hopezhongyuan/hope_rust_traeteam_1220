@@ -411,7 +411,7 @@ cargo test --workspace
 
 实现补充（未改冻结文档，记录于此）：
 
-- `admin_user.password_history`（jsonb，默认 `[]`）：保存最近密码哈希，用于“不得与最近 3 次重复”（实现检查当前密码 + 历史哈希，实际更严格）。
+- `admin_user.password_history`（jsonb，默认 `[]`）：保存最近密码哈希，用于“不得与最近 3 次重复”（实现检查当前密码 + 历史哈希，实际更严格；负责人已按“严于规格、无安全风险”接受，不改代码，见 §11.4）。
 - `role.updated_at`：角色列表“更新时间”字段。
 - `operation_log` 触发器 `trg_operation_log_append_only` / `trg_operation_log_no_truncate` 在数据库层拒绝 UPDATE / DELETE / TRUNCATE（错误码 `55000`）；应用 DML 账号权限建议同步 `REVOKE UPDATE, DELETE, TRUNCATE ON operation_log`（迁移账号与应用账号分离约定不变）。
 - 预置五类角色：`super_admin`（`is_system=1`，全量 31 个业务码）、`product_ops`、`order_cs`、`finance`、`audit_readonly`；除超管外可改权限，不可删除或改编码。
@@ -475,14 +475,17 @@ cargo test --workspace
 - **换角色后会话口径冲突**：S-BR-AUTH-06 写“换角色后旧会话立即失效”，S-BR-ACC-06 / S-N-07 / S-N-14 写“变更角色后下一次请求按新权限判定”。实现选择保留会话、每次请求实时读取角色权限（下一次请求即按新权限放行/拒绝），未在换角色时撤销会话；已记录待负责人确认。
 - **预置角色删除冲突**：S-E-03 要求被引用财务角色删除返回 `ROLE_IN_USE`，S-E-22 要求未引用预置角色删除返回 `SYSTEM_ROLE_PROTECTED`。实现顺序：系统超管角色固定 `SYSTEM_ROLE_PROTECTED`；其余预置角色先统计成员，有引用返回 `ROLE_IN_USE`，无引用返回 `SYSTEM_ROLE_PROTECTED`。
 - **09 写权限码**：§5.4 仅列 `role:write`、`shop:manage` 等设置类写权限且要求“不再新增未列出的业务码”。实现不新增码，09 全部写操作统一校验 `role:write`，读操作登录即用；`shop:manage` 已入权限树供 06 使用。
-- **密码历史**：实现保存最近 3 个历史哈希并同时校验当前密码，实际阻止复用当前及前 3 次密码（严于“最近 3 次”最低要求）。
+- **密码历史（按接受，不修）**：实现保存最近 3 个历史哈希并同时校验当前密码，实际阻止复用“当前 + 前 3 次”共 4 个密码，比规格“不得与最近 3 次重复”的最低要求多拦 1 个；仅轻微可用性收紧，无安全风险。负责人 2026-12-27 已决定不改代码，按“严于规格、无安全风险”接受，并在 [PROJECT.md](PROJECT.md) §7 标注“按接受，不修”。
+- **日志脱敏精确匹配密码字段（D-03 已修复，2026-12-27）**：`sanitize_log_value` 对密码类字段改为按精确字段名剔除（`password/old_password/new_password/confirm_password/confirm_new_password/current_password/password_hash/password_history`），保留 `must_change_password`；`secret/token/hash/cipher` 仍按既有子串规则剔除。改密日志 before/after 恢复 `must_change_password` 布尔值，密码类字段仍不落库；单测见 `crates/domain/src/settings.rs`，集成断言见 `settings_tests.rs::settings_log_password_change_keeps_must_change_password`。修复提交 `63663bc`。
+- **`account.update` 仅记录变更字段（D-04 已修复，2026-12-27）**：`update_account` 的 before/after 只包含实际变化的键（`name`；角色变化时 `role_id/role_name`；`remark`）；无任何变化时仍写成功日志，before/after 为空对象 `{}`，不伪造差异。集成断言见 `settings_tests.rs::settings_n_08_log_detail_is_readonly_with_diff`。修复提交 `63663bc`。
+- **测试辅助角色并发冲突（O-05-04 已修复，2026-12-27）**：`tests/common/mod.rs` 的 `auth_token` 角色名追加 schema 哈希后缀，插入改为 `ON CONFLICT DO NOTHING` 后按 `code` 执行 `SELECT ... FOR UPDATE`，消除并发请求撞 `uk_role_name`；并发回归重复运行通过。修复提交 `63663bc`。
 - **会话续期**：8 小时为签发后绝对到期，不因活动延长；30 分钟闲置每次有效请求刷新 `last_seen_at`。
 - **操作日志全局覆盖（2026-12-27 已修复元数据缺口）**：`shop-api` 默认将 01/05/08 既有 `OperationLogGateway` 落库实现替换为 `SqlOperationLogGateway`（写入同一 `operation_log`，含操作人/角色快照与脱敏）；现已由统一请求上下文中间件补齐 `ip/user_agent/request_id`，覆盖 01/03/04/05/06/07/08/10 全部经该网关的后台成功写日志，详见 §19。09 登录/设置日志与 02 用户后台日志仍直接写入并保持原口径；各模块失败/拒绝日志语义不变。
 - **归档清理**：S-LOG-07（P1）超期归档清理任务本期未实现；查询与详情已强制 1 年保留边界并返回提示。
 - **手机号加密**：`phone_cipher` 使用 AES-256-GCM；密钥取 `PHONE_ENCRYPTION_KEY`（64 位 hex 或 base64 32 字节），未配置时使用开发兜底值并记录为生产必配项。密码使用 Argon2id（默认 m=19456KiB / t=2 / p=1，可环境变量调整；集成测试下调为 m=4096 / t=1）。
 - **鉴权切换对既有测试的修改**：`tests/common/mod.rs` 将 `x-operator-id/x-permissions` 适配替换为惰性创建角色/子账号/会话并签发真实 Bearer 令牌，新增 `request_on`、`internal_request`、`request_with_headers`；`product_admin_tests.rs`（9 处直接 `request` 调用）与 `schedule_tests.rs`（1 处）改为传 `&env` / `request_on`；`inventory_tests.rs` 的 `inv_e_07_e_16_permissions_enforced_server_side` 内部接口断言由“缺少 `inventory:internal` 返回 403”改为“用户会话/错误凭证/缺失凭证返回 401 UNAUTHORIZED”；`asset_tests.rs` 中 4 处 `ASSET_INTERNAL` 内部引用调用改走服务凭证，1 处 `ASSET_READ` 调内部接口由期望 403 改为 401 UNAUTHORIZED；其余用例业务断言未改。
 - **子账号列表关键词分流（D-01 修复）**：`GET /admin/settings/accounts` 的 `keyword` 按输入形态分流：完整 11 位有效手机号（`is_valid_phone`）仅按 `phone_hash` 精确匹配；其余关键词（姓名/脱敏号/部分数字）走 `name ILIKE OR phone_masked ILIKE` 模糊匹配（`%`/`_` 转义）。
-- **新增测试**：`crates/api/tests/settings_tests.rs`（38 项：§8 断言、伪造头/C 端令牌、迁移 down→up、自动解锁与密码历史、子账号完整手机号与模糊关键词搜索等）。
+- **新增测试**：`crates/api/tests/settings_tests.rs`（39 项：§8 断言、伪造头/C 端令牌、迁移 down→up、自动解锁与密码历史、改密日志脱敏保留 `must_change_password`、`account.update` 仅变更字段与无变化空差异、子账号完整手机号与模糊关键词搜索等）。
 
 ### 11.5 自检结果
 
@@ -491,6 +494,7 @@ cargo test --workspace
 - 全量测试 178 项通过：01 商品 `category_tests` 11 + `product_admin_tests` 26 + `schedule_tests` 4 + `product_mp_tests` 8；05 素材 `asset_tests` 36 + `asset_gateway_tests` 7；08 库存 `inventory_tests` 32 + `inventory_gateway_tests` 2；09 设置 `settings_tests` 38；单元测试 domain 9 + infra 5（含 09 crypto 3 项）。
 - 实现提交 `eaa0b62` 已推送 `main`；CI [run 51616751909](https://github.com/hopezhongyuan/hope_rust_traeteam_1220/actions/runs/51616751909) `success`（Format / Clippy / Migration / Test 全绿）。
 - D-01 修复后本地复验：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（178 项）与 `npm run test:e2e`（52 项）全部通过；回归用例 `settings_acc_01_list_accounts_search_full_phone_and_fuzzy_keyword` 覆盖完整手机号 `phone_hash` 检索与非 11 位姓名/脱敏号模糊检索。
+- 低风险缺陷收口（2026-12-27，修复提交 `63663bc`）：D-03/D-04/D-02-01/O-05-04 已修复并补回归；D-02 按负责人决定「按接受，不修」。本地复验 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（474 项，含新增 4 项回归）与 `npm run test:e2e`（186 项）全部通过；并发角色测试连续 15 轮通过。
 
 ## 12. 02 用户模块实现
 
@@ -588,10 +592,11 @@ cargo test --workspace
 12. **审计归属**：`user_status_log` 记录 `disable/enable/rebind/login/profile_update`（需求列出的 3 类 + 登录/资料修改审计需求）；后台禁用/启用/手机号查看另写 09 `operation_log`（module=`user`，含操作人/角色快照、脱敏手机号、请求 IP/UA/request_id）。未登录 C 端用户审计 `operator_id=NULL`、`operator_name='system'`。
 13. **后台列表分页行为**：默认 20、最大 100；与 02 文档一致的 `registered_at DESC` 排序；`page` 越界返回空数组且 total 仍为筛选后总数，不报错。
 14. **默认等级与用户编号**：`user_no` 由 `user_no_seq` 生成 `U` + 6 位（`U100001` 起），全局唯一且无修改接口；新用户默认等级取 `user_level` 中 1 的启用记录（普通会员），快照 `level_name`。`10` 更新等级时直接更新 `"user".level_value/level_name`，02 只读展示。
+15. **禁用用户请求体校验（D-02-01 已修复，2026-12-27）**：`POST /admin/users/{id}/disable` 改为接收 `Result<Json<...>, JsonRejection>` 并映射为统一 JSON 400 `VALIDATION_ERROR`：缺 `reason` / 类型错误返回 `field=reason`，非法 JSON 返回 JSON 400；空 `reason` 继续由领域校验返回 `field=reason`。仅影响该接口，未改其他接口既有 JSON 提取行为。集成断言见 `crates/api/tests/user_tests.rs::user_e_14b_disable_reason_rejection_returns_unified_json_400`。修复提交 `63663bc`。
 
 ### 12.6 测试与自检结果
 
-- `crates/api/tests/user_tests.rs`：40 项集成测试（逐条映射 U-N-01..U-N-14、U-E-01..U-E-20，另含 09 `S-E-01`、迁移 down→up、C 端/后台/内部令牌隔离、协议校验与资料版本幂等、刷新/退出审计、数据库约束与流水只追加）。并发防超卖（U-E-06）用 `tokio::join!` 两笔并发扣减验证仅一笔成功、余额 50；幂等（U-E-05/U-E-20）3 次回调仅一笔流水；手机号前缀/等级/状态检索用 1,286 用户夹具验证分页总数联动。
+- `crates/api/tests/user_tests.rs`：41 项集成测试（逐条映射 U-N-01..U-N-14、U-E-01..U-E-20，另含 09 `S-E-01`、迁移 down→up、C 端/后台/内部令牌隔离、协议校验与资料版本幂等、刷新/退出审计、数据库约束与流水只追加；2026-12-27 新增禁用接口缺 `reason`/非法 JSON/空 `reason` 三类统一 JSON 400 回归）。并发防超卖（U-E-06）用 `tokio::join!` 两笔并发扣减验证仅一笔成功、余额 50；幂等（U-E-05/U-E-20）3 次回调仅一笔流水；手机号前缀/等级/状态检索用 1,286 用户夹具验证分页总数联动。
 - 新增单元测试：domain 3 项（用户校验/头像元数据/幂等键）+ infra 2 项（Mock 微信 code 校验、Real 微信未配置），单元测试合计 domain 12 + infra 7。
 - `cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 全量 223 项通过（集成 204 + 单元 19：01 商品 49、05 素材 43、08 库存 34、09 设置 38、02 用户 40；单元 domain 12、infra 7）。
 - 迁移：本地 PostgreSQL 17.12 新库 `cargo run --bin migrate` 成功记录 5 个迁移；`20261225120000` down → up 成功，表/序列/函数/触发器恢复（测试内同样覆盖）。
