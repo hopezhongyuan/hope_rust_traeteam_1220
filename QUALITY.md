@@ -1814,7 +1814,7 @@ F-01 回归测试：
 
 ## 09 平台参数后端独立验收（2026-12-27，main `9857eaa`）
 
-- **结论：后端通过（无阻断、无高风险缺陷；1 项中风险实现偏差 D-PLT-01 建议发布前修复；需求 v0.7 与 TECH §22 多处口径差异及 5 项低风险观察见下）。** 未采信开发自测，全部由独立隔离环境实跑取证：`main = 9857eaa` 独立编译、全新隔离 PG 17（端口 55445，迁移/应用账号分离）、`npm ci`、5 套自写独立探针（主接口/DB 45 项、启动校验 7 项、运行时 12 项、补充 6 项；真实 HTTP + 直查库 + 独立 Python AES-256-GCM 解密 + 本地假微信/假支付上游记录外发请求）。规格断言 38 条逐条结果见下表：**后端/接口/DB/运行时层全部有独立证据；UI 层因 `admin-web` 本提交未实现平台参数页面（`grep settings/platform` 0 命中），未覆盖，单列**。关键专项：① 库内密文篡改 + 同名 env 合法 → GET/自检/登录均 503 `PLATFORM_SECRET_DECRYPT_FAILED`、无任何字段数据、假上游 0 次请求、不回落 env；② 生产缺/非法 `CONFIG_ENCRYPTION_KEY` exit 1 且自建 TCP 探针 **0 次连接**（校验先于连库）；③ 同组非法值整组不落库（0 行/库快照不变），损坏行存在时保存 503 整组回滚且旧运行时快照保留（登录仍用旧 Secret），失败审计/应用日志/错误响应哨兵扫描 0 泄露；④ 写/删仅超管（只读账号 403 `SUPER_ADMIN_ONLY` + 失败审计），`platform:read` 仅看掩码 + 跑自检（按 TECH §22.2/CTO 口径），私钥 21 组查看/下载路径 404/405 无 PEM；⑤ 30/7 天预警、过期 400 阻止保存；13 项本地自检 + 3 项 `unverified`，禁用文案「已联通/已连接/联通成功/支付可用」在响应与平台源码 0 命中；⑥ 回归：`cargo test --workspace` **554 passed / 0 failed / 0 ignored（EXIT=0）**、`cargo fmt --all -- --check` 通过、`npm run test:e2e` **186 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 186 checks`，`failed=0`、`fontViolations=0`）**、权限树 **42 节点（10 菜单 + 32 子节点）**（API 与浏览器 UI 双证）。未改产品代码/迁移/其它文档，未推送，未发布。
+- **结论：后端通过（无阻断、无中/高风险缺陷；D-PLT-01 已由 `c7e4ff9` 修复并经第 5 节定向复验关闭；需求 v0.7 与 TECH §22 口径已在 `c7e4ff9` 对齐，O-PLT-01/02/07 随之关闭；余 O-PLT-03..06、08 低风险观察）。** 首轮（`9857eaa`）未采信开发自测，全部由独立隔离环境实跑取证：`main = 9857eaa` 独立编译、全新隔离 PG 17（端口 55445，迁移/应用账号分离）、`npm ci`、5 套自写独立探针（主接口/DB 45 项、启动校验 7 项、运行时 12 项、补充 6 项；真实 HTTP + 直查库 + 独立 Python AES-256-GCM 解密 + 本地假微信/假支付上游记录外发请求）。规格断言 38 条逐条结果见下表：**后端/接口/DB/运行时层全部有独立证据；UI 层因 `admin-web` 本提交未实现平台参数页面（`grep settings/platform` 0 命中），未覆盖，单列**。关键专项：① 库内密文篡改 + 同名 env 合法 → GET/自检/登录均 503 `PLATFORM_SECRET_DECRYPT_FAILED`、无任何字段数据、假上游 0 次请求、不回落 env；② 生产缺/非法 `CONFIG_ENCRYPTION_KEY` exit 1 且自建 TCP 探针 **0 次连接**（校验先于连库）；③ 同组非法值整组不落库（0 行/库快照不变），损坏行存在时保存 503 整组回滚且旧运行时快照保留（登录仍用旧 Secret），失败审计/应用日志/错误响应哨兵扫描 0 泄露；④ 写/删仅超管（只读账号 403 `SUPER_ADMIN_ONLY` + 失败审计），`platform:read` 仅看掩码 + 跑自检（按 TECH §22.2/CTO 口径），私钥 21 组查看/下载路径 404/405 无 PEM；⑤ 30/7 天预警、过期 400 阻止保存；13 项本地自检 + 3 项 `unverified`，禁用文案「已联通/已连接/联通成功/支付可用」在响应与平台源码 0 命中；⑥ 回归：`cargo test --workspace` **554 passed / 0 failed / 0 ignored（EXIT=0）**、`cargo fmt --all -- --check` 通过、`npm run test:e2e` **186 passed / 0 failed（EXIT=0，`ALL E2E PASSED: 186 checks`，`failed=0`、`fontViolations=0`）**、权限树 **42 节点（10 菜单 + 32 子节点）**（API 与浏览器 UI 双证）。未改产品代码/迁移/其它文档，未推送，未发布。
 
 ### 独立环境与可复现性
 - 复核对象：`main = 9857eaa`（`9857eaa4dbb7969780305096080f4bf35917ec35`）；工作树仅追加本文件（`node_modules/`、`artifacts/` 为 gitignore 产物）。
@@ -1869,7 +1869,7 @@ F-01 回归测试：
 | PLT-E-18 | 通过 | `main-probe` PLT-E-18：7 路径 × 3 身份 = 21 组下载/导出/查看请求均 404/405，响应无 PEM/私钥/证书 |
 | PLT-E-19 | 通过 | `main-probe` PLT-E-19/19b：30d−2h→`warn_30d`、30d+2h→`valid`、7d−2h→`warn_7d`、7d+2h→`warn_30d`；过期 400 `PLATFORM_CERT_EXPIRED` 整组不落库；未生效 400 `PLATFORM_CERT_NOT_YET_VALID`；公钥 `no_expiry` 自检 pass；精确等号（=30d/=7d/0/−1）由独立复跑单测 `cert::tests::expiry_status_thresholds` 覆盖 |
 | PLT-E-20 | 通过 | `main-probe` PLT-E-20：未提交敏感字段保持原值（密文/版本不变）；显式空串 400 `PLATFORM_FIELD_INVALID`（`rule=EMPTY_VALUE`）；留空不清空、不降级 env |
-| PLT-E-21 | **部分通过** | `runtime-probe` RUNTIME-PREPAY-OK / PLT-E-21：篡改 APIv3 密文且 env 合法 → 登录 503 `PLATFORM_SECRET_DECRYPT_FAILED`、假上游 0 请求；**预支付 503 `WECHAT_PAY_NOT_CONFIGURED`**（`is_configured()` 吞掉解密错误）、0 外发、不回落 env、无密钥材料；退款/回调验签路径 `load_runtime()?` 返回 `PLATFORM_SECRET_DECRYPT_FAILED`（代码审阅）。错误码未携带解密原因 → **D-PLT-01** |
+| PLT-E-21 | 通过（`c7e4ff9` 复验） | 首轮 `9857eaa` 暴露 **D-PLT-01**（预支付 503 `WECHAT_PAY_NOT_CONFIGURED`）；**`c7e4ff9` 定向复验**（`runtime-probe` RUNTIME-PREPAY-OK / PLT-E-21，12/12）：篡改 APIv3 密文且 env 合法 → GET/登录/预支付均 503 `PLATFORM_SECRET_DECRYPT_FAILED`（预支付响应 `{"code":"PLATFORM_SECRET_DECRYPT_FAILED","message":"平台参数解密失败"}`）、假上游支付请求 **0 次**、不回落 env、无密钥材料；对照正常预支付 200 `wx_fake_prepay_001`（1 次外发）；退款/回调验签路径 `load_runtime()?` 返回同一错误码（代码审阅）；回归用例 `plt_x_prepay_decrypt_failure_propagates_error_code` 单跑 1 passed（第 5 节） |
 | PLT-E-22 | 通过（TECH 口径） | `main-probe` PLT-E-22：带哨兵值的成功/失败提交后，审计、应用日志、错误响应均不含明文、密文、掩码片段、长度、指纹、PEM、证书序列号；仅字段名/来源/错误码。成功响应 `settings` 按 TECH §22.2 含证书 `serial_no/fingerprint` 与私钥 `fingerprint` 元数据（需求措辞「响应不含指纹/序列号」差异，O-PLT-01） |
 
 ### 2. 必测专项核对（任务清单）
@@ -1884,23 +1884,24 @@ F-01 回归测试：
 
 | 编号 | 级别 | 是否阻断 | 摘要 |
 | --- | --- | --- | --- |
-| D-PLT-01 | 中 | 否（建议发布前修复） | 预支付路径解密失败被 `is_configured()` 吞为 503 `WECHAT_PAY_NOT_CONFIGURED`，未按 TECH §22.4 / PLT-E-21 返回 `PLATFORM_SECRET_DECRYPT_FAILED`；仍 fail-closed（503、不回落 env、0 外发、无密钥材料），退款/回调验签/登录/GET/自检均正确 |
-| O-PLT-01 | 观察（口径） | 否 | 需求 v0.7 与 TECH §22 多处口径差异（按 CTO 指示以 TECH §22 判定，建议回写需求文档）：自检权限、保存契约（version/幂等/错误码/整组必填/自检回滚码）、`overall` vs `status` 枚举、`self_check` 审计动作、响应证书 serial/fingerprint 元数据 |
-| O-PLT-02 | 低 | 否 | 无权限 GET 403 未写失败审计（PLT-E-01 期望写失败审计）；越权写已写失败审计 |
+| D-PLT-01 | 中 | 否（**已关闭，第 5 节复验**） | 预支付路径解密失败被 `is_configured()` 吞为 503 `WECHAT_PAY_NOT_CONFIGURED`，未按 TECH §22.4 / PLT-E-21 返回 `PLATFORM_SECRET_DECRYPT_FAILED`；首轮仍 fail-closed（503、不回落 env、0 外发、无密钥材料）；**`c7e4ff9`（修复 `5414fb4`）改为由 `prepay_jsapi` 直接传播错误码，定向复验 12/12 + 回归用例单跑通过** |
+| O-PLT-01 | 观察（口径） | 否（**已关闭**） | 首轮需求 v0.7 与 TECH §22 多处口径差异（按 CTO 指示以 TECH §22 判定）：自检权限、保存契约（version/幂等/错误码/整组必填/自检回滚码）、`overall` vs `status` 枚举、`self_check` 审计动作、响应证书 serial/fingerprint 元数据；**`c7e4ff9` 已回写需求 §12 v0.7 与 TECH §22 对齐** |
+| O-PLT-02 | 低 | 否（**已关闭**） | 首轮无权限 GET 403 未写失败审计；**`c7e4ff9` 需求 PLT-E-01/TECH §22.7 已明确「读取接口（含无权限 403）与自检不写操作日志」，实现与文档一致；越权写已写失败审计** |
 | O-PLT-03 | 低 | 否 | 非超管 DELETE 未知字段时路径段原样写入 `operation_log.object_id/object_label`（实测 `PathSegmentMarker-9f2c` 入审计；body 值不入审计）；建议未知字段不落或归一化 |
 | O-PLT-04 | 低 | 否 | `wechat_pay_platform_public_key` 的 GET `masked` 返回 PEM 首尾 2 字符 `--****--`（无实质泄露，语义为 PEM 片段）；建议返回 null 或仅元数据 |
 | O-PLT-05 | 低 | 否 | 输入宽松口径：`wechat_pay_notify_url` 允许 query（`?x=1` 实测 200）；Secret/APIv3 首尾空白 trim 后接受（实测 200 入库去空白）；内部空白/占位符拒绝 |
 | O-PLT-06 | 低 | 否 | 并发快照竞争：`PlatformConfigProvider::reload()` 独立连接读取后 `install_rows`，与写入提交后 `install_rows` 无互斥；并发 GET 旧行可能短暂覆盖新快照（下一请求/重载自愈） |
-| O-PLT-07 | 低 | 否 | 文档滞后：`PROGRESS.md` 第 101–102 行仍记 09 平台参数 v0.6「设计已确认，待开发/未派工」；仓库需求 §12 仍为 v0.6（v0.7 patch 未合入）；TECH §22.8 已记实现 |
+| O-PLT-07 | 低 | 否（**已关闭**） | 首轮文档滞后：`PROGRESS.md` 记 09 平台参数 v0.6「待开发/未派工」、需求 §12 仍 v0.6；**`c7e4ff9` 已同步：PROGRESS 09 平台参数 v0.7「后端已验收通过、待前端验收」，需求 §12 合入 v0.7，TECH §22.4/§22.8 补 D-PLT-01 修复与 555 项测试口径** |
 | O-PLT-08 | 说明 | 否 | 本提交仅后端：`admin-web`/`miniprogram` 无平台参数页面/API 封装（`grep settings/platform` 0 命中），UI 层断言（页面展示、预警配色、按钮隐藏、上传弹层）未覆盖，待前端验收 |
 
-**D-PLT-01（中，非阻断，建议修复）：预支付解密失败错误码被 `is_configured()` 吞为 `WECHAT_PAY_NOT_CONFIGURED`**
+**D-PLT-01（中，非阻断，已关闭）：预支付解密失败错误码被 `is_configured()` 吞为 `WECHAT_PAY_NOT_CONFIGURED`**
 - 位置：[wechat_pay.rs](crates/infra/src/order/wechat_pay.rs#L530-L536)（`is_configured()` 对 `load_runtime()` 用 `unwrap_or(false)` 吞掉 `PLATFORM_SECRET_DECRYPT_FAILED`）与 [payment.rs](crates/infra/src/order/payment.rs#L180-L195)（`mp_prepay` 先判 `is_configured()` 返回 503 `WECHAT_PAY_NOT_CONFIGURED`，未进入 `prepay_jsapi` 的 `load_runtime()?`）。
 - 复现（`probe_runtime.py` → PLT-E-21）：库内有效配置下正常预支付 200 `prepay_id=wx_fake_prepay_001`（假上游 `/pay/v3/pay/transactions/jsapi` 1 次）→ 篡改 `wechat_pay_api_v3_key` 密文且 env 同名合法 → GET 503 安装损坏快照 → `POST /mp/orders/1/pay` 返回 **503 `{"code":"WECHAT_PAY_NOT_CONFIGURED","message":"微信支付适配未配置"}`**，假上游支付请求 0 次、响应无 env 值/密钥材料。
 - 期望（TECH §22.4 / PLT-E-21）：预支付/退款/回调验签解密失败均返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`（或业务错误码携带该原因），不回落 env、不发起外部请求。
 - 影响与建议：安全上 fail-closed（无回落、无外发、无泄露），但错误码误导排障（似「未配置」而非「解密失败」），与 CTO「解密失败必须明确报错」口径有偏差；建议 `is_configured()` 保留/区分解密错误（如返回 `Result`）或 `mp_prepay` 去掉前置 `is_configured()` 直接由 `prepay_jsapi` 的 `load_runtime()?` 传播，并补「预支付遇损坏密文」回归用例；修复后按原路径定向复验即可关闭。
+- **修复与复验关闭（`main = c7e4ff9`，修复 `5414fb4`）**：`crates/infra/src/order/payment.rs` 的 `mp_prepay` 移除 `is_configured()` 前置布尔预检，由 `prepay_jsapi` 内部 `load_runtime()?` 直接传播错误码（正常未配置仍返回 503 `WECHAT_PAY_NOT_CONFIGURED`）；新增回归用例 `plt_x_prepay_decrypt_failure_propagates_error_code`。定向复验：`probe_runtime.py` **12/12 通过**（PLT-E-21 转 PASS：篡改密文+env 合法 → 预支付 503 `PLATFORM_SECRET_DECRYPT_FAILED`、假上游 0 请求、不回落 env、无密钥材料）；回归用例单跑 **1 passed / 0 failed**。详见第 5 节。**D-PLT-01 关闭。**
 
-**观察项（不阻断，摘要见上表）**：O-PLT-01 需求/TECH 口径差异（TECH 为准）；O-PLT-02 读 403 未写失败审计；O-PLT-03 未知字段路径段入审计 object_id/label；O-PLT-04 公钥 masked `--****--`；O-PLT-05 notify query/trim 宽松；O-PLT-06 reload 与写入安装快照无互斥；O-PLT-07 PROGRESS/需求文档滞后；O-PLT-08 前端页面未实现（UI 未覆盖）。
+**观察项（不阻断，摘要见上表）**：O-PLT-01/02/07 已随 `c7e4ff9` 文档对齐关闭；O-PLT-03 未知字段路径段入审计 object_id/label；O-PLT-04 公钥 masked `--****--`；O-PLT-05 notify query/trim 宽松；O-PLT-06 reload 与写入安装快照无互斥；O-PLT-08 前端页面未实现（UI 未覆盖，待前端验收）。
 
 ### 4. 未验证项与范围外
 - **未验证（不得记为已联调）**：真实微信小程序平台（jscode2session/手机号接口）——用本地假上游验证协议路径，未真实联调；真实微信支付商户平台（预支付、退款、回调验签、真实平台证书签发）——未测；真实 OSS——本地 PostObject 替身（19030），未测真实云 OSS；真实 Redis——未启动（连接拒绝降级）；生产网关/反向代理与回调公网可达——未测；真机小程序 / 微信开发者工具——未测；生产部署、真实密钥托管与 `CONFIG_ENCRYPTION_KEY` 轮换存量密文重加密方案——未测（TECH §22.3 声明不自动重加密）；03 独立验收未在本沙箱单独复跑（全量 e2e 186 项含 03 用例 19 项零回退）；压测/长稳/性能——按要求未做。
@@ -1910,3 +1911,17 @@ F-01 回归测试：
   - `logs/`：`00-npm-ci.log`、`01-cargo-build.log`、`03-initdb.log`、`04-pg.log`、`07-migrate-*.log`、`08-grant-*.log`、`09-seed-admin-*.log`、`10-upstream.log`、`10-oss-stub.log`、`12-vite-admin.log`、`13-vite-mp.log`、`15-seed-demo.log`、`16-seed-assets.log`、`20-probe-main.log`、`21-probe-startup.log`、`22-probe-runtime.log`、`23-probe-extra.log`、`40-cargo-test-workspace.log`、`41-cargo-fmt.log`、`42-e2e.log`、`startup-*.log`、`api-*.log`
   - `data/`：`materials.json`（独立生成 RSA 2048/1024、SPKI/PKCS#1 公钥、10 张不同有效期/序列号/位数证书）、`main-probe-report.json`（45/45）、`main-http-log.jsonl`、`startup-probe-report.json`（7/7）、`runtime-probe-report.json`（11/12，唯一失败=PLT-E-21/D-PLT-01）、`runtime-http-log.jsonl`、`extra-probe-report.json`（6/6）、`db-schema.txt`、`17-seed-assets.json`、`e2e-results-186.json`、`upstream-log.jsonl`
   - 本文件副本：`/home/trae/qa-platform-docs/QUALITY.md`（sha256 随交付汇报）。
+
+### 5. D-PLT-01 定向复验（2026-12-27，main `c7e4ff9`）
+
+- **结论：D-PLT-01 关闭；09 平台参数后端独立验收通过（无阻断、无中/高风险缺陷）。** 仅按原复现路径定向复验，不重跑全量 555 项与 186 项 e2e（按 CTO 要求）；首轮（`9857eaa`）结果与证据保留于第 1–4 节。
+- **复核对象**：`main = c7e4ff9`（`c7e4ff9a17aed758350ba839dd5e70c305626564`，`origin/main` 一致；修复提交 `5414fb4` 已并入该快照，浅克隆下 `git log` 可见 `c7e4ff9`）；工作树仅追加本文件。修复点：[payment.rs](crates/infra/src/order/payment.rs#L179-L190) `mp_prepay` 移除 `is_configured()` 前置预检，直接调用 `prepay_jsapi` 由 `load_runtime()?` 传播 `PLATFORM_SECRET_DECRYPT_FAILED`；[platform_tests.rs](crates/api/tests/platform_tests.rs#L1526) 新增回归用例 `plt_x_prepay_decrypt_failure_propagates_error_code`。文档对齐核对：`PROGRESS.md` 09 平台参数 v0.7「后端已验收通过、待前端验收（D-PLT-01 已修复并补回归；需求 §12 与 TECH §22 口径已对齐）」；`docs/product/product-09-requirements.md` 合入 v0.7（PLT-E-01 明确读取失败不留痕、PLT-N-12 明确 `platform:read` 可自检且不写审计、PLT-E-21 明确预支付不得被吞码、PLT-N-15/16 等口径对齐）；`TECH.md` §22.2/§22.4/§22.7/§22.8 补 D-PLT-01 修复说明、读取/自检不写审计、555 项测试与回归用例；`.env.example` 同步。
+- **独立环境**：本轮 `/tmp` 清理后重新初始化隔离 PG 17（`/tmp/qa-platform-pgdata`，端口 55445，`qa_plat_migrator`/`qa_plat_app` 分离，`hope_plat_runtime` 全新迁移 42 权限 + 种子超管）与 `cargo build --workspace --tests --bins`（`/tmp/qa-platform-target`，EXIT=0，`logs/50-cargo-build-c7e4ff9.log`）；本地假微信/假支付上游 19100 + `shop-api` 18182（`env-R.sh`：真实适配器指向假上游、库内三组配置 + env 兜底），运行原探针 `probe_runtime.py`。
+- **结果 1：`probe_runtime.py` 12/12 PASS（首轮 11/12，唯一失败 PLT-E-21 转 PASS）**（`logs/22-probe-runtime-c7e4ff9.log`、`data/runtime-probe-report.json`、`data/runtime-http-log.jsonl`）：
+  - 对照：正常支付配置下 `POST /mp/orders/1/pay` 200 `prepay_id=wx_fake_prepay_001`，假上游 `/pay/*` 收到 1 次请求。
+  - 篡改 `wechat_pay_api_v3_key` 密文且 `WECHAT_PAY_API_V3_KEY` env 合法存在 → GET 503 安装损坏快照 → `POST /mp/orders/1/pay` **503 `{"code":"PLATFORM_SECRET_DECRYPT_FAILED","message":"平台参数解密失败"}`**（不再出现 `WECHAT_PAY_NOT_CONFIGURED`）；假上游 `/pay/*` 请求 **0 次**（不外发）；响应不含 env 值/私钥 PEM/密钥材料（不回落 env）；修复密文后 GET 恢复 200。
+  - 同轮其余 11 项（库>env、热生效、删除回落 env、损坏行保存整组回滚且旧快照保留、解密失败不回落、分享库>env 与回落 env、正常预支付）全部保持 PASS，零回退。
+- **结果 2：新增回归用例单跑通过**（`logs/51-regression-dplt01.log`）：`cargo test -p shop-api --test platform_tests plt_x_prepay_decrypt_failure_propagates_error_code -- --exact` → **1 passed; 0 failed; 0 ignored; 43 filtered out**（EXIT=0，0.65s）。
+- **状态更新**：D-PLT-01 关闭；O-PLT-01（需求/TECH 口径差异）、O-PLT-02（读 403 不写审计）、O-PLT-07（PROGRESS/需求文档滞后）随 `c7e4ff9` 文档对齐关闭；O-PLT-03（未知字段路径段入审计 object_id/label）、O-PLT-04（公钥 masked `--****--`）、O-PLT-05（notify query / trim 宽松）、O-PLT-06（reload 与写入安装快照无互斥）为低风险观察仍开放（不阻断）；O-PLT-08 前端平台参数页面仍未实现（UI 断言待前端验收）。
+- **未验证项**：同第 4 节（真实微信/微信支付/OSS/Redis、生产网关、真机、生产部署与密钥轮换、压测长稳；前端页面待前端验收）；本轮按要求未重跑全量 `cargo test --workspace`（555 项）与 `npm run test:e2e`（186 项）。
+- **证据补充**：`logs/50-cargo-build-c7e4ff9.log`、`logs/22-probe-runtime-c7e4ff9.log`、`logs/51-regression-dplt01.log`、`data/runtime-probe-report.json`（12/12）、`data/runtime-http-log.jsonl`；本文件副本 `/home/trae/qa-platform-docs/QUALITY.md`。
