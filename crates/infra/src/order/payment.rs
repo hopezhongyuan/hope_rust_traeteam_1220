@@ -177,12 +177,8 @@ impl OrderService {
         .await
         .map_err(Self::db_error)?
         .unwrap_or_else(|| "HOPE 商城订单".to_string());
-        if !self.payment.is_configured() {
-            return Err(AppError::service_unavailable(
-                "WECHAT_PAY_NOT_CONFIGURED",
-                "微信支付适配未配置",
-            ));
-        }
+        // 不在预检吞掉支付网关错误：由 prepay_jsapi 内部解析运行时配置并传播
+        // PLATFORM_SECRET_DECRYPT_FAILED / WECHAT_PAY_NOT_CONFIGURED（解密失败不回落 env、不外发）。
         let params = self
             .payment
             .prepay_jsapi(PrepayCommand {

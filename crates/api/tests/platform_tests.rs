@@ -13,20 +13,24 @@ use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use axum::extract::{Query, State};
-use axum::http::{Method, StatusCode};
+use axum::http::{Method, Request, StatusCode};
 use axum::routing::get as axum_get;
 use axum::{Json, Router};
 use common::*;
+use http_body_util::BodyExt;
 use serde_json::{json, Value};
 use shop_api::{build_router, AppState};
 use shop_domain::platform::{PlatformSelfCheckReport, PlatformSettingsResponse};
 use shop_domain::settings::{AuthenticatedAdmin, RequestMeta};
 use shop_domain::user::WechatGateway;
+use shop_infra::order::{OrderService, OrderServiceDeps, RealWechatPayGateway};
 use shop_infra::platform::{
     crypto::{decrypt_config_value, encrypt_config_value},
     parse_config_key_strict, PlatformConfigProvider, PlatformSettingsService,
 };
+use shop_infra::settings::SqlOperationLogGateway;
 use shop_infra::user::RealWechatGateway;
+use tower::ServiceExt;
 
 const PLT_SUPER: i64 = 500;
 const PLT_READER: i64 = 501;
@@ -291,6 +295,37 @@ async fn custom_router(env: &TestEnv, provider: PlatformConfigProvider) -> Route
         env.asset_service.clone(),
         platform,
     ))
+}
+
+async fn mp_authed_on(
+    router: &Router,
+    method: Method,
+    uri: &str,
+    token: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let builder = Request::builder()
+        .method(method)
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"));
+    let request = if let Some(body) = body {
+        builder
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(serde_json::to_vec(&body).unwrap()))
+            .unwrap()
+    } else {
+        builder.body(axum::body::Body::empty()).unwrap()
+    };
+    let response = router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).to_string()))
+    };
+    (status, value)
 }
 
 // ============================== 正常用例 PLT-N-01..16 ==============================
@@ -1482,6 +1517,155 @@ async fn plt_x_decrypt_failure_no_env_fallback() {
     .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{report}");
     assert_eq!(report["code"], "PLATFORM_SECRET_DECRYPT_FAILED");
+    env.cleanup().await;
+}
+
+/// 专项 D-PLT-01：预支付遇库内损坏密文返回 PLATFORM_SECRET_DECRYPT_FAILED，
+/// 不得被 is_configured() 吞成 WECHAT_PAY_NOT_CONFIGURED，也不回落 env、不外发。
+#[tokio::test]
+async fn plt_x_prepay_decrypt_failure_propagates_error_code() {
+    let Some(env) = TestEnv::new().await else {
+        return;
+    };
+    // 真实链路准备待支付订单（登录 → 地址 → 商品与库存 → 下单）。
+    let (token, _user_id) = mp_login_user(&env, "plt-dplt01", "13800000961").await;
+    let root = create_category(&env, "平台支付根类", None).await;
+    let leaf = create_category(&env, "平台支付叶类", Some(root)).await;
+    let (_product_id, sku_id) = create_publishable_product(
+        &env,
+        "平台支付测试商品",
+        "SPU-DPLT-01",
+        leaf,
+        "SKU-DPLT-01",
+        100,
+    )
+    .await;
+    seed_inventory(&env, sku_id, 5).await;
+    let (status, address) = mp_authed(
+        &env,
+        Method::POST,
+        "/mp/addresses",
+        &token,
+        Some(json!({
+            "receiver": "林小满",
+            "phone": "13800000961",
+            "province": "浙江省",
+            "city": "杭州市",
+            "district": "西湖区",
+            "detail": "文三路 90 号 3 幢 502",
+            "is_default": true
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "create address failed: {address}");
+    let address_id = address["id"].as_i64().unwrap();
+    let (status, order) = mp_authed(
+        &env,
+        Method::POST,
+        "/mp/orders",
+        &token,
+        Some(json!({
+            "sku_id": sku_id,
+            "qty": 1,
+            "address_id": address_id,
+            "nonce": unique_nonce(),
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "submit order failed: {order}");
+    let order_id = order["id"].as_i64().unwrap();
+
+    // 运行时提供者带合法 env 兜底；先保存合法支付组，再篡改库内 APIv3 密文。
+    let mut env_vars = HashMap::new();
+    env_vars.insert("WECHAT_APP_ID".to_string(), APP_ID.to_string());
+    env_vars.insert("WECHAT_APP_SECRET".to_string(), APP_SECRET.to_string());
+    env_vars.insert("WECHAT_PAY_MCH_ID".to_string(), MCH_ID.to_string());
+    env_vars.insert("WECHAT_PAY_MCH_SERIAL_NO".to_string(), SERIAL.to_string());
+    env_vars.insert(
+        "WECHAT_PAY_PRIVATE_KEY".to_string(),
+        PRIVATE_KEY_2048.to_string(),
+    );
+    env_vars.insert("WECHAT_PAY_API_V3_KEY".to_string(), API_V3_KEY.to_string());
+    env_vars.insert(
+        "WECHAT_PAY_PLATFORM_PUBLIC_KEY".to_string(),
+        VALID_CERT.to_string(),
+    );
+    env_vars.insert("WECHAT_PAY_NOTIFY_URL".to_string(), NOTIFY_URL.to_string());
+    env_vars.insert("SHARE_LINK_BASE".to_string(), SHARE_BASE.to_string());
+    let provider = PlatformConfigProvider::new_with_env(env.pool.clone(), [11u8; 32], env_vars);
+    provider.reload().await.unwrap();
+    // 与 TestEnv 下单一致的固定时钟 + 真实支付适配器（经运行时提供者读取支付配置）。
+    let order_service = Arc::new(OrderService::new(OrderServiceDeps {
+        pool: env.pool.clone(),
+        operation_log: Arc::new(SqlOperationLogGateway::new(env.pool.clone())),
+        clock: env.clock.clone(),
+        inventory_service: env.inventory_service.clone(),
+        marketing_internal: None,
+        payment: Arc::new(RealWechatPayGateway::with_provider(provider.clone())),
+        marketing: env.marketing.clone(),
+        commission: env.commission.clone(),
+        distributor: env.distributor.clone(),
+        alert: env.order_alert.clone(),
+    }));
+    let platform = Arc::new(PlatformSettingsService::new_with_provider(Arc::new(
+        provider.clone(),
+    )));
+    let router = build_router(
+        AppState::new_with_services_and_platform(
+            env.service.clone(),
+            env.inventory_service.clone(),
+            env.asset_service.clone(),
+            platform,
+        )
+        .with_order_service(order_service),
+    );
+
+    let (status, body) = request_on(
+        &env,
+        &router,
+        Method::PUT,
+        "/admin/settings/platform",
+        Some((PLT_SUPER, "super_admin")),
+        Some(json!({ "group": "pay", "values": pay_values() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["self_check"]["overall"], "pass", "{body}");
+
+    sqlx::query(
+        "UPDATE platform_config SET cipher_text = 'v1:00112233445566778899aabb:deadbeef' \
+         WHERE field = 'wechat_pay_api_v3_key'",
+    )
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    // GET 重载并安装损坏快照（自身返回 503），随后预支付必须返回明确解密失败码。
+    let (status, body) = request_on(
+        &env,
+        &router,
+        Method::GET,
+        "/admin/settings/platform",
+        Some((PLT_SUPER, "super_admin")),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["code"], "PLATFORM_SECRET_DECRYPT_FAILED");
+
+    let (status, body) = mp_authed_on(
+        &router,
+        Method::POST,
+        &format!("/mp/orders/{order_id}/pay"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{body}");
+    assert_eq!(body["code"], "PLATFORM_SECRET_DECRYPT_FAILED", "{body}");
+    let text = body.to_string();
+    assert!(!text.contains(API_V3_KEY));
+    assert!(!text.contains("WECHAT_PAY_NOT_CONFIGURED"));
     env.cleanup().await;
 }
 
