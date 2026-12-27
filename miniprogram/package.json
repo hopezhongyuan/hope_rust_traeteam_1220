@@ -11,6 +11,6 @@
     "preview:wxml": "vite --config vite.preview.config.ts"
   },
   "devDependencies": {
-    "miniprogram-api-typings": "4.0.1"
+    "miniprogram-api-typings": "4.1.3"
   }
 }
