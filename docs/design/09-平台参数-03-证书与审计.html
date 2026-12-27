@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>09 设置 · 平台参数配置 · 证书与审计（v0.6）</title>
+<title>09 设置 · 平台参数配置 · 证书与审计（v0.7）</title>
 <style>
 :root{
   --bg:#f5f5f7;--surface:#ffffff;--surface-2:#fbfbfd;
@@ -258,7 +258,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 <div class="reviewbar">
   <div class="rb-left">
     <span class="rb-dot"></span>
-    <span class="rb-title">09 设置模块 · 平台参数配置 v0.6</span>
+    <span class="rb-title">09 设置模块 · 平台参数配置 v0.7</span>
     <span class="rb-sub">30 / 7 天预警 · 上传规则 · 权限与异常 · 审计口径 · 启动校验</span>
   </div>
   <div class="page-switch" id="globalTabs">
@@ -275,7 +275,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="stage-head">
     <div>
       <div class="stage-kicker">Platform Parameters · Certificate & Audit</div>
-      <h1 class="stage-title">证书、权限与审计 <span style="font-size:13px;font-weight:500;color:var(--text-3)">v0.6</span></h1>
+      <h1 class="stage-title">证书、权限与审计 <span style="font-size:13px;font-weight:500;color:var(--text-3)">v0.7</span></h1>
       <p class="stage-desc">平台证书 30 / 7 天预警与过期回滚，证书 / 私钥上传规则，读写权限分离与异常状态墙，只记字段名与来源的审计，以及生产启动「环境变量或库内任一有效」口径。</p>
     </div>
   </div>
@@ -326,7 +326,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
       <p class="page-sub">平台证书按服务端当前时间计算剩余时长：≤30 天黄色预警、≤7 天红色预警、≤0 天视为过期并导致保存自检失败整组回滚。仅展示解析元数据，不回显 PEM、不提供下载。</p>
     </div>
     <div class="page-actions">
-      <span class="tag">组：pay.platform_cert</span>
+      <span class="tag">组 pay · 字段 wechat_pay_platform_public_key</span>
       <span class="tag">阈值：30×24h / 7×24h</span>
     </div>
   </div>
@@ -422,21 +422,21 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
       <thead><tr><th>对象</th><th>格式与大小</th><th>服务端校验</th><th>拒绝条件</th><th>保存 / 展示行为</th></tr></thead>
       <tbody>
         <tr>
-          <td><b>平台证书</b><div class="cell-sub">pay.platform_cert</div></td>
+          <td><b>平台证书 / 公钥</b><div class="cell-sub">wechat_pay_platform_public_key</div></td>
           <td>`.pem` / `.cer`<br>UTF-8，≤16KB</td>
-          <td>含 BEGIN CERTIFICATE 的 X.509 PEM；RSA ≥2048；解析序列号、not_before、not_after</td>
+          <td>X.509 CERTIFICATE 或 PUBLIC KEY / RSA PUBLIC KEY 可解析；RSA ≥2048；解析序列号、not_before、not_after</td>
           <td>含 PRIVATE KEY；非 X.509 / 无法解析；非 RSA 或 &lt;2048；已过期；超 16KB；类型不符</td>
           <td>单证书模式：保存并自检通过后替换；旧证书不保留；仅展示元数据，不回显 PEM、无下载</td>
         </tr>
         <tr>
-          <td><b>商户 API 私钥</b><div class="cell-sub">pay.private_key</div></td>
+          <td><b>商户 API 私钥</b><div class="cell-sub">wechat_pay_private_key</div></td>
           <td>`.pem` / `.key`<br>UTF-8，≤8KB</td>
           <td>含 PRIVATE KEY 的 PEM（PKCS#8 / RSA PKCS#1）；RSA 私钥可解析；本地签名验签通过</td>
           <td>含 CERTIFICATE；损坏 / 非 RSA；超 8KB；类型不符</td>
           <td>仅上传 / 替换；无查看、复制、下载、导出入口与接口；库内只存密文；替换覆盖不保留历史</td>
         </tr>
         <tr>
-          <td><b>APIv3 密钥</b><div class="cell-sub">pay.api_v3_key</div></td>
+          <td><b>APIv3 密钥</b><div class="cell-sub">wechat_pay_api_v3_key</div></td>
           <td>密码框文本</td>
           <td>32 字节 ASCII，不含空白 / 控制字符</td>
           <td>长度 ≠ 32 字节；含空白 / 控制字符 / 占位符</td>
@@ -507,7 +507,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
     <div class="card">
       <div class="card-head"><div><div class="card-title">解密失败提示 · 示意</div><div class="card-sub">库内密文存在但解密失败，环境变量同名值存在</div></div><span class="chip chip-red"><span class="dot"></span>不回落环境变量</span></div>
       <div class="card-body">
-        <div class="alert alert-red" style="margin-bottom:10px"><strong>读取失败：库内密文无法解密。</strong>字段 <span class="mono">pay.api_v3_key</span>、<span class="mono">pay.private_key</span> 解密失败；系统不会改用同名环境变量值，请修复加密密钥或重新保存配置。</div>
+        <div class="alert alert-red" style="margin-bottom:10px"><strong>读取失败：库内密文无法解密。</strong>字段 <span class="mono">wechat_pay_api_v3_key</span>、<span class="mono">wechat_pay_private_key</span> 解密失败；系统不会改用同名环境变量值，请修复加密密钥或重新保存配置。</div>
         <dl class="kv">
           <dt>接口返回</dt><dd><span class="mono">503 PLATFORM_SECRET_DECRYPT_FAILED</span></dd>
           <dt>页面来源</dt><dd><span class="chip chip-red">db 错误态</span>（不显示为环境变量）</dd>
@@ -537,7 +537,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <td class="num">2026-12-27 16:10:42</td>
           <td>超级管理员 · 138****0001</td>
           <td>config_save</td>
-          <td>平台参数 · 微信支付（pay）</td>
+          <td>平台参数 · 支付（pay）</td>
           <td><span class="chip chip-green"><span class="dot"></span>成功</span></td>
           <td>—</td>
           <td class="mono">req-9c2a7f</td>
@@ -546,7 +546,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <td class="num">2026-12-27 16:08:15</td>
           <td>超级管理员 · 138****0001</td>
           <td>key_replace</td>
-          <td>平台参数 · 微信支付（pay）</td>
+          <td>平台参数 · 支付（pay）</td>
           <td><span class="chip chip-red"><span class="dot"></span>失败</span></td>
           <td class="mono">PLATFORM_SELF_CHECK_FAILED</td>
           <td class="mono">req-3b81d0</td>
@@ -555,7 +555,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <td class="num">2026-12-27 15:52:03</td>
           <td>只读审计 · 138****0002</td>
           <td>config_save（越权）</td>
-          <td>平台参数 · 微信支付（pay）</td>
+          <td>平台参数 · 支付（pay）</td>
           <td><span class="chip chip-red"><span class="dot"></span>失败</span></td>
           <td class="mono">SUPER_ADMIN_ONLY</td>
           <td class="mono">req-71f4ce</td>
@@ -579,21 +579,21 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
       <div class="card-body">
         <dl class="kv" style="margin-bottom:12px">
           <dt>操作人</dt><dd>超级管理员（超管）· 138****0001</dd>
-          <dt>对象</dt><dd>平台参数 · 微信支付（pay）· version v7 → v8</dd>
+          <dt>对象</dt><dd>平台参数 · 支付（pay）· version v7 → v8</dd>
           <dt>来源</dt><dd>IP 203.0.113.24 · UA 已截断</dd>
           <dt>请求 ID</dt><dd class="mono">req-9c2a7f</dd>
         </dl>
         <div class="section-label" style="margin-top:0">before_json</div>
         <div class="code">{
-  "fields": ["mp.app_secret", "pay.private_key", "pay.platform_cert"],
-  "source_before": { "mp.app_secret": "env", "pay.private_key": "db", "pay.platform_cert": "db" },
-  "source_after": { "mp.app_secret": "db", "pay.private_key": "db", "pay.platform_cert": "db" }
+  "fields": ["wechat_app_secret", "wechat_pay_private_key", "wechat_pay_platform_public_key"],
+  "source_before": { "wechat_app_secret": "env", "wechat_pay_private_key": "db", "wechat_pay_platform_public_key": "db" },
+  "source_after": { "wechat_app_secret": "db", "wechat_pay_private_key": "db", "wechat_pay_platform_public_key": "db" }
 }</div>
         <div class="section-label">after_json</div>
         <div class="code">{
-  "fields": ["mp.app_secret", "pay.private_key", "pay.platform_cert"],
-  "source_before": { "mp.app_secret": "env", "pay.private_key": "db", "pay.platform_cert": "db" },
-  "source_after": { "mp.app_secret": "db", "pay.private_key": "db", "pay.platform_cert": "db" }
+  "fields": ["wechat_app_secret", "wechat_pay_private_key", "wechat_pay_platform_public_key"],
+  "source_before": { "wechat_app_secret": "env", "wechat_pay_private_key": "db", "wechat_pay_platform_public_key": "db" },
+  "source_after": { "wechat_app_secret": "db", "wechat_pay_private_key": "db", "wechat_pay_platform_public_key": "db" }
 }</div>
         <div class="hint" style="margin-top:8px">示例结构仅包含字段名与来源；实际落库仅存一份 before / after 差异摘要。</div>
       </div>
@@ -607,7 +607,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
             <div>
               <div class="section-label" style="margin-top:0">允许记录</div>
               <ul class="rule-list">
-                <li><svg class="i"><use href="#i-check"/></svg><span>变更字段名（如 <span class="mono">pay.api_v3_key</span>）</span></li>
+                <li><svg class="i"><use href="#i-check"/></svg><span>变更字段名（如 <span class="mono">wechat_pay_api_v3_key</span>）</span></li>
                 <li><svg class="i"><use href="#i-check"/></svg><span>来源变化（<span class="mono">db / env / none</span>）</span></li>
                 <li><svg class="i"><use href="#i-check"/></svg><span>动作、对象、结果、错误码</span></li>
                 <li><svg class="i"><use href="#i-check"/></svg><span>操作人、角色快照、IP、时间、请求 ID</span></li>

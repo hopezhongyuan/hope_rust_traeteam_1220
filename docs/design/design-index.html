@@ -84,7 +84,7 @@ h1{font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;margin
   <div class="rb-left">
     <span class="rb-dot"></span>
     <span class="rb-title">HOPE 商城 · 平台参数配置设计稿入口</span>
-    <span class="rb-sub">09 设置 · 平台参数配置 v0.6 · 微信小程序 / 微信支付</span>
+    <span class="rb-sub">09 设置 · 平台参数配置 v0.7 · 小程序 / 支付 / 分享</span>
   </div>
   <div class="rb-right">设计已确认 · 待开发 · 2026-12-27</div>
 </div>
@@ -95,7 +95,7 @@ h1{font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;margin
       <div>
         <div class="kicker">Design Index · Platform Parameters · Desktop 1440</div>
         <h1>平台参数配置 · 设计稿入口</h1>
-        <p class="lead">09 设置模块 v0.6 新增「平台参数配置」三份设计稿：配置总览、编辑与自检、证书与审计。固定 1440、无 emoji、仅内联 SVG、无外链；字号阶梯沿用 <span class="mono">34 / 28 / 22 / 17 / 15 / 13 / 12 / 11 / 9.5 / 9</span>。需求口径见 <a href="../product/product-09-requirements.md" style="color:var(--blue-deep)">product-09-requirements.md §12</a>；其余 12 份模块设计稿见 <a href="../product/design-index.html" style="color:var(--blue-deep)">产品设计总览</a>。</p>
+        <p class="lead">09 设置模块平台参数配置 v0.7 三份设计稿（v0.6 新增，v0.7 字段分组与 key 对齐 TECH §22）：配置总览、编辑与自检、证书与审计。固定 1440、无 emoji、仅内联 SVG、无外链；字号阶梯沿用 <span class="mono">34 / 28 / 22 / 17 / 15 / 13 / 12 / 11 / 9.5 / 9</span>。需求口径见 <a href="../product/product-09-requirements.md" style="color:var(--blue-deep)">product-09-requirements.md §12</a>；其余 12 份模块设计稿见 <a href="../product/design-index.html" style="color:var(--blue-deep)">产品设计总览</a>。</p>
       </div>
       <div class="head-stats">
         <div class="hs"><b>3</b><span>设计稿</span></div>
@@ -105,7 +105,7 @@ h1{font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;margin
     </div>
 
     <div class="summary">
-      <div class="scard"><div class="n">01</div><div class="t">2 组 9 字段</div><div class="s">小程序 2 + 支付 7</div></div>
+      <div class="scard"><div class="n">01</div><div class="t">3 组 9 字段</div><div class="s">小程序 2 + 支付 6 + 分享 1</div></div>
       <div class="scard"><div class="n">02</div><div class="t">读写分离</div><div class="s">读 platform:read · 写仅超管</div></div>
       <div class="scard"><div class="n">03</div><div class="t">先保存后自检</div><div class="s">C1–C7 本地检查</div></div>
       <div class="scard"><div class="n">04</div><div class="t">整组原子回滚</div><div class="s">失败恢复值 / 来源 / 版本</div></div>
@@ -118,7 +118,7 @@ h1{font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;margin
         <div>
           <div class="doc-id">DESIGN 01 · 配置总览</div>
           <div class="doc-title">平台参数配置总览 <span class="chip chip-green">设计已确认</span></div>
-          <div class="doc-desc">2 组 9 字段、当前值与来源标签（库内配置 / 环境变量 / 未配置）、敏感字段仅状态与来源、平台证书 30 天预警条、只读视图与 7 天红色预警视图。</div>
+          <div class="doc-desc">3 组 9 字段（miniprogram / pay / share）、当前值与来源标签（库内配置 / 环境变量 / 未配置）、敏感字段仅状态与来源、平台证书 30 天预警条、只读视图与 7 天红色预警视图。</div>
         </div>
         <div class="doc-actions">
           <a class="open" href="09-平台参数-01-配置总览.html#overview">打开设计稿</a>
@@ -198,7 +198,7 @@ h1{font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;margin
       </div>
     </div>
 
-    <div class="foot">HOPE 商城研发组 · 09 设置 · 平台参数配置 v0.6 · 仅设计评审使用，不含业务代码</div>
+    <div class="foot">HOPE 商城研发组 · 09 设置 · 平台参数配置 v0.7 · 仅设计评审使用，不含业务代码</div>
   </div>
 </main>
 </body>

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>09 设置 · 平台参数配置 · 配置总览（v0.6）</title>
+<title>09 设置 · 平台参数配置 · 配置总览（v0.7）</title>
 <style>
 :root{
   --bg:#f5f5f7;--surface:#ffffff;--surface-2:#fbfbfd;
@@ -258,7 +258,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 <div class="reviewbar">
   <div class="rb-left">
     <span class="rb-dot"></span>
-    <span class="rb-title">09 设置模块 · 平台参数配置 v0.6</span>
+    <span class="rb-title">09 设置模块 · 平台参数配置 v0.7</span>
     <span class="rb-sub">配置总览 · 字段与来源 · 只读视图 · 30 / 7 天预警</span>
   </div>
   <div class="page-switch" id="globalTabs">
@@ -273,8 +273,8 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="stage-head">
     <div>
       <div class="stage-kicker">Platform Parameters · Desktop 1440</div>
-      <h1 class="stage-title">平台参数配置 <span style="font-size:13px;font-weight:500;color:var(--text-3)">v0.6 · 配置总览</span></h1>
-      <p class="stage-desc">微信小程序与微信支付 2 组 9 字段：库内配置优先、环境变量兜底；读需 platform:read、写仅超管；字段与来源、本地自检摘要与到期预警一屏总览。</p>
+      <h1 class="stage-title">平台参数配置 <span style="font-size:13px;font-weight:500;color:var(--text-3)">v0.7 · 配置总览</span></h1>
+      <p class="stage-desc">小程序（miniprogram）、支付（pay）与分享（share）3 组 9 字段：库内配置优先、环境变量兜底；读需 platform:read、写仅超管；字段与来源、本地自检摘要与到期预警一屏总览。</p>
     </div>
   </div>
 
@@ -321,7 +321,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="page-head">
     <div>
       <h2 class="page-title">平台参数配置</h2>
-      <p class="page-sub">微信小程序与微信支付凭据集中配置。库内配置优先、环境变量兜底；同一字段两者都没有才算未配置；库内密文解密失败必须报错，不回落环境变量。</p>
+      <p class="page-sub">小程序（miniprogram）、支付（pay）与分享（share）参数集中配置，字段分组与 key 对齐 TECH §22。库内配置优先、环境变量兜底；同一字段两者都没有才算未配置；库内密文解密失败必须报错，不回落环境变量。</p>
     </div>
     <div class="page-actions">
       <span class="chip chip-blue"><span class="dot"></span>当前版本 v7</span>
@@ -337,51 +337,51 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 
   <div class="grid4">
     <div class="stat">
-      <div class="k">微信小程序</div>
+      <div class="k">小程序 · miniprogram</div>
       <div class="v">2 / 2 已配置</div>
       <div class="s">来源：库内配置 2 项</div>
     </div>
     <div class="stat">
-      <div class="k">微信支付</div>
-      <div class="v">7 / 7 已配置</div>
-      <div class="s">来源：库内配置 6 项 · 环境变量 1 项</div>
+      <div class="k">支付 · pay</div>
+      <div class="v">6 / 6 已配置</div>
+      <div class="s">来源：库内配置 5 项 · 环境变量 1 项</div>
+    </div>
+    <div class="stat">
+      <div class="k">分享 · share</div>
+      <div class="v">1 / 1 已配置</div>
+      <div class="s">来源：库内配置 1 项</div>
     </div>
     <div class="stat">
       <div class="k">最近本地自检</div>
       <div class="v">通过（带预警）</div>
       <div class="s">2026-12-27 16:10 · 7 项本地检查</div>
     </div>
-    <div class="stat">
-      <div class="k">写权限</div>
-      <div class="v">仅超管可写</div>
-      <div class="s">读取需 platform:read · 写不通过角色授予</div>
-    </div>
   </div>
 
-  <div class="section-label">字段与来源（2 组 9 字段）</div>
+  <div class="section-label">字段与来源（3 组 9 字段 · miniprogram / pay / share）</div>
   <div class="stack">
     <div class="card">
       <div class="card-head">
         <div>
-          <div class="card-title">微信小程序 <span class="chip chip-green"><span class="dot"></span>本地配置校验通过</span></div>
-          <div class="card-sub">小程序登录与手机号授权依赖此组凭据；敏感字段只显示配置状态与来源，不回显任何内容。</div>
+          <div class="card-title">小程序 <span class="chip chip-green"><span class="dot"></span>本地配置校验通过</span></div>
+          <div class="card-sub">小程序登录与手机号授权依赖此组凭据；小程序 AppID 同时用于登录与 JSAPI 支付；敏感字段只显示配置状态与来源，不回显任何内容。</div>
         </div>
-        <span class="tag">组 key：mp</span>
+        <span class="tag">组 key：miniprogram</span>
       </div>
       <table class="tbl">
         <thead><tr><th>字段</th><th>当前值 / 状态</th><th>来源</th><th>规则与提示</th></tr></thead>
         <tbody>
           <tr>
-            <td><b>小程序 AppID</b><div class="cell-sub">mp.app_id</div></td>
+            <td><b>小程序 AppID</b><div class="cell-sub">wechat_app_id</div></td>
             <td><span class="mono">wx9f1c2b7d4e6a0f21</span></td>
             <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
-            <td>以 wx 开头、至少 8 位、仅字母数字</td>
+            <td>wx 开头、≥8 位、仅字母数字；同时用于小程序登录与 JSAPI 支付</td>
           </tr>
           <tr>
-            <td><b>小程序 AppSecret</b><div class="cell-sub">mp.app_secret</div></td>
+            <td><b>小程序 AppSecret</b><div class="cell-sub">wechat_app_secret</div></td>
             <td><span class="row"><svg class="i" style="width:13px;height:13px;color:var(--text-3)"><use href="#i-lock"/></svg>已配置 · 不回显</span></td>
             <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
-            <td>至少 8 位；不返回明文、密文或掩码片段</td>
+            <td>8–128 位可打印 ASCII；不返回明文、密文或掩码片段</td>
           </tr>
         </tbody>
       </table>
@@ -390,8 +390,8 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
     <div class="card">
       <div class="card-head">
         <div>
-          <div class="card-title">微信支付 <span class="chip chip-amber"><span class="dot"></span>本地配置校验通过（带预警：30 天）</span></div>
-          <div class="card-sub">支付预支付、回调验签与退款依赖此组凭据；商户 API 私钥仅可上传与替换，无查看、复制、下载、导出入口。</div>
+          <div class="card-title">支付 <span class="chip chip-amber"><span class="dot"></span>本地配置校验通过（带预警：30 天）</span></div>
+          <div class="card-sub">支付预支付、回调验签与退款依赖此组凭据；小程序 AppID 同时用于 JSAPI 支付；商户 API 私钥仅可上传与替换，无查看、复制、下载、导出入口。</div>
         </div>
         <span class="tag">组 key：pay</span>
       </div>
@@ -399,53 +399,68 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
         <thead><tr><th>字段</th><th>当前值 / 状态</th><th>来源</th><th>规则与提示</th></tr></thead>
         <tbody>
           <tr>
-            <td><b>商户号</b><div class="cell-sub">pay.mch_id</div></td>
+            <td><b>微信支付商户号</b><div class="cell-sub">wechat_pay_mch_id</div></td>
             <td><span class="mono">1900009821</span></td>
             <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
-            <td>至少 6 位纯数字</td>
+            <td>恰好 10 位数字</td>
           </tr>
           <tr>
-            <td><b>支付 AppID</b><div class="cell-sub">pay.app_id</div></td>
-            <td><span class="mono">继承小程序 AppID（wx9f1c…0f21）</span></td>
-            <td><span class="chip chip-blue"><span class="dot"></span>继承 · 库内配置</span></td>
-            <td>留空继承 mp.app_id；来源跟随小程序 AppID</td>
-          </tr>
-          <tr>
-            <td><b>商户证书序列号</b><div class="cell-sub">pay.mch_serial_no</div></td>
+            <td><b>商户证书序列号</b><div class="cell-sub">wechat_pay_mch_serial_no</div></td>
             <td><span class="mono">4A7E9C31D2F0B865</span></td>
             <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
-            <td>至少 4 位，不含空白 / 控制字符</td>
+            <td>8–64 位十六进制</td>
           </tr>
           <tr>
-            <td><b>商户 API 私钥</b><div class="cell-sub">pay.private_key</div></td>
+            <td><b>商户 API 私钥</b><div class="cell-sub">wechat_pay_private_key</div></td>
             <td><span class="row"><svg class="i" style="width:13px;height:13px;color:var(--text-3)"><use href="#i-lock"/></svg>已上传 · 不可查看 / 不可下载</span></td>
             <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
-            <td>仅上传与替换；无下载、导出、复制入口</td>
+            <td>PEM 可解析为 RSA ≥2048 私钥、≤8KB；仅上传与替换，无下载入口</td>
           </tr>
           <tr>
-            <td><b>APIv3 密钥</b><div class="cell-sub">pay.api_v3_key</div></td>
+            <td><b>APIv3 密钥</b><div class="cell-sub">wechat_pay_api_v3_key</div></td>
             <td><span class="row"><svg class="i" style="width:13px;height:13px;color:var(--text-3)"><use href="#i-lock"/></svg>已配置 · 不回显</span></td>
             <td><span class="chip chip-gray"><span class="dot"></span>环境变量</span></td>
-            <td>32 字节 ASCII；库内未配置时使用 WECHAT_PAY_API_V3_KEY</td>
+            <td>恰好 32 字节 ASCII；库内未配置时使用 WECHAT_PAY_API_V3_KEY</td>
           </tr>
           <tr>
-            <td><b>微信支付平台证书</b><div class="cell-sub">pay.platform_cert</div></td>
+            <td><b>微信支付平台证书 / 公钥</b><div class="cell-sub">wechat_pay_platform_public_key</div></td>
             <td>
               <div class="row"><span class="mono">7132A0F4C9E8B671</span><span class="chip chip-amber"><span class="dot"></span>30 天内过期</span></div>
               <div class="cell-sub">有效期至 2027-01-24 · 剩余 28 天 · 仅展示元数据</div>
             </td>
             <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
-            <td>X.509 PEM、≤16KB、RSA ≥2048；不回显 PEM、不提供下载</td>
+            <td>X.509 证书或 RSA 公钥、≤16KB、RSA ≥2048；不回显 PEM、不提供下载</td>
           </tr>
           <tr>
-            <td><b>支付回调地址</b><div class="cell-sub">pay.notify_url</div></td>
+            <td><b>支付回调地址</b><div class="cell-sub">wechat_pay_notify_url</div></td>
             <td><span class="mono">https://api.hopemall.cn/mp/payments/wechat/notify</span></td>
             <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
-            <td>合法 http / https URL</td>
+            <td>必须 https、有主机；路径非 /、无 .. / // / 空白</td>
           </tr>
         </tbody>
       </table>
       <div class="card-foot">操作日志只记录本次变更的字段名与来源（db / env / none），不记录字段值、密文、掩码片段、长度、指纹、PEM 或证书序列号。</div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <div class="card-title">分享 <span class="chip chip-green"><span class="dot"></span>本地配置校验通过</span></div>
+          <div class="card-sub">分销分享链接依赖此组配置；字段为 share_link_base，与登录 / 支付共用同一小程序 AppID。</div>
+        </div>
+        <span class="tag">组 key：share</span>
+      </div>
+      <table class="tbl">
+        <thead><tr><th>字段</th><th>当前值 / 状态</th><th>来源</th><th>规则与提示</th></tr></thead>
+        <tbody>
+          <tr>
+            <td><b>分享链接基础域名</b><div class="cell-sub">share_link_base</div></td>
+            <td><span class="mono">https://hopemall.cn</span></td>
+            <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
+            <td>合法 http / https URL，有主机；无用户信息、查询串、片段，路径为空或 /</td>
+          </tr>
+        </tbody>
+      </table>
     </div>
   </div>
 
@@ -490,7 +505,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   </div>
   <div class="grid3">
     <div class="state-card"><div class="state-kicker">STEP 01</div><div class="state-title">仅超管可编辑</div><div class="state-desc">非超管即使具备 platform:read 也只读；直接调用保存 / 上传接口返回 403 SUPER_ADMIN_ONLY。</div></div>
-    <div class="state-card"><div class="state-kicker">STEP 02</div><div class="state-title">整组保存后本地自检</div><div class="state-desc">保存整组 2 / 7 字段到同一原子单元，随后对本次保存值执行 C1–C7 本地检查。</div></div>
+    <div class="state-card"><div class="state-kicker">STEP 02</div><div class="state-title">整组保存后本地自检</div><div class="state-desc">按 miniprogram（2）/ pay（6）/ share（1）三组分别整组保存到同一原子单元，随后对本次保存值执行 C1–C7 本地检查。</div></div>
     <div class="state-card"><div class="state-kicker">STEP 03</div><div class="state-title">失败整组回滚</div><div class="state-desc">自检未通过返回 400 PLATFORM_SELF_CHECK_FAILED 且 rolled_back=true，值、来源、证书元数据与 version 全部恢复。</div></div>
   </div>
 </section>
@@ -512,25 +527,33 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   </div>
   <div class="grid2">
     <div class="card">
-      <div class="card-head"><div><div class="card-title">微信小程序</div><div class="card-sub">2 / 2 已配置 · 来源：库内配置</div></div><span class="chip chip-green"><span class="dot"></span>已生效</span></div>
+      <div class="card-head"><div><div class="card-title">小程序</div><div class="card-sub">2 / 2 已配置 · 来源：库内配置</div></div><span class="chip chip-green"><span class="dot"></span>已生效</span></div>
       <table class="tbl">
         <tbody>
-          <tr><td><b>小程序 AppID</b><div class="cell-sub">mp.app_id</div></td><td><span class="mono">wx9f1c2b7d4e6a0f21</span></td><td><span class="chip chip-blue">db</span></td></tr>
-          <tr><td><b>小程序 AppSecret</b><div class="cell-sub">mp.app_secret</div></td><td>已配置 · 不回显</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td><b>小程序 AppID</b><div class="cell-sub">wechat_app_id</div></td><td><span class="mono">wx9f1c2b7d4e6a0f21</span></td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td><b>小程序 AppSecret</b><div class="cell-sub">wechat_app_secret</div></td><td>已配置 · 不回显</td><td><span class="chip chip-blue">db</span></td></tr>
         </tbody>
       </table>
     </div>
     <div class="card">
-      <div class="card-head"><div><div class="card-title">微信支付</div><div class="card-sub">7 / 7 已配置 · 1 项来自环境变量</div></div><span class="chip chip-amber"><span class="dot"></span>30 天预警</span></div>
+      <div class="card-head"><div><div class="card-title">支付</div><div class="card-sub">6 / 6 已配置 · 1 项来自环境变量</div></div><span class="chip chip-amber"><span class="dot"></span>30 天预警</span></div>
       <table class="tbl">
         <tbody>
-          <tr><td><b>商户号</b></td><td><span class="mono">1900009821</span></td><td><span class="chip chip-blue">db</span></td></tr>
-          <tr><td><b>商户 API 私钥</b></td><td>已上传 · 不可查看 / 不可下载</td><td><span class="chip chip-blue">db</span></td></tr>
-          <tr><td><b>APIv3 密钥</b></td><td>已配置 · 不回显</td><td><span class="chip chip-gray">env</span></td></tr>
-          <tr><td><b>平台证书</b></td><td><span class="mono">7132A0F4C9E8B671</span> · 剩余 28 天</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td><b>微信支付商户号</b><div class="cell-sub">wechat_pay_mch_id</div></td><td><span class="mono">1900009821</span></td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td><b>商户 API 私钥</b><div class="cell-sub">wechat_pay_private_key</div></td><td>已上传 · 不可查看 / 不可下载</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td><b>APIv3 密钥</b><div class="cell-sub">wechat_pay_api_v3_key</div></td><td>已配置 · 不回显</td><td><span class="chip chip-gray">env</span></td></tr>
+          <tr><td><b>平台证书 / 公钥</b><div class="cell-sub">wechat_pay_platform_public_key</div></td><td><span class="mono">7132A0F4C9E8B671</span> · 剩余 28 天</td><td><span class="chip chip-blue">db</span></td></tr>
         </tbody>
       </table>
     </div>
+  </div>
+  <div class="card" style="margin-top:14px">
+    <div class="card-head"><div><div class="card-title">分享</div><div class="card-sub">1 / 1 已配置 · 来源：库内配置</div></div><span class="chip chip-green"><span class="dot"></span>已生效</span></div>
+    <table class="tbl">
+      <tbody>
+        <tr><td><b>分享链接基础域名</b><div class="cell-sub">share_link_base</div></td><td><span class="mono">https://hopemall.cn</span></td><td><span class="chip chip-blue">db</span></td></tr>
+      </tbody>
+    </table>
   </div>
   <div class="alert alert-gray" style="margin-top:14px">只读账号直接调用保存、证书上传、私钥上传或重新校验接口：403 <span class="mono">SUPER_ADMIN_ONLY</span>，配置与版本不变，并写失败审计（不含提交内容）。</div>
 </section>
@@ -549,7 +572,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   </div>
   <div class="grid2">
     <div class="card">
-      <div class="card-head"><div><div class="card-title">微信支付平台证书</div><div class="card-sub">组 key：pay · 来源：库内配置</div></div><span class="chip chip-red"><span class="dot"></span>7 天内过期</span></div>
+      <div class="card-head"><div><div class="card-title">微信支付平台证书 / 公钥</div><div class="card-sub">组 pay · 字段 wechat_pay_platform_public_key · 来源：库内配置</div></div><span class="chip chip-red"><span class="dot"></span>7 天内过期</span></div>
       <div class="card-body">
         <dl class="kv">
           <dt>证书序列号</dt><dd class="mono">7132A0F4C9E8B671</dd>

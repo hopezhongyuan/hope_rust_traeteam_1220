@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>09 设置 · 平台参数配置 · 编辑与自检（v0.6）</title>
+<title>09 设置 · 平台参数配置 · 编辑与自检（v0.7）</title>
 <style>
 :root{
   --bg:#f5f5f7;--surface:#ffffff;--surface-2:#fbfbfd;
@@ -258,7 +258,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 <div class="reviewbar">
   <div class="rb-left">
     <span class="rb-dot"></span>
-    <span class="rb-title">09 设置模块 · 平台参数配置 v0.6</span>
+    <span class="rb-title">09 设置模块 · 平台参数配置 v0.7</span>
     <span class="rb-sub">编辑整组 · 先保存后自检 · 整组原子回滚 · 证书与私钥上传</span>
   </div>
   <div class="page-switch" id="globalTabs">
@@ -275,7 +275,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="stage-head">
     <div>
       <div class="stage-kicker">Platform Parameters · Edit & Self-check</div>
-      <h1 class="stage-title">编辑整组与本地自检 <span style="font-size:13px;font-weight:500;color:var(--text-3)">v0.6</span></h1>
+      <h1 class="stage-title">编辑整组与本地自检 <span style="font-size:13px;font-weight:500;color:var(--text-3)">v0.7</span></h1>
       <p class="stage-desc">先保存后自检，整组原子回滚：保存整组后执行 C1–C7 本地检查；自检失败整组恢复到保存前（值、来源、证书元数据、version 全部恢复）。</p>
     </div>
   </div>
@@ -348,22 +348,37 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
     <div class="stack">
       <div class="card">
         <div class="card-head">
-          <div><div class="card-title">微信小程序 <span class="tag">mp</span></div><div class="card-sub">整组 2 字段一次提交</div></div>
+          <div><div class="card-title">小程序 <span class="tag">miniprogram</span></div><div class="card-sub">整组 2 字段一次提交</div></div>
           <span class="chip chip-blue"><span class="dot"></span>库内配置</span>
         </div>
         <div class="card-body stack" style="gap:12px">
           <div class="field">
             <label>小程序 AppID <span class="req">*</span></label>
             <input class="input mono" value="wx9f1c2b7d4e6a0f21">
-            <div class="field-hint">wx 开头、至少 8 位、仅字母数字；环境变量 WECHAT_APP_ID</div>
+            <div class="field-hint">wx 开头、≥8 位、仅字母数字；同时用于小程序登录与 JSAPI 支付；key：wechat_app_id；环境变量 WECHAT_APP_ID</div>
           </div>
           <div class="field">
             <label>小程序 AppSecret <span class="req">*</span> <span class="chip chip-blue">已配置</span></label>
             <input class="input" type="password" placeholder="留空表示保持原值（不回显，不返回密文）">
-            <div class="field-hint">至少 8 位；保存后仅显示「已配置 · 库内配置」，不返回明文、密文或掩码片段</div>
+            <div class="field-hint">8–128 位可打印 ASCII；key：wechat_app_secret；保存后仅显示「已配置 · 库内配置」，不返回明文、密文或掩码片段</div>
           </div>
         </div>
         <div class="card-foot">来源说明：库内配置优先；库内留空且环境变量合法时来源为环境变量；两者都无才判定未配置。</div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <div><div class="card-title">分享 <span class="tag">share</span></div><div class="card-sub">整组 1 字段一次提交</div></div>
+          <span class="chip chip-blue"><span class="dot"></span>库内配置</span>
+        </div>
+        <div class="card-body stack" style="gap:12px">
+          <div class="field">
+            <label>分享链接基础域名 <span class="req">*</span></label>
+            <input class="input mono" value="https://hopemall.cn">
+            <div class="field-hint">key：share_link_base；环境变量 SHARE_LINK_BASE；合法 http / https URL，有主机，无用户信息、查询串、片段，路径为空或 /</div>
+          </div>
+        </div>
+        <div class="card-foot">与登录 / 支付共用同一小程序 AppID；来源说明：库内配置优先、环境变量兜底。</div>
       </div>
 
       <div class="card">
@@ -382,33 +397,28 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 
     <div class="card">
       <div class="card-head">
-        <div><div class="card-title">微信支付 <span class="tag">pay</span></div><div class="card-sub">整组 7 字段一次提交 · 来源：库内配置 6 项 / 环境变量 1 项</div></div>
+        <div><div class="card-title">支付 <span class="tag">pay</span></div><div class="card-sub">整组 6 字段一次提交 · 来源：库内配置 5 项 / 环境变量 1 项</div></div>
         <span class="chip chip-amber"><span class="dot"></span>30 天预警</span>
       </div>
       <div class="card-body stack" style="gap:12px">
         <div class="grid2" style="gap:12px">
           <div class="field">
-            <label>商户号 <span class="req">*</span></label>
+            <label>微信支付商户号 <span class="req">*</span></label>
             <input class="input mono" value="1900009821">
-            <div class="field-hint">至少 6 位纯数字</div>
+            <div class="field-hint">恰好 10 位数字；key：wechat_pay_mch_id</div>
           </div>
           <div class="field">
             <label>商户证书序列号 <span class="req">*</span></label>
             <input class="input mono" value="4A7E9C31D2F0B865">
-            <div class="field-hint">至少 4 位，不含空白 / 控制字符</div>
+            <div class="field-hint">8–64 位十六进制；key：wechat_pay_mch_serial_no</div>
           </div>
-        </div>
-        <div class="field">
-          <label>支付 AppID <span class="tag">可选</span></label>
-          <input class="input mono" placeholder="留空继承小程序 AppID（wx9f1c2b7d4e6a0f21）">
-          <div class="field-hint">留空时继承 mp.app_id，来源跟随小程序 AppID 的来源</div>
         </div>
         <div class="field">
           <label>商户 API 私钥 <span class="req">*</span> <span class="chip chip-blue">已上传 · 不可下载</span></label>
           <div class="upload-box has-file">
             <div>
-              <div class="upload-name">apiclient_key.pem · 已加密入库</div>
-              <div class="upload-meta">不可查看、复制、下载、导出；重新上传将覆盖旧私钥且不保留历史</div>
+              <div class="upload-name">apiclient_key.pem · wechat_pay_private_key</div>
+              <div class="upload-meta">已加密入库 · RSA ≥2048、≤8KB · 不可查看、复制、下载、导出；重新上传将覆盖旧私钥且不保留历史</div>
             </div>
             <button class="btn btn-secondary btn-sm" data-panel="key"><svg class="i"><use href="#i-upload"/></svg>重新上传</button>
           </div>
@@ -416,13 +426,13 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
         <div class="field">
           <label>APIv3 密钥 <span class="req">*</span> <span class="chip chip-gray">环境变量</span></label>
           <input class="input" type="password" placeholder="留空表示保持当前环境变量来源，不写入库内">
-          <div class="field-hint">32 字节 ASCII、不含空白 / 控制字符；密码框不回显；输入后来源变为库内配置</div>
+          <div class="field-hint">key：wechat_pay_api_v3_key；恰好 32 字节 ASCII、不含空白 / 控制字符；密码框不回显；输入后来源变为库内配置</div>
         </div>
         <div class="field">
-          <label>微信支付平台证书 <span class="req">*</span> <span class="chip chip-amber">30 天内过期</span></label>
+          <label>微信支付平台证书 / 公钥 <span class="req">*</span> <span class="chip chip-amber">30 天内过期</span></label>
           <div class="upload-box has-file">
             <div>
-              <div class="upload-name mono">7132A0F4C9E8B671</div>
+              <div class="upload-name mono">7132A0F4C9E8B671 · wechat_pay_platform_public_key</div>
               <div class="upload-meta">有效期至 2027-01-24 · 剩余 28 天 · 仅展示元数据，不回显 PEM、不提供下载</div>
             </div>
             <button class="btn btn-secondary btn-sm" data-panel="cert"><svg class="i"><use href="#i-upload"/></svg>上传新证书</button>
@@ -431,7 +441,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
         <div class="field">
           <label>支付回调地址 <span class="req">*</span></label>
           <input class="input mono" value="https://api.hopemall.cn/mp/payments/wechat/notify">
-          <div class="field-hint">合法 http / https URL；环境变量 WECHAT_PAY_NOTIFY_URL</div>
+          <div class="field-hint">必须 https、有主机；路径非 /、无 .. / // / 空白；key：wechat_pay_notify_url；环境变量 WECHAT_PAY_NOTIFY_URL</div>
         </div>
       </div>
       <div class="card-foot">任一字段格式错误或文件解析失败：400 字段级错误，整组不保存；保存后自检失败：整组回滚到 v7。</div>
@@ -474,13 +484,13 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
       <div class="card-head"><div><div class="card-title">本地自检结果</div><div class="card-sub">checked_at 2026-12-27 16:10 · self_check.status = warning</div></div><span class="chip chip-amber"><span class="dot"></span>warning</span></div>
       <div class="card-body">
         <div class="check-list">
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C1 必填与格式</div><div class="check-desc">9 字段齐全；AppID、商户号、序列号、APIv3 32 字节、回调地址均符合规则。</div></div></div>
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C2 组内继承</div><div class="check-desc">pay.app_id 留空，已继承 mp.app_id（库内配置）。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C1 必填与格式</div><div class="check-desc">9 字段齐全（miniprogram 2 / pay 6 / share 1）；AppID、商户号、序列号、APIv3 32 字节、回调地址、分享域名均符合规则。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C2 分组与 key 校验</div><div class="check-desc">仅接受 miniprogram / pay / share 三组 9 个规范 key；不含已删除的 pay.app_id。</div></div></div>
           <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C3 密文回读</div><div class="check-desc">本次保存的敏感字段加密后可解密回读一致，过程不回显。</div></div></div>
           <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C4 私钥可用</div><div class="check-desc">商户私钥可解析为 RSA 私钥，本地固定挑战串签名 / 验签通过。</div></div></div>
           <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C5 证书可解析</div><div class="check-desc">X.509 PEM、非私钥、RSA 2048、未过期；序列号 7132A0F4C9E8B671。</div></div></div>
           <div class="check-item"><span class="check-ico warn"><svg class="i"><use href="#i-alert"/></svg></span><div><div class="check-name">C6 证书到期预警</div><div class="check-desc">剩余 28 天 → warn_30；允许保存生效，建议尽快更换。</div></div></div>
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C7 配置装配</div><div class="check-desc">按库内 &gt; 环境变量优先级装配成功，登录 / 支付适配器可读取；未发起网络请求。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C7 配置装配</div><div class="check-desc">按库内 &gt; 环境变量优先级装配成功，登录 / 支付 / 分享适配器可读取；未发起网络请求。</div></div></div>
         </div>
       </div>
       <div class="card-foot">本地配置校验通过，不代表已在微信侧生效。自检不调用微信接口，不验证商户号 / 证书 / 密钥在微信侧真伪，也不验证回调地址公网可达。</div>
@@ -493,8 +503,8 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <dl class="kv">
             <dt>保存结果</dt><dd><span class="chip chip-green">200 · saved</span></dd>
             <dt>版本</dt><dd class="num">v7 → v8</dd>
-            <dt>变更字段</dt><dd class="mono">mp.app_secret, pay.private_key, pay.platform_cert</dd>
-            <dt>来源变化</dt><dd class="mono">mp.app_secret: env → db</dd>
+            <dt>变更字段</dt><dd class="mono">wechat_app_secret, wechat_pay_private_key, wechat_pay_platform_public_key</dd>
+            <dt>来源变化</dt><dd class="mono">wechat_app_secret: env → db</dd>
             <dt>证书有效期</dt><dd class="num">2027-01-24（剩余 28 天，warn_30）</dd>
             <dt>运行时生效</dt><dd>已刷新配置缓存，下一请求生效</dd>
           </dl>
@@ -505,9 +515,9 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
         <div class="card-head"><div><div class="card-title">审计摘要（before / after）</div><div class="card-sub">只记录字段名与来源</div></div><span class="tag">只读</span></div>
         <div class="card-body">
           <div class="code">{
-  "fields": ["mp.app_secret", "pay.private_key", "pay.platform_cert"],
-  "source_before": { "mp.app_secret": "env" },
-  "source_after": { "mp.app_secret": "db", "pay.private_key": "db", "pay.platform_cert": "db" }
+  "fields": ["wechat_app_secret", "wechat_pay_private_key", "wechat_pay_platform_public_key"],
+  "source_before": { "wechat_app_secret": "env" },
+  "source_after": { "wechat_app_secret": "db", "wechat_pay_private_key": "db", "wechat_pay_platform_public_key": "db" }
 }</div>
           <div class="hint" style="margin-top:8px">不记录明文、密文、掩码片段、长度、指纹、PEM 或证书序列号；详情只读，无编辑 / 删除入口。</div>
         </div>
@@ -551,11 +561,11 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
       <div class="card-head"><div><div class="card-title">失败项</div><div class="card-sub">本地检查，不访问微信接口</div></div><span class="chip chip-red">failed</span></div>
       <div class="card-body">
         <div class="check-list">
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C1 必填与格式 · C2 组内继承 · C3 密文回读</div><div class="check-desc">通过。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C1 必填与格式 · C2 分组与 key 校验 · C3 密文回读</div><div class="check-desc">通过。</div></div></div>
           <div class="check-item"><span class="check-ico fail"><svg class="i"><use href="#i-close"/></svg></span><div><div class="check-name">C4 私钥可用</div><div class="check-desc">商户 API 私钥无法解析为 RSA 私钥或本地签名 / 验签失败；旧私钥未被替换。</div></div></div>
           <div class="check-item"><span class="check-ico info"><svg class="i"><use href="#i-info"/></svg></span><div><div class="check-name">C5–C7</div><div class="check-desc">因整组回滚未生效；配置保持保存前状态。</div></div></div>
         </div>
-        <div class="alert alert-red" style="margin-top:12px">错误码：<span class="mono">PLATFORM_SELF_CHECK_FAILED</span> · <span class="mono">rolled_back: true</span> · <span class="mono">error_fields: ["pay.private_key"]</span>。保留用户已填内容，不提示成功。</div>
+        <div class="alert alert-red" style="margin-top:12px">错误码：<span class="mono">PLATFORM_SELF_CHECK_FAILED</span> · <span class="mono">rolled_back: true</span> · <span class="mono">error_fields: ["wechat_pay_private_key"]</span>。保留用户已填内容，不提示成功。</div>
       </div>
     </div>
 
@@ -564,17 +574,18 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
       <table class="tbl">
         <thead><tr><th>字段</th><th>保存前（已恢复）</th><th>本次提交（已丢弃）</th><th>来源</th></tr></thead>
         <tbody>
-          <tr><td>mp.app_id</td><td class="mono">wx9f1c2b7d4e6a0f21</td><td>未变更</td><td><span class="chip chip-blue">db</span></td></tr>
-          <tr><td>mp.app_secret</td><td>已配置 · 旧值</td><td>已丢弃</td><td><span class="chip chip-blue">db</span></td></tr>
-          <tr><td>pay.mch_id</td><td class="mono">1900009821</td><td>未变更</td><td><span class="chip chip-blue">db</span></td></tr>
-          <tr><td>pay.mch_serial_no</td><td class="mono">4A7E9C31D2F0B865</td><td>新序列号已丢弃</td><td><span class="chip chip-blue">db</span></td></tr>
-          <tr><td>pay.private_key</td><td>旧私钥继续生效 · 不可下载</td><td>新私钥已丢弃</td><td><span class="chip chip-blue">db</span></td></tr>
-          <tr><td>pay.api_v3_key</td><td>已配置 · 旧值</td><td>未变更</td><td><span class="chip chip-gray">env</span></td></tr>
-          <tr><td>pay.platform_cert</td><td class="mono">7132A0F4C9E8B671 · 剩余 28 天</td><td>新证书已丢弃</td><td><span class="chip chip-blue">db</span></td></tr>
-          <tr><td>pay.notify_url</td><td class="mono">https://api.hopemall.cn/…/notify</td><td>未变更</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td>wechat_app_id</td><td class="mono">wx9f1c2b7d4e6a0f21</td><td>未变更</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td>wechat_app_secret</td><td>已配置 · 旧值</td><td>已丢弃</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td>wechat_pay_mch_id</td><td class="mono">1900009821</td><td>未变更</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td>wechat_pay_mch_serial_no</td><td class="mono">4A7E9C31D2F0B865</td><td>新序列号已丢弃</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td>wechat_pay_private_key</td><td>旧私钥继续生效 · 不可下载</td><td>新私钥已丢弃</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td>wechat_pay_api_v3_key</td><td>已配置 · 旧值</td><td>未变更</td><td><span class="chip chip-gray">env</span></td></tr>
+          <tr><td>wechat_pay_platform_public_key</td><td class="mono">7132A0F4C9E8B671 · 剩余 28 天</td><td>新证书已丢弃</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td>wechat_pay_notify_url</td><td class="mono">https://api.hopemall.cn/…/notify</td><td>未变更</td><td><span class="chip chip-blue">db</span></td></tr>
+          <tr><td>share_link_base</td><td class="mono">https://hopemall.cn</td><td>未变更</td><td><span class="chip chip-blue">db</span></td></tr>
         </tbody>
       </table>
-      <div class="card-foot">version 保持 v7，更新时间恢复为保存前；审计只记字段名与来源：<span class="mono">fields: ["pay.private_key","pay.mch_serial_no","pay.platform_cert"]</span>，结果失败，错误码 <span class="mono">PLATFORM_SELF_CHECK_FAILED</span>。</div>
+      <div class="card-foot">version 保持 v7，更新时间恢复为保存前；审计只记字段名与来源：<span class="mono">fields: ["wechat_pay_private_key","wechat_pay_mch_serial_no","wechat_pay_platform_public_key"]</span>，结果失败，错误码 <span class="mono">PLATFORM_SELF_CHECK_FAILED</span>。</div>
     </div>
   </div>
 </section>
@@ -583,7 +594,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="page-head">
     <div>
       <h2 class="page-title">上传平台证书</h2>
-      <p class="page-sub">仅接受 `.pem` / `.cer` 单个文件，≤16KB；服务端按内容解析 X.509，不信任扩展名 / MIME；解析失败整组不保存。</p>
+      <p class="page-sub">字段 key：wechat_pay_platform_public_key。仅接受 `.pem` / `.cer` 单个文件，≤16KB；服务端按内容解析 X.509 证书或 RSA 公钥，不信任扩展名 / MIME；解析失败整组不保存。</p>
     </div>
     <div class="page-actions"><button class="btn btn-secondary btn-sm" data-panel="edit">返回编辑</button></div>
   </div>
@@ -617,7 +628,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
       <div class="card-body">
         <ul class="rule-list">
           <li><svg class="i"><use href="#i-check"/></svg><span><b>扩展名与大小：</b>仅 `.pem` / `.cer`，≤16KB；`.p12` / `.pfx` / `.zip` / `.der` 拒绝。</span></li>
-          <li><svg class="i"><use href="#i-check"/></svg><span><b>内容：</b>含 BEGIN CERTIFICATE 的 X.509 PEM；非私钥（含 PRIVATE KEY 即拒绝）；非乱码。</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span><b>内容：</b>含 BEGIN CERTIFICATE 的 X.509 PEM，或 PUBLIC KEY / RSA PUBLIC KEY；非私钥（含 PRIVATE KEY 即拒绝）；非乱码。</span></li>
           <li><svg class="i"><use href="#i-check"/></svg><span><b>密钥强度：</b>公钥为 RSA 且 ≥2048 位；非 RSA 或小于 2048 拒绝。</span></li>
           <li><svg class="i"><use href="#i-check"/></svg><span><b>有效期：</b>当前未过期；not_after ≤ 当前时间返回 400 <span class="mono">PLATFORM_CERT_EXPIRED</span> 并整组回滚。</span></li>
           <li><svg class="i"><use href="#i-check"/></svg><span><b>元数据：</b>序列号去空格转大写、not_before、not_after、剩余天数、expiry_state。</span></li>
@@ -695,7 +706,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <div class="field">
             <label>APIv3 密钥 <span class="req">*</span></label>
             <input class="input" type="password" value="placeholder-32-bytes" readonly>
-            <div class="field-hint">32 字节 ASCII，不含空白 / 控制字符；仅保存密文；不返回明文、密文或掩码片段；留空表示保持原值。</div>
+            <div class="field-hint">key：wechat_pay_api_v3_key；恰好 32 字节 ASCII，不含空白 / 控制字符；仅保存密文；不返回明文、密文或掩码片段；留空表示保持原值。</div>
           </div>
           <div class="alert alert-gray" style="margin-top:12px">字段错误示例：长度不足 32 字节 → 400 字段级提示「APIv3 密钥须为 32 字节 ASCII 且不含空白」，整组不保存。</div>
         </div>
