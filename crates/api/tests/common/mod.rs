@@ -1273,7 +1273,8 @@ impl TestEnv {
         if !codes.is_empty() {
             sqlx::query(
                 "INSERT INTO role_permission (role_id, permission_id) \
-                 SELECT $1, id FROM permission WHERE code = ANY($2) AND type <> 'menu' \
+                 SELECT $1, id FROM permission WHERE code = ANY($2) \
+                  AND (type <> 'menu' OR code = 'platform:read') \
                  ON CONFLICT DO NOTHING",
             )
             .bind(role_id)

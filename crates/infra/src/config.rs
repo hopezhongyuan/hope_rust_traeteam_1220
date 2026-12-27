@@ -10,6 +10,7 @@ use std::str::FromStr;
 use sqlx::postgres::PgConnectOptions;
 
 use crate::cache::is_valid_redis_url;
+use crate::platform::crypto::parse_config_key_strict;
 use crate::settings::crypto::parse_phone_key_strict;
 
 pub const VALID_APP_ENVS: &str = "development / test / production";
@@ -140,21 +141,6 @@ fn is_valid_http_url(value: &str) -> bool {
     }
 }
 
-fn pem_or_file_contains(raw: &str, required_marker: &str) -> bool {
-    let value = raw.replace("\\n", "\n");
-    let content = if value.contains("-----BEGIN ") {
-        value
-    } else {
-        match std::fs::read_to_string(value.trim()) {
-            Ok(content) => content,
-            Err(_) => return false,
-        }
-    };
-    content.contains("-----BEGIN ")
-        && content.contains(required_marker)
-        && content.contains("-----END ")
-}
-
 fn production_config_errors<F>(get: &F) -> Vec<String>
 where
     F: Fn(&str) -> Option<String>,
@@ -209,6 +195,20 @@ where
     if let Some(value) = require(
         get,
         &mut errors,
+        "CONFIG_ENCRYPTION_KEY",
+        "平台参数 AES-256-GCM 密钥，64 位 hex 或 base64 编码的 32 字节",
+    ) {
+        if parse_config_key_strict(&value).is_none() {
+            errors.push(
+                "CONFIG_ENCRYPTION_KEY 格式非法：须为 64 位 hex 或 base64 编码的 32 字节密钥"
+                    .to_string(),
+            );
+        }
+    }
+
+    if let Some(value) = require(
+        get,
+        &mut errors,
         "PHONE_ENCRYPTION_KEY",
         "手机号 AES-256-GCM 密钥，64 位 hex 或 base64 编码的 32 字节",
     ) {
@@ -245,107 +245,9 @@ where
         }
     }
 
-    if let Some(value) = require(
-        get,
-        &mut errors,
-        "WECHAT_APP_ID",
-        "微信小程序 AppID，以 wx 开头",
-    ) {
-        if !(value.starts_with("wx")
-            && value.len() >= 8
-            && value.chars().all(|ch| ch.is_ascii_alphanumeric()))
-        {
-            errors
-                .push("WECHAT_APP_ID 格式非法：须以 wx 开头、至少 8 位且仅含字母数字".to_string());
-        }
-    }
-
-    if let Some(value) = require(
-        get,
-        &mut errors,
-        "WECHAT_APP_SECRET",
-        "微信小程序 AppSecret，至少 8 位",
-    ) {
-        if !is_reasonable_secret(&value, 8) {
-            errors.push("WECHAT_APP_SECRET 格式非法：至少 8 位且不得含空白或占位符".to_string());
-        }
-    }
-
-    if let Some(value) = require(
-        get,
-        &mut errors,
-        "WECHAT_PAY_MCH_ID",
-        "微信支付商户号（纯数字）",
-    ) {
-        if value.len() < 6 || !value.chars().all(|ch| ch.is_ascii_digit()) {
-            errors.push("WECHAT_PAY_MCH_ID 格式非法：须为至少 6 位纯数字".to_string());
-        }
-    }
-
-    if let Some(value) = require(
-        get,
-        &mut errors,
-        "WECHAT_PAY_API_V3_KEY",
-        "微信支付 APIv3 密钥（32 字节 ASCII）",
-    ) {
-        if value.len() != 32 || !value.is_ascii() || has_whitespace_or_control(&value) {
-            errors.push(
-                "WECHAT_PAY_API_V3_KEY 格式非法：须为 32 字节 ASCII 密钥且不含空白".to_string(),
-            );
-        }
-    }
-
-    if let Some(value) = require(
-        get,
-        &mut errors,
-        "WECHAT_PAY_MCH_SERIAL_NO",
-        "微信支付商户证书序列号，至少 4 位",
-    ) {
-        if !is_reasonable_secret(&value, 4) {
-            errors.push(
-                "WECHAT_PAY_MCH_SERIAL_NO 格式非法：至少 4 位且不得含空白或占位符".to_string(),
-            );
-        }
-    }
-
-    if let Some(value) = require(
-        get,
-        &mut errors,
-        "WECHAT_PAY_PRIVATE_KEY",
-        "微信支付商户私钥 PEM 内容（含 \\n 转义）或可读文件路径",
-    ) {
-        if !pem_or_file_contains(&value, "PRIVATE KEY") {
-            errors.push(
-                "WECHAT_PAY_PRIVATE_KEY 格式非法：须为含 PRIVATE KEY 的 PEM 内容或可读 PEM 文件"
-                    .to_string(),
-            );
-        }
-    }
-
-    if let Some(value) = require(
-        get,
-        &mut errors,
-        "WECHAT_PAY_PLATFORM_PUBLIC_KEY",
-        "微信支付平台公钥 PEM 内容（含 \\n 转义）或可读文件路径",
-    ) {
-        if !pem_or_file_contains(&value, "PUBLIC KEY") {
-            errors.push(
-                "WECHAT_PAY_PLATFORM_PUBLIC_KEY 格式非法：须为含 PUBLIC KEY 的 PEM 内容或可读 PEM 文件"
-                    .to_string(),
-            );
-        }
-    }
-
-    if let Some(value) = require(
-        get,
-        &mut errors,
-        "WECHAT_PAY_NOTIFY_URL",
-        "微信支付回调地址（http/https URL）",
-    ) {
-        if !is_valid_http_url(&value) {
-            errors.push("WECHAT_PAY_NOTIFY_URL 格式非法：须为合法的 http/https URL".to_string());
-        }
-    }
+    // WECHAT_APP_ID / WECHAT_APP_SECRET / WECHAT_PAY_* / SHARE_LINK_BASE 自平台参数模块起
+    // 改为「env 或库内任一存在即可」，连库后由 validate_post_db_production_fields 补校验；
+    // 连库前不再要求这些变量必填，也不对 env 中的值做格式拦截（库内值优先覆盖）。
 
     if let Some(value) = require(
         get,
@@ -430,7 +332,36 @@ where
                 .to_string(),
         );
     }
+    if trimmed(get, "CONFIG_ENCRYPTION_KEY")
+        .as_deref()
+        .and_then(parse_config_key_strict)
+        .is_none()
+    {
+        warnings.push(
+            "非生产环境未设置或非法配置 CONFIG_ENCRYPTION_KEY，将使用代码内固定测试密钥加密平台参数；生产环境将拒绝启动。该密钥泄漏即数据可解密。"
+                .to_string(),
+        );
+    }
     warnings
+}
+
+/// 连库后补校验：生产环境平台参数（微信小程序 / 微信支付 / 分享）必须「env 或库内任一存在」。
+/// `missing` 为 (字段名, 环境变量名) 列表；两者都缺时一次列全并拒绝启动。
+pub fn validate_post_db_production_fields(
+    app_env: AppEnv,
+    missing: &[(&str, &str)],
+) -> Result<(), ConfigError> {
+    if !app_env.is_production() || missing.is_empty() {
+        return Ok(());
+    }
+    let mut message = format!(
+        "生产环境启动配置校验失败（连库后，共 {} 项平台参数在 env 与数据库均缺失）：",
+        missing.len()
+    );
+    for (field, env_name) in missing {
+        message.push_str(&format!("\n  - {env_name}（字段 {field}）"));
+    }
+    Err(ConfigError(message))
 }
 
 /// 非生产启动时输出密钥兜底警告；生产环境与非法 APP_ENV 不输出。
@@ -459,6 +390,7 @@ mod tests {
             "postgres://app:pass@127.0.0.1:5432/hope".to_string(),
         );
         env.insert("PHONE_ENCRYPTION_KEY".to_string(), "ab".repeat(32));
+        env.insert("CONFIG_ENCRYPTION_KEY".to_string(), "cd".repeat(32));
         env.insert(
             "SERVICE_API_TOKEN".to_string(),
             "prod-service-token-0123456789".to_string(),
@@ -578,16 +510,10 @@ mod tests {
         let err = validate_map(&env).unwrap_err().to_string();
         for name in [
             "DATABASE_URL",
+            "CONFIG_ENCRYPTION_KEY",
             "PHONE_ENCRYPTION_KEY",
             "SERVICE_API_TOKEN",
             "ANALYTICS_EXPORT_SIGNING_SECRET",
-            "WECHAT_APP_ID",
-            "WECHAT_APP_SECRET",
-            "WECHAT_PAY_MCH_ID",
-            "WECHAT_PAY_API_V3_KEY",
-            "WECHAT_PAY_MCH_SERIAL_NO",
-            "WECHAT_PAY_PRIVATE_KEY",
-            "WECHAT_PAY_PLATFORM_PUBLIC_KEY",
             "OSS_ENDPOINT",
             "OSS_BUCKET",
             "OSS_ACCESS_KEY_ID",
@@ -595,6 +521,22 @@ mod tests {
             "REDIS_URL",
         ] {
             assert!(err.contains(name), "missing {name} in error: {err}");
+        }
+        // 微信生态与分享配置改为连库后「env 或库内任一存在即可」，不再在连库前报缺失。
+        for name in [
+            "WECHAT_APP_ID",
+            "WECHAT_APP_SECRET",
+            "WECHAT_PAY_MCH_ID",
+            "WECHAT_PAY_API_V3_KEY",
+            "WECHAT_PAY_MCH_SERIAL_NO",
+            "WECHAT_PAY_PRIVATE_KEY",
+            "WECHAT_PAY_PLATFORM_PUBLIC_KEY",
+            "WECHAT_PAY_NOTIFY_URL",
+        ] {
+            assert!(
+                !err.contains(name),
+                "平台参数 {name} 应延后到连库后校验: {err}"
+            );
         }
     }
 
@@ -621,33 +563,32 @@ mod tests {
     fn production_rejects_invalid_formats() {
         let mut env = valid_production_env();
         env.insert("DATABASE_URL".to_string(), "mysql://u:p@h/db".to_string());
+        env.insert("CONFIG_ENCRYPTION_KEY".to_string(), "short".to_string());
         env.insert("PHONE_ENCRYPTION_KEY".to_string(), "short".to_string());
-        env.insert("WECHAT_PAY_MCH_ID".to_string(), "not-numeric".to_string());
-        env.insert("WECHAT_PAY_API_V3_KEY".to_string(), "short".to_string());
-        env.insert(
-            "WECHAT_PAY_PRIVATE_KEY".to_string(),
-            "not-a-pem".to_string(),
-        );
-        env.insert(
-            "WECHAT_PAY_PLATFORM_PUBLIC_KEY".to_string(),
-            "not-a-pem".to_string(),
-        );
         env.insert("OSS_ENDPOINT".to_string(), "not-a-url".to_string());
         env.insert("REDIS_URL".to_string(), "http://127.0.0.1:6379".to_string());
-        env.insert("WECHAT_APP_ID".to_string(), "not-wx-id".to_string());
         let err = validate_map(&env).unwrap_err().to_string();
         for name in [
             "DATABASE_URL",
+            "CONFIG_ENCRYPTION_KEY",
             "PHONE_ENCRYPTION_KEY",
+            "OSS_ENDPOINT",
+            "REDIS_URL",
+        ] {
+            assert!(err.contains(name), "invalid {name} must be listed: {err}");
+        }
+        // 平台参数格式由保存强校验与自检拦截，不再在连库前按 env 格式阻断启动。
+        for name in [
+            "WECHAT_APP_ID",
             "WECHAT_PAY_MCH_ID",
             "WECHAT_PAY_API_V3_KEY",
             "WECHAT_PAY_PRIVATE_KEY",
             "WECHAT_PAY_PLATFORM_PUBLIC_KEY",
-            "OSS_ENDPOINT",
-            "REDIS_URL",
-            "WECHAT_APP_ID",
         ] {
-            assert!(err.contains(name), "invalid {name} must be listed: {err}");
+            assert!(
+                !err.contains(name),
+                "平台参数 {name} 格式应由保存校验/自检处理: {err}"
+            );
         }
     }
 
@@ -655,7 +596,7 @@ mod tests {
     fn dev_default_warnings_include_leak_phrase() {
         let empty = BTreeMap::<String, String>::new();
         let warnings = insecure_dev_default_warnings_with(&|name| empty.get(name).cloned());
-        assert_eq!(warnings.len(), 2);
+        assert_eq!(warnings.len(), 3);
         for warning in &warnings {
             assert!(
                 warning.contains("该密钥泄漏即数据可解密"),

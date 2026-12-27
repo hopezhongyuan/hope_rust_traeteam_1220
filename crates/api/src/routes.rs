@@ -1,4 +1,4 @@
-use axum::routing::{get, patch, post, put};
+use axum::routing::{delete, get, patch, post, put};
 use axum::{Json, Router};
 
 use crate::analytics;
@@ -8,6 +8,7 @@ use crate::distribution::{admin as dist_admin, internal as dist_internal, mp as 
 use crate::inventory::{admin as inventory_admin, internal as inventory_internal};
 use crate::marketing::{admin as mkt_admin, internal as mkt_internal, mp as mkt_mp};
 use crate::order::{admin as order_admin, mp as order_mp, notify as order_notify};
+use crate::platform;
 use crate::product::{admin, mp};
 use crate::settings;
 use crate::state::AppState;
@@ -74,6 +75,19 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/admin/settings/logs", get(settings::list_logs))
         .route("/admin/settings/logs/{id}", get(settings::get_log))
+        // 09 设置：平台参数（读 platform:read；写仅超管；删除需 confirm=true）
+        .route(
+            "/admin/settings/platform",
+            get(platform::get_platform_settings).put(platform::update_platform_settings),
+        )
+        .route(
+            "/admin/settings/platform/self-check",
+            post(platform::run_platform_self_check),
+        )
+        .route(
+            "/admin/settings/platform/{field}",
+            delete(platform::delete_platform_field),
+        )
         .route(
             "/admin/categories",
             get(admin::list_categories).post(admin::create_category),

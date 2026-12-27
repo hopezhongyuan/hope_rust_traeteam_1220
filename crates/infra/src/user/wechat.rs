@@ -9,6 +9,8 @@ use serde::Deserialize;
 
 use shop_domain::user::{is_valid_wechat_phone, WechatError, WechatGateway, WechatLoginIdentity};
 
+use crate::platform::PlatformConfigProvider;
+
 const CODE_TTL_SECONDS: i64 = 300;
 const DEFAULT_API_BASE: &str = "https://api.weixin.qq.com";
 
@@ -24,6 +26,19 @@ pub fn wechat_gateway_from_env() -> Arc<dyn WechatGateway> {
     }
 }
 
+/// 运行时平台配置装配：真实微信适配每次读取提供者（库 > env），保存后热生效。
+pub fn wechat_gateway_with_provider(provider: PlatformConfigProvider) -> Arc<dyn WechatGateway> {
+    let adapter = std::env::var("WECHAT_ADAPTER")
+        .unwrap_or_default()
+        .trim()
+        .to_ascii_lowercase();
+    if adapter == "mock" && crate::config::mock_allowed_from_env() {
+        Arc::new(MockWechatGateway::new())
+    } else {
+        Arc::new(RealWechatGateway::with_provider(provider))
+    }
+}
+
 /// 真实微信接口适配：`jscode2session` 与 `getuserphonenumber`。
 /// 本环境无法真实联调，仅按官方协议实现并保留可配置边界（见 TECH.md）。
 pub struct RealWechatGateway {
@@ -31,13 +46,28 @@ pub struct RealWechatGateway {
     app_id: Option<String>,
     app_secret: Option<String>,
     api_base: String,
-    access_token: Mutex<Option<(String, Instant)>>,
+    /// 平台参数运行时提供者（库 > env，热生效）；为空时回退构造期 env 快照（兼容旧装配）。
+    provider: Option<PlatformConfigProvider>,
+    /// (app_id, app_secret, access_token, expiry)：凭据变更后旧 token 自动失效。
+    access_token: Mutex<Option<(String, String, String, Instant)>>,
 }
 
 impl RealWechatGateway {
     pub fn from_env() -> Self {
         let app_id = non_empty_env("WECHAT_APP_ID");
         let app_secret = non_empty_env("WECHAT_APP_SECRET");
+        Self::build(app_id, app_secret, None)
+    }
+
+    pub fn with_provider(provider: PlatformConfigProvider) -> Self {
+        Self::build(None, None, Some(provider))
+    }
+
+    fn build(
+        app_id: Option<String>,
+        app_secret: Option<String>,
+        provider: Option<PlatformConfigProvider>,
+    ) -> Self {
         let api_base = non_empty_env("WECHAT_API_BASE")
             .unwrap_or_else(|| DEFAULT_API_BASE.to_string())
             .trim_end_matches('/')
@@ -55,23 +85,41 @@ impl RealWechatGateway {
             app_id,
             app_secret,
             api_base,
+            provider,
             access_token: Mutex::new(None),
         }
     }
 
-    fn configured(&self) -> Option<(&str, &str)> {
-        match (self.app_id.as_deref(), self.app_secret.as_deref()) {
-            (Some(id), Some(secret)) if !id.is_empty() && !secret.is_empty() => Some((id, secret)),
-            _ => None,
+    fn configured(&self) -> Result<Option<(String, String)>, WechatError> {
+        if let Some(provider) = &self.provider {
+            let app_id = provider
+                .resolve_value("wechat_app_id")
+                .map_err(|err| WechatError::ConfigDecrypt(err.code))?;
+            let app_secret = provider
+                .resolve_value("wechat_app_secret")
+                .map_err(|err| WechatError::ConfigDecrypt(err.code))?;
+            return Ok(match (app_id, app_secret) {
+                (Some(id), Some(secret)) if !id.is_empty() && !secret.is_empty() => {
+                    Some((id, secret))
+                }
+                _ => None,
+            });
         }
+        Ok(match (self.app_id.as_deref(), self.app_secret.as_deref()) {
+            (Some(id), Some(secret)) if !id.is_empty() && !secret.is_empty() => {
+                Some((id.to_string(), secret.to_string()))
+            }
+            _ => None,
+        })
     }
 
     async fn access_token(&self) -> Result<String, WechatError> {
-        let (app_id, app_secret) = self.configured().ok_or(WechatError::NotConfigured)?;
+        let (app_id, app_secret) = self.configured()?.ok_or(WechatError::NotConfigured)?;
         {
             let cached = self.access_token.lock().expect("token cache lock");
-            if let Some((token, expiry)) = cached.as_ref() {
-                if Instant::now() < *expiry {
+            if let Some((cached_id, cached_secret, token, expiry)) = cached.as_ref() {
+                if cached_id == &app_id && cached_secret == &app_secret && Instant::now() < *expiry
+                {
                     return Ok(token.clone());
                 }
             }
@@ -107,6 +155,8 @@ impl RealWechatGateway {
         let ttl = body.expires_in.unwrap_or(7200).saturating_sub(120).max(60);
         let mut cached = self.access_token.lock().expect("token cache lock");
         *cached = Some((
+            app_id,
+            app_secret,
             token.clone(),
             Instant::now() + Duration::from_secs(ttl as u64),
         ));
@@ -180,7 +230,7 @@ struct PhoneResponse {
 #[async_trait]
 impl WechatGateway for RealWechatGateway {
     async fn exchange_login_code(&self, code: &str) -> Result<WechatLoginIdentity, WechatError> {
-        let (app_id, app_secret) = self.configured().ok_or(WechatError::NotConfigured)?;
+        let (app_id, app_secret) = self.configured()?.ok_or(WechatError::NotConfigured)?;
         let code = code.trim();
         if code.is_empty() {
             return Err(WechatError::InvalidCode);
@@ -228,7 +278,7 @@ impl WechatGateway for RealWechatGateway {
     }
 
     async fn resolve_phone(&self, phone_code: &str) -> Result<String, WechatError> {
-        if self.configured().is_none() {
+        if self.configured()?.is_none() {
             return Err(WechatError::NotConfigured);
         }
         let phone_code = phone_code.trim();
@@ -407,6 +457,7 @@ mod tests {
             app_id: None,
             app_secret: None,
             api_base: DEFAULT_API_BASE.to_string(),
+            provider: None,
             access_token: Mutex::new(None),
         };
         assert!(matches!(

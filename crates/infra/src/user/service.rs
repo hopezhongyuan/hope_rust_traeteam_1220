@@ -2883,6 +2883,15 @@ fn map_wechat_error(err: WechatError) -> AppError {
             "WECHAT_NOT_CONFIGURED",
             "微信登录能力未配置，请联系管理员",
         ),
+        WechatError::ConfigDecrypt(code) => AppError::new(
+            ErrorKind::ServiceUnavailable,
+            if code.is_empty() {
+                "PLATFORM_SECRET_DECRYPT_FAILED".to_string()
+            } else {
+                code
+            },
+            "平台参数解密失败，请检查 CONFIG_ENCRYPTION_KEY",
+        ),
         WechatError::Upstream(message) => {
             tracing::warn!(error = %message, "wechat upstream error");
             AppError::service_unavailable("WECHAT_UPSTREAM_ERROR", "微信服务暂时不可用，请稍后重试")

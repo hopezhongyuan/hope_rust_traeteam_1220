@@ -1453,6 +1453,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 - 非必需（有代码默认值或可选）：`DATABASE_MAX_CONNECTIONS`（10，clamp 1–64）、`DATABASE_ACQUIRE_TIMEOUT_SECS`（3，clamp 1–30）、`DATABASE_CONNECT_TIMEOUT_SECS`（5，clamp 1–30）、`WECHAT_PAY_APP_ID`（缺省回退 `WECHAT_APP_ID`）、`WECHAT_API_BASE`、`WECHAT_PAY_API_BASE`、`MARKETING_API_BASE`、`COMMISSION_API_BASE`、`*_REQUEST_TIMEOUT_SECS`、`PASSWORD_HASH_*`、`ANALYTICS_CAL_VERSION`、`ANALYTICS_QUERY_TIMEOUT_MS`、`SHARE_LINK_BASE`、`OSS_REQUEST_TIMEOUT_SECS`、`COMMISSION_ADAPTER`。
 - 失败输出示例（实测见 §21.6）：`生产环境启动配置校验失败（共 N 项）：` 后逐行列出变量名与原因，进程退出码 1。
+- **§22 平台参数变更（2026-12-27）**：`WECHAT_APP_ID`、`WECHAT_APP_SECRET`、`WECHAT_PAY_MCH_ID`、`WECHAT_PAY_MCH_SERIAL_NO`、`WECHAT_PAY_PRIVATE_KEY`、`WECHAT_PAY_API_V3_KEY`、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`、`WECHAT_PAY_NOTIFY_URL`、`SHARE_LINK_BASE` 不再在连库前强制必填与按 env 格式拦截，改为连库后「env 或库内任一存在即可」（格式由保存强校验与自检拦截）；新增连库前必填 `CONFIG_ENCRYPTION_KEY`（64 位 hex 或 base64 的 32 字节）。完整口径见 §22.6。
 
 ### 21.3 密钥开发兜底移除与旧数据不可换钥风险
 
@@ -1486,3 +1487,234 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
   - `APP_ENV=prod` → `APP_ENV=prod 非法：合法值仅为 development / test / production（未设置或空值按 development 处理）`，exit 1。
   - `APP_ENV=production` 且未提供必需变量 → `生产环境启动配置校验失败（共 17 项）`，逐项列出 `DATABASE_URL`、`PHONE_ENCRYPTION_KEY`、`SERVICE_API_TOKEN`、`ANALYTICS_EXPORT_SIGNING_SECRET`、`WECHAT_*`、`OSS_*`、`REDIS_URL` 等 17 项，exit 1。
   - `APP_ENV=production` + 其余配置齐全 + `WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=mock` → `生产环境启动配置校验失败（共 2 项）：生产环境禁止使用 mock 适配器：WECHAT_PAY_ADAPTER=mock…；MARKETING_ADAPTER=mock…`，exit 1。
+
+---
+
+## 22. 09 设置 · 平台参数模块（2026-12-27）
+
+依据负责人 2026-12-27 决策：读写权限分离（读 `platform:read`、写仅超管 `is_super = 1`）；先保存（强校验 + 热生效）后自动本地自检，三组整组原子提交、失败整组回滚；库优先、env 兜底并返回来源（`db` / `env` / `missing`）；解密失败直接报错不回落；平台证书 30 / 7 天预警、过期禁止保存；私钥禁止下载；审计只记字段名、来源变化与结果，不记值、掩码、指纹或 PEM。
+
+### 22.1 数据表、索引与迁移
+
+迁移：`20261227200000_create_platform_config_module.{up,down}.sql`（`down` 可逆：删除权限种子、索引与表）。
+
+| 列 | 类型/约束 | 说明 |
+| --- | --- | --- |
+| `field` | `VARCHAR(64) PRIMARY KEY` | 平台参数字段名（规范 key，见 §22.2） |
+| `group_code` | `VARCHAR(16) NOT NULL`，CHECK ∈ `miniprogram / pay / share` | 分组 |
+| `cipher_text` | `TEXT NOT NULL`，CHECK 长度 > 0 | AES-256-GCM 密文（所有字段统一加密落库，格式见 §22.3） |
+| `metadata` | `JSONB NOT NULL DEFAULT '{}'` | 结构化元数据：私钥 `pem_type / rsa_bits / fingerprint`；平台证书/公钥 `pem_type / serial_no / not_before / not_after / rsa_bits / fingerprint`；其他字段 `{}` |
+| `version` | `INT NOT NULL DEFAULT 1`，CHECK `>= 1` | 每次更新 `+1` |
+| `updated_by` / `updated_by_name` | `BIGINT` / `VARCHAR(32)` | 修改人 ID 与名称快照 |
+| `created_at` / `updated_at` | `TIMESTAMPTZ NOT NULL DEFAULT now()` | 创建 / 更新时间 |
+
+索引：`idx_platform_config_group (group_code, field)`、`idx_platform_config_updated (updated_at DESC)`。
+
+权限种子：`permission` 新增 `platform:read`（`type = 'menu'`，父节点 `setting:menu`，`module = 'platform'`，`sort_no = 95`）；不新增 `platform:write`，写操作服务端按 `admin_user.is_super = 1` 强制。为支持授权给非超管只读角色，`load_role_permissions` / `get_role` / `save_role_permissions` / `validate_and_filter_permissions` 对 `platform:read` 单独放行（其余 `menu` 结构码仍不作为业务权限）。
+
+审计只追加写入既有 `operation_log`（`module = 'platform'`，`object_type = 'platform_config'`），不新增审计表。
+
+### 22.2 字段清单与接口契约（前端对接）
+
+字段规范 key、分组与环境变量映射（`PUT`/`DELETE` 同时接受对应环境变量名大小写不敏感别名，以及 `mp.app_id`、`mp.app_secret`、`pay.mch_id`、`pay.mch_serial_no`、`pay.private_key`、`pay.api_v3_key`、`pay.platform_cert`、`pay.notify_url`、`share.link_base` 等文档别名，服务端统一归一化为规范 key）：
+
+| 分组 `group` | 字段 `field` | 对应 env | 敏感 | 保存强校验 |
+| --- | --- | --- | --- | --- |
+| `miniprogram` | `wechat_app_id` | `WECHAT_APP_ID` | 否 | `wx` 开头、≥8 位、仅字母数字 |
+| `miniprogram` | `wechat_app_secret` | `WECHAT_APP_SECRET` | 是 | 8–128 位可打印 ASCII，无空白/控制字符/占位符 |
+| `pay` | `wechat_pay_mch_id` | `WECHAT_PAY_MCH_ID` | 否 | 恰好 10 位数字 |
+| `pay` | `wechat_pay_mch_serial_no` | `WECHAT_PAY_MCH_SERIAL_NO` | 否 | 8–64 位十六进制 |
+| `pay` | `wechat_pay_private_key` | `WECHAT_PAY_PRIVATE_KEY` | 是（禁止下载） | PEM（PKCS#8 / PKCS#1）可解析为 RSA 私钥，RSA ≥ 2048 位，≤8KB |
+| `pay` | `wechat_pay_api_v3_key` | `WECHAT_PAY_API_V3_KEY` | 是 | 恰好 32 字节 ASCII，无空白/控制字符/占位符 |
+| `pay` | `wechat_pay_platform_public_key` | `WECHAT_PAY_PLATFORM_PUBLIC_KEY` | 否（仅返回元数据） | X.509 `CERTIFICATE` 或 `PUBLIC KEY` / `RSA PUBLIC KEY` 可解析，RSA ≥ 2048 位，≤16KB；证书未过期（`not_after > now`）且已生效 |
+| `pay` | `wechat_pay_notify_url` | `WECHAT_PAY_NOTIFY_URL` | 否 | 必须 `https`，有主机，路径非 `/`、无 `..` / `//` / 空白，字符集合法 |
+| `share` | `share_link_base` | `SHARE_LINK_BASE` | 否 | 合法 `http/https` URL，有主机，无用户信息、查询串、片段，路径为空或 `/` |
+
+所有接口要求真实管理员会话（`Authorization: Bearer <token>`），未登录/携带 C 端 token 返回 401。
+
+**GET `/admin/settings/platform`**（需 `platform:read`，超管旁路；每次读取从库重载并校验解密，返回最近自检结果；若尚无结果则即时本地自检）：
+
+```json
+{
+  "groups": [
+    {
+      "group": "miniprogram",
+      "label": "小程序",
+      "fields": [
+        {
+          "field": "wechat_app_id",
+          "label": "小程序 AppID",
+          "group": "miniprogram",
+          "sensitive": false,
+          "configured": true,
+          "masked": "wx****cdef",
+          "source": "db",
+          "version": 1,
+          "updated_by_name": "系统超管",
+          "updated_at": "2026-12-27T08:00:00Z"
+        }
+      ]
+    }
+  ],
+  "last_self_check": {
+    "checked_at": "2026-12-27T08:00:00Z",
+    "overall": "pass",
+    "items": [
+      {
+        "code": "APP_ID_FORMAT",
+        "name": "AppID 格式",
+        "field": "wechat_app_id",
+        "status": "pass",
+        "message": "AppID 格式合法"
+      }
+    ],
+    "unverified": [
+      {
+        "code": "MCH_KEY_MATCH",
+        "name": "商户号与私钥匹配",
+        "status": "unverified",
+        "message": "未验证：本地无法核验商户号与私钥是否匹配"
+      }
+    ]
+  }
+}
+```
+
+- 分组顺序固定 `miniprogram`(2 字段) / `pay`(6 字段) / `share`(1 字段)，共 9 字段。
+- `source` 取值 `db` / `env` / `missing`；`configured = source ∈ {db, env}`。
+- `masked`：敏感字段固定 `"********"`（不返回明文、密文、长度、指纹片段）；非敏感字段部分掩码（AppID 保留前 2 后 4；商户号前 2 后 2；序列号前 4 后 4；URL 仅保留 `scheme://host/****`）。未配置为 `null`。
+- `metadata` 仅私钥与平台证书/公钥字段返回：平台证书/公钥含 `pem_type / serial_no / not_before / not_after / rsa_bits / fingerprint / expiry_status / days_remaining`，`expiry_status ∈ valid | warn_30d | warn_7d | expired | no_expiry`；私钥仅 `pem_type / rsa_bits / fingerprint`（无任何 PEM/私钥材料）。
+- `version` / `updated_by_name` / `updated_at` 仅当来源为 `db` 时返回。
+- 解密失败：返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`，不返回任何字段数据，不回落 env。
+
+**PUT `/admin/settings/platform`**（仅超管；非超管 403 `SUPER_ADMIN_ONLY` 并写失败审计）——按组提交、支持部分字段（只更新提交字段，未提交字段保持原值；敏感字段留空/空串被拒绝，清空请用 DELETE）：
+
+```json
+{
+  "group": "pay",
+  "values": {
+    "wechat_pay_mch_id": "1234567890",
+    "wechat_pay_mch_serial_no": "1A2B3C4D5E6F708192A3B4C5D6E7F809",
+    "wechat_pay_private_key": "-----BEGIN PRIVATE KEY-----\n...\n-----END PRIVATE KEY-----",
+    "wechat_pay_api_v3_key": "0123456789abcdef0123456789abcdef",
+    "wechat_pay_platform_public_key": "-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----",
+    "wechat_pay_notify_url": "https://shop.example.com/mp/pay/notify"
+  }
+}
+```
+
+响应（`self_check` 与 `settings` 结构同上）：
+
+```json
+{
+  "saved": true,
+  "group": "pay",
+  "updated_fields": ["wechat_pay_api_v3_key", "wechat_pay_mch_id"],
+  "sources": { "wechat_pay_mch_id": "db", "wechat_pay_api_v3_key": "db" },
+  "self_check": { "checked_at": "...", "overall": "pass", "items": [], "unverified": [] },
+  "settings": { "groups": [], "last_self_check": {} }
+}
+```
+
+- 整组原子：先完成全部字段强校验（未知字段/跨组/格式/证书过期/大小限制），再在单个事务内 upsert 整组 + 校验全量密文可解密 + 写成功审计；失败整组回滚，不出现部分字段生效。
+- 事务内 `pg_advisory_xact_lock(7122026122700)` 串行化平台参数写入；提交前从事务读取全量行并逐行解密校验（切换校验），失败回滚事务并保留旧运行时值。
+- 提交成功后原子替换内存快照并自动执行本地自检；保存成功即热生效，无需重启；不主动失效任何已登录会话。
+- 业务错误：`400 INVALID_GROUP / EMPTY_VALUES / UNKNOWN_PLATFORM_FIELD / FIELD_GROUP_MISMATCH / PLATFORM_FIELD_INVALID`（`details.rule` 标明规则，错误信息不回显提交值）、`400 PLATFORM_CERT_EXPIRED / PLATFORM_CERT_NOT_YET_VALID / PLATFORM_FILE_TOO_LARGE`；`503 PLATFORM_SECRET_DECRYPT_FAILED`；`403 SUPER_ADMIN_ONLY`。
+
+**POST `/admin/settings/platform/self-check`**（需 `platform:read`；只读诊断，不写配置、不改 `version`，仅更新内存「最近自检结果」）：
+
+响应体即 `last_self_check` 结构（`checked_at / overall / items[13] / unverified[3]`）；解密失败返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`。
+
+**DELETE `/admin/settings/platform/{field}?confirm=true`**（仅超管；`confirm` 必须为 `true`，否则 400 `CONFIRM_REQUIRED`；非超管 403 `SUPER_ADMIN_ONLY` 并写失败审计）：
+
+- 删除库内该字段值并回落 env；库内不存在该字段返回 404 `PLATFORM_CONFIG_NOT_FOUND`；未知字段返回 404 `UNKNOWN_PLATFORM_FIELD`。
+- 响应：
+
+```json
+{
+  "deleted": true,
+  "field": "wechat_app_secret",
+  "source": "env",
+  "self_check": { "checked_at": "...", "overall": "pass", "items": [], "unverified": [] },
+  "settings": { "groups": [], "last_self_check": {} }
+}
+```
+
+`source` 为删除后该字段的新来源（`env` 或 `missing`）。
+
+### 22.3 加密格式与密钥
+
+- 算法：AES-256-GCM（96-bit 随机 nonce，`OsRng`），密文格式 `v1:<nonce_hex>:<cipher_hex>`；`v1` 为密文/密钥版本前缀，后续轮换可引入新版本前缀按前缀分派解密。
+- 密钥 `CONFIG_ENCRYPTION_KEY`：64 位 hex 或 base64（标准/无填充）编码的 32 字节；拒绝空值、空白、控制字符与 `<...>` 占位符。
+  - 生产：缺失或非法在连库前启动校验失败（exit 1）；`config_key_from_env()` 在 production 下缺失/非法也会 panic 兜底。
+  - 非生产：缺失或非法回退代码内固定测试密钥（`SHA-256(dev seed)`），并在启动时打印 WARN（「该密钥泄漏即数据可解密」）。
+- 解密失败（密钥错误、密文损坏、未知版本前缀、格式非法、非 UTF-8）：统一返回 `AppError { code: "PLATFORM_SECRET_DECRYPT_FAILED", kind: ServiceUnavailable }`（HTTP 503），**绝不回落同名 env、绝不返回空串**；运行时提供者保留加密行快照，后续读取持续报错直至修复。换钥风险：已有密文不自动重加密，切换 `CONFIG_ENCRYPTION_KEY` 前须评估存量密文处理方案。
+
+### 22.4 运行时提供者、优先级与热加载
+
+模块：`crates/infra/src/platform/`（`crypto.rs`、`cert.rs`、`self_check.rs`、`provider.rs`、`service.rs`）；`crates/domain/src/platform.rs` 定义字段/分组/来源/DTO/掩码；`crates/api/src/platform.rs` 为接口层。
+
+- 优先级（字段级）：库内存在该字段 → 解密使用并标记 `db`（解密失败直接报错）；库内不存在 → 启动期捕获的 env 快照（非空）标记 `env`；都无 → `missing`。
+- 消费者改造（全部经 `PlatformConfigProvider` 读取，库 > env）：
+  - 微信登录 `RealWechatGateway`（`WECHAT_APP_ID` / `WECHAT_APP_SECRET`）：每次调用动态读取；`access_token` 缓存绑定 `(app_id, app_secret)`，换 Secret 后旧 token 立即失效；解密失败映射为 503 `PLATFORM_SECRET_DECRYPT_FAILED`。
+  - 微信支付 `RealWechatPayGateway`（`WECHAT_APP_ID`（遗留 `WECHAT_PAY_APP_ID` 兜底）/ `WECHAT_PAY_MCH_ID` / `WECHAT_PAY_MCH_SERIAL_NO` / `WECHAT_PAY_PRIVATE_KEY` / `WECHAT_PAY_API_V3_KEY` / `WECHAT_PAY_PLATFORM_PUBLIC_KEY` / `WECHAT_PAY_NOTIFY_URL`）：预支付/退款/回调验签每次读取；解密失败返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`，不回落、不发起外部请求。
+  - 分销分享 `RealDistributionShareGateway`（`SHARE_LINK_BASE` / `WECHAT_APP_ID`）：每次生成分享链接动态读取；`SHARE_LINK_BASE` 均缺失时保留历史默认 `https://hopemall.cn`，但来源仍为 `missing`。
+- 热加载：`PlatformConfigProvider` 持有 `RwLock<HashMap<field, PlatformConfigRow>>` 加密行快照。保存/删除事务提交前从事务内读取全量行并逐行解密校验，提交成功后以单次写锁替换快照（不可失败），下一请求立即使用新值；若切换校验失败则事务回滚且不替换快照，旧运行时值保留。`GET`/自检会从库重载（换实例/外部修正后可同步；库内损坏行会先安装再返回 503，避免回落 env）。
+- 不主动失效现有后台会话；无 `platform:write` 权限码，PUT/DELETE 直接校验 `is_super`。
+
+### 22.5 自检清单（13 项本地规则 + 3 项未验证）
+
+本地规则（`items`，共 13 项；`status ∈ pass | warn | fail`；缺失字段记为 `fail`）：
+
+| # | code | 规则 |
+| --- | --- | --- |
+| 1 | `APP_ID_FORMAT` | AppID 以 `wx` 开头、≥8 位、仅字母数字 |
+| 2 | `APP_SECRET_LENGTH` | Secret 8–128 位、可打印 ASCII、无空白/控制字符/占位符 |
+| 3 | `MCH_ID_FORMAT` | 商户号恰好 10 位数字 |
+| 4 | `MCH_SERIAL_HEX` | 序列号 8–64 位十六进制 |
+| 5 | `API_V3_KEY_LENGTH` | APIv3 密钥恰好 32 字节 ASCII、无空白/控制字符 |
+| 6 | `PRIVATE_KEY_PEM` | 私钥 PEM（PKCS#8 / PKCS#1）结构可解析为 RSA 私钥 |
+| 7 | `PRIVATE_KEY_RSA_BITS` | 私钥 RSA 位数 ≥ 2048 |
+| 8 | `PLATFORM_KEY_PARSE` | 平台证书/公钥 PEM 可解析为 RSA 且 ≥ 2048 位 |
+| 9 | `PLATFORM_CERT_EXPIRY` | 未过期；剩余 ≤30×24h 为 `warn`/`warning_level=30d`，≤7×24h 为 `warn`/`warning_level=7d`，≤0 为 `fail`；公钥无有效期判 `pass` |
+| 10 | `NOTIFY_URL_HTTPS` | 回调地址 scheme 为 `https` 且主机存在 |
+| 11 | `NOTIFY_URL_PATH` | 路径非 `/`、无 `..` / `//` / 空白，字符集合法 |
+| 12 | `SHARE_LINK_BASE_FORMAT` | 分享域名为合法 `http/https` URL，无用户信息/查询串/片段，路径为空或 `/` |
+| 13 | `CONFIG_ENCRYPTION_KEY` | 配置加密密钥已配置（AES-256-GCM，密文版本 `v1`） |
+
+- `overall`：任一 `fail` → `fail`；否则任一 `warn` → `warn`；否则 `pass`。
+- `unverified`（固定 3 项，`status = "unverified"`，不计入本地 13 项）：`MCH_KEY_MATCH`（商户号与私钥匹配）、`CREDENTIAL_VALIDITY`（凭据真实有效）、`PUBLIC_REACHABILITY`（公网可达），文案统一「未验证：…」。
+- 自检仅本地静态/密码学解析，不发起任何微信网络请求；响应/日志不得出现「已联通」「支付可用」等平台联通状态。
+- 保存强校验与自检共用规则：过期平台证书保存返回 400 `PLATFORM_CERT_EXPIRED` 且整组不落库；30 / 7 天预警不阻断保存，体现在 `self_check.items` 与 GET `metadata.expiry_status / days_remaining`。
+
+### 22.6 启动校验变化
+
+- 连库前（`validate_startup_with`）：
+  - 新增必填 `CONFIG_ENCRYPTION_KEY`（缺失/格式非法列入启动错误，exit 1）。
+  - 移除对 `WECHAT_APP_ID`、`WECHAT_APP_SECRET`、`WECHAT_PAY_*`、`SHARE_LINK_BASE` 的生产必填与 env 格式拦截（库内值优先，env 可缺失或非法不妨碍库内覆盖）。
+  - `DATABASE_URL`、`CONFIG_ENCRYPTION_KEY`、`PHONE_ENCRYPTION_KEY`、`SERVICE_API_TOKEN`、`ANALYTICS_EXPORT_SIGNING_SECRET`、`OSS_*`、`REDIS_URL` 等其余硬依赖仍在连库前校验；mock 适配器生产禁用不变。
+- 连库后（`shop-api` 启动时先 `reload_and_collect_missing` + `validate_post_db_production_fields`）：
+  - 从库重载全部平台参数并逐行解密校验；解密失败 → `平台参数加载失败（PLATFORM_SECRET_DECRYPT_FAILED）：…`，exit 1，不回落 env。
+  - 生产环境校验 9 个平台字段是否「库或 env 任一存在」；缺失则一次性输出 `生产环境启动配置校验失败（连库后，共 N 项平台参数在 env 与数据库均缺失）：` 并逐行列出环境变量名与字段名，exit 1；不打印任何值、密文或 PEM。
+  - 非生产不强制必填，但库内密文解密失败同样启动失败。
+  - 运行期（非启动）依赖解密失败（登录/支付/读取）返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`，不回落 env、不发起外部请求。
+
+### 22.7 审计口径
+
+- 写入 `operation_log`：`module = 'platform'`，`object_type = 'platform_config'`，动作 `platform.config_update`（保存）/ `platform.config_delete`（删除）；`result = 1` 成功、`0` 失败；`error_code` 记明确错误码（如 `SUPER_ADMIN_ONLY`、`PLATFORM_FIELD_INVALID`、`PLATFORM_CERT_EXPIRED`、`CONFIRM_REQUIRED`、`PLATFORM_SECRET_DECRYPT_FAILED`）；记录操作人快照、IP、请求 ID、时间。
+- `before_json` / `after_json` 只允许字段名与来源：`{ "fields": [...], "sources": { field: "db|env|missing" }, "source_before" | "source_after": { ... } }`；失败 `after_json = { "fields": [...], "result": "failed" }`。
+- 绝不含字段值明文、密文、掩码片段、值长度、哈希/指纹、PEM、证书序列号或错误详情中的用户输入；敏感字段校验失败尝试同样记失败审计（只含字段名、来源与错误码）。
+
+### 22.8 测试与证据（2026-12-27，本地隔离环境）
+
+- 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 工作区测试：`cargo test --workspace --no-fail-fast` **554 项通过、0 失败**（原有 498 项零回退，按新口径更新 4 处既有断言：权限树总数 41→42、`config::tests` 平台变量延后校验与 3 条 dev 告警、`config_startup_tests` 前置必填列表；新增 56 项：平台接口/集成 43 项（`crates/api/tests/platform_tests.rs`）+ infra 单元 13 项（`crypto` 4、`cert` 5、`self_check` 2）+ domain 2 项）。
+- 覆盖矩阵：正常 `PLT-N-01..16`（GET 结构、加密落库与掩码、三组整组保存与 13 项自检、证书元数据、分享组、部分更新与版本递增、热生效登录行为变化、删除回落 env/missing、自检接口与最近结果、有效期展示、密文版本/往返、库>env、env 兜底、审计无明文、会话不失效、`platform:read` 只读、权限种子菜单型）；异常 `PLT-E-01..22`（401 ×4、403 读缺失/非超管写 403 + 审计、非法组/空提交/未知字段/跨组、AppID/Secret/商户号/序列号/APIv3/私钥 PEM/RSA 1024/证书损坏/证书过期/回调 http 与路径/分享域名 400 且整组回滚）；专项（confirm=true 必填、解密失败 503 不回落 env、切换校验失败整组回滚并保留旧运行时值、迁移 down/up 可逆、生产 env 与库都缺启动失败列出 9 字段）。
+- 「配错被拦」实测摘要（均由集成测试真实库+HTTP 断言）：
+  - `wechat_app_id="bad-id"` 同组附带合法 Secret → `400 PLATFORM_FIELD_INVALID`（`field=wechat_app_id`），两字段均未落库（`platform_config` 0 行），失败审计 `module=platform / result=0 / error_code=PLATFORM_FIELD_INVALID`，审计含字段名不含 Secret 值。
+  - `wechat_app_secret="short"` → `400`（`details.rule=APP_SECRET_LENGTH`），响应体不含 `short`；`wechat_pay_mch_id="12345"` → `MCH_ID_FORMAT`；`wechat_pay_mch_serial_no="not-hex-serial"` → `MCH_SERIAL_HEX`；`wechat_pay_api_v3_key="too-short"` → `API_V3_KEY_LENGTH`。
+  - 1024 位 RSA 私钥 → `400`（`PRIVATE_KEY_RSA_BITS`）且未落库；损坏证书 PEM → `400`（`PLATFORM_KEY_PARSE`）；已过期 X.509 证书 → `400 PLATFORM_CERT_EXPIRED` 且未落库；`http://` 回调 → `NOTIFY_URL_HTTPS`；回调路径 `/` 或含 `..` → `NOTIFY_URL_PATH`；非法分享域名（非 URL / `ftp://` / 带路径 / 带 query / 带用户信息）→ `SHARE_LINK_BASE_FORMAT`。
+  - 库内密文被篡改/密钥错误 + 同名 env 存在 → GET 与自检均 `503 PLATFORM_SECRET_DECRYPT_FAILED`，不返回 env 值；保存时存在损坏行 → 事务回滚（新字段未写、旧 Secret 密文与版本不变、运行时旧值保留）。
+  - 非超管调用 PUT/DELETE → `403 SUPER_ADMIN_ONLY` 并写失败审计（`result=0`，无值）；删除不带 `confirm=true` → `400 CONFIRM_REQUIRED` 且库内值保留。
+  - `APP_ENV=production`、合法硬依赖、空库且未提供任何 `WECHAT_*` / `SHARE_LINK_BASE` → 进程 exit 1，`stderr` 含 `生产环境启动配置校验失败（连库后，共 9 项平台参数在 env 与数据库均缺失）` 及 9 个变量名/字段名，不打印配置值。
+- 前端 e2e：`e2e/verify.mjs` 中权限树节点断言同步为 42 项（10 菜单结构码 + 32 子节点，新增 `platform:read` 菜单权限）；完整 186 项浏览器 e2e 需安装前端依赖与启动隔离环境，由 QA 独立复跑确认（本记录不将未复跑项标为通过）。

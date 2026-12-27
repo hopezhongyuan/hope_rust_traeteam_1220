@@ -131,7 +131,7 @@ impl From<RoleRow> for RoleItem {
 const ROLE_SELECT: &str = "SELECT r.id, r.code, r.name, r.description, r.is_preset, r.is_system, \
     (SELECT COUNT(*) FROM admin_user u WHERE u.role_id = r.id) AS member_count, \
     (SELECT COUNT(*) FROM role_permission rp JOIN permission p ON p.id = rp.permission_id \
-      WHERE rp.role_id = r.id AND p.type <> 'menu') AS permission_count, \
+      WHERE rp.role_id = r.id AND (p.type <> 'menu' OR p.code = 'platform:read')) AS permission_count, \
     r.updated_at FROM role r";
 
 #[derive(Debug, FromRow)]
@@ -417,7 +417,7 @@ impl SettingsService {
         if is_super {
             let mut codes: Vec<String> = PERMISSION_CATALOG
                 .iter()
-                .filter(|item| item.kind != PermissionKind::Menu)
+                .filter(|item| item.kind != PermissionKind::Menu || item.code == "platform:read")
                 .map(|item| item.code.to_string())
                 .collect();
             codes.sort();
@@ -425,7 +425,7 @@ impl SettingsService {
         }
         let mut codes: Vec<String> = sqlx::query_scalar(
             "SELECT p.code FROM role_permission rp JOIN permission p ON p.id = rp.permission_id \
-             WHERE rp.role_id = $1 AND p.type <> 'menu' ORDER BY p.code",
+             WHERE rp.role_id = $1 AND (p.type <> 'menu' OR p.code = 'platform:read') ORDER BY p.code",
         )
         .bind(role_id)
         .fetch_all(&self.pool)
@@ -1524,7 +1524,7 @@ impl SettingsService {
         };
         let permission_codes: Vec<String> = sqlx::query_scalar(
             "SELECT p.code FROM role_permission rp JOIN permission p ON p.id = rp.permission_id \
-             WHERE rp.role_id = $1 AND p.type <> 'menu' ORDER BY p.code",
+             WHERE rp.role_id = $1 AND (p.type <> 'menu' OR p.code = 'platform:read') ORDER BY p.code",
         )
         .bind(id)
         .fetch_all(&self.pool)
@@ -1600,7 +1600,7 @@ impl SettingsService {
             match catalog.get(code) {
                 None => unknown.push(code.to_string()),
                 Some(kind) => {
-                    if kind != "menu" {
+                    if kind != "menu" || code == "platform:read" {
                         business.push(code.to_string());
                     }
                 }
@@ -2001,7 +2001,7 @@ impl SettingsService {
         }
         let before: Vec<String> = sqlx::query_scalar(
             "SELECT p.code FROM role_permission rp JOIN permission p ON p.id = rp.permission_id \
-             WHERE rp.role_id = $1 AND p.type <> 'menu' ORDER BY p.code",
+             WHERE rp.role_id = $1 AND (p.type <> 'menu' OR p.code = 'platform:read') ORDER BY p.code",
         )
         .bind(id)
         .fetch_all(&mut *tx)

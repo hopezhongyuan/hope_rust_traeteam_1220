@@ -348,6 +348,39 @@ pub struct RealWechatPayGateway {
     platform_public_key_pem: Option<String>,
     notify_url: String,
     api_base: String,
+    /// 平台参数运行时提供者（库 > env，热生效）；为空时回退构造期 env 快照（兼容旧装配）。
+    provider: Option<crate::platform::PlatformConfigProvider>,
+}
+
+#[derive(Debug, Clone)]
+struct PayRuntimeConfig {
+    mch_id: String,
+    app_id: String,
+    mch_serial_no: String,
+    private_key_pem: Option<String>,
+    api_v3_key: Option<String>,
+    platform_public_key_pem: Option<String>,
+    notify_url: String,
+}
+
+impl PayRuntimeConfig {
+    fn is_complete(&self) -> bool {
+        !self.mch_id.is_empty()
+            && !self.app_id.is_empty()
+            && !self.mch_serial_no.is_empty()
+            && !self.notify_url.is_empty()
+            && self.private_key_pem.is_some()
+            && self.api_v3_key.is_some()
+            && self.platform_public_key_pem.is_some()
+    }
+
+    fn ensure_configured(&self) -> Result<(), AppError> {
+        if self.is_complete() {
+            Ok(())
+        } else {
+            Err(payment_not_configured())
+        }
+    }
 }
 
 impl RealWechatPayGateway {
@@ -362,6 +395,43 @@ impl RealWechatPayGateway {
         let platform_public_key_pem =
             env_non_empty("WECHAT_PAY_PLATFORM_PUBLIC_KEY").map(resolve_pem);
         let notify_url = env_non_empty("WECHAT_PAY_NOTIFY_URL").unwrap_or_default();
+        Self::build(
+            app_id,
+            mch_id,
+            mch_serial_no,
+            private_key_pem,
+            api_v3_key,
+            platform_public_key_pem,
+            notify_url,
+            None,
+        )
+    }
+
+    /// 注入运行时平台配置提供者：每次调用按「库 > env」读取，保存后热生效，无需重启。
+    pub fn with_provider(provider: crate::platform::PlatformConfigProvider) -> Self {
+        Self::build(
+            String::new(),
+            String::new(),
+            String::new(),
+            None,
+            None,
+            None,
+            String::new(),
+            Some(provider),
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn build(
+        app_id: String,
+        mch_id: String,
+        mch_serial_no: String,
+        private_key_pem: Option<String>,
+        api_v3_key: Option<String>,
+        platform_public_key_pem: Option<String>,
+        notify_url: String,
+        provider: Option<crate::platform::PlatformConfigProvider>,
+    ) -> Self {
         let api_base = env_non_empty("WECHAT_PAY_API_BASE")
             .unwrap_or_else(|| "https://api.mch.weixin.qq.com".to_string());
         let timeout_secs = std::env::var("WECHAT_PAY_REQUEST_TIMEOUT_SECS")
@@ -383,31 +453,61 @@ impl RealWechatPayGateway {
             platform_public_key_pem,
             notify_url,
             api_base: api_base.trim_end_matches('/').to_string(),
+            provider,
         }
     }
 
-    fn ensure_configured(&self) -> Result<(), AppError> {
-        let ok = !self.mch_id.is_empty()
-            && !self.app_id.is_empty()
-            && !self.mch_serial_no.is_empty()
-            && !self.notify_url.is_empty()
-            && self.private_key_pem.is_some()
-            && self.api_v3_key.is_some()
-            && self.platform_public_key_pem.is_some();
-        if ok {
-            Ok(())
-        } else {
-            Err(payment_not_configured())
+    fn load_runtime(&self) -> Result<PayRuntimeConfig, AppError> {
+        if let Some(provider) = &self.provider {
+            let app_id = match provider.resolve_value("wechat_app_id")? {
+                Some(value) if !value.is_empty() => value,
+                _ => env_non_empty("WECHAT_PAY_APP_ID").unwrap_or_default(),
+            };
+            let mch_id = provider
+                .resolve_value("wechat_pay_mch_id")?
+                .unwrap_or_default();
+            let mch_serial_no = provider
+                .resolve_value("wechat_pay_mch_serial_no")?
+                .unwrap_or_default();
+            let private_key_pem = provider
+                .resolve_value("wechat_pay_private_key")?
+                .map(resolve_pem);
+            let api_v3_key = provider.resolve_value("wechat_pay_api_v3_key")?;
+            let platform_public_key_pem = provider
+                .resolve_value("wechat_pay_platform_public_key")?
+                .map(resolve_pem);
+            let notify_url = provider
+                .resolve_value("wechat_pay_notify_url")?
+                .unwrap_or_default();
+            return Ok(PayRuntimeConfig {
+                mch_id,
+                app_id,
+                mch_serial_no,
+                private_key_pem,
+                api_v3_key,
+                platform_public_key_pem,
+                notify_url,
+            });
         }
+        Ok(PayRuntimeConfig {
+            mch_id: self.mch_id.clone(),
+            app_id: self.app_id.clone(),
+            mch_serial_no: self.mch_serial_no.clone(),
+            private_key_pem: self.private_key_pem.clone(),
+            api_v3_key: self.api_v3_key.clone(),
+            platform_public_key_pem: self.platform_public_key_pem.clone(),
+            notify_url: self.notify_url.clone(),
+        })
     }
 
     fn authorization_header(
         &self,
+        config: &PayRuntimeConfig,
         method: &str,
         url_path: &str,
         body: &str,
     ) -> Result<String, AppError> {
-        let private_key = self
+        let private_key = config
             .private_key_pem
             .as_deref()
             .ok_or_else(payment_not_configured)?;
@@ -418,7 +518,7 @@ impl RealWechatPayGateway {
         let signature_b64 = base64::engine::general_purpose::STANDARD.encode(signature);
         Ok(format!(
             "WECHATPAY2-SHA256-RSA2048 mchid=\"{}\",nonce_str=\"{}\",signature=\"{}\",timestamp=\"{}\",serial_no=\"{}\"",
-            self.mch_id, nonce, signature_b64, timestamp, self.mch_serial_no
+            config.mch_id, nonce, signature_b64, timestamp, config.mch_serial_no
         ))
     }
 }
@@ -430,24 +530,21 @@ impl PaymentGateway for RealWechatPayGateway {
     }
 
     fn is_configured(&self) -> bool {
-        !self.mch_id.is_empty()
-            && !self.app_id.is_empty()
-            && !self.mch_serial_no.is_empty()
-            && !self.notify_url.is_empty()
-            && self.private_key_pem.is_some()
-            && self.api_v3_key.is_some()
-            && self.platform_public_key_pem.is_some()
+        self.load_runtime()
+            .map(|config| config.is_complete())
+            .unwrap_or(false)
     }
 
     async fn prepay_jsapi(&self, command: PrepayCommand) -> Result<PrepayParams, AppError> {
-        self.ensure_configured()?;
+        let config = self.load_runtime()?;
+        config.ensure_configured()?;
         let path = "/v3/pay/transactions/jsapi";
         let body_value = json!({
-            "appid": self.app_id,
-            "mchid": self.mch_id,
+            "appid": config.app_id,
+            "mchid": config.mch_id,
             "description": command.description.chars().take(127).collect::<String>(),
             "out_trade_no": command.order_no,
-            "notify_url": self.notify_url,
+            "notify_url": config.notify_url,
             "amount": {
                 "total": command.amount_cents,
                 "currency": "CNY"
@@ -458,7 +555,7 @@ impl PaymentGateway for RealWechatPayGateway {
         });
         let body = serde_json::to_string(&body_value)
             .map_err(|err| AppError::internal(format!("预支付请求序列化失败：{err}")))?;
-        let authorization = self.authorization_header("POST", path, &body)?;
+        let authorization = self.authorization_header(&config, "POST", path, &body)?;
         let response = self
             .http
             .post(format!("{}{}", self.api_base, path))
@@ -501,18 +598,18 @@ impl PaymentGateway for RealWechatPayGateway {
         let time_stamp = command.now.timestamp().to_string();
         let nonce_str = random_nonce(16);
         let package = format!("prepay_id={prepay_id}");
-        let private_key = self
+        let private_key = config
             .private_key_pem
             .as_deref()
             .ok_or_else(payment_not_configured)?;
         let pay_message = format!(
             "{}\n{}\n{}\n{}\n",
-            self.app_id, time_stamp, nonce_str, package
+            config.app_id, time_stamp, nonce_str, package
         );
         let pay_sign = base64::engine::general_purpose::STANDARD
             .encode(sign_sha256_rsa(private_key, &pay_message)?);
         Ok(PrepayParams {
-            app_id: self.app_id.clone(),
+            app_id: config.app_id.clone(),
             time_stamp,
             nonce_str,
             package,
@@ -528,12 +625,13 @@ impl PaymentGateway for RealWechatPayGateway {
         headers: &PaymentNotifyHeaders,
         raw_body: &str,
     ) -> Result<PaymentNotifyEvent, AppError> {
-        self.ensure_configured()?;
-        let platform_public_key = self
+        let config = self.load_runtime()?;
+        config.ensure_configured()?;
+        let platform_public_key = config
             .platform_public_key_pem
             .as_deref()
             .ok_or_else(payment_not_configured)?;
-        let api_v3_key = self
+        let api_v3_key = config
             .api_v3_key
             .as_deref()
             .ok_or_else(payment_not_configured)?;
@@ -541,8 +639,8 @@ impl PaymentGateway for RealWechatPayGateway {
             NotifyConfig {
                 platform_public_key,
                 api_v3_key,
-                expected_mch_id: &self.mch_id,
-                expected_app_id: &self.app_id,
+                expected_mch_id: &config.mch_id,
+                expected_app_id: &config.app_id,
             },
             headers,
             raw_body,
@@ -550,7 +648,8 @@ impl PaymentGateway for RealWechatPayGateway {
     }
 
     async fn refund(&self, command: RefundCommand) -> Result<RefundResult, AppError> {
-        self.ensure_configured()?;
+        let config = self.load_runtime()?;
+        config.ensure_configured()?;
         let path = "/v3/refund/domestic/refunds";
         let body_value = json!({
             "out_trade_no": command.order_no,
@@ -564,7 +663,7 @@ impl PaymentGateway for RealWechatPayGateway {
         });
         let body = serde_json::to_string(&body_value)
             .map_err(|err| AppError::internal(format!("退款请求序列化失败：{err}")))?;
-        let authorization = self.authorization_header("POST", path, &body)?;
+        let authorization = self.authorization_header(&config, "POST", path, &body)?;
         let response = self
             .http
             .post(format!("{}{}", self.api_base, path))
@@ -829,6 +928,21 @@ pub fn payment_gateway_from_env() -> Arc<dyn PaymentGateway> {
         Arc::new(MockWechatPayGateway::new())
     } else {
         Arc::new(RealWechatPayGateway::from_env())
+    }
+}
+
+/// 运行时平台配置装配：真实支付适配每次读取提供者（库 > env），保存后热生效。
+pub fn payment_gateway_with_provider(
+    provider: crate::platform::PlatformConfigProvider,
+) -> Arc<dyn PaymentGateway> {
+    let adapter = std::env::var("WECHAT_PAY_ADAPTER")
+        .unwrap_or_else(|_| "real".to_string())
+        .trim()
+        .to_ascii_lowercase();
+    if adapter == "mock" && mock_allowed() {
+        Arc::new(MockWechatPayGateway::new())
+    } else {
+        Arc::new(RealWechatPayGateway::with_provider(provider))
     }
 }
 

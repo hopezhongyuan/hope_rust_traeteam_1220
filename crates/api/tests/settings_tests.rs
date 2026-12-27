@@ -745,7 +745,7 @@ async fn settings_n_10_super_admin_bypass_and_system_role_locked() {
     )
     .await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(tree["total"], 41);
+    assert_eq!(tree["total"], 42);
     let (status, blocked) = auth_call(
         &env,
         Method::PUT,

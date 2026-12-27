@@ -10,6 +10,7 @@ fn valid_production_env() -> Vec<(&'static str, String)> {
             "postgres://app:pass@127.0.0.1:5432/hope".to_string(),
         ),
         ("PHONE_ENCRYPTION_KEY", "ab".repeat(32)),
+        ("CONFIG_ENCRYPTION_KEY", "cd".repeat(32)),
         (
             "SERVICE_API_TOKEN",
             "prod-service-token-0123456789".to_string(),
@@ -155,9 +156,20 @@ fn production_missing_required_vars_lists_all_at_once() {
     let stderr = stderr_of(&output);
     for name in [
         "DATABASE_URL",
+        "CONFIG_ENCRYPTION_KEY",
         "PHONE_ENCRYPTION_KEY",
         "SERVICE_API_TOKEN",
         "ANALYTICS_EXPORT_SIGNING_SECRET",
+        "OSS_ENDPOINT",
+        "OSS_BUCKET",
+        "OSS_ACCESS_KEY_ID",
+        "OSS_ACCESS_KEY_SECRET",
+        "REDIS_URL",
+    ] {
+        assert!(stderr.contains(name), "missing {name} in stderr: {stderr}");
+    }
+    // 平台参数改为连库后「env 或库内任一存在即可」，连库前不再列缺失。
+    for name in [
         "WECHAT_APP_ID",
         "WECHAT_APP_SECRET",
         "WECHAT_PAY_MCH_ID",
@@ -166,13 +178,11 @@ fn production_missing_required_vars_lists_all_at_once() {
         "WECHAT_PAY_PRIVATE_KEY",
         "WECHAT_PAY_PLATFORM_PUBLIC_KEY",
         "WECHAT_PAY_NOTIFY_URL",
-        "OSS_ENDPOINT",
-        "OSS_BUCKET",
-        "OSS_ACCESS_KEY_ID",
-        "OSS_ACCESS_KEY_SECRET",
-        "REDIS_URL",
     ] {
-        assert!(stderr.contains(name), "missing {name} in stderr: {stderr}");
+        assert!(
+            !stderr.contains(name),
+            "平台参数 {name} 应在连库后校验: {stderr}"
+        );
     }
 }
 

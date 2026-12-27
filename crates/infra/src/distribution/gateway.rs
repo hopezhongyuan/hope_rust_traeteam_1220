@@ -156,6 +156,8 @@ fn build_share(
 pub struct RealDistributionShareGateway {
     base: String,
     app_id: Option<String>,
+    /// 平台参数运行时提供者（库 > env，热生效）；为空时使用构造期 env 快照。
+    provider: Option<crate::platform::PlatformConfigProvider>,
 }
 
 impl RealDistributionShareGateway {
@@ -164,6 +166,15 @@ impl RealDistributionShareGateway {
             base: env_non_empty("SHARE_LINK_BASE")
                 .unwrap_or_else(|| "https://hopemall.cn".to_string()),
             app_id: env_non_empty("WECHAT_APP_ID").or_else(|| env_non_empty("MINIPROGRAM_APP_ID")),
+            provider: None,
+        }
+    }
+
+    pub fn with_provider(provider: crate::platform::PlatformConfigProvider) -> Self {
+        Self {
+            base: String::new(),
+            app_id: None,
+            provider: Some(provider),
         }
     }
 
@@ -171,7 +182,23 @@ impl RealDistributionShareGateway {
         Self {
             base: base.into(),
             app_id,
+            provider: None,
         }
+    }
+
+    fn resolve_runtime(&self) -> Result<(String, Option<String>), AppError> {
+        if let Some(provider) = &self.provider {
+            let base = provider
+                .resolve_value("share_link_base")?
+                .filter(|value| !value.trim().is_empty())
+                .unwrap_or_else(|| "https://hopemall.cn".to_string());
+            let app_id = match provider.resolve_value("wechat_app_id")? {
+                Some(value) if !value.trim().is_empty() => Some(value),
+                _ => env_non_empty("MINIPROGRAM_APP_ID"),
+            };
+            return Ok((base, app_id));
+        }
+        Ok((self.base.clone(), self.app_id.clone()))
     }
 }
 
@@ -185,7 +212,8 @@ impl DistributionShareGateway for RealDistributionShareGateway {
     }
 
     fn build_product_share(&self, input: ShareLinkInput) -> Result<ShareLinkOutput, AppError> {
-        Ok(build_share(&self.base, self.app_id.clone(), "real", &input))
+        let (base, app_id) = self.resolve_runtime()?;
+        Ok(build_share(&base, app_id, "real", &input))
     }
 }
 
@@ -233,6 +261,21 @@ pub fn share_gateway_from_env() -> Arc<dyn DistributionShareGateway> {
         Arc::new(MockDistributionShareGateway::new())
     } else {
         Arc::new(RealDistributionShareGateway::from_env())
+    }
+}
+
+/// 运行时平台配置装配：真实分享适配每次读取提供者（库 > env），保存后热生效。
+pub fn share_gateway_with_provider(
+    provider: crate::platform::PlatformConfigProvider,
+) -> Arc<dyn DistributionShareGateway> {
+    let adapter = std::env::var("DISTRIBUTION_WECHAT_ADAPTER")
+        .unwrap_or_else(|_| "real".to_string())
+        .trim()
+        .to_ascii_lowercase();
+    if adapter == "mock" && env_mock_allowed() {
+        Arc::new(MockDistributionShareGateway::new())
+    } else {
+        Arc::new(RealDistributionShareGateway::with_provider(provider))
     }
 }
 

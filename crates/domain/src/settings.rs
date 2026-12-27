@@ -343,6 +343,14 @@ pub const PERMISSION_CATALOG: &[CatalogPermission] = &[
         sort_no: 91,
     },
     CatalogPermission {
+        code: "platform:read",
+        name: "平台参数",
+        kind: PermissionKind::Menu,
+        parent_code: Some("setting:menu"),
+        module: "platform",
+        sort_no: 95,
+    },
+    CatalogPermission {
         code: "marketing:menu",
         name: "营销管理",
         kind: PermissionKind::Menu,

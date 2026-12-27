@@ -6,18 +6,20 @@ use shop_infra::analytics::{AnalyticsService, AnalyticsServiceDeps};
 use shop_infra::asset::{AssetService, SqlAssetGateway};
 use shop_infra::decoration::DecorationService;
 use shop_infra::distribution::{
-    distribution_service_from_env, DistributionCommissionGateway, DistributionService,
+    distribution_service_with_provider, DistributionCommissionGateway, DistributionService,
     SqlDistributorResolver,
 };
 use shop_infra::inventory::InventoryService;
 use shop_infra::marketing::{MarketingCouponGateway, MarketingService, MarketingServiceDeps};
 use shop_infra::order::{
-    marketing_adapter_is_internal, marketing_gateway_with_service, order_service_with, OrderService,
+    marketing_adapter_is_internal, marketing_gateway_with_service, order_service_with_platform,
+    OrderService,
 };
 use shop_infra::oss::RealOssGateway;
+use shop_infra::platform::PlatformSettingsService;
 use shop_infra::product::{ProductService, SystemClock};
 use shop_infra::settings::SqlOperationLogGateway;
-use shop_infra::user::{wechat_gateway_from_env, UserService};
+use shop_infra::user::{wechat_gateway_with_provider, UserService};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -31,6 +33,8 @@ pub struct AppState {
     pub decoration: Arc<DecorationService>,
     pub marketing: Arc<MarketingService>,
     pub analytics: Arc<AnalyticsService>,
+    /// 09 平台参数：密文配置、运行时提供者（库 > env）与本地自检。
+    pub platform: Arc<PlatformSettingsService>,
     /// 服务间内部接口静态凭证（环境变量 SERVICE_API_TOKEN 注入），不走后台用户会话。
     pub service_token: Option<String>,
 }
@@ -41,7 +45,7 @@ impl AppState {
         let inventory = Arc::new(service.inventory_service());
         let oss: Arc<dyn OssGateway> = Arc::new(RealOssGateway::from_env());
         let assets = Arc::new(service.asset_service(oss.clone()));
-        Self::assemble(service, inventory, assets, pool, oss)
+        Self::assemble(service, inventory, assets, pool, oss, None)
     }
 
     pub fn new_with_services(
@@ -51,7 +55,19 @@ impl AppState {
     ) -> Self {
         let pool = service.pool().clone();
         let oss: Arc<dyn OssGateway> = Arc::new(RealOssGateway::from_env());
-        Self::assemble(service, inventory, assets, pool, oss)
+        Self::assemble(service, inventory, assets, pool, oss, None)
+    }
+
+    /// 显式注入平台参数服务（测试用于注入自定义 env 快照与共享提供者）。
+    pub fn new_with_services_and_platform(
+        service: Arc<ProductService>,
+        inventory: Arc<InventoryService>,
+        assets: Arc<AssetService>,
+        platform: Arc<PlatformSettingsService>,
+    ) -> Self {
+        let pool = service.pool().clone();
+        let oss: Arc<dyn OssGateway> = Arc::new(RealOssGateway::from_env());
+        Self::assemble(service, inventory, assets, pool, oss, Some(platform))
     }
 
     fn assemble(
@@ -60,22 +76,27 @@ impl AppState {
         assets: Arc<AssetService>,
         pool: sqlx::PgPool,
         oss: Arc<dyn OssGateway>,
+        platform: Option<Arc<PlatformSettingsService>>,
     ) -> Self {
         let settings = Arc::new(shop_infra::settings::SettingsService::new(pool.clone()));
+        let platform =
+            platform.unwrap_or_else(|| Arc::new(PlatformSettingsService::new(pool.clone())));
+        let platform_provider = (*platform.provider()).clone();
         let users = Arc::new(UserService::new(
             pool.clone(),
             oss,
-            wechat_gateway_from_env(),
+            wechat_gateway_with_provider(platform_provider.clone()),
         ));
         let operation_log: Arc<dyn OperationLogGateway> =
             Arc::new(SqlOperationLogGateway::new(pool.clone()));
         let clock: Arc<dyn Clock> = Arc::new(SystemClock);
         let sql_assets = Arc::new(SqlAssetGateway::new(assets.clone()));
-        let distribution = Arc::new(distribution_service_from_env(
+        let distribution = Arc::new(distribution_service_with_provider(
             pool.clone(),
             operation_log.clone(),
             clock.clone(),
             users.clone(),
+            platform_provider.clone(),
         ));
         let marketing = Arc::new(
             MarketingService::new(MarketingServiceDeps {
@@ -108,7 +129,7 @@ impl AppState {
             None
         };
         let order = Arc::new(
-            order_service_with(
+            order_service_with_platform(
                 pool.clone(),
                 operation_log,
                 clock,
@@ -116,6 +137,7 @@ impl AppState {
                 Arc::new(DistributionCommissionGateway::new(distribution.clone())),
                 Arc::new(SqlDistributorResolver::new(pool)),
                 marketing_gateway_with_service(marketing.clone()),
+                platform_provider,
             )
             .with_marketing_internal(marketing_internal),
         );
@@ -130,12 +152,19 @@ impl AppState {
             decoration,
             marketing,
             analytics,
+            platform,
             service_token: service_token_from_env(),
         }
     }
 
     pub fn with_service_token(mut self, token: Option<String>) -> Self {
         self.service_token = token;
+        self
+    }
+
+    /// 测试或显式装配时替换平台参数服务（路由读取与写入使用同一实例）。
+    pub fn with_platform_service(mut self, platform: Arc<PlatformSettingsService>) -> Self {
+        self.platform = platform;
         self
     }
 

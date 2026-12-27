@@ -57,6 +57,8 @@ pub enum WechatError {
     PhoneDecryptFailed,
     #[error("微信能力未配置")]
     NotConfigured,
+    #[error("平台参数解密失败，请检查 CONFIG_ENCRYPTION_KEY")]
+    ConfigDecrypt(String),
     #[error("微信接口调用失败: {0}")]
     Upstream(String),
 }

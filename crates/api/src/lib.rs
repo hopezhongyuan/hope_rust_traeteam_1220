@@ -9,6 +9,7 @@ pub mod error;
 pub mod inventory;
 pub mod marketing;
 pub mod order;
+pub mod platform;
 pub mod product;
 pub mod routes;
 pub mod settings;

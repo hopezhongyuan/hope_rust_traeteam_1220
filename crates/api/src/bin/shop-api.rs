@@ -77,6 +77,22 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         inventory_service.clone(),
         asset_service.clone(),
     );
+    // 平台参数：连库后加载并解密校验；生产环境补校验「env 或库内任一存在」，两者都缺则启动失败。
+    // 解密失败直接报错退出，绝不回落 env 或返回空串。
+    match shop_infra::platform::reload_and_collect_missing(&state.platform.provider()).await {
+        Ok(missing) => {
+            if let Err(err) =
+                shop_infra::config::validate_post_db_production_fields(app_env, &missing)
+            {
+                eprintln!("{err}");
+                std::process::exit(1);
+            }
+        }
+        Err(err) => {
+            eprintln!("平台参数加载失败（{}）：{}", err.code, err.message);
+            std::process::exit(1);
+        }
+    }
     let order_service = state.order.clone();
     let distribution_service = state.distribution.clone();
 

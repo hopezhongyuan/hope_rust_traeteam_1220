@@ -7,6 +7,7 @@ pub mod distribution;
 pub mod inventory;
 pub mod marketing;
 pub mod order;
+pub mod platform;
 pub mod product;
 pub mod settings;
 pub mod user;

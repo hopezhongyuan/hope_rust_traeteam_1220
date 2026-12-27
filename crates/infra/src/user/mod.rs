@@ -5,4 +5,6 @@ pub mod service;
 pub mod wechat;
 
 pub use service::UserService;
-pub use wechat::{wechat_gateway_from_env, MockWechatGateway, RealWechatGateway};
+pub use wechat::{
+    wechat_gateway_from_env, wechat_gateway_with_provider, MockWechatGateway, RealWechatGateway,
+};
