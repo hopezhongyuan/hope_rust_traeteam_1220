@@ -266,7 +266,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 <button data-panel="readonly">只读视图</button>
 <button data-panel="warn7">7 天预警</button>
   </div>
-  <div class="rb-right">设计已确认 · 待开发</div>
+  <div class="rb-right">后端已验收通过 · 待前端验收</div>
 </div>
 
 <main class="stage">
@@ -325,8 +325,8 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
     </div>
     <div class="page-actions">
       <span class="chip chip-blue"><span class="dot"></span>当前版本 v7</span>
-      <button class="btn btn-secondary btn-sm" data-toast="重新校验：仅执行本地格式与密码学校验，不写配置、不改版本"><svg class="i"><use href="#i-refresh"/></svg>重新校验</button>
-      <button class="btn btn-primary btn-sm" data-panel="edit-entry" data-toast="整组编辑：保存后执行本地自检，自检失败整组回滚"><svg class="i"><use href="#i-edit"/></svg>编辑配置</button>
+      <button class="btn btn-secondary btn-sm" data-toast="重新校验：仅执行本地格式与密码学校验，不写配置、不改版本、不写审计"><svg class="i"><use href="#i-refresh"/></svg>重新校验</button>
+      <button class="btn btn-primary btn-sm" data-panel="edit-entry" data-toast="整组 / 部分字段编辑：保存后执行本地自检，强校验或切换校验失败整组回滚"><svg class="i"><use href="#i-edit"/></svg>编辑配置</button>
     </div>
   </div>
 
@@ -354,7 +354,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
     <div class="stat">
       <div class="k">最近本地自检</div>
       <div class="v">通过（带预警）</div>
-      <div class="s">2026-12-27 16:10 · 7 项本地检查</div>
+      <div class="s">2026-12-27 16:10 · 13 项本地检查 + 3 项未验证</div>
     </div>
   </div>
 
@@ -381,7 +381,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
             <td><b>小程序 AppSecret</b><div class="cell-sub">wechat_app_secret</div></td>
             <td><span class="row"><svg class="i" style="width:13px;height:13px;color:var(--text-3)"><use href="#i-lock"/></svg>已配置 · 不回显</span></td>
             <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
-            <td>8–128 位可打印 ASCII；不返回明文、密文或掩码片段</td>
+            <td>8–128 位可打印 ASCII；masked 固定 ********，不返回明文 / 密文</td>
           </tr>
         </tbody>
       </table>
@@ -414,7 +414,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
             <td><b>商户 API 私钥</b><div class="cell-sub">wechat_pay_private_key</div></td>
             <td><span class="row"><svg class="i" style="width:13px;height:13px;color:var(--text-3)"><use href="#i-lock"/></svg>已上传 · 不可查看 / 不可下载</span></td>
             <td><span class="chip chip-blue"><span class="dot"></span>库内配置</span></td>
-            <td>PEM 可解析为 RSA ≥2048 私钥、≤8KB；仅上传与替换，无下载入口</td>
+            <td>PEM 可解析为 RSA ≥2048 私钥、≤8KB；仅上传与替换，无下载入口；元数据仅 pem_type / rsa_bits / fingerprint</td>
           </tr>
           <tr>
             <td><b>APIv3 密钥</b><div class="cell-sub">wechat_pay_api_v3_key</div></td>
@@ -439,7 +439,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           </tr>
         </tbody>
       </table>
-      <div class="card-foot">操作日志只记录本次变更的字段名与来源（db / env / none），不记录字段值、密文、掩码片段、长度、指纹、PEM 或证书序列号。</div>
+      <div class="card-foot">操作日志只记录本次变更的字段名与来源（db / env / missing），不记录字段值、密文、掩码片段、长度、指纹、PEM 或证书序列号；手动自检不写审计。</div>
     </div>
 
     <div class="card">
@@ -473,7 +473,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <tbody>
             <tr><td>库内有值且可解密 / 可读</td><td>库内值，覆盖环境变量</td><td><span class="chip chip-blue">db</span></td></tr>
             <tr><td>库内无值、环境变量合法</td><td>环境变量值</td><td><span class="chip chip-gray">env</span></td></tr>
-            <tr><td>两者都无 / 均非法</td><td>无</td><td><span class="chip chip-gray">none</span></td></tr>
+            <tr><td>两者都无</td><td>无</td><td><span class="chip chip-gray">missing</span></td></tr>
             <tr><td>库内有密文但解密失败</td><td>明确报错，不回落环境变量</td><td><span class="chip chip-red">db 错误态</span></td></tr>
           </tbody>
         </table>
@@ -481,12 +481,12 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
       </div>
     </div>
     <div class="card">
-      <div class="card-head"><div><div class="card-title">本地自检边界</div><div class="card-sub">最近一次：2026-12-27 16:10 · 通过（带预警）</div></div><span class="chip chip-amber">warning</span></div>
+      <div class="card-head"><div><div class="card-title">本地自检边界</div><div class="card-sub">最近一次：2026-12-27 16:10 · overall = warn</div></div><span class="chip chip-amber">warn</span></div>
       <div class="card-body">
         <div class="check-list">
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">必填与格式 · 密文回读 · 配置装配</div><div class="check-desc">C1 / C3 / C7 通过；敏感字段加密后回读一致，装配结果可被适配器读取。</div></div></div>
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">商户私钥本地签名验签</div><div class="check-desc">C4 通过；仅本地对固定挑战串签名与验签，不调用微信接口。</div></div></div>
-          <div class="check-item"><span class="check-ico warn"><svg class="i"><use href="#i-alert"/></svg></span><div><div class="check-name">平台证书到期预警</div><div class="check-desc">C6 预警：剩余 28 天，处于 30 天预警区间；允许保存生效。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">13 项本地规则</div><div class="check-desc">字段格式、PEM / RSA 位数、密文回读、配置装配均通过；另固定 3 项 unverified 不计入本地规则。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">商户私钥解析与位数</div><div class="check-desc">PRIVATE_KEY_PEM / PRIVATE_KEY_RSA_BITS 通过；仅本地解析校验，不调用微信接口。</div></div></div>
+          <div class="check-item"><span class="check-ico warn"><svg class="i"><use href="#i-alert"/></svg></span><div><div class="check-name">平台证书到期预警</div><div class="check-desc">PLATFORM_CERT_EXPIRY 预警：剩余 28 天（warning_level = 30d）；允许保存生效。</div></div></div>
         </div>
         <div class="alert alert-blue" style="margin-top:12px"><strong>本地配置校验通过，不代表已在微信侧生效。</strong>自检不发起任何微信网络请求，不检测平台联通性，不验证商户号 / 证书 / 密钥在微信侧真伪，也不验证回调地址公网可达。</div>
       </div>
@@ -504,9 +504,9 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
     <div class="page-actions"><button class="btn btn-secondary btn-sm" data-panel="overview">返回配置总览</button></div>
   </div>
   <div class="grid3">
-    <div class="state-card"><div class="state-kicker">STEP 01</div><div class="state-title">仅超管可编辑</div><div class="state-desc">非超管即使具备 platform:read 也只读；直接调用保存 / 上传接口返回 403 SUPER_ADMIN_ONLY。</div></div>
-    <div class="state-card"><div class="state-kicker">STEP 02</div><div class="state-title">整组保存后本地自检</div><div class="state-desc">按 miniprogram（2）/ pay（6）/ share（1）三组分别整组保存到同一原子单元，随后对本次保存值执行 C1–C7 本地检查。</div></div>
-    <div class="state-card"><div class="state-kicker">STEP 03</div><div class="state-title">失败整组回滚</div><div class="state-desc">自检未通过返回 400 PLATFORM_SELF_CHECK_FAILED 且 rolled_back=true，值、来源、证书元数据与 version 全部恢复。</div></div>
+    <div class="state-card"><div class="state-kicker">STEP 01</div><div class="state-title">仅超管可编辑</div><div class="state-desc">非超管即使具备 platform:read 也只读；直接调用保存 / 上传 / 删除接口返回 403 SUPER_ADMIN_ONLY（只读自检 POST self-check 允许 200）。</div></div>
+    <div class="state-card"><div class="state-kicker">STEP 02</div><div class="state-title">按组原子保存并热生效</div><div class="state-desc">按 miniprogram（2）/ pay（6）/ share（1）提交，支持同组部分字段；单事务保存提交字段（未提交字段保持原值）并做全量解密切换校验，提交后原子替换快照并自动执行 13 项本地检查。</div></div>
+    <div class="state-card"><div class="state-kicker">STEP 03</div><div class="state-title">强校验 / 切换校验失败回滚</div><div class="state-desc">强校验失败 400 整组不落库；切换校验失败 503 PLATFORM_SECRET_DECRYPT_FAILED 整组回滚并保留旧运行时快照。自动自检结果仅诊断，不撤销已提交保存（无 PLATFORM_SELF_CHECK_FAILED / rolled_back）。</div></div>
   </div>
 </section>
 
@@ -514,7 +514,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="page-head">
     <div>
       <h2 class="page-title">平台参数配置 <span class="chip chip-gray"><span class="dot"></span>只读视图</span></h2>
-      <p class="page-sub">当前账号仅具备 <span class="mono">platform:read</span>，不展示保存、上传、替换、重新校验入口；读取接口不返回任何敏感字段值。</p>
+      <p class="page-sub">当前账号仅具备 <span class="mono">platform:read</span>，不展示保存、上传、替换、删除入口，可查看并可触发只读本地自检；读取接口不返回任何敏感字段值。</p>
     </div>
     <div class="page-actions">
       <span class="tag">角色：只读审计</span>
@@ -523,7 +523,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   </div>
   <div class="banner banner-info">
     <svg class="i"><use href="#i-info"/></svg>
-    <div><b>只读模式：</b>可查看字段来源、非敏感字段生效值、平台证书解析元数据与最近自检结果。敏感字段仅显示「已配置 / 未配置」与来源；编辑、上传与重新校验入口已隐藏。</div>
+    <div><b>只读模式：</b>可查看字段来源、非敏感字段掩码、平台证书与私钥解析元数据、最近自检结果，并可触发只读自检（POST self-check，不写配置、不写审计）。敏感字段仅显示「已配置 / 未配置」、masked ******** 与来源；编辑、上传与删除入口已隐藏。</div>
   </div>
   <div class="grid2">
     <div class="card">
@@ -555,7 +555,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
       </tbody>
     </table>
   </div>
-  <div class="alert alert-gray" style="margin-top:14px">只读账号直接调用保存、证书上传、私钥上传或重新校验接口：403 <span class="mono">SUPER_ADMIN_ONLY</span>，配置与版本不变，并写失败审计（不含提交内容）。</div>
+  <div class="alert alert-gray" style="margin-top:14px">只读账号直接调用保存、证书上传、私钥上传或删除接口：403 <span class="mono">SUPER_ADMIN_ONLY</span>，配置与版本不变，并写失败审计（不含提交内容）；POST self-check 返回 200（只读诊断，不写审计）。</div>
 </section>
 
 <section class="panel" id="warn7">
@@ -568,7 +568,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   </div>
   <div class="banner banner-danger">
     <svg class="i"><use href="#i-alert"/></svg>
-    <div><b>平台证书将在 5 天内过期（2027-01-05 到期）。</b>当前处于 7 天预警区间，请立即上传新平台证书替换；已过期（remaining ≤ 0）时保存会因自检失败整组回滚。</div>
+    <div><b>平台证书将在 5 天内过期（2027-01-05 到期）。</b>当前处于 7 天预警区间，请立即上传新平台证书替换；已过期（remaining ≤ 0）时保存强校验返回 400 PLATFORM_CERT_EXPIRED 且整组不落库。</div>
   </div>
   <div class="grid2">
     <div class="card">
@@ -578,26 +578,26 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <dt>证书序列号</dt><dd class="mono">7132A0F4C9E8B671</dd>
           <dt>有效期</dt><dd class="num">2026-01-06 00:00 至 2027-01-05 00:00</dd>
           <dt>剩余时间</dt><dd class="num">5 天（≤ 7×24h）</dd>
-          <dt>expiry_state</dt><dd><span class="chip chip-red">warn_7</span></dd>
-          <dt>最近自检</dt><dd>通过（带预警）· 2026-12-27 16:10</dd>
+          <dt>metadata.expiry_status</dt><dd><span class="chip chip-red">warn_7d</span></dd>
+          <dt>最近自检</dt><dd>overall = warn · 2026-12-27 16:10</dd>
           <dt>展示边界</dt><dd>仅解析元数据；不回显 PEM 原文、不提供下载</dd>
         </dl>
-        <div class="alert alert-amber" style="margin-top:12px">保存与自检结果级别为 <b>warning</b>，不阻断生效；到期日为服务端按 UTC 时刻计算，阈值精确按 30×24h 与 7×24h 判定。</div>
+        <div class="alert alert-amber" style="margin-top:12px">自检项 <b>status = warn</b>（warning_level = 7d），<b>overall = warn</b>，不阻断生效；到期日为服务端按 UTC 时刻计算，阈值精确按 30×24h 与 7×24h 判定。</div>
       </div>
     </div>
     <div class="card">
       <div class="card-head"><div><div class="card-title">到期预警阈值</div><div class="card-sub">remaining = not_after − 服务端当前时间</div></div></div>
       <div class="card-body">
         <table class="tbl" style="margin:-6px -4px 0">
-          <thead><tr><th>区间</th><th>expiry_state</th><th>表现</th><th>保存 / 生效</th></tr></thead>
+          <thead><tr><th>区间</th><th>metadata.expiry_status</th><th>表现</th><th>保存 / 生效</th></tr></thead>
           <tbody>
-            <tr><td>&gt; 30 天</td><td><span class="chip chip-green">ok</span></td><td>正常</td><td>passed</td></tr>
-            <tr><td>≤ 30 天且 &gt; 7 天</td><td><span class="chip chip-amber">warn_30</span></td><td>黄色预警</td><td>warning，可生效</td></tr>
-            <tr><td>≤ 7 天且 &gt; 0</td><td><span class="chip chip-red">warn_7</span></td><td>红色预警</td><td>warning，可生效</td></tr>
-            <tr><td>≤ 0</td><td><span class="chip chip-red">expired</span></td><td>红色错误</td><td>失败并整组回滚</td></tr>
+            <tr><td>&gt; 30 天</td><td><span class="chip chip-green">valid</span></td><td>正常</td><td>自检项 pass</td></tr>
+            <tr><td>≤ 30 天且 &gt; 7 天</td><td><span class="chip chip-amber">warn_30d</span></td><td>黄色预警</td><td>自检项 warn（30d），可生效</td></tr>
+            <tr><td>≤ 7 天且 &gt; 0</td><td><span class="chip chip-red">warn_7d</span></td><td>红色预警</td><td>自检项 warn（7d），可生效</td></tr>
+            <tr><td>≤ 0</td><td><span class="chip chip-red">expired</span></td><td>红色错误</td><td>保存 400 PLATFORM_CERT_EXPIRED，整组不落库</td></tr>
           </tbody>
         </table>
-        <div class="alert alert-blue" style="margin-top:12px">临界值边界：恰为 30×24h 归入 <span class="mono">warn_30</span>，恰为 7×24h 归入 <span class="mono">warn_7</span>，≤ 0 归入 <span class="mono">expired</span>；对应验收断言 PLT-E-19。</div>
+        <div class="alert alert-blue" style="margin-top:12px">临界值边界：恰为 30×24h 归入 <span class="mono">warn_30d</span>，恰为 7×24h 归入 <span class="mono">warn_7d</span>，≤ 0 归入 <span class="mono">expired</span>；对应验收断言 PLT-E-19。</div>
       </div>
     </div>
   </div>

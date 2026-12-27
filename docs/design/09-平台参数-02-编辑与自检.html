@@ -259,7 +259,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="rb-left">
     <span class="rb-dot"></span>
     <span class="rb-title">09 设置模块 · 平台参数配置 v0.7</span>
-    <span class="rb-sub">编辑整组 · 先保存后自检 · 整组原子回滚 · 证书与私钥上传</span>
+    <span class="rb-sub">编辑整组 · 先强校验整组保存后自检 · 强校验 / 切换校验失败回滚 · 证书与私钥上传</span>
   </div>
   <div class="page-switch" id="globalTabs">
     <button data-panel="edit" class="is-active">编辑整组</button>
@@ -268,7 +268,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 <button data-panel="cert">平台证书</button>
 <button data-panel="key">商户私钥</button>
   </div>
-  <div class="rb-right">设计已确认 · 待开发</div>
+  <div class="rb-right">后端已验收通过 · 待前端验收</div>
 </div>
 
 <main class="stage">
@@ -276,7 +276,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
     <div>
       <div class="stage-kicker">Platform Parameters · Edit & Self-check</div>
       <h1 class="stage-title">编辑整组与本地自检 <span style="font-size:13px;font-weight:500;color:var(--text-3)">v0.7</span></h1>
-      <p class="stage-desc">先保存后自检，整组原子回滚：保存整组后执行 C1–C7 本地检查；自检失败整组恢复到保存前（值、来源、证书元数据、version 全部恢复）。</p>
+      <p class="stage-desc">先强校验、按组原子保存后自动自检：强校验失败整组不落库；事务内全量解密切换校验失败整组回滚并保留旧运行时快照；保存成功后热生效并执行 13 项本地检查，自检结果仅诊断展示、不撤销已保存配置。</p>
     </div>
   </div>
 
@@ -323,7 +323,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="page-head">
     <div>
       <h2 class="page-title">编辑整组与保存自检</h2>
-      <p class="page-sub">先保存后自检，整组原子回滚：保存整组到同一原子单元后执行本地自检；自检失败则值、来源、证书元数据与 version 全部恢复到保存前。敏感字段不回填，留空表示保持原值。</p>
+      <p class="page-sub">支持同组部分字段提交：单事务保存本次提交字段（未提交字段保持原值）并做全量解密切换校验，提交后原子替换快照并自动执行本地自检；强校验 / 切换校验失败整组回滚到保存前。敏感字段不回填，省略（不提交）表示保持原值，显式空串会被 400 拒绝。</p>
     </div>
     <div class="page-actions">
       <span class="chip chip-blue"><span class="dot"></span>当前版本 v7</span>
@@ -335,10 +335,10 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="card" style="margin-bottom:14px">
     <div class="card-body row-between" style="flex-wrap:wrap">
       <div class="steps">
-        <span class="step active"><b>1</b>权限与格式校验</span><span class="step-arrow">→</span>
-        <span class="step"><b>2</b>整组保存</span><span class="step-arrow">→</span>
-        <span class="step"><b>3</b>本地自检 C1–C7</span><span class="step-arrow">→</span>
-        <span class="step"><b>4</b>生效 / 整组回滚</span>
+        <span class="step active"><b>1</b>权限与格式强校验</span><span class="step-arrow">→</span>
+        <span class="step"><b>2</b>整组 / 部分字段事务保存 + 切换校验</span><span class="step-arrow">→</span>
+        <span class="step"><b>3</b>热生效 + 本地自检 13 项</span><span class="step-arrow">→</span>
+        <span class="step"><b>4</b>返回结果 / 失败回滚</span>
       </div>
       <span class="hint">仅超管可保存 · 写操作不通过角色授权</span>
     </div>
@@ -348,7 +348,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
     <div class="stack">
       <div class="card">
         <div class="card-head">
-          <div><div class="card-title">小程序 <span class="tag">miniprogram</span></div><div class="card-sub">整组 2 字段一次提交</div></div>
+          <div><div class="card-title">小程序 <span class="tag">miniprogram</span></div><div class="card-sub">组 2 字段 · 支持部分字段提交</div></div>
           <span class="chip chip-blue"><span class="dot"></span>库内配置</span>
         </div>
         <div class="card-body stack" style="gap:12px">
@@ -359,8 +359,8 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           </div>
           <div class="field">
             <label>小程序 AppSecret <span class="req">*</span> <span class="chip chip-blue">已配置</span></label>
-            <input class="input" type="password" placeholder="留空表示保持原值（不回显，不返回密文）">
-            <div class="field-hint">8–128 位可打印 ASCII；key：wechat_app_secret；保存后仅显示「已配置 · 库内配置」，不返回明文、密文或掩码片段</div>
+            <input class="input" type="password" placeholder="不提交（省略字段）表示保持原值（空串会被 400 拒绝）">
+            <div class="field-hint">8–128 位可打印 ASCII；key：wechat_app_secret；保存后仅显示「已配置 · 库内配置」与 masked ********，不返回明文、密文或原值片段</div>
           </div>
         </div>
         <div class="card-foot">来源说明：库内配置优先；库内留空且环境变量合法时来源为环境变量；两者都无才判定未配置。</div>
@@ -368,7 +368,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 
       <div class="card">
         <div class="card-head">
-          <div><div class="card-title">分享 <span class="tag">share</span></div><div class="card-sub">整组 1 字段一次提交</div></div>
+          <div><div class="card-title">分享 <span class="tag">share</span></div><div class="card-sub">组 1 字段</div></div>
           <span class="chip chip-blue"><span class="dot"></span>库内配置</span>
         </div>
         <div class="card-body stack" style="gap:12px">
@@ -385,12 +385,13 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
         <div class="card-head"><div><div class="card-title">保存与回滚规则</div><div class="card-sub">整组原子，不出现部分字段生效</div></div></div>
         <div class="card-body">
           <ul class="rule-list">
-            <li><svg class="i"><use href="#i-check"/></svg><span><b>先保存后自检：</b>在原子单元内写入本次整组值后，对本次保存结果执行 C1–C7 本地检查。</span></li>
-            <li><svg class="i"><use href="#i-check"/></svg><span><b>失败整组回滚：</b>返回 400 <span class="mono">PLATFORM_SELF_CHECK_FAILED</span> 且 <span class="mono">rolled_back=true</span>，外部只看到旧版本。</span></li>
-            <li><svg class="i"><use href="#i-check"/></svg><span><b>版本与幂等：</b>携带 version；不一致 409 <span class="mono">VERSION_CONFLICT</span>；同一 Idempotency-Key 只生效一次。</span></li>
+            <li><svg class="i"><use href="#i-check"/></svg><span><b>先强校验后保存：</b>超管身份、分组、非空、规范 key / 组归属、逐字段强校验（格式、PEM、RSA 位数、大小、证书有效期）全部在事务前完成；失败 400 整组不落库。</span></li>
+            <li><svg class="i"><use href="#i-check"/></svg><span><b>事务原子提交：</b>单事务内 <span class="mono">pg_advisory_xact_lock</span> 串行化，写入本次提交字段（首次 version = 1，再次 +1）并做全量密文解密切换校验 + 成功审计；切换校验失败 503 <span class="mono">PLATFORM_SECRET_DECRYPT_FAILED</span> 整组回滚并保留旧运行时快照。</span></li>
+            <li><svg class="i"><use href="#i-check"/></svg><span><b>自动自检：</b>提交成功后原子替换快照（热生效）并自动执行 13 项本地检查；<span class="mono">self_check.overall</span> 可为 <span class="mono">pass / warn / fail</span>，仅诊断展示，不撤销已保存配置。</span></li>
+            <li><svg class="i"><use href="#i-check"/></svg><span><b>部分字段与无版本号：</b>PUT 支持同组部分字段，不强制整组必填；无 version 入参 / 409 <span class="mono">VERSION_CONFLICT</span> / 409 <span class="mono">PLATFORM_CONFIG_BUSY</span>，无 Idempotency-Key，重复提交每次生效。</span></li>
             <li><svg class="i warn"><use href="#i-alert"/></svg><span><b>本地边界：</b>自检不访问微信接口，只做格式、密码学与装配校验；结论仅本地校验状态。</span></li>
           </ul>
-          <div class="alert alert-gray" style="margin-top:12px">并发保存由组级互斥串行化，后到者等待或返回 409 <span class="mono">PLATFORM_CONFIG_BUSY</span>；提交中按钮 loading 禁用。</div>
+          <div class="alert alert-gray" style="margin-top:12px">同组并发保存由 <span class="mono">pg_advisory_xact_lock</span> 串行处理，两笔均按顺序返回 200；提交中按钮 loading 禁用。</div>
         </div>
       </div>
     </div>
@@ -444,7 +445,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <div class="field-hint">必须 https、有主机；路径非 /、无 .. / // / 空白；key：wechat_pay_notify_url；环境变量 WECHAT_PAY_NOTIFY_URL</div>
         </div>
       </div>
-      <div class="card-foot">任一字段格式错误或文件解析失败：400 字段级错误，整组不保存；保存后自检失败：整组回滚到 v7。</div>
+      <div class="card-foot">任一字段格式错误或文件解析失败：400 字段级错误，整组不保存；切换校验失败：503 整组回滚到 v7；自动自检未通过：保存仍生效并如实展示 self_check.overall。</div>
     </div>
   </div>
 </section>
@@ -453,7 +454,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="page-head">
     <div>
       <h2 class="page-title">保存成功：本地配置校验通过</h2>
-      <p class="page-sub">先保存后自检已完成；整组 9 字段在同一原子单元内生效，运行时配置已刷新，下一请求使用新值。</p>
+      <p class="page-sub">本次提交字段在同一事务内保存并热生效，未提交字段保持原值；提交后自动执行本地自检并返回 self_check 与最新 settings。</p>
     </div>
     <div class="page-actions">
       <span class="chip chip-green"><span class="dot"></span>version v8</span>
@@ -470,27 +471,25 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="card" style="margin-bottom:14px">
     <div class="card-body row-between" style="flex-wrap:wrap">
       <div class="steps">
-        <span class="step ok"><b>1</b>权限与格式校验</span><span class="step-arrow">→</span>
-        <span class="step ok"><b>2</b>整组保存</span><span class="step-arrow">→</span>
-        <span class="step ok"><b>3</b>本地自检 C1–C7</span><span class="step-arrow">→</span>
+        <span class="step ok"><b>1</b>权限与格式强校验</span><span class="step-arrow">→</span>
+        <span class="step ok"><b>2</b>事务保存 + 切换校验</span><span class="step-arrow">→</span>
+        <span class="step ok"><b>3</b>热生效 + 本地自检 13 项</span><span class="step-arrow">→</span>
         <span class="step ok"><b>4</b>生效（v8）</span>
       </div>
-      <span class="hint">幂等键：save-20261227-1610-7f3a · 未重复提交</span>
+      <span class="hint">无 version 入参 / Idempotency-Key；重复提交每次生效（version +1）</span>
     </div>
   </div>
 
   <div class="grid2">
     <div class="card">
-      <div class="card-head"><div><div class="card-title">本地自检结果</div><div class="card-sub">checked_at 2026-12-27 16:10 · self_check.status = warning</div></div><span class="chip chip-amber"><span class="dot"></span>warning</span></div>
+      <div class="card-head"><div><div class="card-title">本地自检结果</div><div class="card-sub">checked_at 2026-12-27 16:10 · self_check.overall = warn</div></div><span class="chip chip-amber"><span class="dot"></span>warn</span></div>
       <div class="card-body">
         <div class="check-list">
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C1 必填与格式</div><div class="check-desc">9 字段齐全（miniprogram 2 / pay 6 / share 1）；AppID、商户号、序列号、APIv3 32 字节、回调地址、分享域名均符合规则。</div></div></div>
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C2 分组与 key 校验</div><div class="check-desc">仅接受 miniprogram / pay / share 三组 9 个规范 key；不含已删除的 pay.app_id。</div></div></div>
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C3 密文回读</div><div class="check-desc">本次保存的敏感字段加密后可解密回读一致，过程不回显。</div></div></div>
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C4 私钥可用</div><div class="check-desc">商户私钥可解析为 RSA 私钥，本地固定挑战串签名 / 验签通过。</div></div></div>
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C5 证书可解析</div><div class="check-desc">X.509 PEM、非私钥、RSA 2048、未过期；序列号 7132A0F4C9E8B671。</div></div></div>
-          <div class="check-item"><span class="check-ico warn"><svg class="i"><use href="#i-alert"/></svg></span><div><div class="check-name">C6 证书到期预警</div><div class="check-desc">剩余 28 天 → warn_30；允许保存生效，建议尽快更换。</div></div></div>
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C7 配置装配</div><div class="check-desc">按库内 &gt; 环境变量优先级装配成功，登录 / 支付 / 分享适配器可读取；未发起网络请求。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">必填与格式（5 项）</div><div class="check-desc">APP_ID_FORMAT / APP_SECRET_LENGTH / MCH_ID_FORMAT / MCH_SERIAL_HEX / API_V3_KEY_LENGTH 均通过；密文回读与配置装配随事务切换校验完成。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">私钥与平台证书解析（3 项）</div><div class="check-desc">PRIVATE_KEY_PEM / PRIVATE_KEY_RSA_BITS / PLATFORM_KEY_PARSE 通过；仅本地解析，不做微信请求。</div></div></div>
+          <div class="check-item"><span class="check-ico warn"><svg class="i"><use href="#i-alert"/></svg></span><div><div class="check-name">PLATFORM_CERT_EXPIRY</div><div class="check-desc">剩余 28 天 → status = warn，warning_level = 30d；允许保存生效，建议尽快更换。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">回调与分享（3 项）</div><div class="check-desc">NOTIFY_URL_HTTPS / NOTIFY_URL_PATH / SHARE_LINK_BASE_FORMAT 通过。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">CONFIG_ENCRYPTION_KEY</div><div class="check-desc">配置加密密钥已配置（AES-256-GCM，密文版本 v1）；另固定 3 项 unverified 不计入本地 13 项。</div></div></div>
         </div>
       </div>
       <div class="card-foot">本地配置校验通过，不代表已在微信侧生效。自检不调用微信接口，不验证商户号 / 证书 / 密钥在微信侧真伪，也不验证回调地址公网可达。</div>
@@ -505,10 +504,10 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
             <dt>版本</dt><dd class="num">v7 → v8</dd>
             <dt>变更字段</dt><dd class="mono">wechat_app_secret, wechat_pay_private_key, wechat_pay_platform_public_key</dd>
             <dt>来源变化</dt><dd class="mono">wechat_app_secret: env → db</dd>
-            <dt>证书有效期</dt><dd class="num">2027-01-24（剩余 28 天，warn_30）</dd>
-            <dt>运行时生效</dt><dd>已刷新配置缓存，下一请求生效</dd>
+            <dt>证书有效期</dt><dd class="num">2027-01-24（剩余 28 天，expiry_status = warn_30d）</dd>
+            <dt>运行时生效</dt><dd>已原子替换快照，下一请求生效</dd>
           </dl>
-          <div class="alert alert-blue" style="margin-top:12px"><strong>状态枚举仅本地自检：</strong><span class="mono">not_run / passed / warning / failed</span>。页面不展示平台在线或联通状态。</div>
+          <div class="alert alert-blue" style="margin-top:12px"><strong>状态枚举仅本地自检：</strong><span class="mono">overall / status ∈ pass | warn | fail</span>（另固定 3 项 <span class="mono">unverified</span>，无 not_run）。页面不展示平台在线或联通状态。</div>
         </div>
       </div>
       <div class="card">
@@ -529,8 +528,8 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 <section class="panel" id="rollback">
   <div class="page-head">
     <div>
-      <h2 class="page-title">自检失败：整组原子回滚</h2>
-      <p class="page-sub">先保存后自检未通过：返回 400 <span class="mono">PLATFORM_SELF_CHECK_FAILED</span> 且 <span class="mono">rolled_back = true</span>；整组值、来源、证书元数据与 version 全部恢复，不存在部分字段生效。</p>
+      <h2 class="page-title">切换校验失败：整组原子回滚</h2>
+      <p class="page-sub">事务内全量密文解密校验（切换校验）失败：返回 503 <span class="mono">PLATFORM_SECRET_DECRYPT_FAILED</span>；事务整组回滚，库内值、来源、证书元数据与 version 全部恢复，旧运行时快照保留，不存在部分字段生效。</p>
     </div>
     <div class="page-actions">
       <span class="chip chip-red"><span class="dot"></span>已整组回滚 · version v7 未变</span>
@@ -541,16 +540,16 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 
   <div class="banner banner-danger">
     <svg class="i"><use href="#i-alert"/></svg>
-    <div><b>本地自检未通过：C4 私钥本地签名验签失败。</b>已整组回滚至保存前配置（v7）；本次提交的证书替换与密钥变更均已丢弃，旧私钥与旧平台证书继续生效。</div>
+    <div><b>切换校验失败：库内已有密文无法解密（PLATFORM_SECRET_DECRYPT_FAILED）。</b>已整组回滚至保存前配置（v7）；本次提交的证书替换与密钥变更均已丢弃，旧私钥、旧平台证书与旧运行时快照继续生效，不回落环境变量。</div>
   </div>
 
   <div class="card" style="margin-bottom:14px">
     <div class="card-body row-between" style="flex-wrap:wrap">
       <div class="steps">
-        <span class="step ok"><b>1</b>权限与格式校验</span><span class="step-arrow">→</span>
-        <span class="step ok"><b>2</b>整组保存</span><span class="step-arrow">→</span>
-        <span class="step fail"><b>3</b>本地自检失败</span><span class="step-arrow">→</span>
-        <span class="step ok"><b>4</b>整组回滚完成</span>
+        <span class="step ok"><b>1</b>权限与格式强校验</span><span class="step-arrow">→</span>
+        <span class="step fail"><b>2</b>事务写入 + 切换校验失败</span><span class="step-arrow">→</span>
+        <span class="step ok"><b>3</b>整组回滚 / 旧快照保留</span><span class="step-arrow">→</span>
+        <span class="step ok"><b>4</b>写失败审计</span>
       </div>
       <span class="hint">对外可见性：只看到保存前旧版本，无中间态</span>
     </div>
@@ -558,14 +557,14 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 
   <div class="grid2">
     <div class="card">
-      <div class="card-head"><div><div class="card-title">失败项</div><div class="card-sub">本地检查，不访问微信接口</div></div><span class="chip chip-red">failed</span></div>
+      <div class="card-head"><div><div class="card-title">失败项</div><div class="card-sub">仅本地解析校验，不访问微信接口</div></div><span class="chip chip-red">failed</span></div>
       <div class="card-body">
         <div class="check-list">
-          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">C1 必填与格式 · C2 分组与 key 校验 · C3 密文回读</div><div class="check-desc">通过。</div></div></div>
-          <div class="check-item"><span class="check-ico fail"><svg class="i"><use href="#i-close"/></svg></span><div><div class="check-name">C4 私钥可用</div><div class="check-desc">商户 API 私钥无法解析为 RSA 私钥或本地签名 / 验签失败；旧私钥未被替换。</div></div></div>
-          <div class="check-item"><span class="check-ico info"><svg class="i"><use href="#i-info"/></svg></span><div><div class="check-name">C5–C7</div><div class="check-desc">因整组回滚未生效；配置保持保存前状态。</div></div></div>
+          <div class="check-item"><span class="check-ico ok"><svg class="i"><use href="#i-check"/></svg></span><div><div class="check-name">权限与字段强校验</div><div class="check-desc">超管身份、分组、非空、key / 组归属与提交字段强校验通过。</div></div></div>
+          <div class="check-item"><span class="check-ico fail"><svg class="i"><use href="#i-close"/></svg></span><div><div class="check-name">事务内切换校验</div><div class="check-desc">读取全量行逐行解密校验失败：返回 503 PLATFORM_SECRET_DECRYPT_FAILED，不回退 env。</div></div></div>
+          <div class="check-item"><span class="check-ico info"><svg class="i"><use href="#i-info"/></svg></span><div><div class="check-name">自动自检未执行</div><div class="check-desc">因事务回滚未进入提交后自检；配置保持保存前状态。</div></div></div>
         </div>
-        <div class="alert alert-red" style="margin-top:12px">错误码：<span class="mono">PLATFORM_SELF_CHECK_FAILED</span> · <span class="mono">rolled_back: true</span> · <span class="mono">error_fields: ["wechat_pay_private_key"]</span>。保留用户已填内容，不提示成功。</div>
+        <div class="alert alert-red" style="margin-top:12px">错误码：<span class="mono">503 PLATFORM_SECRET_DECRYPT_FAILED</span> · <span class="mono">details.field: "wechat_pay_api_v3_key"</span>。保留用户已填内容，不提示成功；无 <span class="mono">PLATFORM_SELF_CHECK_FAILED</span> / <span class="mono">rolled_back</span> 字段。</div>
       </div>
     </div>
 
@@ -585,7 +584,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <tr><td>share_link_base</td><td class="mono">https://hopemall.cn</td><td>未变更</td><td><span class="chip chip-blue">db</span></td></tr>
         </tbody>
       </table>
-      <div class="card-foot">version 保持 v7，更新时间恢复为保存前；审计只记字段名与来源：<span class="mono">fields: ["wechat_pay_private_key","wechat_pay_mch_serial_no","wechat_pay_platform_public_key"]</span>，结果失败，错误码 <span class="mono">PLATFORM_SELF_CHECK_FAILED</span>。</div>
+      <div class="card-foot">version 保持 v7，更新时间保持为保存前；审计只记字段名与来源：<span class="mono">fields: ["wechat_pay_private_key","wechat_pay_mch_serial_no","wechat_pay_platform_public_key"]</span>，<span class="mono">result=0</span>，错误码 <span class="mono">PLATFORM_SECRET_DECRYPT_FAILED</span>。</div>
     </div>
   </div>
 </section>
@@ -594,7 +593,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
   <div class="page-head">
     <div>
       <h2 class="page-title">上传平台证书</h2>
-      <p class="page-sub">字段 key：wechat_pay_platform_public_key。仅接受 `.pem` / `.cer` 单个文件，≤16KB；服务端按内容解析 X.509 证书或 RSA 公钥，不信任扩展名 / MIME；解析失败整组不保存。</p>
+      <p class="page-sub">字段 key：wechat_pay_platform_public_key。≤16KB；服务端按内容解析 X.509 CERTIFICATE 或 PUBLIC KEY / RSA PUBLIC KEY，无文件名 / 扩展名规则，不信任扩展名 / MIME；解析失败整组不保存。</p>
     </div>
     <div class="page-actions"><button class="btn btn-secondary btn-sm" data-panel="edit">返回编辑</button></div>
   </div>
@@ -612,10 +611,10 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
         </div>
         <div class="grid2" style="gap:12px">
           <div class="field"><label>解析序列号</label><input class="input mono" value="7132A0F4C9E8B671" readonly></div>
-          <div class="field"><label>剩余时间</label><input class="input" value="28 天 · warn_30" readonly></div>
+          <div class="field"><label>剩余时间</label><input class="input" value="28 天 · warn_30d" readonly></div>
         </div>
         <div class="field"><label>有效期（服务端解析）</label><input class="input" value="2026-01-25 00:00 至 2027-01-24 00:00" readonly></div>
-        <div class="alert alert-amber">平台证书剩余 28 天，处于 30 天预警区间（≤30 天且 &gt;7 天）；保存自检为 warning，可生效。新证书保存并自检通过后替换当前证书，旧证书不保留、不提供历史下载。</div>
+        <div class="alert alert-amber">平台证书剩余 28 天，处于 30 天预警区间（≤30 天且 &gt;7 天）；自检项 status = warn（warning_level = 30d），overall = warn，可生效。新证书强校验通过并提交后替换当前证书，旧证书不保留、不提供历史下载。</div>
         <div class="row" style="justify-content:flex-end">
           <button class="btn btn-secondary btn-sm" data-panel="edit">取消</button>
           <button class="btn btn-primary btn-sm" data-toast="已上传并保存：整组自检通过（带预警）">上传并保存</button>
@@ -627,11 +626,11 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
       <div class="card-head"><div><div class="card-title">服务端校验项</div><div class="card-sub">任一项失败即拒绝，不写入部分元数据</div></div></div>
       <div class="card-body">
         <ul class="rule-list">
-          <li><svg class="i"><use href="#i-check"/></svg><span><b>扩展名与大小：</b>仅 `.pem` / `.cer`，≤16KB；`.p12` / `.pfx` / `.zip` / `.der` 拒绝。</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span><b>大小与内容：</b>≤16KB；按内容解析为 X.509 CERTIFICATE 或 PUBLIC KEY / RSA PUBLIC KEY，无文件名 / 扩展名规则；非 PEM / `.p12` 等不支持内容 → 400 <span class="mono">PLATFORM_FIELD_INVALID</span>（<span class="mono">details.rule = PLATFORM_KEY_PARSE</span>），超限 → 400 <span class="mono">PLATFORM_FILE_TOO_LARGE</span>。</span></li>
           <li><svg class="i"><use href="#i-check"/></svg><span><b>内容：</b>含 BEGIN CERTIFICATE 的 X.509 PEM，或 PUBLIC KEY / RSA PUBLIC KEY；非私钥（含 PRIVATE KEY 即拒绝）；非乱码。</span></li>
           <li><svg class="i"><use href="#i-check"/></svg><span><b>密钥强度：</b>公钥为 RSA 且 ≥2048 位；非 RSA 或小于 2048 拒绝。</span></li>
-          <li><svg class="i"><use href="#i-check"/></svg><span><b>有效期：</b>当前未过期；not_after ≤ 当前时间返回 400 <span class="mono">PLATFORM_CERT_EXPIRED</span> 并整组回滚。</span></li>
-          <li><svg class="i"><use href="#i-check"/></svg><span><b>元数据：</b>序列号去空格转大写、not_before、not_after、剩余天数、expiry_state。</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span><b>有效期：</b>未生效 400 <span class="mono">PLATFORM_CERT_NOT_YET_VALID</span>；not_after ≤ 当前时间返回 400 <span class="mono">PLATFORM_CERT_EXPIRED</span> 且整组不落库。</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span><b>元数据：</b>序列号去前导零转大写、not_before、not_after、rsa_bits、fingerprint、expiry_status（valid / warn_30d / warn_7d / expired / no_expiry）、days_remaining。</span></li>
           <li><svg class="i warn"><use href="#i-alert"/></svg><span><b>展示边界：</b>仅展示解析元数据；不回显 PEM 原文、不提供下载入口。</span></li>
         </ul>
       </div>
@@ -641,9 +640,9 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
 
   <div class="section-label">拒绝示例（均不保存、不出现部分写入）</div>
   <div class="grid3">
-    <div class="state-card"><div class="state-kicker">TYPE</div><div class="state-title">伪造扩展名</div><div class="state-desc">`.pem` 内容实际为私钥、乱码或非证书 → 400 PLATFORM_CERT_INVALID。</div><span class="state-code">PLATFORM_CERT_INVALID</span></div>
-    <div class="state-card"><div class="state-kicker">EXPIRY</div><div class="state-title">已过期证书</div><div class="state-desc">not_after ≤ 当前时间 → 400 PLATFORM_CERT_EXPIRED，整组回滚到保存前。</div><span class="state-code">PLATFORM_CERT_EXPIRED</span></div>
-    <div class="state-card"><div class="state-kicker">SIZE</div><div class="state-title">超 16KB 或类型不符</div><div class="state-desc">413 PLATFORM_FILE_TOO_LARGE / 400 PLATFORM_FILE_TYPE_INVALID，不解析内容。</div><span class="state-code">FILE_TOO_LARGE</span></div>
+    <div class="state-card"><div class="state-kicker">TYPE</div><div class="state-title">伪造内容 / 非证书</div><div class="state-desc">内容实际为私钥、乱码或非证书 → 400 PLATFORM_FIELD_INVALID（details.rule = PLATFORM_KEY_PARSE）。</div><span class="state-code">PLATFORM_FIELD_INVALID</span></div>
+    <div class="state-card"><div class="state-kicker">EXPIRY</div><div class="state-title">已过期证书</div><div class="state-desc">not_after ≤ 当前时间 → 400 PLATFORM_CERT_EXPIRED，整组不落库，旧证书保留。</div><span class="state-code">PLATFORM_CERT_EXPIRED</span></div>
+    <div class="state-card"><div class="state-kicker">SIZE</div><div class="state-title">超 16KB 或不支持内容</div><div class="state-desc">超限 400 PLATFORM_FILE_TOO_LARGE；非 PEM / 类型不符 400 PLATFORM_FIELD_INVALID（PLATFORM_KEY_PARSE），不解析不入库。</div><span class="state-code">FILE_TOO_LARGE</span></div>
   </div>
 </section>
 
@@ -674,8 +673,8 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
         </div>
         <ul class="rule-list">
           <li><svg class="i"><use href="#i-check"/></svg><span><b>格式：</b>含 PRIVATE KEY 的 PEM（PKCS#8 或 RSA PKCS#1）；含 CERTIFICATE 拒绝。</span></li>
-          <li><svg class="i"><use href="#i-check"/></svg><span><b>可用性：</b>可解析为 RSA 私钥，并在本地对固定挑战串签名 / 验签通过（C4）。</span></li>
-          <li><svg class="i warn"><use href="#i-alert"/></svg><span><b>替换语义：</b>保存并自检通过后覆盖旧私钥；旧私钥不保留，失败则整组回滚到旧私钥。</span></li>
+          <li><svg class="i"><use href="#i-check"/></svg><span><b>可用性：</b>可解析为 RSA 私钥且 RSA 位数 ≥2048（PRIVATE_KEY_PEM / PRIVATE_KEY_RSA_BITS）；仅本地解析校验，不签名、不调用微信接口。</span></li>
+          <li><svg class="i warn"><use href="#i-alert"/></svg><span><b>替换语义：</b>强校验通过并提交后覆盖旧私钥；旧私钥不保留，强校验 / 切换校验失败整组回滚到旧私钥（自检结果仅诊断）。</span></li>
         </ul>
         <div class="row" style="justify-content:flex-end">
           <button class="btn btn-secondary btn-sm" data-panel="edit">取消</button>
@@ -691,11 +690,11 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <table class="tbl" style="margin:-6px -4px 0">
             <thead><tr><th>场景</th><th>返回</th></tr></thead>
             <tbody>
-              <tr><td>损坏私钥 / 非 RSA / 含 CERTIFICATE</td><td><span class="mono">400 PLATFORM_KEY_INVALID</span></td></tr>
-              <tr><td>私钥文件 &gt; 8KB</td><td><span class="mono">413 PLATFORM_FILE_TOO_LARGE</span></td></tr>
-              <tr><td>私钥签名字验签失败</td><td><span class="mono">400 PLATFORM_SELF_CHECK_FAILED</span>，整组回滚</td></tr>
-              <tr><td>下载 / 导出私钥路径</td><td><span class="mono">404 / 405</span>（或 403），不含 PEM</td></tr>
-              <tr><td>敏感字段留空提交</td><td>保持原值，不视为清空、不降级为环境变量</td></tr>
+              <tr><td>损坏私钥 / 非 RSA / 含 CERTIFICATE</td><td><span class="mono">400 PLATFORM_FIELD_INVALID</span>（PRIVATE_KEY_PEM）</td></tr>
+              <tr><td>私钥文件 &gt; 8KB</td><td><span class="mono">400 PLATFORM_FILE_TOO_LARGE</span></td></tr>
+              <tr><td>私钥 RSA &lt; 2048 位</td><td><span class="mono">400 PLATFORM_FIELD_INVALID</span>（PRIVATE_KEY_RSA_BITS），整组不落库</td></tr>
+              <tr><td>下载 / 导出私钥路径</td><td><span class="mono">404 / 405</span>，不含 PEM</td></tr>
+              <tr><td>敏感字段未提交（省略字段）</td><td>保持原值，不视为清空、不降级为环境变量；显式空串 / 纯空白 → 400 PLATFORM_FIELD_INVALID（EMPTY_VALUE）</td></tr>
             </tbody>
           </table>
         </div>
@@ -706,7 +705,7 @@ textarea.input{height:auto;padding:9px 11px;line-height:1.5;resize:vertical}
           <div class="field">
             <label>APIv3 密钥 <span class="req">*</span></label>
             <input class="input" type="password" value="placeholder-32-bytes" readonly>
-            <div class="field-hint">key：wechat_pay_api_v3_key；恰好 32 字节 ASCII，不含空白 / 控制字符；仅保存密文；不返回明文、密文或掩码片段；留空表示保持原值。</div>
+            <div class="field-hint">key：wechat_pay_api_v3_key；恰好 32 字节 ASCII，不含空白 / 控制字符；仅保存密文；masked 固定 ********；省略（不提交）表示保持原值，显式空串 400 PLATFORM_FIELD_INVALID（EMPTY_VALUE）。</div>
           </div>
           <div class="alert alert-gray" style="margin-top:12px">字段错误示例：长度不足 32 字节 → 400 字段级提示「APIv3 密钥须为 32 字节 ASCII 且不含空白」，整组不保存。</div>
         </div>

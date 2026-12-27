@@ -1516,7 +1516,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 ### 22.2 字段清单与接口契约（前端对接）
 
-字段规范 key、分组与环境变量映射（`PUT`/`DELETE` 同时接受对应环境变量名大小写不敏感别名，以及 `mp.app_id`、`mp.app_secret`、`pay.mch_id`、`pay.mch_serial_no`、`pay.private_key`、`pay.api_v3_key`、`pay.platform_cert`、`pay.notify_url`、`share.link_base` 等文档别名，服务端统一归一化为规范 key）：
+字段规范 key、分组与环境变量映射（`PUT`/`DELETE` 同时接受对应环境变量名大小写不敏感别名，以及 `mp.app_id` / `miniprogram.app_id`、`mp.app_secret` / `miniprogram.app_secret`、`pay.mch_id`、`pay.mch_serial_no`、`pay.private_key`、`pay.api_v3_key`、`pay.platform_cert` / `pay.platform_public_key`、`pay.notify_url`、`share.link_base` / `share.base_url` 别名，服务端统一归一化为规范 key；不接受 `share.share_link_base`）：
 
 | 分组 `group` | 字段 `field` | 对应 env | 敏感 | 保存强校验 |
 | --- | --- | --- | --- | --- |
@@ -1587,7 +1587,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - `version` / `updated_by_name` / `updated_at` 仅当来源为 `db` 时返回。
 - 解密失败：返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`，不返回任何字段数据，不回落 env。
 
-**PUT `/admin/settings/platform`**（仅超管；非超管 403 `SUPER_ADMIN_ONLY` 并写失败审计）——按组提交、支持部分字段（只更新提交字段，未提交字段保持原值；敏感字段留空/空串被拒绝，清空请用 DELETE）：
+**PUT `/admin/settings/platform`**（仅超管；非超管 403 `SUPER_ADMIN_ONLY` 并写失败审计）——按组提交、支持部分字段（只更新提交字段，未提交字段保持原值；不强制整组必填；省略字段表示保持不变，显式空串 / 纯空白返回 400 `PLATFORM_FIELD_INVALID`（`details.rule = EMPTY_VALUE`），清空请用 DELETE）：
 
 ```json
 {
@@ -1616,12 +1616,13 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 }
 ```
 
-- 整组原子：先完成全部字段强校验（未知字段/跨组/格式/证书过期/大小限制），再在单个事务内 upsert 整组 + 校验全量密文可解密 + 写成功审计；失败整组回滚，不出现部分字段生效。
-- 事务内 `pg_advisory_xact_lock(7122026122700)` 串行化平台参数写入；提交前从事务读取全量行并逐行解密校验（切换校验），失败回滚事务并保留旧运行时值。
-- 提交成功后原子替换内存快照并自动执行本地自检；保存成功即热生效，无需重启；不主动失效任何已登录会话。
-- 业务错误：`400 INVALID_GROUP / EMPTY_VALUES / UNKNOWN_PLATFORM_FIELD / FIELD_GROUP_MISMATCH / PLATFORM_FIELD_INVALID`（`details.rule` 标明规则，错误信息不回显提交值）、`400 PLATFORM_CERT_EXPIRED / PLATFORM_CERT_NOT_YET_VALID / PLATFORM_FILE_TOO_LARGE`；`503 PLATFORM_SECRET_DECRYPT_FAILED`；`403 SUPER_ADMIN_ONLY`。
+- 整组原子：先完成本次提交字段的全部强校验（未知字段/跨组/格式/证书过期/大小限制），再在单个事务内 upsert + 校验全量密文可解密 + 写成功审计；强校验失败整组不落库，事务 / 切换校验失败整组回滚，不出现部分字段生效。
+- 事务内 `pg_advisory_xact_lock(7122026122700)` 串行化平台参数写入；提交前从事务读取全量行并逐行解密校验（切换校验），失败回滚事务并保留旧运行时值。同组并发保存均按顺序返回 200，各自 `version + 1` 并记成功审计，无 409 冲突码。
+- 提交成功后原子替换内存快照并自动执行本地自检；保存成功即热生效，无需重启；自动自检结果仅诊断展示，不撤销已提交保存（组内其他字段 `missing` 时 `self_check.overall` 可为 `fail`）；不主动失效任何已登录会话。
+- 不接收 `version` 入参，不使用 `Idempotency-Key`：无 `409 VERSION_CONFLICT` / `409 PLATFORM_CONFIG_BUSY` / `PLATFORM_SELF_CHECK_FAILED` / `rolled_back`；重复提交每次生效（`version + 1`），由前端提交中禁用按钮防连点。
+- 业务错误：`400 INVALID_GROUP / EMPTY_VALUES / UNKNOWN_PLATFORM_FIELD / FIELD_GROUP_MISMATCH / PLATFORM_FIELD_INVALID`（`details.rule` 标明规则，错误信息不回显提交值）、`400 PLATFORM_CERT_EXPIRED / PLATFORM_CERT_NOT_YET_VALID / PLATFORM_FILE_TOO_LARGE`；`503 PLATFORM_SECRET_DECRYPT_FAILED`；`403 SUPER_ADMIN_ONLY`；`404 PLATFORM_CONFIG_NOT_FOUND` / `UNKNOWN_PLATFORM_FIELD`（DELETE）。
 
-**POST `/admin/settings/platform/self-check`**（需 `platform:read`；只读诊断，不写配置、不改 `version`，仅更新内存「最近自检结果」）：
+**POST `/admin/settings/platform/self-check`**（需 `platform:read`，超管旁路；只读诊断，不写配置、不改 `version`，仅更新内存「最近自检结果」；**不写操作日志 / 不记审计**）：
 
 响应体即 `last_self_check` 结构（`checked_at / overall / items[13] / unverified[3]`）；解密失败返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`。
 
@@ -1657,7 +1658,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 优先级（字段级）：库内存在该字段 → 解密使用并标记 `db`（解密失败直接报错）；库内不存在 → 启动期捕获的 env 快照（非空）标记 `env`；都无 → `missing`。
 - 消费者改造（全部经 `PlatformConfigProvider` 读取，库 > env）：
   - 微信登录 `RealWechatGateway`（`WECHAT_APP_ID` / `WECHAT_APP_SECRET`）：每次调用动态读取；`access_token` 缓存绑定 `(app_id, app_secret)`，换 Secret 后旧 token 立即失效；解密失败映射为 503 `PLATFORM_SECRET_DECRYPT_FAILED`。
-  - 微信支付 `RealWechatPayGateway`（`WECHAT_APP_ID`（遗留 `WECHAT_PAY_APP_ID` 兜底）/ `WECHAT_PAY_MCH_ID` / `WECHAT_PAY_MCH_SERIAL_NO` / `WECHAT_PAY_PRIVATE_KEY` / `WECHAT_PAY_API_V3_KEY` / `WECHAT_PAY_PLATFORM_PUBLIC_KEY` / `WECHAT_PAY_NOTIFY_URL`）：预支付/退款/回调验签每次读取；解密失败返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`，不回落、不发起外部请求。
+  - 微信支付 `RealWechatPayGateway`（`WECHAT_APP_ID`（遗留 `WECHAT_PAY_APP_ID` 兜底）/ `WECHAT_PAY_MCH_ID` / `WECHAT_PAY_MCH_SERIAL_NO` / `WECHAT_PAY_PRIVATE_KEY` / `WECHAT_PAY_API_V3_KEY` / `WECHAT_PAY_PLATFORM_PUBLIC_KEY` / `WECHAT_PAY_NOTIFY_URL`）：预支付/退款/回调验签每次读取；解密失败返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`，不回落、不发起外部请求。D-PLT-01 修复：订单预支付路径不再用 `is_configured()` 布尔预检吞掉解密错误，错误由 `prepay_jsapi` 直接传播（错误码仍为 `PLATFORM_SECRET_DECRYPT_FAILED`，不会退化为 `WECHAT_PAY_NOT_CONFIGURED`）。
   - 分销分享 `RealDistributionShareGateway`（`SHARE_LINK_BASE` / `WECHAT_APP_ID`）：每次生成分享链接动态读取；`SHARE_LINK_BASE` 均缺失时保留历史默认 `https://hopemall.cn`，但来源仍为 `missing`。
 - 热加载：`PlatformConfigProvider` 持有 `RwLock<HashMap<field, PlatformConfigRow>>` 加密行快照。保存/删除事务提交前从事务内读取全量行并逐行解密校验，提交成功后以单次写锁替换快照（不可失败），下一请求立即使用新值；若切换校验失败则事务回滚且不替换快照，旧运行时值保留。`GET`/自检会从库重载（换实例/外部修正后可同步；库内损坏行会先安装再返回 503，避免回落 env）。
 - 不主动失效现有后台会话；无 `platform:write` 权限码，PUT/DELETE 直接校验 `is_super`。
@@ -1704,17 +1705,18 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 写入 `operation_log`：`module = 'platform'`，`object_type = 'platform_config'`，动作 `platform.config_update`（保存）/ `platform.config_delete`（删除）；`result = 1` 成功、`0` 失败；`error_code` 记明确错误码（如 `SUPER_ADMIN_ONLY`、`PLATFORM_FIELD_INVALID`、`PLATFORM_CERT_EXPIRED`、`CONFIRM_REQUIRED`、`PLATFORM_SECRET_DECRYPT_FAILED`）；记录操作人快照、IP、请求 ID、时间。
 - `before_json` / `after_json` 只允许字段名与来源：`{ "fields": [...], "sources": { field: "db|env|missing" }, "source_before" | "source_after": { ... } }`；失败 `after_json = { "fields": [...], "result": "failed" }`。
 - 绝不含字段值明文、密文、掩码片段、值长度、哈希/指纹、PEM、证书序列号或错误详情中的用户输入；敏感字段校验失败尝试同样记失败审计（只含字段名、来源与错误码）。
+- 失败审计覆盖强校验失败、切换校验 / 解密失败、非超管写尝试、DELETE 缺 `confirm=true` / 未知字段 / 库内无值、数据库异常；读取接口（含无权限 403）与 `POST /admin/settings/platform/self-check` **不写操作日志**。
 
 ### 22.8 测试与证据（2026-12-27，本地隔离环境）
 
 - 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
-- 工作区测试：`cargo test --workspace --no-fail-fast` **554 项通过、0 失败**（原有 498 项零回退，按新口径更新 4 处既有断言：权限树总数 41→42、`config::tests` 平台变量延后校验与 3 条 dev 告警、`config_startup_tests` 前置必填列表；新增 56 项：平台接口/集成 43 项（`crates/api/tests/platform_tests.rs`）+ infra 单元 13 项（`crypto` 4、`cert` 5、`self_check` 2）+ domain 2 项）。
+- 工作区测试：`cargo test --workspace --no-fail-fast` **555 项通过、0 失败**（原有 498 项零回退，按新口径更新 4 处既有断言：权限树总数 41→42、`config::tests` 平台变量延后校验与 3 条 dev 告警、`config_startup_tests` 前置必填列表；新增 57 项：平台接口/集成 44 项（`crates/api/tests/platform_tests.rs`）+ infra 单元 13 项（`crypto` 4、`cert` 5、`self_check` 2）+ domain 2 项）。2026-12-27 D-PLT-01 修复后复跑：`cargo fmt --all -- --check` 通过、`cargo clippy --workspace --all-targets -- -D warnings` 通过、`cargo test --workspace --no-fail-fast` 555 passed / 0 failed；新增回归用例 `plt_x_prepay_decrypt_failure_propagates_error_code`（真实下单 → 保存合法支付组 → 篡改库内 APIv3 密文 → GET 安装损坏快照返回 503 → `/mp/orders/{id}/pay` 返回 503 `PLATFORM_SECRET_DECRYPT_FAILED`，响应不含 env 值、不出现 `WECHAT_PAY_NOT_CONFIGURED`、不发起外部请求）。
 - 覆盖矩阵：正常 `PLT-N-01..16`（GET 结构、加密落库与掩码、三组整组保存与 13 项自检、证书元数据、分享组、部分更新与版本递增、热生效登录行为变化、删除回落 env/missing、自检接口与最近结果、有效期展示、密文版本/往返、库>env、env 兜底、审计无明文、会话不失效、`platform:read` 只读、权限种子菜单型）；异常 `PLT-E-01..22`（401 ×4、403 读缺失/非超管写 403 + 审计、非法组/空提交/未知字段/跨组、AppID/Secret/商户号/序列号/APIv3/私钥 PEM/RSA 1024/证书损坏/证书过期/回调 http 与路径/分享域名 400 且整组回滚）；专项（confirm=true 必填、解密失败 503 不回落 env、切换校验失败整组回滚并保留旧运行时值、迁移 down/up 可逆、生产 env 与库都缺启动失败列出 9 字段）。
 - 「配错被拦」实测摘要（均由集成测试真实库+HTTP 断言）：
   - `wechat_app_id="bad-id"` 同组附带合法 Secret → `400 PLATFORM_FIELD_INVALID`（`field=wechat_app_id`），两字段均未落库（`platform_config` 0 行），失败审计 `module=platform / result=0 / error_code=PLATFORM_FIELD_INVALID`，审计含字段名不含 Secret 值。
   - `wechat_app_secret="short"` → `400`（`details.rule=APP_SECRET_LENGTH`），响应体不含 `short`；`wechat_pay_mch_id="12345"` → `MCH_ID_FORMAT`；`wechat_pay_mch_serial_no="not-hex-serial"` → `MCH_SERIAL_HEX`；`wechat_pay_api_v3_key="too-short"` → `API_V3_KEY_LENGTH`。
   - 1024 位 RSA 私钥 → `400`（`PRIVATE_KEY_RSA_BITS`）且未落库；损坏证书 PEM → `400`（`PLATFORM_KEY_PARSE`）；已过期 X.509 证书 → `400 PLATFORM_CERT_EXPIRED` 且未落库；`http://` 回调 → `NOTIFY_URL_HTTPS`；回调路径 `/` 或含 `..` → `NOTIFY_URL_PATH`；非法分享域名（非 URL / `ftp://` / 带路径 / 带 query / 带用户信息）→ `SHARE_LINK_BASE_FORMAT`。
-  - 库内密文被篡改/密钥错误 + 同名 env 存在 → GET 与自检均 `503 PLATFORM_SECRET_DECRYPT_FAILED`，不返回 env 值；保存时存在损坏行 → 事务回滚（新字段未写、旧 Secret 密文与版本不变、运行时旧值保留）。
+  - 库内密文被篡改/密钥错误 + 同名 env 存在 → GET 与自检均 `503 PLATFORM_SECRET_DECRYPT_FAILED`，不返回 env 值；保存时存在损坏行 → 事务回滚（新字段未写、旧 Secret 密文与版本不变、运行时旧值保留）；订单预支付（D-PLT-01 回归）→ `503 PLATFORM_SECRET_DECRYPT_FAILED`（不再被 `is_configured()` 吞成 `WECHAT_PAY_NOT_CONFIGURED`）。
   - 非超管调用 PUT/DELETE → `403 SUPER_ADMIN_ONLY` 并写失败审计（`result=0`，无值）；删除不带 `confirm=true` → `400 CONFIRM_REQUIRED` 且库内值保留。
   - `APP_ENV=production`、合法硬依赖、空库且未提供任何 `WECHAT_*` / `SHARE_LINK_BASE` → 进程 exit 1，`stderr` 含 `生产环境启动配置校验失败（连库后，共 9 项平台参数在 env 与数据库均缺失）` 及 9 个变量名/字段名，不打印配置值。
 - 前端 e2e：`e2e/verify.mjs` 中权限树节点断言同步为 42 项（10 菜单结构码 + 32 子节点，新增 `platform:read` 菜单权限）；完整 186 项浏览器 e2e 需安装前端依赖与启动隔离环境，由 QA 独立复跑确认（本记录不将未复跑项标为通过）。
