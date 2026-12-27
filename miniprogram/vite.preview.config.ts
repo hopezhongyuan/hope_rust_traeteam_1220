@@ -7,10 +7,14 @@ import { buildMockNotifyRequest } from '../e2e/mock-wechat-notify.mjs';
 const dir = path.dirname(fileURLToPath(import.meta.url));
 const assetsRoot = path.join(dir, 'src/assets');
 const proxyTarget = process.env.API_PROXY_TARGET || 'http://127.0.0.1:8080';
+const previewApiBaseUrl = process.env.MINIPROGRAM_API_BASE_URL || proxyTarget;
 
 export default defineConfig({
   root: path.join(dir, 'preview'),
   publicDir: false,
+  define: {
+    __MINIPROGRAM_API_BASE_URL__: JSON.stringify(previewApiBaseUrl),
+  },
   server: {
     host: '0.0.0.0',
     port: 5174,

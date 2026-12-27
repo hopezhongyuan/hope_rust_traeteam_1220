@@ -82,6 +82,21 @@ let lastWrittenHash = '';
 
 const originalFetch = window.fetch.bind(window);
 
+// 仅预览壳使用的 mock 支付回调上下文与桥触发，不进入 src/ 或 dist/ 生产产物。
+let pendingMockPrepay: { order_no: string; amount_cents: number } | null = null;
+
+async function notifyMockPaymentInPreview(prepay: { order_no: string; amount_cents: number }): Promise<void> {
+  try {
+    await originalFetch('/__local-mock/wechat-notify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify({ order_no: prepay.order_no, amount_cents: prepay.amount_cents }),
+    });
+  } catch {
+    // 预览桥不可达时继续由订单终态轮询兜底，模拟真实弱网环境
+  }
+}
+
 async function resolveDefaultProductId(): Promise<string> {
   const res = await originalFetch('/mp/products?keyword=' + encodeURIComponent('云感圆领针织衫') + '&page=1&page_size=1');
   const data = await res.json();
@@ -261,9 +276,21 @@ const wxShim = {
     };
     const mode = (document.getElementById('mock-pay-mode') as HTMLSelectElement | null)?.value || 'success';
     setTimeout(() => {
-      if (mode === 'cancel') options.fail?.({ errMsg: 'requestPayment:fail cancel' });
-      else if (mode === 'fail') options.fail?.({ errMsg: 'requestPayment:fail mock payment failed' });
-      else options.success?.({ errMsg: 'requestPayment:ok' });
+      if (mode === 'cancel') {
+        options.fail?.({ errMsg: 'requestPayment:fail cancel' });
+        return;
+      }
+      if (mode === 'fail') {
+        options.fail?.({ errMsg: 'requestPayment:fail mock payment failed' });
+        return;
+      }
+      const mockPrepay = pendingMockPrepay;
+      pendingMockPrepay = null;
+      if (!mockPrepay) {
+        options.success?.({ errMsg: 'requestPayment:ok' });
+        return;
+      }
+      void notifyMockPaymentInPreview(mockPrepay).finally(() => options.success?.({ errMsg: 'requestPayment:ok' }));
     }, 30);
   },
   makePhoneCall(options: { phoneNumber: string; success?: (res?: unknown) => void; fail?: (err: unknown) => void }) {
@@ -395,6 +422,11 @@ const wxShim = {
         try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
         if (fixtureSoldOut && res.ok && /^\/mp\/products\/\d+$/.test(u.pathname)) {
           applySoldOutFixture(data);
+        }
+        if (method === 'POST' && res.ok && /\/pay$/.test(u.pathname)) {
+          pendingMockPrepay = data?.adapter === 'mock' && data?.order_no && Number.isInteger(data?.pay_amount)
+            ? { order_no: String(data.order_no), amount_cents: Number(data.pay_amount) }
+            : null;
         }
         options.success?.({ statusCode: res.status, data });
       })
