@@ -1463,9 +1463,9 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 ### 21.4 审计 IP 解析（IPv6 / 端口 / zone / socket 回退）
 
-- **解析顺序**：`X-Forwarded-For` 首个非空项（多级代理时取网关覆盖后的客户端值）→ `X-Real-IP` → socket 地址（`ConnectInfo<SocketAddr>`；无 socket 上下文的测试/非 HTTP 调用回退 `127.0.0.1`）。
+- **解析顺序**：`X-Forwarded-For` 逗号分隔首项（多级代理时取网关覆盖后的客户端值）；首项为空或头缺失则忽略该头，继续按 `X-Real-IP` → socket 地址（`ConnectInfo<SocketAddr>`；无 socket 上下文的测试/非 HTTP 调用回退 `127.0.0.1`）回退。
 - **支持形态**：IPv4、`IPv4:port`、IPv6、`[IPv6]`、`[IPv6]:port`、含 zone 的 IPv6（`fe80::1%eth0`、`[fe80::1%eth0]:8080`）；输出统一为不带端口与 zone 的规范 IP（兼容 `operation_log.ip inet`）。
-- **非法回退与告警**：转发头存在但无法解析时回退 socket IP 并记录一次 WARN（`invalid client IP header; falling back to socket IP`，值截断 64 字符）；请求内后续 `request_meta(&headers)` 复用中间件已解析的 `RequestMeta`，不重复告警、不出现网关路径与 02/09 直写路径 IP 不一致。
+- **非法回退与告警**：转发头首项非空但无法解析时回退 socket IP（不再尝试 `X-Real-IP`）并记录一次 WARN（`invalid client IP header; falling back to socket IP`，值截断 64 字符）；请求内后续 `request_meta(&headers)` 复用中间件已解析的 `RequestMeta`，不重复告警、不出现网关路径与 02/09 直写路径 IP 不一致。
 - **部署配合**：`shop-api` 通过 `into_make_service_with_connect_info::<SocketAddr>()` 暴露 socket 地址；生产网关仍须按 §19.4 强制剥离并覆盖客户端传入的 `X-Forwarded-For`/`X-Real-IP`。
 
 ### 21.5 部署前置事项引用（不新增分册）
