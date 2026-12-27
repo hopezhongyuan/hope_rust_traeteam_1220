@@ -779,19 +779,32 @@ pub struct OperationLogListResponse {
     pub retention_notice: Option<String>,
 }
 
+fn is_sensitive_log_key(lower: &str) -> bool {
+    matches!(
+        lower,
+        "password"
+            | "old_password"
+            | "new_password"
+            | "confirm_password"
+            | "confirm_new_password"
+            | "current_password"
+            | "password_hash"
+            | "password_history"
+    ) || lower.contains("secret")
+        || lower.contains("token")
+        || lower.contains("hash")
+        || lower.contains("cipher")
+}
+
 /// 手机号脱敏 + 密码/密钥字段剔除 + 长文本截断 200 字（S-BR-LOG-02/05）。
+/// 密码类字段按精确字段名剔除，保留 `must_change_password` 等非敏感标记字段。
 pub fn sanitize_log_value(value: &serde_json::Value) -> serde_json::Value {
     match value {
         serde_json::Value::Object(map) => {
             let mut out = serde_json::Map::new();
             for (key, val) in map {
                 let lower = key.to_ascii_lowercase();
-                if lower.contains("password")
-                    || lower.contains("secret")
-                    || lower.contains("token")
-                    || lower.contains("hash")
-                    || lower.contains("cipher")
-                {
+                if is_sensitive_log_key(&lower) {
                     continue;
                 }
                 let sanitized = if lower.contains("phone") {
@@ -828,5 +841,55 @@ fn truncate_log_value(value: serde_json::Value) -> serde_json::Value {
             serde_json::Value::String(text.chars().take(200).collect())
         }
         other => other,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::sanitize_log_value;
+
+    #[test]
+    fn sanitize_log_value_keeps_must_change_password_and_drops_password_fields() {
+        let raw = json!({
+            "must_change_password": true,
+            "password": "PlainPass1",
+            "old_password": "OldPass123",
+            "new_password": "NewPass456",
+            "confirm_password": "NewPass456",
+            "current_password": "OldPass123",
+            "password_hash": "$argon2id$hash",
+            "password_history": ["hash-1", "hash-2"],
+            "sessions_revoked": true,
+        });
+        let sanitized = sanitize_log_value(&raw);
+        assert_eq!(sanitized["must_change_password"], true);
+        assert_eq!(sanitized["sessions_revoked"], true);
+        for key in [
+            "password",
+            "old_password",
+            "new_password",
+            "confirm_password",
+            "current_password",
+            "password_hash",
+            "password_history",
+        ] {
+            assert!(sanitized.get(key).is_none(), "{key} 应被剔除");
+        }
+        assert!(!sanitized.to_string().contains("PlainPass1"));
+        assert!(!sanitized.to_string().contains("$argon2id$hash"));
+    }
+
+    #[test]
+    fn sanitize_log_value_masks_phone_without_dropping_flags() {
+        let sanitized = sanitize_log_value(&json!({
+            "must_change_password": false,
+            "phone": "13800006621",
+            "phone_masked": "138****6621",
+        }));
+        assert_eq!(sanitized["must_change_password"], false);
+        assert_eq!(sanitized["phone"], "138****6621");
+        assert_eq!(sanitized["phone_masked"], "138****6621");
     }
 }

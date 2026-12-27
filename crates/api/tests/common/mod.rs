@@ -1237,8 +1237,9 @@ impl TestEnv {
                 codes.push(code.to_string());
             }
         }
+        let schema_hash = sha256_hex(&self.schema);
         let role_code = format!("test_role_{operator_id}");
-        let role_name = format!("测试角色{operator_id}");
+        let role_name = format!("测试角色{operator_id}_{}", &schema_hash[..6]);
         let user_name = format!("测试账号{operator_id}");
         let phone_hash = sha256_hex(&format!("test-phone-{}-{}", self.schema, operator_id));
         let token = format!(
@@ -1249,16 +1250,21 @@ impl TestEnv {
         );
         let token_hash = hash_token(&token);
         let mut tx = self.pool.begin().await.expect("begin auth tx");
-        let role_id: i64 = sqlx::query_scalar(
+        sqlx::query(
             "INSERT INTO role (code, name, description, is_preset, is_system) \
              VALUES ($1, $2, 'test', 0, 0) \
-             ON CONFLICT (code) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+             ON CONFLICT DO NOTHING",
         )
         .bind(&role_code)
         .bind(&role_name)
-        .fetch_one(&mut *tx)
+        .execute(&mut *tx)
         .await
-        .expect("upsert test role");
+        .expect("insert test role");
+        let role_id: i64 = sqlx::query_scalar("SELECT id FROM role WHERE code = $1 FOR UPDATE")
+            .bind(&role_code)
+            .fetch_one(&mut *tx)
+            .await
+            .expect("select test role");
         sqlx::query("DELETE FROM role_permission WHERE role_id = $1")
             .bind(role_id)
             .execute(&mut *tx)

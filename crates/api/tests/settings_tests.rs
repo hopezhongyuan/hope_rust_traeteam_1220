@@ -306,6 +306,54 @@ async fn settings_n_02_first_login_forces_password_change() {
 }
 
 #[tokio::test]
+async fn settings_log_password_change_keeps_must_change_password() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_, token) = seed_super(&env, "13800000001", "AdminPass1").await;
+    create_account_ok(&env, &token, "改密日志", "13900001119", 2, "InitPass123").await;
+    let (_, login_body) = login(&env, "13900001119", "InitPass123").await;
+    let user_token = login_body["token"].as_str().unwrap().to_string();
+    let (status, changed) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/change-password",
+        &user_token,
+        Some(json!({ "old_password": "InitPass123", "new_password": "NewPass456" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    let logs = get_logs(&env, &token, "action=auth.password_change").await;
+    assert_eq!(logs["total"], 1, "{logs}");
+    let (status, detail) = auth_call(
+        &env,
+        Method::GET,
+        &format!("/admin/settings/logs/{}", logs["items"][0]["id"]),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(
+        detail["before_json"],
+        json!({ "must_change_password": true })
+    );
+    assert_eq!(
+        detail["after_json"],
+        json!({ "must_change_password": false })
+    );
+    let text = detail.to_string();
+    assert!(!text.contains("InitPass123"), "{text}");
+    assert!(!text.contains("NewPass456"), "{text}");
+    for key in ["password", "old_password", "new_password", "password_hash"] {
+        assert!(detail["before_json"].get(key).is_none(), "{key}");
+        assert!(detail["after_json"].get(key).is_none(), "{key}");
+    }
+    env.cleanup().await;
+}
+
+#[tokio::test]
 async fn settings_n_03_disable_account_revokes_session_and_blocks_login() {
     if !require_env() {
         return;
@@ -594,11 +642,31 @@ async fn settings_n_08_log_detail_is_readonly_with_diff() {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{detail}");
-    assert_eq!(detail["before_json"]["name"], "日志对象");
-    assert_eq!(detail["after_json"]["name"], "日志对象改");
+    assert_eq!(detail["before_json"], json!({ "name": "日志对象" }));
+    assert_eq!(detail["after_json"], json!({ "name": "日志对象改" }));
     assert_eq!(detail["result"], 1);
     assert!(detail["request_id"].is_string());
     assert_eq!(detail["ip"], "127.0.0.1");
+
+    // 无任何字段变化时仍记录成功日志，before/after 为空对象，不伪造差异。
+    let (status, _) = auth_call(
+        &env,
+        Method::PATCH,
+        &format!("/admin/settings/accounts/{account_id}"),
+        &token,
+        Some(json!({ "name": "日志对象改", "role_id": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (before, after): (Option<Value>, Option<Value>) = sqlx::query_as(
+        "SELECT before_json, after_json FROM operation_log \
+         WHERE action = 'account.update' ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(before, Some(json!({})));
+    assert_eq!(after, Some(json!({})));
     env.cleanup().await;
 }
 

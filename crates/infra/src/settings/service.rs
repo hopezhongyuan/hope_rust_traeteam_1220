@@ -1174,20 +1174,29 @@ impl SettingsService {
         .execute(&mut *tx)
         .await
         .map_err(db_error)?;
+        let mut before = serde_json::Map::new();
+        let mut after = serde_json::Map::new();
+        if target.name != new_name {
+            before.insert("name".to_string(), json!(target.name));
+            after.insert("name".to_string(), json!(new_name));
+        }
+        if target.role_id != new_role_id {
+            before.insert("role_id".to_string(), json!(target.role_id));
+            before.insert("role_name".to_string(), json!(target.role_name));
+            after.insert("role_id".to_string(), json!(new_role_id));
+            after.insert("role_name".to_string(), json!(new_role.name));
+        } else if target.role_name != new_role.name {
+            before.insert("role_name".to_string(), json!(target.role_name));
+            after.insert("role_name".to_string(), json!(new_role.name));
+        }
+        if target.remark != new_remark {
+            before.insert("remark".to_string(), json!(target.remark));
+            after.insert("remark".to_string(), json!(new_remark));
+        }
         let log = NewLog::from_principal(principal, "settings", "account.update", "admin_user")
             .with_object(id, Some(target.phone_masked.clone()))
-            .with_before(Some(json!({
-                "name": target.name,
-                "role_id": target.role_id,
-                "role_name": target.role_name,
-                "remark": target.remark,
-            })))
-            .with_after(Some(json!({
-                "name": new_name,
-                "role_id": new_role_id,
-                "role_name": new_role.name,
-                "remark": new_remark,
-            })))
+            .with_before(Some(serde_json::Value::Object(before)))
+            .with_after(Some(serde_json::Value::Object(after)))
             .with_meta(meta);
         write_log(&mut *tx, &log).await.map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;

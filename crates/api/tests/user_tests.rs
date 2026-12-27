@@ -1809,6 +1809,92 @@ async fn user_e_14_disable_without_user_write_forbidden() {
     assert_eq!(status, StatusCode::FORBIDDEN);
 }
 
+async fn admin_raw_post(
+    env: &TestEnv,
+    uri: &str,
+    perms: &str,
+    raw_body: &str,
+) -> (StatusCode, axum::http::HeaderMap, Value) {
+    use axum::body::Body;
+    use axum::http::Request;
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    let token = env.auth_token(USER_OPS, perms).await;
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(uri)
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .body(Body::from(raw_body.to_string()))
+        .unwrap();
+    let response = env.router.clone().oneshot(request).await.unwrap();
+    let status = response.status();
+    let headers = response.headers().clone();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let value = if bytes.is_empty() {
+        Value::Null
+    } else {
+        serde_json::from_slice(&bytes)
+            .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(&bytes).to_string()))
+    };
+    (status, headers, value)
+}
+
+#[tokio::test]
+async fn user_e_14b_disable_reason_rejection_returns_unified_json_400() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_, uid, _) = login_new_user(&env, "wx_disable_bad_json", "13800006716").await;
+    let uri = format!("/admin/users/{uid}/disable");
+
+    let (status, headers, body) = admin_raw_post(&env, &uri, USER_W, "{}").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        headers
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("application/json")),
+        "{headers:?}"
+    );
+    assert_eq!(body["code"], "VALIDATION_ERROR", "{body}");
+    assert_eq!(body["field"], "reason", "{body}");
+    assert!(body.get("message").is_some(), "{body}");
+
+    let (status, headers, body) = admin_raw_post(&env, &uri, USER_W, "{\"reason\":").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        headers
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("application/json")),
+        "{headers:?}"
+    );
+    assert!(body.is_object(), "{body}");
+    assert_eq!(body["code"], "VALIDATION_ERROR", "{body}");
+
+    let (status, headers, body) = admin_raw_post(&env, &uri, USER_W, "{\"reason\":\"\"}").await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert!(
+        headers
+            .get("content-type")
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("application/json")),
+        "{headers:?}"
+    );
+    assert_eq!(body["code"], "VALIDATION_ERROR", "{body}");
+    assert_eq!(body["field"], "reason", "{body}");
+
+    let current_status: i16 = sqlx::query_scalar("SELECT status FROM \"user\" WHERE id = $1")
+        .bind(uid)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(current_status, 1);
+}
+
 #[tokio::test]
 async fn user_e_15_old_openid_after_rebind_requires_phone_binding() {
     if !require_env() {

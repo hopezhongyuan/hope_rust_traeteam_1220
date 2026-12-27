@@ -1,3 +1,4 @@
+use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
 use axum::Json;
@@ -6,6 +7,22 @@ use shop_domain::user::*;
 use crate::auth::{request_meta, Principal};
 use crate::error::ApiError;
 use crate::state::AppState;
+
+fn map_disable_user_rejection(rejection: JsonRejection) -> ApiError {
+    let text = rejection.body_text();
+    match rejection {
+        JsonRejection::JsonDataError(_) if text.contains("reason") => ApiError(
+            shop_domain::product::AppError::validation("reason", "禁用原因必填且须为字符串"),
+        ),
+        JsonRejection::JsonDataError(_) if text.contains("note") => ApiError(
+            shop_domain::product::AppError::validation("note", "补充说明格式错误，须为字符串"),
+        ),
+        _ => ApiError(shop_domain::product::AppError::bad_request(
+            "VALIDATION_ERROR",
+            "请求体需为合法 JSON 对象且包含必填字段 reason",
+        )),
+    }
+}
 
 fn actor_from_principal(principal: &Principal) -> AdminActor {
     AdminActor {
@@ -74,8 +91,9 @@ pub async fn disable_user(
     principal: Principal,
     headers: HeaderMap,
     Path(id): Path<i64>,
-    Json(req): Json<AdminUserDisableRequest>,
+    payload: Result<Json<AdminUserDisableRequest>, JsonRejection>,
 ) -> Result<Json<AdminUserDetail>, ApiError> {
+    let Json(req) = payload.map_err(map_disable_user_rejection)?;
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
     Ok(Json(
