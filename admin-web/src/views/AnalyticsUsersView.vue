@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
-import AnalyticsSubNav from '../components/analytics/AnalyticsSubNav.vue';
 import DateRangeFilter from '../components/analytics/DateRangeFilter.vue';
 import FreshnessBanners from '../components/analytics/FreshnessBanners.vue';
 import AsyncState from '../components/analytics/AsyncState.vue';
@@ -137,18 +136,10 @@ onMounted(load);
 
 <template>
   <section class="page an-page" data-testid="analytics-users-page">
-    <AnalyticsSubNav current="users" />
-
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">用户分析</h1>
-        <p class="page-sub">新增用户、新老客构成、复购率与客单价拆分；新客指期内首次支付成功用户，复购按期内支付满 2 次统计，注册未支付不计入。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="users-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
+<Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="users-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
         <button type="button" class="btn btn-primary" :disabled="!session.canAnalyticsExport" :title="session.canAnalyticsExport ? '导出用户分析数据' : '缺少 analytics:export 权限'" data-testid="users-export-btn" @click="exportOpen = true">导出</button>
-      </div>
-    </div>
+    </Teleport>
 
     <DateRangeFilter
       :start="start"

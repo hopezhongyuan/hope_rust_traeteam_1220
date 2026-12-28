@@ -778,11 +778,16 @@ const scheduleSummary = computed(() => {
 
 <template>
   <section class="page" data-page="edit">
+    <Teleport to="#admin-top-actions" defer>
+      <button class="btn btn-secondary" @click="openMpPreview">预览小程序</button>
+        <button class="btn btn-secondary" :disabled="saving" data-testid="top-save-draft" @click="saveDraft">{{ saving ? '处理中…' : '保存草稿' }}</button>
+        <button class="btn btn-primary" :disabled="saving || statusValue === 'on_sale'" data-testid="top-save-publish" @click="saveAndPublish">{{ statusValue === 'on_sale' ? '已上架' : '保存并上架' }}</button>
+    </Teleport>
     <div class="edit-head">
       <div style="min-width:0">
         <div class="back-link" @click="goBackToList"><Icon name="back" :size="13" />返回商品列表</div>
         <div class="edit-title-line">
-          <h2 class="edit-title" data-testid="edit-title">{{ name || '新建商品' }}</h2>
+          <div class="edit-title" data-testid="edit-title">{{ name || '新建商品' }}</div>
           <span class="chip" :class="statusChipClass(statusValue)"><span class="dot"></span>{{ statusText(statusValue) }}</span>
           <span v-if="detail?.schedule_failed" class="chip chip-red" :title="detail.schedule_fail_reason || ''">定时失败</span>
           <span class="chip chip-blue"><Icon name="clock" :size="10" />{{ scheduleSummary === '未设置' ? '未设置定时' : scheduleSummary }}</span>
@@ -795,12 +800,7 @@ const scheduleSummary = computed(() => {
           <span v-else>新商品 · 尚未入库</span>
         </div>
       </div>
-      <div class="page-actions">
-        <button class="btn btn-secondary" @click="openMpPreview">预览小程序</button>
-        <button class="btn btn-secondary" :disabled="saving" data-testid="top-save-draft" @click="saveDraft">{{ saving ? '处理中…' : '保存草稿' }}</button>
-        <button class="btn btn-primary" :disabled="saving || statusValue === 'on_sale'" data-testid="top-save-publish" @click="saveAndPublish">{{ statusValue === 'on_sale' ? '已上架' : '保存并上架' }}</button>
-      </div>
-    </div>
+</div>
 
     <div class="notice" style="margin-bottom:16px">
       <Icon name="info" :size="14" /><span>图片与库存已联通：图片保存后同步 05 素材引用；初始库存仅草稿首次填写并生成 08 初始入库单，可用库存取服务端实时值。</span>

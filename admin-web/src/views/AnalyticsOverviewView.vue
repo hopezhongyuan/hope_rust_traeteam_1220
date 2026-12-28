@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
-import AnalyticsSubNav from '../components/analytics/AnalyticsSubNav.vue';
 import DateRangeFilter from '../components/analytics/DateRangeFilter.vue';
 import FreshnessBanners from '../components/analytics/FreshnessBanners.vue';
 import AsyncState from '../components/analytics/AsyncState.vue';
@@ -216,13 +215,8 @@ onMounted(load);
 
 <template>
   <section class="page an-page" data-testid="analytics-overview-page">
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">经营总览</h1>
-        <p class="page-sub">8 个核心指标、销售与订单趋势、环比与库存周转同屏；GMV 含运费、退款单列；金额以分计量，比率按万分比精确计算。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="analytics-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="analytics-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
         <button
           type="button"
           class="btn btn-primary"
@@ -234,10 +228,8 @@ onMounted(load);
 导出
 </button>
         <button v-if="!session.canAnalyticsExport" type="button" class="btn-link" data-testid="overview-no-export-tip" @click="navigate('/admin/analytics/exports')">无导出权限说明</button>
-      </div>
-    </div>
+    </Teleport>
 
-    <AnalyticsSubNav current="overview" />
 
     <DateRangeFilter
       :start="start"

@@ -58,7 +58,6 @@ const modalError = ref('');
 const dupOpen = ref(false);
 
 const isReadonly = computed(() => status.value === 'submitted' || route.query.mode === 'view');
-const title = computed(() => (status.value === 'submitted' ? '入库单详情' : orderId.value ? '编辑入库单' : '新建入库单'));
 
 function rowQty(row: EditLine): number | null {
   return parseIntegerInput(row.qtyText, 1, MAX_LINE_QTY);
@@ -265,19 +264,8 @@ onMounted(() => {
 
 <template>
   <section class="page" data-testid="stock-in-edit-page">
-    <div class="page-head">
-      <div>
-        <button class="back-link" @click="navigate(LIST_PATH)"><Icon name="back" :size="13" />返回入库单</button>
-        <h2 class="page-title">{{ title }}</h2>
-        <div class="doc-meta">
-          <span>单据号 <b class="mono">{{ docNo || '保存草稿后自动生成' }}</b></span>
-          <span>制单人 <b>{{ creatorLabel(createdBy || session.role.operatorId, session.role.operatorId, session.role.name) }}</b></span>
-          <span>创建时间 <b>{{ formatFullTime(createdAt || null) }}</b></span>
-          <span>状态 <span class="doc-status" :class="status === 'submitted' ? 'done' : 'draft'">{{ status === 'submitted' ? '已提交' : '草稿' }}</span></span>
-        </div>
-      </div>
-      <div class="page-actions">
-        <template v-if="!isReadonly">
+    <Teleport to="#admin-top-actions" defer>
+      <template v-if="!isReadonly">
           <button class="btn btn-secondary" :disabled="saving || submitting || loading" data-testid="save-in-draft-btn" @click="saveDraft(false)">{{ saving ? '保存中…' : '保存草稿' }}</button>
           <button class="btn btn-primary" :disabled="saving || submitting || loading" data-testid="submit-in-btn" @click="openSubmitConfirm">{{ submitting ? '提交中…' : '提交入库' }}</button>
         </template>
@@ -285,7 +273,16 @@ onMounted(() => {
           <button class="btn btn-secondary" :disabled="submitting" @click="goLedger"><Icon name="doc" :size="14" />查看流水</button>
           <button v-if="status === 'submitted' && session.canInventoryIn" class="btn btn-primary" :disabled="submitting" data-testid="repeat-in-btn" @click="repeatSubmit">{{ submitting ? '校验中…' : '再次提交（幂等验证）' }}</button>
         </template>
-      </div>
+    </Teleport>
+
+    <div class="doc-meta-strip">
+      <button class="back-link" @click="navigate(LIST_PATH)"><Icon name="back" :size="13" />返回入库单</button>
+      <div class="doc-meta">
+          <span>单据号 <b class="mono">{{ docNo || '保存草稿后自动生成' }}</b></span>
+          <span>制单人 <b>{{ creatorLabel(createdBy || session.role.operatorId, session.role.operatorId, session.role.name) }}</b></span>
+          <span>创建时间 <b>{{ formatFullTime(createdAt || null) }}</b></span>
+          <span>状态 <span class="doc-status" :class="status === 'submitted' ? 'done' : 'draft'">{{ status === 'submitted' ? '已提交' : '草稿' }}</span></span>
+        </div>
     </div>
 
     <div v-if="loading" class="card form-load-box"><div class="skeleton" style="height:120px"></div></div>

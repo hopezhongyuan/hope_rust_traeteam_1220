@@ -227,20 +227,14 @@ async function submitBatch(): Promise<void> {
 
 <template>
   <section class="page" data-testid="dist-rules-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">佣金配置</h2>
-        <p class="page-sub">按商品设置一级 / 二级比例，万分比整数，两级合计不超过 100%；未配置默认 0。配置变更只影响之后的订单，已支付订单使用历史快照。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="rule-refresh-btn" @click="loadList">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="rule-refresh-btn" @click="loadList">
           <Icon name="refresh" :size="14" />刷新
         </button>
         <button type="button" class="btn btn-primary" :disabled="!session.canDistConfig" :title="session.canDistConfig ? '' : '需要 distribution:config 权限'" data-testid="rule-batch-open-btn" @click="openBatch">
           按分类批量
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="d-stat-grid">
       <div class="d-stat-card">

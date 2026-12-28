@@ -6,17 +6,11 @@ import { navigate } from '../router';
 
 <template>
   <section class="page" data-testid="asset-upload-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">上传素材</h2>
-        <p class="page-sub">浏览器直传 OSS，服务端只做 MIME、字节数与宽高复核；校验通过即入库，失败不产生素材记录。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" @click="navigate('/admin/assets')">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" @click="navigate('/admin/assets')">
           <Icon name="img" :size="14" />返回素材中心
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="card">
       <div class="card-body">

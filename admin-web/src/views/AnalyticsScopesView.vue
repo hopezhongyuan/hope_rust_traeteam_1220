@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import Icon from '../components/Icon.vue';
-import AnalyticsSubNav from '../components/analytics/AnalyticsSubNav.vue';
 import AsyncState from '../components/analytics/AsyncState.vue';
 import { analyticsApi, type MetaResponse, type RoleScopeListResponse, type RoleScopeView } from '../api/analytics';
 import { ApiClientError } from '../api/client';
@@ -160,18 +159,10 @@ onMounted(load);
 
 <template>
   <section class="page an-page" data-testid="analytics-scopes-page">
-    <AnalyticsSubNav current="scopes" />
-
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">数据范围设置</h1>
-        <p class="page-sub">看板数据范围按角色固定为全部、指定分类或仅本人，服务端逐接口与逐范围校验；切换范围、导出与下载均写入审计日志。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="scopes-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
+<Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="scopes-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
         <button type="button" class="btn btn-secondary" data-testid="scopes-test-row-level" @click="testRowLevelDenied">验证行级范围拒绝（400）</button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="an-banner an-banner-info an-banner-stack">
       <Icon name="shield" :size="15" />

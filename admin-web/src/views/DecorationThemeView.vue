@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
-import DecoSectionNav from '../components/decoration/DecoSectionNav.vue';
 import { decorationApi, type ThemeView } from '../api/decoration';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
@@ -75,17 +74,10 @@ onMounted(() => { void load(); });
 
 <template>
   <section class="page" data-testid="theme-page">
-    <DecoSectionNav />
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">主题</h2>
-        <p class="page-sub">单主色自动派生浅色（HSL 亮度 +8%）与深色（HSL 亮度 −8%），全站按钮、价格、标签与导航选中态统一取色；保存后即时生效。</p>
-      </div>
-      <div class="page-actions">
-        <a class="btn btn-secondary" href="http://localhost:5174/#dec1" target="_blank" rel="noopener">看小程序</a>
+    <Teleport to="#admin-top-actions" defer>
+      <a class="btn btn-secondary" href="http://localhost:5174/#dec1" target="_blank" rel="noopener">看小程序</a>
         <button type="button" class="btn btn-primary" :disabled="saving || !canEdit" data-testid="theme-save-btn" @click="save">{{ saving ? '保存中…' : '保存主题' }}</button>
-      </div>
-    </div>
+    </Teleport>
 
     <div v-if="!canEdit" class="dec-alert dec-alert-warn"><Icon name="lock" :size="14" /><div>当前角色缺少 <b>decoration:edit</b> 权限，主题保存不可用（服务端返回 403）。</div></div>
     <div v-if="saveError" class="dec-alert dec-alert-error" data-testid="theme-save-error"><Icon name="alert" :size="14" /><div>{{ saveError }}</div></div>

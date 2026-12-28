@@ -168,16 +168,10 @@ watch(() => route.fullKey, () => {
 
 <template>
   <section class="page" data-testid="stocktake-list-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">盘点单</h2>
-        <p class="page-sub">保存即锁定时点快照；无快照差异时按「实盘 − 快照」生成盈亏流水，快照过期先重算。盘点不冻结交易。</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-secondary" :disabled="loading" @click="load"><Icon name="refresh" :size="14" />刷新</button>
+    <Teleport to="#admin-top-actions" defer>
+      <button class="btn btn-secondary" :disabled="loading" @click="load"><Icon name="refresh" :size="14" />刷新</button>
         <button class="btn btn-primary" data-testid="new-stocktake-btn" @click="openCreate"><Icon name="plus" :size="14" />新建盘点单</button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="card">
       <div class="card-body">

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
 import { marketingApi, normalizeCommunityDetail, type AdminCommunityItem, type NormalizedCommunityDetail } from '../api/marketing';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
@@ -71,18 +70,14 @@ async function submitReject() {
 
 <template>
   <section class="page" data-testid="marketing-community-detail-page">
-    <div class="page-head">
-      <div><h2 class="page-title">{{ kind === 'comment' ? '评论审核详情' : '主题审核详情' }}</h2><p class="page-sub">正文、图片、敏感词命中与只追加审核日志；所有审核操作写入 audit_log。</p></div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" data-testid="detail-back-list" @click="navigate('/admin/marketing/community')">返回审核列表</button>
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" data-testid="detail-back-list" @click="navigate('/admin/marketing/community')">返回审核列表</button>
         <template v-if="session.canMarketingCommunity && reviewTarget">
           <button v-if="reviewTarget.status === 'approved'" type="button" class="btn btn-secondary" :disabled="busy" data-testid="detail-hide-btn" @click="review('hide')">隐藏</button>
           <button v-if="reviewTarget.status === 'pending'" type="button" class="btn btn-secondary" :disabled="busy" data-testid="detail-reject-btn" @click="rejectReason = ''; rejectError = ''; rejectOpen = true">拒绝</button>
           <button v-if="reviewTarget.status === 'pending'" type="button" class="btn btn-primary" :disabled="busy" data-testid="detail-approve-btn" @click="review('approve')">通过并发布</button>
         </template>
-      </div>
-    </div>
-    <MarketingSubNav />
+    </Teleport>
 
     <div v-if="loading" class="card" style="margin-top:16px;padding:28px"><div class="skeleton" style="height:360px"></div></div>
     <div v-else-if="loadError" class="card empty-state" style="margin-top:16px" data-testid="community-detail-error">

@@ -231,7 +231,7 @@ export async function runOrder03E2e(ctx) {
       return route.continue();
     });
     await page.evaluate(() => { location.hash = '#/admin/product'; });
-    await page.waitForSelector('[data-testid="product-list-page"], .page-title');
+    await page.waitForSelector('[data-testid="list-filter-form"]');
     failMainOrders = true;
     await page.goto(`${ADMIN}/#/admin/order?keyword=${encodeURIComponent('林小满')}`, { waitUntil: 'domcontentloaded' });
     await page.waitForSelector('[data-testid="table-error"]', { timeout: 15000 });

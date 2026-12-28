@@ -111,24 +111,21 @@ function onUpdated(d: AfterSaleDetail, text: string): void {
     </div>
 
     <template v-else>
-      <div class="o-detail-head">
-        <div>
-          <h2 class="page-title">售后详情</h2>
-          <div class="o-doc-meta num">
-            <span>售后单 <b>{{ detail.after_sale_no }}</b></span>
-            <span>订单号 <b>{{ detail.order_no }}</b></span>
-            <span>申请 {{ formatFullTime(detail.created_at) }}</span>
-          </div>
-        </div>
-        <div class="page-actions">
+      <Teleport to="#admin-top-actions" defer>
           <button v-if="canReject" type="button" class="btn btn-danger" data-testid="open-as-reject-btn" @click="modal = 'reject'">拒绝申请</button>
           <button v-if="canConfirmReturn" type="button" class="btn btn-primary" data-testid="open-confirm-return-btn" @click="modal = 'review'">确认收到退货</button>
           <button v-if="canReview" type="button" class="btn btn-primary" data-testid="open-as-approve-btn" @click="modal = 'review'">
             {{ detail.type === 'refund_only' ? '同意并退款' : '同意退货退款' }}
           </button>
           <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="as-detail-refresh" @click="loadDetail()">刷新</button>
-        </div>
-      </div>
+        </Teleport>
+<div class="entity-meta-strip">
+<div class="o-doc-meta num">
+            <span>售后单 <b>{{ detail.after_sale_no }}</b></span>
+            <span>订单号 <b>{{ detail.order_no }}</b></span>
+            <span>申请 {{ formatFullTime(detail.created_at) }}</span>
+          </div>
+</div>
 
       <div class="o-status-hero">
         <div>

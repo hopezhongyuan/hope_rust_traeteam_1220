@@ -118,13 +118,9 @@ watch(() => route.fullKey, () => {
 
 <template>
   <section class="page" data-testid="inventory-ledger-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">库存流水</h2>
-        <p class="page-sub">每次余额变动都写一条流水，记录类型、数量、变动前后在库与锁定、单据号与操作人；流水只追加，不提供编辑与删除。</p>
-      </div>
-      <div class="page-actions"><button class="btn btn-secondary" :disabled="loading" @click="load"><Icon name="refresh" :size="14" />刷新</button></div>
-    </div>
+    <Teleport to="#admin-top-actions" defer>
+      <button class="btn btn-secondary" :disabled="loading" @click="load"><Icon name="refresh" :size="14" />刷新</button>
+    </Teleport>
 
     <div class="card">
       <div class="card-body">

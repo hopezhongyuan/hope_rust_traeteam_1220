@@ -18,6 +18,7 @@ import { runAnalytics07E2e } from './analytics07-verify.mjs';
 import { runPlatform09E2e } from './platform09-verify.mjs';
 import { runCart11E2e } from './cart11-verify.mjs';
 import { runNavCartE2e } from './nav-cart-verify.mjs';
+import { runNavRedesignE2e } from './nav-redesign-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -561,8 +562,9 @@ async function main() {
   pass('客服只读角色点击保存触发真实后端 403 并跳转无权限页（AC-E-24）');
 
   await page.goto(`${ADMIN}/#assets`, { waitUntil: 'networkidle' });
-  await page.waitForSelector('[data-testid="nav-assets"]');
-  assert((await page.locator('[data-testid="nav-asset-upload"]').count()) === 0, '仅 asset:read 的只读角色不应显示「上传队列」菜单');
+  await page.waitForSelector('[data-testid="tab-asset-center"]');
+  assert((await page.locator('[data-testid="tab-asset-upload"]').count()) === 0, '仅 asset:read 的只读角色不应显示「上传队列」页签');
+  assert((await page.locator('[data-testid="page-tabs"] .tab').count()) === 3, '仅 asset:read 的只读角色商品模块应显示 商品列表/分类管理/素材中心 3 个页签');
   await page.evaluate(() => { window.location.hash = '#/admin/assets/upload'; });
   await page.waitForSelector('[data-testid="forbidden-card"]', { timeout: 15000 });
   assert((await page.locator('[data-testid="asset-upload-page"]').count()) === 0, '只读角色直达上传路由不得渲染上传页');
@@ -679,8 +681,9 @@ async function main() {
   await authPage.waitForSelector('[data-testid="settings-account-page"]');
   assert(await authPage.isDisabled('[data-testid="account-create-btn"]'), '无 role:write 时新建子账号按钮必须禁用');
   assert((await authPage.locator('[data-testid="account-readonly-notice"]').count()) === 1, '应展示缺少 role:write 提示');
-  assert((await authPage.locator('[data-testid="nav-balance"]').count()) === 0, '无 inventory:read 时库存台账菜单应隐藏');
-  assert((await authPage.locator('[data-testid="nav-settings-log"]').count()) === 1, '09 日志菜单读取按登录即用应可见');
+  assert((await authPage.locator('[data-testid="nav-menu-inventory"]').count()) === 0, '无 inventory:read 时库存一级菜单应隐藏');
+  assert((await authPage.locator('[data-testid="tab-inventory-balance"]').count()) === 0, '无 inventory:read 时库存台账页签不应显示');
+  assert((await authPage.locator('[data-testid="tab-settings-log"]').count()) === 1, '09 日志页签读取按登录即用应在设置页签行可见');
   await auditVisual(authPage, 'admin-account-readonly');
   pass('09 权限：按模块:动作权限码控制菜单显隐（inventory:read）与按钮禁用（role:write）');
   await authCtx.close();
@@ -1301,6 +1304,26 @@ async function main() {
     auditVisual,
     shootAdmin,
     shootPhone,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
+
+  await runNavRedesignE2e({
+    browser,
+    API,
+    ADMIN,
+    MP_PREVIEW,
+    pass,
+    assert,
+    apiFetch,
+    apiJson,
+    rawLogin,
+    refreshAdminToken,
+    uiLoginOnCurrentPage,
+    createReadyAccount,
+    uniquePhone,
+    auditVisual,
+    shootAdmin,
     ADMIN_PHONE,
     ADMIN_PASSWORD,
   });

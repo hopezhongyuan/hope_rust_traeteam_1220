@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
-import AnalyticsSubNav from '../components/analytics/AnalyticsSubNav.vue';
 import DateRangeFilter from '../components/analytics/DateRangeFilter.vue';
 import FreshnessBanners from '../components/analytics/FreshnessBanners.vue';
 import AsyncState from '../components/analytics/AsyncState.vue';
@@ -128,18 +127,10 @@ onMounted(load);
 
 <template>
   <section class="page an-page" data-testid="analytics-dist-page">
-    <AnalyticsSubNav current="dist" />
-
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">分销分析</h1>
-        <p class="page-sub">分销员新增与累计、一级 / 二级佣金、已入账与待结算；退款回冲单列，待抵扣不重复计入；与 04 佣金余额口径一致。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="dist-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
+<Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="dist-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
         <button type="button" class="btn btn-primary" :disabled="!session.canAnalyticsExport" :title="session.canAnalyticsExport ? '导出分销佣金数据' : '缺少 analytics:export 权限'" data-testid="dist-export-btn" @click="exportOpen = true">导出</button>
-      </div>
-    </div>
+    </Teleport>
 
     <DateRangeFilter
       :start="start"

@@ -616,7 +616,7 @@ onBeforeUnmount(() => {
 
     <div v-else-if="loadError" class="card empty-state" data-testid="editor-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">编辑器加载失败</div>
-      <div class="page-sub" style="margin:0 auto 16px">{{ loadError }}</div>
+      <div class="hint" style="margin:0 auto 16px">{{ loadError }}</div>
       <div style="display:flex;gap:8px;justify-content:center">
         <button type="button" class="btn btn-secondary" @click="navigate('/admin/decoration')">返回列表</button>
         <button type="button" class="btn btn-primary" data-testid="editor-retry-load" @click="loadDetail(true)">重新加载</button>
@@ -633,13 +633,13 @@ onBeforeUnmount(() => {
           <span v-if="detail.is_home" class="chip chip-blue">内置首页</span>
           <span v-if="detail.has_unpublished || localDirty" class="chip chip-amber" data-testid="editor-has-unpublished">有未发布修改</span>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-          <button type="button" class="btn btn-secondary" data-testid="editor-preview-btn" @click="navigate('/admin/decoration/preview', { id: detail.id })">预览</button>
+      </div>
+      <Teleport to="#admin-top-actions" defer>
+        <button type="button" class="btn btn-secondary" data-testid="editor-preview-btn" @click="navigate('/admin/decoration/preview', { id: detail.id })">预览</button>
           <button type="button" class="btn btn-secondary" data-testid="open-versions-btn" @click="versionsOpen = true">版本历史</button>
           <button type="button" class="btn btn-secondary" :disabled="!canEdit || saveState === 'saving'" data-testid="save-draft-btn" @click="manualSave">保存草稿</button>
           <button type="button" class="btn btn-primary" :disabled="!canPublish" data-testid="publish-btn" @click="publishOpen = true">直接发布</button>
-        </div>
-      </div>
+      </Teleport>
 
       <!-- 自动保存状态条 -->
       <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap">

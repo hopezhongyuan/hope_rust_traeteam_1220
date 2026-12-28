@@ -4,6 +4,7 @@ import Icon from '../components/Icon.vue';
 import { SessionApiError, openChangePassword, session } from '../stores/session';
 import { navigateFull, route } from '../router';
 import { formatCountdown, isValidPhone } from '../utils/settings';
+import { defaultLandingPath } from '../utils/navigation';
 
 const phone = ref('');
 const password = ref('');
@@ -45,7 +46,7 @@ const expiredNotice = computed(() => {
 const redirectTarget = computed(() => {
   const raw = route.query.redirect || '';
   if (raw.startsWith('/admin') && !raw.startsWith('/admin/login')) return raw;
-  return '/admin/product';
+  return defaultLandingPath((code) => session.hasPermission(code));
 });
 
 const lockText = computed(() => formatCountdown(lockRemaining.value));

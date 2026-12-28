@@ -180,7 +180,10 @@ print(json.dumps(out))
     await uiLogin(page, ADMIN_PHONE, ADMIN_PASSWORD);
 
     // 1. 菜单、路由、3 组 9 字段、来源徽标、自检三态与私钥无下载入口
-    await page.click('[data-testid="nav-settings-platform"]');
+    await page.waitForSelector('[data-testid="tab-settings-platform"]');
+    await page.click('[data-testid="tab-settings-account"]');
+    await page.waitForSelector('[data-testid="settings-account-page"]');
+    await page.click('[data-testid="tab-settings-platform"]');
     await page.waitForSelector('[data-testid="platform-card-pay"]');
     assert(page.url().includes('#platform'), `菜单点击进入平台参数路由异常：${page.url()}`);
     assert(await page.locator('.plt-group-card').count() === 3, '应展示 3 组分区');
@@ -463,9 +466,11 @@ print(json.dumps(out))
     contexts.push(roCtx);
     const roPage = await roCtx.newPage();
     await uiLogin(roPage, readAccount.phone, readAccount.password);
-    await page.waitForSelector('[data-testid="nav-settings-platform"]');
-    assert(await roPage.locator('[data-testid="nav-settings-platform"]').count() === 1, 'platform:read 非超管侧边栏应显示平台参数菜单');
-    await roPage.click('[data-testid="nav-settings-platform"]');
+    await roPage.waitForSelector('[data-testid="tab-settings-platform"]');
+    assert(await roPage.locator('[data-testid="tab-settings-platform"]').count() === 1, 'platform:read 非超管顶部应显示平台参数页签');
+    await roPage.click('[data-testid="tab-settings-role"]');
+    await roPage.waitForSelector('[data-testid="settings-role-page"]');
+    await roPage.click('[data-testid="tab-settings-platform"]');
     await roPage.waitForSelector('[data-testid="platform-readonly-banner"]');
     assert(await roPage.locator('[data-testid^="platform-edit-group-"]').count() === 0, '非超管不得展示编辑入口');
     assert(await roPage.locator('[data-testid^="platform-delete-"]').count() === 0, '非超管不得展示删除入口（且不存在删除弹层）');
@@ -485,7 +490,11 @@ print(json.dumps(out))
     assert(denyGet.status === 403 && !denyGet.body.groups && !denyGet.raw.includes('wechat_app_id'), `无 platform:read GET 应 403 且不返回字段数据：${denyGet.status} ${denyGet.raw}`);
     const denyPage = await roCtx.newPage();
     await uiLogin(denyPage, denyAccount.phone, denyAccount.password, '#list');
-    assert(await denyPage.locator('[data-testid="nav-settings-platform"]').count() === 0, '无 platform:read 权限时菜单必须隐藏');
+    assert(await denyPage.locator('[data-testid="tab-settings-platform"]').count() === 0, '未进入设置模块时平台参数页签不渲染');
+    await denyPage.click('[data-testid="nav-menu-settings"]');
+    await denyPage.waitForSelector('[data-testid="settings-account-page"]');
+    assert(await denyPage.locator('[data-testid="tab-settings-platform"]').count() === 0, '无 platform:read 权限时平台参数页签必须隐藏');
+    assert(await denyPage.locator('[data-testid="tab-settings-log"]').count() === 1, '无 platform:read 时操作日志页签仍按登录可见');
     await denyPage.goto(`${ADMIN}/#/admin/settings/platform`, { waitUntil: 'networkidle' });
     await denyPage.waitForFunction(() => window.location.hash.includes('403') && (document.querySelector('#app')?.innerText || '').includes('platform:read'), { timeout: 15000 });
     const denyBody = await denyPage.textContent('#app');

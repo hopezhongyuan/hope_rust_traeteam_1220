@@ -144,16 +144,10 @@ watch(() => route.fullKey, () => {
 
 <template>
   <section class="page" data-testid="stock-out-list-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">出库单</h2>
-        <p class="page-sub">其他出库只校验可用库存：超可用整单拒绝，并发出库只有一笔成功；不使用锁定中的数量。</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-secondary" :disabled="loading" @click="load"><Icon name="refresh" :size="14" />刷新</button>
+    <Teleport to="#admin-top-actions" defer>
+      <button class="btn btn-secondary" :disabled="loading" @click="load"><Icon name="refresh" :size="14" />刷新</button>
         <button class="btn btn-primary" data-testid="new-stock-out-btn" @click="openNew"><Icon name="plus" :size="14" />新建出库单</button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="card">
       <div class="card-body">

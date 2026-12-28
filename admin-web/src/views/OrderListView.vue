@@ -170,17 +170,11 @@ function onDialogCompleted(label: string): void {
 
 <template>
   <section class="page" data-testid="order-list-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">订单列表</h2>
-        <p class="page-sub">待支付订单 30 分钟自动取消并释放库存；发货后 10 天自动确认收货。后台取消仅限未发货订单，已支付取消仅原路退款。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="order-refresh-btn" @click="loadList(); loadStats()">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="order-refresh-btn" @click="loadList(); loadStats()">
           <Icon name="refresh" :size="14" />刷新
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="o-stat-grid">
       <div class="o-stat-card">

@@ -16,10 +16,17 @@ import { navigate, route } from '../router';
 import { formatCents, formatShortTime } from '../utils/format';
 import {
   USER_LEVEL_OPTIONS,
-  avatarTone,
   formatPoints,
   levelChipClass,
 } from '../utils/user';
+
+const failedAvatars = ref<Set<number>>(new Set());
+
+function onAvatarError(id: number): void {
+  const next = new Set(failedAvatars.value);
+  next.add(id);
+  failedAvatars.value = next;
+}
 
 const pageSize = 20;
 
@@ -203,17 +210,11 @@ async function confirmEnable(): Promise<void> {
 
 <template>
   <section class="page" data-testid="user-list-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">用户列表</h2>
-        <p class="page-sub">一个手机号只对应一个主账号；同号换微信需显式换绑。禁用立即失效登录态，可随时启用，资产与流水保留。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="user-refresh-btn" @click="loadList">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="user-refresh-btn" @click="loadList">
           <Icon name="refresh" :size="14" />刷新
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="card">
       <div class="card-body">
@@ -308,12 +309,18 @@ async function confirmEnable(): Promise<void> {
             </tr>
           </thead>
           <tbody>
-            <tr v-for="(item, idx) in items" :key="item.id" :data-user-id="item.id" :data-testid="`user-row-${item.id}`">
+            <tr v-for="item in items" :key="item.id" :data-user-id="item.id" :data-testid="`user-row-${item.id}`">
               <td>
                 <div class="u-user-cell">
-                  <div class="u-avatar" :class="avatarTone(item.id || idx)">
-                    <img v-if="!item.avatar_is_default && item.avatar_url" :src="item.avatar_url" :alt="item.nickname" />
-                    <span v-else>{{ (item.nickname || '微').slice(0, 1) }}</span>
+                  <div class="u-avatar u-avatar-default" :data-avatar-state="!item.avatar_is_default && item.avatar_url && !failedAvatars.has(item.id) ? 'custom' : 'default'" data-testid="user-avatar">
+                    <img
+                      v-if="!item.avatar_is_default && item.avatar_url && !failedAvatars.has(item.id)"
+                      :src="item.avatar_url"
+                      alt=""
+                      data-testid="user-avatar-img"
+                      @error="onAvatarError(item.id)"
+                    />
+                    <Icon v-else name="user" :size="18" />
                   </div>
                   <div style="min-width:0">
                     <div class="cell-name" :title="item.nickname">{{ item.nickname }}</div>

@@ -210,7 +210,7 @@ export async function runMarketing10E2e(ctx) {
     await readPage.waitForSelector('[data-testid="marketing-coupons-page"]');
     await readPage.waitForSelector('[data-testid="coupon-table"]');
     assert(await readPage.locator('[data-testid="coupon-create-btn"]').count() === 0, 'marketing:read 不应看到建券按钮');
-    await readPage.click('[data-testid="nav-marketing-toggle"]').catch(() => {});
+    assert((await readPage.locator('[data-testid="page-tabs"] .tab').count()) === 9, 'marketing:read 只读角色顶部应显示统一 9 个营销页签');
     const noReadAdmin = await makeAdmin('无读权限', ['marketing:coupon']);
     const noReadPage = await newAdminPage(noReadAdmin);
     await openAdmin(noReadPage, null, '#mk-levels');

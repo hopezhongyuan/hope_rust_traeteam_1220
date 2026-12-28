@@ -140,17 +140,11 @@ function openOrder(item: AfterSaleListItem): void {
 
 <template>
   <section class="page" data-testid="after-sale-list-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">售后列表</h2>
-        <p class="page-sub">售后仅限已完成订单在完成后第 7 天 23:59（北京时间）前申请；同一订单同时仅一张进行中售后单。退货退款需确认收到退货后再退款。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="as-refresh-btn" @click="loadList(); loadCounts()">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="as-refresh-btn" @click="loadList(); loadCounts()">
           <Icon name="refresh" :size="14" />刷新
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="o-stat-grid" style="grid-template-columns:repeat(3,1fr)">
       <div class="o-stat-card">

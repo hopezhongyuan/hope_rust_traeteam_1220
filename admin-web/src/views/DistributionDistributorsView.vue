@@ -179,18 +179,12 @@ async function submitStatus(): Promise<void> {
 
 <template>
   <section class="page" data-testid="distributors-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">分销员</h2>
-        <p class="page-sub">仅两级关系，单上级、永久绑定。停用后不再产生新佣金；解绑只终止后续归属，历史佣金与日志保留。分销员身份在用户首次生成推广链接时开通。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" data-testid="distributors-states-link" @click="navigate('/admin/distribution/states')">异常与冲突说明</button>
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" data-testid="distributors-states-link" @click="navigate('/admin/distribution/states')">异常与冲突说明</button>
         <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="distributors-refresh-btn" @click="loadList(); loadPendingCount()">
           <Icon name="refresh" :size="14" />刷新
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="d-stat-grid">
       <div class="d-stat-card">

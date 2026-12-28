@@ -403,13 +403,8 @@ async function confirmUnlock(): Promise<void> {
 
 <template>
   <section class="page" data-testid="settings-account-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">子账号</h2>
-        <p class="page-sub">手机号在子账号内唯一，停用后手机号不释放。唯一超管不可停用、不可降级；角色调整后下一次请求即按新权限生效。</p>
-      </div>
-      <div class="page-actions">
-        <button
+    <Teleport to="#admin-top-actions" defer>
+      <button
           type="button"
           class="btn btn-primary"
           :disabled="!canWrite"
@@ -419,8 +414,7 @@ async function confirmUnlock(): Promise<void> {
         >
           <Icon name="plus" :size="14" />新建子账号
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div v-if="!canWrite" class="notice notice-amber" style="margin-bottom:16px" data-testid="account-readonly-notice">
       <Icon name="lock" :size="14" />

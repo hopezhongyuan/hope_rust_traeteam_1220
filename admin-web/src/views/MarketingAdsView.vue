@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
 import InventoryPager from '../components/InventoryPager.vue';
 import InventoryTableState from '../components/InventoryTableState.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
@@ -144,11 +143,9 @@ async function toggleStatus(item: AdItem) {
 
 <template>
   <section class="page" data-testid="marketing-ads-page">
-    <div class="page-head">
-      <div><h2 class="page-title">弹窗广告</h2><p class="page-sub">按北京时间自然日每人最多展示 1 次，展示即占用当天名额、关闭保底计次；按优先级降序选取当前时段内跳转目标有效的广告。</p></div>
-      <div class="page-actions"><button v-if="session.canMarketingConfig" type="button" class="btn btn-primary" data-testid="ad-create-btn" @click="openCreate">新建弹窗</button></div>
-    </div>
-    <MarketingSubNav />
+    <Teleport to="#admin-top-actions" defer>
+      <button v-if="session.canMarketingConfig" type="button" class="btn btn-primary" data-testid="ad-create-btn" @click="openCreate">新建弹窗</button>
+    </Teleport>
 
     <div class="card" style="margin-top:16px">
       <div class="card-body mkt-filter-bar">

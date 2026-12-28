@@ -2,7 +2,6 @@
 import { computed, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import { navigate } from '../router';
-import { session } from '../stores/session';
 import { DIST_STATES_GUIDE, validateRatePair } from '../utils/distribution';
 
 const demoL1 = ref('6000');
@@ -20,17 +19,7 @@ const actions: Record<string, { label: string; path: string; perm?: string }> = 
 
 <template>
   <section class="page" data-testid="dist-states-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">异常与冲突处理</h2>
-        <p class="page-sub">04 分销员模块异常码、幂等、冲突与四态口径速查（对应需求 v0.3 §8.2 与 TECH §14.3–14.5）。所有约束由服务端强制校验，前端提示不替代服务端裁决。</p>
-      </div>
-      <div class="page-actions">
-        <span class="chip chip-blue">当前角色：{{ session.role.roleLabel }}</span>
-      </div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px">
+<div class="card" style="margin-bottom:16px">
       <div class="card-head">
         <div class="card-title">比例规则本地预检 <span class="card-sub">纯前端试算，不调用接口、不写入数据；真实保存冲突请在佣金配置弹层验证</span></div>
       </div>

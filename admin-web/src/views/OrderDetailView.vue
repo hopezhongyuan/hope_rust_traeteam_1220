@@ -122,16 +122,7 @@ function openModal(name: 'ship' | 'edit' | 'cancel' | 'remark'): void {
     </div>
 
     <template v-else>
-      <div class="o-detail-head">
-        <div>
-          <h2 class="page-title">订单详情</h2>
-          <div class="o-doc-meta num">
-            <span>订单号 <b>{{ order.order_no }}</b></span>
-            <span>下单 {{ formatFullTime(order.created_at) }}</span>
-            <span v-if="order.paid_at">支付 {{ formatFullTime(order.paid_at) }}</span>
-          </div>
-        </div>
-        <div class="page-actions">
+      <Teleport to="#admin-top-actions" defer>
           <button type="button" class="btn btn-secondary" data-testid="open-remark-btn" @click="openModal('remark')">内部备注</button>
           <button v-if="canShipOrder(order.status)" type="button" class="btn btn-primary" data-testid="open-ship-btn" @click="openModal('ship')">
             <Icon name="box" :size="14" />发货
@@ -157,8 +148,14 @@ function openModal(name: 'ship' | 'edit' | 'cancel' | 'remark'): void {
           <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="order-detail-refresh" @click="loadDetail()">
             <Icon name="refresh" :size="13" />刷新
           </button>
-        </div>
-      </div>
+        </Teleport>
+<div class="entity-meta-strip">
+<div class="o-doc-meta num">
+            <span>订单号 <b>{{ order.order_no }}</b></span>
+            <span>下单 {{ formatFullTime(order.created_at) }}</span>
+            <span v-if="order.paid_at">支付 {{ formatFullTime(order.paid_at) }}</span>
+          </div>
+</div>
 
       <div class="o-status-hero">
         <div>

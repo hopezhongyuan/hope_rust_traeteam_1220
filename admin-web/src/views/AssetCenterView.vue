@@ -117,11 +117,6 @@ const pageNumbers = computed(() => {
   for (let i = start; i <= end; i++) pages.push(i);
   return pages;
 });
-const currentGroupName = computed(() => {
-  if (groupId.value === 'all') return '全部素材';
-  if (groupId.value === 'ungrouped') return '未分组';
-  return groups.value.find((g) => String(g.id) === groupId.value)?.name || `分组 #${groupId.value}`;
-});
 const hasActiveFilters = computed(() => Boolean(keyword.value.trim() || ext.value || dim.value || groupId.value !== 'all'));
 const selectedActiveItems = computed(() => items.value.filter((item) => selected.value.has(item.id)));
 
@@ -647,25 +642,16 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="page" data-testid="asset-center-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">{{ view === 'list' ? '素材中心 · 列表' : '素材中心' }}</h2>
-        <p class="page-sub">
-          当前「{{ currentGroupName }}」共 {{ total }} 个素材 · 单张 ≤5MB · 原图保留，不裁剪不压缩；单层分组，仅空分组可删。
-          <button type="button" class="btn-link" style="margin-left:6px" data-testid="open-picker-single" @click="openPickerDemo('single')">单选选择器</button>
-          <span>·</span>
-          <button type="button" class="btn-link" data-testid="open-picker-multi" @click="openPickerDemo('multiple')">多选选择器</button>
-        </p>
-      </div>
-      <div class="page-actions">
-        <button v-if="canManage" type="button" class="btn btn-secondary" data-testid="group-create-btn" @click="openGroupCreate">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" data-testid="open-picker-single" @click="openPickerDemo('single')">单选选择器</button>
+      <button type="button" class="btn btn-secondary" data-testid="open-picker-multi" @click="openPickerDemo('multiple')">多选选择器</button>
+      <button v-if="canManage" type="button" class="btn btn-secondary" data-testid="group-create-btn" @click="openGroupCreate">
           <Icon name="folder-plus" :size="14" />新建分组
         </button>
         <button v-if="canUpload" type="button" class="btn btn-primary" data-testid="go-upload-btn" @click="navigate('/admin/assets/upload')">
           <Icon name="upload" :size="14" />上传素材
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div v-if="lastPickerResult.length > 0" class="card as-result-card" data-testid="picker-result-card">
       <div class="card-head" style="padding:11px 16px">

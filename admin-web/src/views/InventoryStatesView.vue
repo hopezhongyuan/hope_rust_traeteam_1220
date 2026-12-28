@@ -42,14 +42,7 @@ function verifyReadonlyRedirect(): void {
 
 <template>
   <section class="page" data-testid="inventory-states-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">异常与边界态</h2>
-        <p class="page-sub">库存模块各页面已内建加载骨架、空态清除筛选、失败重试与字段级报错；下方入口可直接进入真实接口驱动的异常流程。</p>
-      </div>
-    </div>
-
-    <div class="state-wall">
+<div class="state-wall">
       <div class="state-card">
         <div class="state-kicker">LOADING / EMPTY</div>
         <div class="state-title">加载骨架与筛选空态</div>

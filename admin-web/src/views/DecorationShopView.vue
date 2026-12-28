@@ -2,10 +2,10 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
-import DecoSectionNav from '../components/decoration/DecoSectionNav.vue';
 import type { PickerSelected } from '../api/types';
 import { decorationApi, type ShopView } from '../api/decoration';
 import { session } from '../stores/session';
+import { applySavedShopBrand } from '../stores/brand';
 import { showToast } from '../stores/toast';
 import { describeDecorationError, validateShopClient } from '../utils/decoration';
 
@@ -85,6 +85,7 @@ async function save(): Promise<void> {
     form.intro = res.intro;
     form.service_phone = res.service_phone;
     form.business_hours = res.business_hours;
+    applySavedShopBrand(res.name, res.logo_url);
     successMsg.value = '店铺信息已保存，小程序「店铺信息」页与首页头部即时读取最新内容（无需重新发布页面）。';
     showToast('店铺信息已保存并即时生效');
   } catch (err) {
@@ -101,17 +102,10 @@ onMounted(() => { void load(); });
 
 <template>
   <section class="page" data-testid="shop-page">
-    <DecoSectionNav />
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">店铺信息</h2>
-        <p class="page-sub">名称、Logo、简介、客服电话与营业时间；保存后小程序即时读取，无需重新发布页面。</p>
-      </div>
-      <div class="page-actions">
-        <a class="btn btn-secondary" href="http://localhost:5174/#dec2" target="_blank" rel="noopener">看小程序</a>
+    <Teleport to="#admin-top-actions" defer>
+      <a class="btn btn-secondary" href="http://localhost:5174/#dec2" target="_blank" rel="noopener">看小程序</a>
         <button type="button" class="btn btn-primary" :disabled="saving || !canManage || loading" data-testid="shop-save-btn" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
-      </div>
-    </div>
+    </Teleport>
 
     <div v-if="!canManage" class="dec-alert dec-alert-warn" data-testid="shop-perm-banner"><Icon name="lock" :size="14" /><div>当前角色缺少 <b>shop:manage</b> 权限，表单仅可查看；直接调用接口修改将被服务端拒绝并返回 403（信息不变）。</div></div>
     <div v-if="formError" class="dec-alert dec-alert-error" data-testid="shop-error"><Icon name="alert" :size="14" /><div>{{ formError }}</div></div>

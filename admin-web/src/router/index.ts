@@ -1,6 +1,8 @@
 import { reactive } from 'vue';
 
 const HASH_ALIASES: Record<string, string> = {
+  ov: '/admin/overview',
+  'admin-overview': '/admin/overview',
   cat: '/admin/category',
   list: '/admin/product',
   edit: '/admin/product/edit',
@@ -165,7 +167,7 @@ export interface RouteState {
 }
 
 function parseLocation(hash: string): { path: string; query: Record<string, string>; raw: string } {
-  const raw = hash.replace(/^#/, '') || 'list';
+  const raw = hash.replace(/^#/, '') || 'ov';
   const [head, queryStr = ''] = raw.split('?');
   const query: Record<string, string> = {};
   new URLSearchParams(queryStr).forEach((value, key) => {
