@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as marketingUtils from '../marketing';
 import {
   defaultExchangeGoodsName,
   marketingErrorMessage,
@@ -91,5 +92,49 @@ describe('10 营销后台工具函数', () => {
     expect(inferRequiredPermission('PATCH', '/admin/marketing/levels/1')).toBe('marketing:config');
     expect(inferRequiredPermission('POST', '/admin/marketing/coupons/1/grant')).toBe('marketing:coupon');
     expect(inferRequiredPermission('POST', '/admin/marketing/community/topics/2/reject')).toBe('marketing:community');
+  });
+});
+
+describe('D-17-02 绑定 SKU 实时可售库存查询（不得回退列表缓存）', () => {
+  const target = { id: 42, sku_id: 9001, sku_code: 'SKU-D17-001', name: '缓存名' };
+
+  function itemRow(patch: Record<string, unknown> = {}) {
+    return { id: 42, sku_id: 9001, sku_available_stock: 0, stock: 0, ...patch };
+  }
+
+  it('绑定 SKU 售罄时返回接口实时 0，即使 stock 字段或调用方缓存残留 5 也不得兜底成可售', async () => {
+    const fetchPage = vi.fn(async () => ({
+      items: [itemRow({ sku_available_stock: 0, stock: 5 })],
+      has_more: false,
+    }));
+    const stock = await marketingUtils.fetchBoundSkuStock(fetchPage, target);
+    expect(stock).toBe(0);
+    expect(fetchPage).toHaveBeenCalledWith(expect.objectContaining({ keyword: 'SKU-D17-001', page: 1 }));
+  });
+
+  it('在售时返回接口最新可售库存（如 3），而非列表旧值 5', async () => {
+    const fetchPage = vi.fn(async () => ({ items: [itemRow({ sku_available_stock: 3 })], has_more: false }));
+    await expect(marketingUtils.fetchBoundSkuStock(fetchPage, target)).resolves.toBe(3);
+  });
+
+  it('接口分页跨页查找目标兑换商品记录', async () => {
+    const fetchPage = vi
+      .fn()
+      .mockResolvedValueOnce({ items: [itemRow({ id: 41 })], has_more: true })
+      .mockResolvedValueOnce({ items: [itemRow({ sku_available_stock: 0 })], has_more: false });
+    await expect(marketingUtils.fetchBoundSkuStock(fetchPage, target)).resolves.toBe(0);
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    expect(fetchPage.mock.calls[1][0]).toMatchObject({ page: 2 });
+  });
+
+  it('接口未查到记录或 SKU 已变更时返回 null，绝不回退缓存库存；接口异常原样抛出由调用方展示错误态', async () => {
+    const missing = vi.fn(async () => ({ items: [], has_more: false }));
+    await expect(marketingUtils.fetchBoundSkuStock(missing, target)).resolves.toBeNull();
+
+    const changedSku = vi.fn(async () => ({ items: [itemRow({ sku_id: 9002, sku_available_stock: 8 })], has_more: false }));
+    await expect(marketingUtils.fetchBoundSkuStock(changedSku, target)).resolves.toBeNull();
+
+    const failed = vi.fn(async () => { throw new Error('network down'); });
+    await expect(marketingUtils.fetchBoundSkuStock(failed, target)).rejects.toThrow('network down');
   });
 });

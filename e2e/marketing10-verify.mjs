@@ -555,6 +555,120 @@ export async function runMarketing10E2e(ctx) {
     assert((await exchangeSkuStock(skuExpensiveId)) === 2, '积分不足回滚后绑定 SKU 库存仍为 2 不得扣减');
     pass('[10] MKT-N-03/E-04/E-23 积分兑换券扣 300 剩 200、库存扣减即时发券、明细中文展示；不可撤销与积分不足整单回滚');
 
+    // D-17-02 回归：列表缓存库存 5 未刷新时绑定 SKU 已售罄（接口 0），打开编辑弹层须按接口最新可售库存显示 0 与售罄提示，不得回退缓存 5
+    const d17Name = `10售罄库存刷新款${runTag}`;
+    const d17GoodsName = `10售罄兑换${runTag}`;
+    const d17SkuCode = `D17SKU${runTag}`.slice(0, 32);
+    let d17ProductId = null;
+    let d17GoodsId = null;
+    let releaseD17Gate = null;
+    const d17Gate = new Promise((resolve) => { releaseD17Gate = resolve; });
+    const d17RoutePattern = /\/admin\/marketing\/exchange-goods(\?.*)?$/;
+    const d17RouteHandler = async (route) => {
+      const u = new URL(route.request().url());
+      if (route.request().method() === 'GET' && u.pathname === '/admin/marketing/exchange-goods' && u.searchParams.get('keyword') === d17SkuCode) {
+        await d17Gate;
+      }
+      await route.continue();
+    };
+    let d17Detail = '';
+    try {
+      const d17Prod = await adminApi('/admin/products', 'POST', {
+        name: d17Name, spu_code: `D17-${runTag}`, category_id: cats[0].id,
+        main_image: { asset_id: adAsset.id, url: adAsset.url }, images: [], detail_html: '<p>D-17-02 售罄库存刷新回归</p>',
+        spec_groups: [{ name: '颜色', values: ['云白'] }],
+        skus: [{ code: d17SkuCode, price_cents: 12000, initial_stock: 5, spec_values: ['云白'] }],
+      });
+      assert(d17Prod.status === 200 && d17Prod.body.id, `D-17-02 创建库存 5 商品失败：${d17Prod.status} ${JSON.stringify(d17Prod.body)}`);
+      d17ProductId = d17Prod.body.id;
+      const d17Pub = await adminApi(`/admin/products/${d17ProductId}/publish`, 'POST');
+      assert(d17Pub.status === 200 && d17Pub.body.status === 'on_sale', 'D-17-02 商品上架失败');
+      const d17MpDetail = await fetch(`${API}/mp/products/${d17ProductId}`).then((r) => r.json());
+      const d17SkuId = d17MpDetail.skus[0].id;
+
+      const d17Eg = await adminApi('/admin/marketing/exchange-goods', 'POST', {
+        name: d17GoodsName, type: 'goods', points: 100, product_id: d17ProductId, sku_id: d17SkuId, status: 'enabled',
+      });
+      assert(d17Eg.status === 200 && d17Eg.body.id, `D-17-02 创建兑换商品失败：${d17Eg.status} ${JSON.stringify(d17Eg.body)}`);
+      d17GoodsId = d17Eg.body.id;
+
+      // 列表先加载库存 5 并保持不刷新
+      await openAdmin(page, null, '#mk-goods');
+      await page.waitForSelector('[data-testid="exchange-goods-table"]');
+      await page.fill('[data-testid="exchange-goods-keyword"]', d17GoodsName);
+      await page.locator('[data-testid="marketing-exchange-goods-page"] .mkt-filter-bar button', { hasText: '查询' }).click();
+      await page.waitForSelector(`[data-testid="exchange-goods-row-${d17GoodsId}"]`, { timeout: 10000 });
+      const cachedCellText = (await page.textContent(`[data-testid="exchange-goods-stock-${d17GoodsId}"]`) || '').replace(/\s+/g, ' ').trim();
+      assert(/^5\s/.test(cachedCellText), `D-17-02 前置：列表缓存库存应显示 5，实际 ${cachedCellText}`);
+
+      // 另一买家真实下单锁库 5 件使绑定 SKU 可售库存变为 0（列表未刷新）
+      const d17Buyer = await makeMpUser('d17_stock_lock');
+      const d17Addr = await mpApi(d17Buyer.token, 'POST', '/mp/addresses', {
+        receiver: '林小满', phone: '13800009987', province: '浙江省', city: '杭州市', district: '西湖区',
+        detail: '文二路 88 号', is_default: true,
+      });
+      assert(d17Addr.status === 200, `D-17-02 创建地址失败：${JSON.stringify(d17Addr.body)}`);
+      const d17LockOrder = await mpApi(d17Buyer.token, 'POST', '/mp/orders', {
+        sku_id: d17SkuId, qty: 5, address_id: d17Addr.body.id, nonce: `d17lock_${nonce()}`,
+      });
+      assert(d17LockOrder.status === 200, `D-17-02 下单锁定 5 件库存失败：${d17LockOrder.status} ${JSON.stringify(d17LockOrder.body)}`);
+
+      const d17FreshList = (await adminApi(`/admin/marketing/exchange-goods?keyword=${encodeURIComponent(d17GoodsName)}&page=1&page_size=20`)).body;
+      const d17FreshRow = (d17FreshList.items || []).find((g) => g.id === d17GoodsId);
+      assert(d17FreshRow && d17FreshRow.sku_available_stock === 0, `D-17-02 前置：接口最新可售库存应为 0，实际 ${JSON.stringify(d17FreshRow)}`);
+      const d17FreshSkus = (await adminApi(`/admin/marketing/exchange-goods/products/${d17ProductId}/skus`)).body;
+      assert(!(d17FreshSkus.items || []).some((s) => s.sku_id === d17SkuId), 'D-17-02 前置：可售 >0 的规格下拉接口不应再返回该售罄 SKU（复现原缺陷条件）');
+      const stillCachedCell = (await page.textContent(`[data-testid="exchange-goods-stock-${d17GoodsId}"]`) || '').replace(/\s+/g, ' ').trim();
+      assert(/^5\s/.test(stillCachedCell), `D-17-02 前置：未刷新列表仍应停留缓存 5，实际 ${stillCachedCell}`);
+
+      // 挂起编辑弹层按 SKU 编码发起的实时库存请求，检查请求在途时不闪现缓存 5
+      await page.route(d17RoutePattern, d17RouteHandler);
+      try {
+        await page.click(`[data-testid="exchange-goods-edit-${d17GoodsId}"]`);
+        await page.waitForSelector('[data-testid="goods-bound-summary"]');
+        const pendingTextImmediate = (await page.textContent('[data-testid="goods-bound-summary"]') || '').replace(/\s+/g, ' ').trim();
+        assert(!pendingTextImmediate.includes('5 件'), `D-17-02 打开编辑弹层即显示列表缓存 5 件（未以接口实时库存为准）：${pendingTextImmediate}`);
+        assert(await page.locator('[data-testid="goods-sku-soldout-tip"]').count() === 0, '加载完成前不得提前误报售罄提示');
+        await page.waitForTimeout(200);
+        const pendingTextLater = (await page.textContent('[data-testid="goods-bound-summary"]') || '').replace(/\s+/g, ' ').trim();
+        assert(!pendingTextLater.includes('5 件'), `D-17-02 实时库存请求在途期间仍展示缓存 5 件：${pendingTextLater}`);
+      } finally {
+        releaseD17Gate();
+      }
+
+      // 接口返回后：明确显示 0，规格下拉显示当前可售 0，并给出「该规格已售罄，兑换将不可用」提示
+      await page.waitForFunction(
+        () => (document.querySelector('[data-testid="goods-bound-summary"]')?.textContent || '').includes('SKU 实时可售库存：0 件'),
+        undefined,
+        { timeout: 10000 },
+      );
+      const summaryFinal = (await page.textContent('[data-testid="goods-bound-summary"]') || '').replace(/\s+/g, ' ').trim();
+      const selectedStockText = (await page.textContent('[data-testid="goods-selected-sku-stock"]') || '').replace(/\s+/g, ' ').trim();
+      assert(selectedStockText.includes('0 件'), `D-17-02 所选规格实时库存应显示 0 件，实际 ${selectedStockText}`);
+      const boundOptLabel = (await page.textContent(`[data-testid="goods-sku-select"] option[value="${d17SkuId}"]`) || '').replace(/\s+/g, ' ').trim();
+      assert(boundOptLabel.includes('当前可售 0'), `D-17-02 绑定规格下拉项应显示当前可售 0，实际 ${boundOptLabel}`);
+      await page.waitForSelector('[data-testid="goods-sku-soldout-tip"]', { state: 'visible' });
+      const soldoutTip = (await page.textContent('[data-testid="goods-sku-soldout-tip"]') || '').trim();
+      assert(soldoutTip.includes('该规格已售罄，兑换将不可用'), `D-17-02 售罄提示文案不符：${soldoutTip}`);
+      await shootAdmin(page, '10-d17-02-soldout-stock.png');
+      d17Detail = `列表缓存仍为「${stillCachedCell.split(' ')[0]} 件」且接口可售=0 时打开编辑：未闪现缓存 5，加载后显示「${summaryFinal}」、下拉「当前可售 0」、提示「${soldoutTip}」`;
+
+      await page.click('[data-testid="exchange-goods-modal"] .dialog-foot .btn-secondary');
+      await page.waitForSelector('[data-testid="exchange-goods-modal"]', { state: 'detached' });
+    } finally {
+      releaseD17Gate();
+      await page.unroute(d17RoutePattern, d17RouteHandler).catch(() => {});
+      if (await page.locator('[data-testid="exchange-goods-modal"]').count()) {
+        await page.locator('[data-testid="exchange-goods-modal"] .dialog-foot .btn-secondary').click().catch(() => {});
+      }
+      if (d17GoodsId) await adminApi(`/admin/marketing/exchange-goods/${d17GoodsId}`, 'PATCH', { status: 'disabled' }).catch(() => {});
+      if (d17ProductId) {
+        await adminApi(`/admin/products/${d17ProductId}/off-sale`, 'POST').catch(() => {});
+        await adminApi(`/admin/products/${d17ProductId}`, 'DELETE').catch(() => {});
+      }
+    }
+    pass('[10] D-17-02 列表缓存 5 未刷新但绑定 SKU 已售罄时，编辑弹层以接口实时库存显示 0 并提示兑换不可用、不回退缓存', d17Detail);
+
     // ---------- 11. 广告窗口、优先级、失效目标跳过、自然日一次与启停（05 asset_id） ----------
     const assetBeforeRef = (await adminApi(`/admin/assets/${adAsset.id}`)).body.ref_count;
     await openAdmin(page, null, '#mk-popup');
