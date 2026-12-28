@@ -2217,3 +2217,71 @@ CHROME_BIN=/opt/google/chrome/chrome node /home/trae/05-nav-cart-20261228/script
 # 5) 回归命令
 cd /home/trae/05-nav-cart-20261228/src && npm run typecheck && npm run lint && npm test
 ```
+
+## 14 PC 后台改版独立验收（2026-12-28，main `ff8441d`，独立克隆/独立 PG17/独立黑盒探针）
+
+- **结论：通过（9 项核对点全部通过，无阻断/高/中危缺陷；4 项低危观察/说明，均不阻断）。** 后端安全边界 20/20 通过：`/admin/brand` 任意已登录可读且仅 `configured/name/logo_url`、未登录 401、`/admin/shop` 读写权限未放宽；`/admin/users` 16 类头像夹具全部符合（3 类自有 http/https 保留，13 类临时/默认/非法链接清空且 `avatar_is_default=true`），响应无全量手机号与 `phone_cipher/phone_hash/openid/unionid`；`/admin/auth/self-reset` 非超管 403、当前密码错/弱密码/复用历史密码 400、重复手机号 409、改密吊销其他会话保留当前会话、仅改手机号不吊销会话、审计仅字段名/错误码；最后超管删除/降级/停用 409 `SUPER_ADMIN_PROTECTED`（含 `is_super=0` 但角色为 `super_admin`）。UI 独立探针 15/15 通过：46 个页签页无大标题/说明段残留、41 个有动作页面按钮均在面包屑行顶栏内、4 个状态页无顶栏动作、角色页「新建角色」仍在卡片头（见 O-14-02）；「?」口径完整可读；只读与仅导出账号页签按权限过滤且单页签保留 44px 页签行；营销 9 签/装修 7 签溢出交互可用；超管登录默认落概览、无概览权限直达深链回退首个可访问菜单不白屏；品牌保存同步侧栏与标题、未配置与接口失败各自兜底无写死商城名；三类头像与灰底占位、超管自助重置入口与非超管 403 均符合。回归全绿：`npm run typecheck` EXIT=0、`lint` EXIT=0、`npm test` 29 文件 186/186、`npm run test:e2e` **248/248**（`failed=0`、`fontViolations=[]`）、`cargo test --workspace` **583/583**（0 失败/0 跳过）、46 页 1440 下 `scrollWidth ≤ 1440` 且内容区无内部横向溢出。
+- **基线与改动范围**：独立克隆 `/home/trae/05-admin-redesign-20261228/src`，`HEAD=ff8441da63f47497e973dabb55b0c1c4be44372e`（与 `origin/main` 一致）；本轮提交 `5e0fcdd`（后端品牌/头像/自助重置/最后超管）、`f13bf11`/`8b90299`（前端导航/页签/品牌头像改版）、`1c970c1`（自助重置前端入口），合并于 `3225e8e`/`ff8441d`；`git diff --stat 195d0d5..ff8441d` 共 102 文件 +3552/-1113（`crates/`、`admin-web/src/`、`e2e/`、`admin-web/index.html`、`TECH.md`），**无迁移文件变更**；本轮未改业务代码，独立克隆 `git status` 干净（仅 `QUALITY.md` 追加本节）。
+- **独立环境（不复用 03/04 结论/服务/库）**：独立 `npm ci`（EXIT=0）与 `cargo build --workspace --bins --tests`（`CARGO_TARGET_DIR=/home/trae/05-admin-redesign-20261228/target`，4m02s，EXIT=0）；独立 PostgreSQL 17 实例（端口 55531，数据目录 `/tmp/qa05adm-pgdata`，迁移/应用角色 `qaadm_migrator`/`qaadm_app` 分离，独立库 `qaadm_e2e`/`qaadm_test`，全部迁移前向执行并种子超管）；服务 `shop-api`(8080) + `admin-web`(5173) + 小程序预览(5174) + 本地 OSS 替身(19040)，`APP_ENV=development`、微信登录/支付/退款/分销 mock、营销 internal，Redis 未启动（单实例内存限流）；Rust 集成测试使用独立 `qaadm_test` 库（迁移角色仅为 `platform_tests` 创建临时库授予 `CREATEDB`；首次未授权仅环境失败，日志保留于 `43-cargo-test-attempt1-perm.log`，授权后全量 583 通过）。
+
+### 14.1 逐项核对结果
+
+| 核对点 | 结果 | 独立证据（实测关键输出） |
+| --- | --- | --- |
+| 1. `GET /admin/brand`：任意已登录可读且只返回 `configured/name/logo_url`；未登录 401；不放宽 `/admin/shop` 读写 | **通过** | 独立黑盒探针 `scripts/probe_backend_admin.mjs` B1-01..04（日志 `70-probe-backend-admin.log`、数据 `probe-backend-admin.json`）：未登录 `brand=401`、`shop=401`；空权限与仅 `user:read` 账号 `GET /admin/brand` 均 200 且键集严格为 `configured,logo_url,name`；未配置（清空 `shop_profile` 后）返回 200 `{"configured":false,"name":null,"logo_url":null}` 且不自动写入 `shop_profile`（count=0）；超管保存后任意已登录账号读取 `configured=true,name=验收品牌店…,logo_url=https://cdn.example.com/probe/brand-logo.png`；同一账号 `GET/PATCH/PUT /admin/shop` 均 403，超管读 200，写权限未放宽 |
+| 2. `GET /admin/users`：头像仅自有 http/https；`wxfile://`、`/tmp/`、`qlogo.cn`、`weixin.qq.com` 等临时链接为空且 `avatar_is_default=true`；无全量手机号/`phone_cipher`/`phone_hash`/`openid`/`unionid` | **通过** | 探针 B2-01/B2-02：16 类头像夹具全部符合——`http://cdn.example.com/...`、`https://cdn.example.com/...`、512 字节 https 共 3 类保留且 `avatar_is_default=false`；`wxfile://`、`http://tmp/`、`https://tmp/`、`/tmp/`、`thirdwx.qlogo.cn`、`wx.qlogo.cn`、`weixin.qq.com`、`/assets/default-avatar.png`、空串、`javascript:`、`ftp://`、含空白、协议相对共 13 类均 `avatar_url=""` 且 `avatar_is_default=true`；响应原始文本与 JSON 递归键扫描无全量测试手机号、无 `PROBE_CIPHER_SECRET_*` 密文、无 `openid`/`unionid` 夹具标记、无 `phone_cipher/phone_hash/openid/unionid` 键；列表项键集仅含脱敏手机号与 `wechat_bound` 等允许字段 |
+| 3. `POST /admin/auth/self-reset`：仅超管可用非超管 403；当前密码错 400、手机号重复 409、弱密码与复用旧密码被拒；改密其他会话立即失效当前仍可用；只改手机号不吊销；审计只字段名/错误码无手机号（含脱敏）与密码 | **通过** | 探针 B3-01..10：非超管 403 `FORBIDDEN`；错误当前密码 400 `INVALID_OLD_PASSWORD`（`field=current_password`）；缺新字段/非法手机号 400 `VALIDATION_ERROR`；5 类弱密码均 400 `WEAK_PASSWORD`；重复手机号（启用与停用账号）409 `PHONE_EXISTS`；仅改手机号 200 `changed_fields=["phone"]`、`other_sessions_revoked=0`，当前+另 2 个会话均 200，新号登录 200 旧号 401；改密 200 `changed_fields=["password"]`、`other_sessions_revoked=18`（含探针外其他会话），实测 4 个其他令牌立即 401，当前会话 200，旧密码登录 401 新密码 200；当前密码与最近 2 个历史密码复用均 400 `PASSWORD_REUSED`；组合改 200 `changed_fields=["phone","password"]` 当前会话可用；新增 12 条 `auth.self_reset` 审计（成功 5/失败 7）成功 `after_json` 仅为 `{"changed_fields":[...]}` 三种、`before_json/object_label/error_code` 为空，失败仅错误码 `FORBIDDEN/INVALID_OLD_PASSWORD/PHONE_EXISTS/PASSWORD_REUSED`，逐行及全量审计文本扫描无旧/新手机号、无 `3位****4位` 形态脱敏号、无任何测试密码；落库 `phone_hash`=新号 SHA-256、`phone_masked` 更新、`must_change_password=0`、`password_history` 长度 3 |
+| 4. 最后超管删除/降级/停用 409 `SUPER_ADMIN_PROTECTED`；`is_super=0` 但角色 `super_admin` 也受保护 | **通过** | 探针 B4-01..03：种子超管 `DELETE`/`PATCH role`/`POST disable` 全部 409 `SUPER_ADMIN_PROTECTED`，库内 `is_super=1/status=1/role_id=1` 未变、当前会话仍 200；直接 SQL 构造 `is_super=0` 且 `role_id=super_admin(1)` 账号（登录 200 `role_code=super_admin`），删除/降级/停用同样全部 409 `SUPER_ADMIN_PROTECTED` 且库内 `is_super=0/status=1/role=1` 未变；另验 `PATCH` 分配 `super_admin` 角色给其他账号 409 `SUPER_ADMIN_PROTECTED`；探针结束已删除夹具并恢复种子超管凭据（`B3-10` 可重新登录） |
+| 5. 46 个页签页无大标题与说明段；面包屑行含刷新/新建/保存按钮；说明内容在「?」里可读 | **通过（附 O-14-02）** | 独立 UI 探针 `scripts/probe_ui_admin.mjs` U2-01..04（日志 `71-probe-ui-admin.log`、数据 `probe-ui-admin.json` `tabPages` 46 行）：46 页逐页实测 `.page-head/.page-title/.page-desc/.page-subtitle/h1` 残留=0、旧子导航=0、顶栏高 64px、激活页签=1；41 个有动作页面全部存在预期动作按钮且按钮中心与面包屑同一行、位于顶栏范围内；4 个状态页（库存/营销/分销/装修 `states`）与角色页无顶栏动作（角色页「新建角色」仍在卡片头，见 O-14-02）；每页「?」默认收起，鼠标移出后点击展开可见且浮层在 1440×960 视口内、每页 1–2 条口径文本可读、口径首句未常驻页面内容区；用户单页签行 `.tabs-rail` 高 44px；46 页可见字号全部命中 `34/28/22/17/15/13/12/11/9.5/9` 白名单 |
+| 6. 页签按权限过滤（只读、仅导出各一组），单页签仍保留页签行；营销 9 签、装修 7 签溢出交互可用 | **通过** | 探针 U6-01/U6-02/U7-01/U7-02：只读账号（各模块 read + `platform:read`，无写/上传/导出）一级菜单 9 项无概览；商品页签 3 项无「上传队列」；数据分析 6 项无「导出中心」；营销 9 签且新增等级按钮不渲染；用户单页签行高 44px；仅导出账号（仅 `analytics:export`）数据分析仅剩「导出中心」单页签、行高 44px、导出创建按钮可用；两类账号直达 `#/admin/overview` 均回退到首个可访问菜单「商品列表」（`#list`）、无概览页、非 403、内容非空；营销 9 签收窄至 520px、装修 7 签收窄至 400px 后均出现箭头与「更多」，左箭头初始禁用、右箭头步进 `scrollLeft` 变化、更多菜单完整 9/7 项并定位激活项滚入可视区、Esc 与点外部关闭、恢复 1440 后溢出控件消失；1440 常态均不溢出 |
+| 7. 概览：超管登录默认落概览；无权限账号直达深链回退首个可访问菜单不白屏 | **通过（内容未验证）** | 探针 U1-01：超管 UI 登录后 `hash=#/admin/overview`、`overview-page` 渲染、页签仅 `["概览"]`、`.tabs-rail` 高 44px、内容区非空白；U6-01/U6-02 验证无 `overview:read` 的只读/仅导出账号直达概览深链均跳转到「商品列表」且不白屏、不进 403。**概览业务内容（指标/数据范围口径/快捷入口业务正确性）未在本节验证，见 14.3** |
+| 8. 品牌：保存店铺信息后侧栏与标题同步；未配置与接口失败各自兜底，无写死商城名 | **通过** | 探针 U1-02/U3-01/U3-02：初始品牌与标题与 `/admin/brand` 一致（实测 `HOPE 严选` / `概览 · HOPE 严选 · 管理后台`）；店铺信息页修改名称未保存时侧栏不变，保存成功后侧栏品牌与标题同步为 `店铺信息 · UI品牌店… · 管理后台`，公开 `/api/shop` 立即返回新名称；拦截 `/admin/brand` 依次返回自定义品牌、`{"configured":false,"name":null,"logo_url":null}`、503：未配置与失败均回落到侧栏「管理后台」+ 灰底店铺 SVG 占位（无 `img`）+ 标题 `概览 · 管理后台`，页面与标题均无硬编码「HOPE 商城」；恢复路由后刷新回到真实品牌 |
+| 9. 用户列表三类头像（已同步、未同步、坏链）与灰底占位；超管重置入口仅超管可见，非超管直达被 403 | **通过** | 探针 U4-01/U5-01：SQL 植入 3 类夹具后，UI 实测已同步头像 36×36 `object-fit=cover`、原图加载成功、`alt=""` 无首字；未同步（后端返回空+default）与坏链（自有 http 加载失败触发 onerror）均切换 `data-avatar-state=default`、无 `img`、1 个 SVG 人像占位、文字为空、灰底 `rgb(240, 240, 243)`；超管子账号页顶栏可见「自助重置」按钮；非超管（`audit_readonly`）入口数 0、页签无「自助重置」；非超管直达 `#/admin/settings/self-reset` 填写提交触发真实 `POST` 403 `FORBIDDEN`，页面显示含「403」「超级管理员」中文错误且不明文回显密码（页面路由未拦截详见 O-14-03） |
+| 10. 回归：`npm run typecheck`/`lint`/`test`/`test:e2e` 全绿且 `fontViolations=0`；`cargo test --workspace`；1440 逐页无横向溢出 | **通过** | `50-typecheck.log` EXIT=0；`51-lint.log` EXIT=0；`52-npm-test.log` 29 文件 **186/186** 通过；`42-e2e.log` **ALL E2E PASSED: 248 checks**、`E2E_EXIT=0`、`e2e-results.json` `failed=0`、`fontViolations=[]`（6 条控制台错误为负向用例预期的 403/404/409，`pageerror=0`）；`43-cargo-test.log` `CARGO_TEST_EXIT=0`，27 个测试二进制合计 **583 passed / 0 failed / 0 skipped**；独立 UI 探针 46 页逐页 `documentElement.scrollWidth=1440`、`body.scrollWidth=1440`、`contentScrollWidth ≤ contentClientWidth`、`innerWidth=1440`，无页面级或内容区横向溢出 |
+
+### 14.2 缺陷与观察项（均非阻断）
+
+- **无阻断/高/中危缺陷。**
+- **O-14-01（低，超管身份口径一致性）**：直接写库构造 `is_super=0` 且角色为 `super_admin` 的账号可正常登录（200，`role_code=super_admin`、`is_super=false`），最后超管保护（删除/降级/停用）按 `is_super=1 或角色 super_admin` 均 409 生效；但 `POST /admin/auth/self-reset` 首行仅判断 `principal.is_super`（即 `is_super==1`），该账号返回 403 `FORBIDDEN`，与 `TECH.md` §24.3「仅 `super_admin`（`is_super=1` 或角色 `code=super_admin`）」字面不一致（见 [service.rs](crates/infra/src/settings/service.rs#L904)）。该状态无法经 API 产生（分配超管角色已被 409 拦截，仅直接改库可构造），实际效果是更严格拒绝、无提权/泄露；建议统一判定或文档注明，不阻断本轮。
+- **O-14-02（低，顶栏动作覆盖口径）**：46 个页签页中 41 个有顶栏动作且全部与面包屑同行对齐；4 个状态说明页（`/admin/inventory/states`、`/admin/marketing/states`、`/admin/distribution/states`、`/admin/decoration/states`）无刷新/新建/保存类动作（内容为口径与跳转入口），`/admin/settings/role` 的「新建角色」仍在角色列表卡片头而非顶栏（改动前既有位置，见 [SettingsRoleView.vue](admin-web/src/views/SettingsRoleView.vue#L328-L342)）；按“所有刷新/新建/保存按钮均入顶栏”的严格字面口径，需产品确认角色页该按钮是否也应迁入顶栏，不阻断。
+- **O-14-03（低，非超管直达自助重置页的前端表现）**：非超管设置页无自助重置入口，直接访问 `#/admin/settings/self-reset` 时前端表单仍会渲染，填写后提交由服务端返回 403 `FORBIDDEN` 并提示明确中文错误、无越权与密码回显；安全边界完全由服务端强制（与既有 `self-reset-verify.mjs` 口径一致），前端未做路由级隐藏/拦截，仅 UX 层面可进一步收敛。
+- **O-14-04（低，头像“自有”域名口径说明）**：`synced_avatar_url`（[user.rs](crates/domain/src/user.rs#L274-L292)）按 `TECH.md` §24.2 仅校验 http/https、长度 ≤512 并排除默认占位/`wxfile://`/`/tmp/`/`qlogo.cn`/`weixin.qq.com` 与含空白字符，**不校验主机是否属于已配置 `OSS_PUBLIC_BASE_URL`/自有域名**；本次按 TECH 口径与任务明确列举的临时链接清单判定通过（`https://cdn.example.com/...` 等自有测试 http/https 保留）。若负责人“只出现自有地址”要求限制为已配置 OSS/CDN 主机白名单，则当前实现未做主机校验，需另行确认（无越权读取，仅列表展示）。
+
+### 14.3 未覆盖场景（不记为通过）
+
+- **概览内容未验证**：仅验证超管默认落概览、单页签行、页面非空白，以及无权限账号直达深链回退首个可访问菜单；概览卡片内的经营指标、数据范围口径、快捷入口业务正确性按需求另立，**未验收**。
+- **微信开发者工具与真机未验证**：本轮未改小程序源码，但全量 e2e 的小程序断言来自 375 预览壳（Vite + wx shim）与 mock 微信适配器，**未在微信开发者工具或真机验证**，真机安全区/字体缩放/系统 WebView 表现未测。
+- **生产 OSS 未验证**：头像/图片上传与展示仅使用本地 OSS 替身（19040）与 `http://hope-assets.127.0.0.1.nip.io`，**真实阿里云 OSS Bucket、生产 CDN/自有域名与直传签名未验证**；O-14-04 的主机白名单口径亦未实现/未验证。
+- **真实外部服务与部署环境未验证**：微信登录/支付/退款、真实微信头像域名返回、真实 Redis 多实例共享限流（独立环境未启 Redis，仅进程内限流）、网关/HTTPS/生产配置（含 `CONFIG_ENCRYPTION_KEY` 轮换与生产 OSS）均未测；后端全量测试依赖 mock/internal 适配器。
+- **浏览器与性能**：仅 Chrome headless 1440×960；未做多浏览器矩阵、浏览器缩放/高 DPI、长列表大数据量渲染性能与并发压测（本轮无交易热路径改动）。
+- **非常规数据状态**：`is_super=0` + `super_admin` 角色仅通过直接 SQL 构造验证；未对历史库真实脏数据或迁移回滚做验证（本轮无迁移）。
+
+### 14.4 证据路径与复现命令
+
+- **证据根目录**：`/home/trae/05-admin-redesign-20261228/`（`src/` 独立克隆 `main=ff8441d`，验证后 `git status` 干净；`target/` 独立构建；PG 数据目录 `/tmp/qa05adm-pgdata`，端口 55531；服务日志与 OSS 替身对象在 `logs/`、`oss-objects/`）。
+- **日志**：`logs/00-clone.log`、`01-npm-ci.log`（EXIT=0）、`02-cargo-build.log`（EXIT=0）、`03-initdb.log`/`04-pg.log`、`05-roles.log`~`08-seed-admin-qaadm_e2e.log`、`10-oss-stub.log`~`16-seed-assets.log`、`42-e2e.log`（248/248，`E2E_EXIT=0`）、`43-cargo-test.log`（583/583，`CARGO_TEST_EXIT=0`）、`43-cargo-test-attempt1-perm.log`（仅迁移测试角色缺 CREATEDB 的环境失败记录）、`50-typecheck.log`、`51-lint.log`、`52-npm-test.log`（186/186）、`70-probe-backend-admin.log`（20/20）、`71-probe-ui-admin.log`（15/15）。
+- **数据**：`data/e2e-results.json`（`passed=248, failed=0, fontViolations=[]`）、`data/probe-backend-admin.json`（20/20，含品牌、16 类头像、12 条新 `auth.self_reset` 审计摘要、`roleSuperSelfReset`）、`data/probe-ui-admin.json`（15/15，含 46 页 `tabPages`、字号/溢出违规均为 0）。
+- **截图**：`artifacts/screenshots/qa05adm-overview.png`、`qa05adm-brand-synced.png`、`qa05adm-brand-fallback.png`、`qa05adm-user-avatars.png`、`qa05adm-self-reset-non-super-403.png`、`qa05adm-readonly-tabs.png`、`qa05adm-export-only-single-tab.png`、`qa05adm-overflow-marketing9.png`、`qa05adm-overflow-decoration7.png`。
+- **脚本**：`scripts/env.sh`、`init_pg.sh`、`setup_dbs.sh`、`seed_admin.py`、`start_services.sh`、`run_e2e.sh`、`probe_backend_admin.mjs`、`probe_ui_admin.mjs`、`oss_stub.mjs`、`seed_assets.mjs`。
+
+```bash
+# 1) 独立环境：PG17(55531) + 迁移/应用角色分离 + qaadm_e2e/qaadm_test + 种子超管 + 构建 + 启动服务 + 种子 + 全量 e2e(248)
+source /home/trae/05-admin-redesign-20261228/scripts/env.sh
+bash /home/trae/05-admin-redesign-20261228/scripts/init_pg.sh
+bash /home/trae/05-admin-redesign-20261228/scripts/setup_dbs.sh
+bash /home/trae/05-admin-redesign-20261228/scripts/start_services.sh
+bash /home/trae/05-admin-redesign-20261228/scripts/run_e2e.sh
+# 2) 独立 UI 探针（15 项，含 46 页逐页检查/权限过滤/溢出/品牌兜底/头像/自助重置入口）
+CHROME_BIN=/opt/google/chrome/chrome API_BASE_URL=http://127.0.0.1:8080 ADMIN_URL=http://127.0.0.1:5173 \
+  node /home/trae/05-admin-redesign-20261228/scripts/probe_ui_admin.mjs
+# 3) 独立后端安全边界探针（20 项；会临时改超管凭据并在 finally 恢复种子值）
+PHONE_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa \
+PROBE_DATABASE_URL="postgres://postgres@127.0.0.1:55531/qaadm_e2e" \
+  node /home/trae/05-admin-redesign-20261228/scripts/probe_backend_admin.mjs
+# 4) 静态与单元回归
+cd /home/trae/05-admin-redesign-20261228/src && npm run typecheck && npm run lint && npm test
+# 5) Rust 全量（独立测试库；迁移测试角色需 CREATEDB 以创建 platform_tests 临时库）
+/home/trae/pg17/usr/lib/postgresql/17/bin/psql "postgres://postgres@127.0.0.1:55531/postgres" -c "ALTER ROLE qaadm_migrator CREATEDB;"
+TEST_DATABASE_URL="postgres://qaadm_migrator:qaadm_migrator_pw@127.0.0.1:55531/qaadm_test" \
+  CARGO_TARGET_DIR=/home/trae/05-admin-redesign-20261228/target cargo test --workspace
+```
