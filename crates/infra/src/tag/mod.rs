@@ -567,6 +567,8 @@ impl TagService {
         }
     }
 
+    // 保留内部错误详情 String 供重试失败记录落库与排障（不暴露给客户端 AppError），避免丢失根因信息。
+    #[allow(clippy::result_large_err)]
     async fn recalculate_tag_full_once(
         &self,
         tag_id: i64,
@@ -736,6 +738,8 @@ impl TagService {
         })
     }
 
+    // 保留内部错误详情 String 供失败重试落库与告警日志定位根因（对外仍只返回 AppError），避免丢失排障信息。
+    #[allow(clippy::result_large_err)]
     async fn recalc_for_user_once(
         &self,
         tag_id: i64,
