@@ -37,6 +37,15 @@ pub trait PaymentGateway: Send + Sync {
     ) -> Result<PaymentNotifyEvent, AppError>;
 
     async fn refund(&self, command: RefundCommand) -> Result<RefundResult, AppError>;
+
+    /// 按商户订单号主动查单（GET /v3/pay/transactions/out-trade-no/{out_trade_no}?mchid=...）。
+    /// 实现方必须完成平台公钥响应验签并核对商户号与商户订单号；验签失败或超时返回 Err，绝不伪造成功。
+    async fn query_transaction(&self, _order_no: &str) -> Result<PaymentQueryOutcome, AppError> {
+        Err(AppError::service_unavailable(
+            "WECHAT_PAY_NOT_CONFIGURED",
+            "微信支付适配未配置主动查单",
+        ))
+    }
 }
 
 /// 10 营销内部契约（quote / paid / refund），均按幂等键只生效一次。

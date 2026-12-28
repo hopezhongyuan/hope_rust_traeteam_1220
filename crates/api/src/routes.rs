@@ -334,6 +334,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/mp/orders/{id}/pay", post(order_mp::pay_order))
         .route(
+            "/mp/orders/{id}/query-payment",
+            post(order_mp::query_payment),
+        )
+        .route(
             "/mp/orders/{id}/after-sales",
             post(order_mp::create_after_sale),
         )

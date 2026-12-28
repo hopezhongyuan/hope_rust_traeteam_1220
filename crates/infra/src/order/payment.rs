@@ -2,6 +2,7 @@
 //! 退款执行与完成后的 10 refund / 04 回冲通知、异常退款记录。
 
 use std::collections::HashMap;
+use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use serde_json::json;
@@ -13,6 +14,82 @@ use shop_domain::settings::sanitize_log_value;
 
 use super::model::*;
 use super::service::OrderService;
+
+pub(crate) fn default_payment_query_timeout() -> Duration {
+    let ms = std::env::var("WECHAT_PAY_QUERY_TIMEOUT_MS")
+        .ok()
+        .and_then(|value| value.trim().parse::<u64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(10_000);
+    Duration::from_millis(ms)
+}
+
+/// 进程内滑动窗口限流器（按用户与按订单双维度；基于单调时钟 Instant）。
+/// 数据库事务锁与金额核对仍在 PostgreSQL 内完成，限流仅用于保护微信查单通道不被刷。
+pub(crate) struct PaymentQueryRateLimiter {
+    max_per_user: usize,
+    max_per_order: usize,
+    window: Duration,
+    user_hits: HashMap<i64, Vec<Instant>>,
+    order_hits: HashMap<i64, Vec<Instant>>,
+}
+
+impl PaymentQueryRateLimiter {
+    fn env_usize(name: &str, default: usize) -> usize {
+        std::env::var(name)
+            .ok()
+            .and_then(|value| value.trim().parse::<usize>().ok())
+            .filter(|value| *value > 0)
+            .unwrap_or(default)
+    }
+
+    pub(crate) fn from_env() -> Self {
+        Self::new(
+            Self::env_usize("PAYMENT_QUERY_RATE_LIMIT_MAX_PER_USER", 20),
+            Self::env_usize("PAYMENT_QUERY_RATE_LIMIT_MAX_PER_ORDER", 10),
+            Duration::from_secs(Self::env_usize("PAYMENT_QUERY_RATE_LIMIT_WINDOW_SECS", 60) as u64),
+        )
+    }
+
+    pub(crate) fn new(max_per_user: usize, max_per_order: usize, window: Duration) -> Self {
+        Self {
+            max_per_user: max_per_user.max(1),
+            max_per_order: max_per_order.max(1),
+            window: if window.is_zero() {
+                Duration::from_secs(60)
+            } else {
+                window
+            },
+            user_hits: HashMap::new(),
+            order_hits: HashMap::new(),
+        }
+    }
+
+    pub(crate) fn check(&mut self, user_id: i64, order_id: i64) -> bool {
+        let now = Instant::now();
+        if let Some(hits) = self.user_hits.get_mut(&user_id) {
+            hits.retain(|at| now.duration_since(*at) < self.window);
+        }
+        if let Some(hits) = self.order_hits.get_mut(&order_id) {
+            hits.retain(|at| now.duration_since(*at) < self.window);
+        }
+        if self.user_hits.len() > 4096 {
+            self.user_hits.retain(|_, hits| !hits.is_empty());
+        }
+        if self.order_hits.len() > 4096 {
+            self.order_hits.retain(|_, hits| !hits.is_empty());
+        }
+
+        let user_count = self.user_hits.get(&user_id).map(|h| h.len()).unwrap_or(0);
+        let order_count = self.order_hits.get(&order_id).map(|h| h.len()).unwrap_or(0);
+        if user_count >= self.max_per_user || order_count >= self.max_per_order {
+            return false;
+        }
+        self.user_hits.entry(user_id).or_default().push(now);
+        self.order_hits.entry(order_id).or_default().push(now);
+        true
+    }
+}
 
 #[derive(Debug, Clone, FromRow)]
 struct RefundItemRow {
@@ -212,6 +289,14 @@ impl OrderService {
         raw_body: &str,
     ) -> Result<PaymentNotifyResponse, AppError> {
         let event = self.payment.verify_notify(&headers, raw_body).await?;
+        self.apply_payment_event(event).await
+    }
+
+    /// 支付成功事件的统一幂等改单入口：微信回调验签后、主动查单验签后、运维补单均走同一事务逻辑。
+    pub(crate) async fn apply_payment_event(
+        &self,
+        event: PaymentNotifyEvent,
+    ) -> Result<PaymentNotifyResponse, AppError> {
         if event.trade_state != "SUCCESS" {
             let detail = json!({
                 "trade_state": event.trade_state,
@@ -662,6 +747,187 @@ impl OrderService {
                     anomaly: Some("non_pending_order_paid".to_string()),
                 })
             }
+        }
+    }
+
+    // ---------------- 主动查单与运维补单 ----------------
+
+    pub(crate) fn check_payment_query_rate_limit(
+        &self,
+        user_id: i64,
+        order_id: i64,
+    ) -> Result<(), AppError> {
+        let allowed = self
+            .payment_query_limiter
+            .lock()
+            .unwrap()
+            .check(user_id, order_id);
+        if allowed {
+            Ok(())
+        } else {
+            tracing::warn!(user_id, order_id, "active payment query rate limited");
+            Err(AppError::too_many_requests(
+                "PAYMENT_QUERY_RATE_LIMITED",
+                "查询支付状态过于频繁，请稍后重试",
+            ))
+        }
+    }
+
+    /// 小程序用户主动查单：仅本人订单（非本人 403），先限流再请求微信查单。
+    pub async fn mp_query_payment(
+        &self,
+        user_id: i64,
+        reference: &str,
+    ) -> Result<PaymentQueryResponse, AppError> {
+        let order = self.resolve_order_ref(reference).await?;
+        if order.user_id != user_id {
+            return Err(AppError::forbidden());
+        }
+        self.check_payment_query_rate_limit(user_id, order.id)?;
+        self.reconcile_order_payment(&order).await
+    }
+
+    /// 运维补单：按商户订单号精确定位订单并做只读查单 + 幂等改单（不手工改金额，不受用户级限流阻断）。
+    pub async fn reconcile_payment_by_order_no(
+        &self,
+        order_no: &str,
+    ) -> Result<PaymentQueryResponse, AppError> {
+        let order = {
+            let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+            Self::fetch_order_by_no(&mut conn, order_no)
+                .await?
+                .ok_or_else(|| AppError::not_found("ORDER_NOT_FOUND", "订单不存在"))?
+        };
+        self.reconcile_order_payment(&order).await
+    }
+
+    async fn reconcile_order_payment(
+        &self,
+        order: &OrderRow,
+    ) -> Result<PaymentQueryResponse, AppError> {
+        let queried = tokio::time::timeout(
+            self.payment_query_timeout,
+            self.payment.query_transaction(&order.order_no),
+        )
+        .await;
+        let outcome = match queried {
+            Ok(Ok(outcome)) => outcome,
+            Ok(Err(err)) => {
+                if err.code != "PAYMENT_QUERY_TIMEOUT" {
+                    tracing::warn!(
+                        order_no = %order.order_no,
+                        code = %err.code,
+                        "active payment query returned error without state change"
+                    );
+                }
+                return Err(err);
+            }
+            Err(_elapsed) => {
+                tracing::warn!(
+                    order_no = %order.order_no,
+                    timeout_ms = self.payment_query_timeout.as_millis() as u64,
+                    "active payment query timed out without state change"
+                );
+                return Err(AppError::service_unavailable(
+                    "PAYMENT_QUERY_TIMEOUT",
+                    "查询微信支付结果超时，请稍后重试",
+                ));
+            }
+        };
+
+        match outcome {
+            PaymentQueryOutcome::OrderNotFound => Ok(Self::query_response(
+                order,
+                "WECHAT_PAY_NOT_PAID",
+                "not_paid",
+                "微信侧不存在该支付订单（尚未支付），未改单",
+                false,
+                None,
+                Some("ORDERNOTEXIST".to_string()),
+            )),
+            PaymentQueryOutcome::Transaction(event) => {
+                if event.out_trade_no != order.order_no {
+                    return Err(AppError::bad_request(
+                        "PAYMENT_QUERY_MISMATCH",
+                        "查单结果商户订单号与订单不一致",
+                    ));
+                }
+                if event.trade_state != "SUCCESS" {
+                    let (code, result, message) = match event.trade_state.as_str() {
+                        "NOTPAY" | "USERPAYING" => (
+                            "WECHAT_PAY_NOT_PAID",
+                            "not_paid",
+                            "微信支付侧尚未支付成功，未改单",
+                        ),
+                        _ => (
+                            "WECHAT_TRADE_NOT_SUCCESS",
+                            "not_success",
+                            "微信侧交易状态非成功（如已关闭），未改单",
+                        ),
+                    };
+                    return Ok(Self::query_response(
+                        order,
+                        code,
+                        result,
+                        message,
+                        false,
+                        None,
+                        Some(event.trade_state),
+                    ));
+                }
+
+                // 验签通过且状态 SUCCESS：与回调完全相同的幂等改单逻辑（内部核对金额与订单号）。
+                let notify = self.apply_payment_event(event).await?;
+                let fresh_status = {
+                    let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+                    Self::fetch_order_by_id(&mut conn, order.id)
+                        .await?
+                        .map(|row| row.status)
+                        .unwrap_or_else(|| order.status.clone())
+                };
+                let paid = matches!(notify.result.as_str(), "success" | "idempotent_success");
+                let message = match notify.result.as_str() {
+                    "success" => "查单确认支付成功，已按幂等逻辑完成改单",
+                    "idempotent_success" => "订单已完成支付记账（幂等命中，未重复改单）",
+                    "anomaly_refund" => "订单已取消后收到成功款，已进入异常退款流程",
+                    _ => "查单结果已按业务规则处理，未误改状态",
+                };
+                Ok(PaymentQueryResponse {
+                    code: "PAYMENT_QUERY_SUCCESS".to_string(),
+                    result: notify.result,
+                    message: message.to_string(),
+                    paid,
+                    order_id: order.id,
+                    order_no: order.order_no.clone(),
+                    order_status: fresh_status,
+                    pay_amount: order.pay_amount,
+                    transaction_id: notify.transaction_id,
+                    trade_state: Some("SUCCESS".to_string()),
+                })
+            }
+        }
+    }
+
+    fn query_response(
+        order: &OrderRow,
+        code: &str,
+        result: &str,
+        message: &str,
+        paid: bool,
+        transaction_id: Option<String>,
+        trade_state: Option<String>,
+    ) -> PaymentQueryResponse {
+        PaymentQueryResponse {
+            code: code.to_string(),
+            result: result.to_string(),
+            message: message.to_string(),
+            paid,
+            order_id: order.id,
+            order_no: order.order_no.clone(),
+            order_status: order.status.clone(),
+            pay_amount: order.pay_amount,
+            transaction_id,
+            trade_state,
         }
     }
 

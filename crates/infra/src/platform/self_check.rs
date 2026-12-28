@@ -270,6 +270,8 @@ pub fn validate_field_value(
                     ));
                 }
             }
+            super::cert::platform_spki_pem(&normalized, false)
+                .map_err(|err| invalid_field(field, "PLATFORM_KEY_PARSE", &err.message))?;
             normalized
         }
         "wechat_pay_notify_url" => {
@@ -584,27 +586,35 @@ pub fn run_local_self_check(
         Some(value) => match inspect_platform_key(value, true) {
             Ok(info) => {
                 let bits_ok = info.rsa_bits >= 2048;
+                let spki_ok = super::cert::platform_spki_pem(value, true).is_ok();
+                let parse_ok = bits_ok && spki_ok;
+                let parse_message = if !bits_ok {
+                    "平台证书 / 公钥 RSA 位数不得低于 2048".to_string()
+                } else if !spki_ok {
+                    "平台公钥无法导出为 SPKI 格式，请检查 PEM 编码".to_string()
+                } else {
+                    format!(
+                        "平台证书 / 公钥 PEM 可解析并已统一为 SPKI（RSA {} 位）",
+                        info.rsa_bits
+                    )
+                };
                 items.push(item(
                     "PLATFORM_KEY_PARSE",
                     "平台证书 / 公钥可解析",
                     Some("wechat_pay_platform_public_key"),
-                    status_of(bits_ok),
-                    if bits_ok {
-                        format!("平台证书 / 公钥 PEM 可解析（RSA {} 位）", info.rsa_bits)
-                    } else {
-                        "平台证书 / 公钥 RSA 位数不得低于 2048".to_string()
-                    },
+                    status_of(parse_ok),
+                    parse_message,
                     None,
                 ));
                 items.push(expiry_check_item(&info, now));
             }
-            Err(_) => {
+            Err(err) => {
                 items.push(item(
                     "PLATFORM_KEY_PARSE",
                     "平台证书 / 公钥可解析",
                     Some("wechat_pay_platform_public_key"),
                     "fail",
-                    "平台证书 / 公钥 PEM 无法解析",
+                    format!("平台证书 / 公钥解析失败：{}", err.message),
                     None,
                 ));
                 items.push(item(

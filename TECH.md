@@ -655,7 +655,8 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | POST | `/mp/orders/{id}/cancel` | 待支付取消并调用 08 `release`；重复取消幂等；非待支付 409 `ORDER_NOT_CANCELABLE` |
 | POST | `/mp/orders/{id}/confirm-receipt` | 待收货确认收货；重复确认返回原结果且完成时间不变 |
 | POST | `/mp/orders/{id}/pay` | 微信 JSAPI 预支付（待支付可重复发起并复用订单号）；未配置返回 503 `WECHAT_PAY_NOT_CONFIGURED` |
-| POST | `/mp/payments/wechat/notify` | 微信支付结果通知：官方协议验签 + AES-256-GCM 解密 + 金额/状态判定；公开接口 |
+| POST | `/mp/orders/{order_id}/query-payment` | 登录用户主动查询微信支付结果并幂等改单（仅本人订单，非本人 403、未登录 401；含限流、超时 504、金额不一致 400、未支付 `not_paid`；详见 §26.3） |
+| POST | `/mp/payments/wechat/notify` | 微信支付结果通知：官方协议验签（平台公钥兼容 SPKI/PKCS#1/X.509 证书，内部统一 SPKI）+ AES-256-GCM 解密 + 金额/状态判定；公开接口；**任何异常绝不返回 500**，成功返回 200 `code=SUCCESS`，异常返回非 200（永久错误 4xx、内部/超时/配置异常 503）供微信按规范重试（详见 §26.2） |
 | POST | `/mp/orders/{id}/after-sales` | 申请售后（按明细行与数量、类型、原因、说明、退款金额、凭证 ≤3） |
 | GET | `/mp/after-sales` / `/mp/after-sales/{id}` | 售后列表 / 进度详情（含退款单与拒绝理由） |
 | POST | `/mp/after-sales/{id}/cancel` | 待处理售后撤销（→ `closed`）；已同意/退货中不可撤销 |
@@ -1533,7 +1534,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | `pay` | `wechat_pay_mch_serial_no` | `WECHAT_PAY_MCH_SERIAL_NO` | 否 | 8–64 位十六进制 |
 | `pay` | `wechat_pay_private_key` | `WECHAT_PAY_PRIVATE_KEY` | 是（禁止下载） | PEM（PKCS#8 / PKCS#1）可解析为 RSA 私钥，RSA ≥ 2048 位，≤8KB |
 | `pay` | `wechat_pay_api_v3_key` | `WECHAT_PAY_API_V3_KEY` | 是 | 恰好 32 字节 ASCII，无空白/控制字符/占位符 |
-| `pay` | `wechat_pay_platform_public_key` | `WECHAT_PAY_PLATFORM_PUBLIC_KEY` | 否（仅返回元数据） | X.509 `CERTIFICATE` 或 `PUBLIC KEY` / `RSA PUBLIC KEY` 可解析，RSA ≥ 2048 位，≤16KB；证书未过期（`not_after > now`）且已生效 |
+| `pay` | `wechat_pay_platform_public_key` | `WECHAT_PAY_PLATFORM_PUBLIC_KEY` | 否（仅返回元数据） | X.509 `CERTIFICATE` 或 `PUBLIC KEY`（SPKI）/ `RSA PUBLIC KEY`（PKCS#1）可解析并可导出 SPKI，RSA ≥ 2048 位，≤16KB；证书未过期（`not_after > now`）且已生效；保存与自检同步强校验（见 §26.1），内部验签与查单统一按 SPKI 公钥使用 |
 | `pay` | `wechat_pay_notify_url` | `WECHAT_PAY_NOTIFY_URL` | 否 | 必须 `https`，有主机，路径非 `/`、无 `..` / `//` / 空白，字符集合法 |
 | `share` | `share_link_base` | `SHARE_LINK_BASE` | 否 | 合法 `http/https` URL，有主机，无用户信息、查询串、片段，路径为空或 `/` |
 
@@ -1896,3 +1897,118 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
 - 全量测试：`cargo test --workspace` **590 项通过、0 失败**（既有 583 项零回退 + 新增 7 项）。
 - 未做：真实前端联调、真实生产环境部署与压测；按角色权限与接口契约由 QA 独立复验。
+
+## 26. 微信支付回调验签与异常处理修复、主动查单与运维补单（2026-12-28 线上事故修复，PAY-INC-20261228）
+
+> 范围仅 `crates/` 与 `TECH.md`；无新增数据库迁移、无 `Cargo.toml`/`Cargo.lock` 变更、未触碰标签模块与前端文件。基线 `origin/main` 最新（`44cd4d6`）。
+
+### 26.1 根因与平台公钥/证书三种格式兼容、保存与自检强校验
+
+- **根因**：`wechat_pay_platform_public_key` 在平台参数保存与自检阶段已通过 `inspect_platform_key` 兼容 `CERTIFICATE`、`PUBLIC KEY`、`RSA PUBLIC KEY`，并以原始格式入库；但回调验签 `verify_sha256_rsa` 直接调用 `RsaPublicKey::from_public_key_pem`（只接受 SPKI `BEGIN PUBLIC KEY`）。当库内保存的是 `BEGIN CERTIFICATE` 或 `BEGIN RSA PUBLIC KEY` 时，回调抛 `平台公钥解析失败：expecting "PUBLIC KEY"` 并映射 HTTP 500，导致微信回调失败、已扣款订单（如 `HP202612280000002`）停留待支付。
+- **统一解析与内部 SPKI**（`crates/infra/src/platform/cert.rs`）：
+  - `parse_platform_rsa_public_key(raw, allow_file)` 与 `platform_spki_pem(raw, allow_file)` 支持三种 PEM 输入及字面量 `\n` 换行转义：
+    1. `-----BEGIN PUBLIC KEY-----`（SPKI）；
+    2. `-----BEGIN RSA PUBLIC KEY-----`（PKCS#1）；
+    3. `-----BEGIN CERTIFICATE-----`（X.509 证书，提取证书中 SPKI 公钥）。
+  - 运行时回调验签与主动查单响应验签统一经 `parse_platform_rsa_public_key` 得到 `RsaPublicKey`（SPKI 语义）后做 SHA256-RSA 验签，不再依赖单一 PEM 头；库内存储值与 `metadata`（`pem_type` 仍区分 `certificate`/`public_key`、`serial_no`、有效期、证书 `fingerprint`）保持原格式与既有语义不变，`masked` 固定返回 `""`。
+- **保存接口强校验**：`PUT /admin/settings/platform`（`group="pay"`，字段 `wechat_pay_platform_public_key`）在写入前校验 PEM 结构、单块边界（拒绝多余 PEM/尾部数据）、证书有效期与未生效时间、RSA ≥ 2048 位，并额外执行 SPKI 导出验证：
+  - PEM 损坏、base64 非法、截断、非 RSA（如 EC 证书或 EC 公钥）、SPKI 导出失败 -> **400 `PLATFORM_FIELD_INVALID`**，`field="wechat_pay_platform_public_key"`，`details={"field":"wechat_pay_platform_public_key","rule":"PLATFORM_KEY_PARSE"}`；失败**不落库**、不回显任何 PEM 原文。
+  - RSA < 2048 -> 400 `PLATFORM_FIELD_INVALID`（`rule="PLATFORM_KEY_RSA_BITS"`）；证书已过期 -> 400 `PLATFORM_CERT_EXPIRED`；证书未生效 -> 400 `PLATFORM_CERT_NOT_YET_VALID`。
+- **自检明确反馈**：`POST /admin/settings/platform/self-check` 的 `PLATFORM_KEY_PARSE` 项现在同时覆盖可解析、RSA ≥ 2048、可导出 SPKI；失败时返回具体静态原因（如 `"平台证书 / 公钥解析失败：PEM base64 解码失败"`），对 env 兜底来源中的坏证书也返回 `status="fail"`，不再等到回调才暴露。
+
+### 26.2 支付回调 `POST /mp/payments/wechat/notify`：绝不返回 500、按微信规范应答、脱敏日志、失败可重试幂等
+
+- **应答规范**（微信依据 HTTP 状态码判定是否重推：`200`/`204` 停止重试，其他状态码按官方退避策略重推）：
+  - **处理成功（含幂等 `idempotent_success`、忽略 `ignored`、异常退款 `anomaly_refund`）**：**HTTP 200**，Body 为：
+    `{"code":"SUCCESS","message":"成功","result":"success"|"idempotent_success"|"ignored"|"anomaly_refund","order_no":"...","transaction_id":"...","order_status":"...","anomaly":...}`（保留原有 `result` 等全部字段）。
+  - **任何异常均不返回 500**：
+    - 永久/业务类错误保留对应非 2xx 状态码与错误码（既有客户端与测试契约不变）：400 `PAYMENT_AMOUNT_MISMATCH` / `PAYMENT_NOTIFY_INVALID` / `UNSUPPORTED_NOTIFY_EVENT` / `PAYMENT_NOTIFY_MISMATCH`，401 `PAYMENT_SIGNATURE_INVALID`（缺头、时间戳超 5 分钟窗口、签名不符、解密失败），404 `ORDER_NOT_FOUND`，409 `PAYMENT_TRANSACTION_CONFLICT` 等；
+    - 所有 `ErrorKind::Internal`（如 PostgreSQL 事务/连接失败）映射为 **503 Service Unavailable**（不再映射 500）；平台公钥解析失败映射为 **503 `WECHAT_PLATFORM_KEY_INVALID`**；处理任务 panic 或被取消统一捕获并返回 **503 `PAYMENT_NOTIFY_INTERNAL`**；APIv3 密钥配置异常等其他内部原因同样映射为非 500（503）。非 UTF-8 报文返回 400。
+    - 异常 Body：`{"code":"<具体错误码>","message":"<脱敏原因>","result":"fail","retryable":true|false}`（`retryable` 在 429/5xx 为 `true`）。
+- **失败可重试与改单幂等**：回调处理核心抽为 `OrderService::apply_payment_event`，验签后与幂等逻辑解耦；数据库唯一约束（`payment.uk_payment_txn(transaction_id)`、部分唯一索引 `uk_payment_order_success(order_id) WHERE status='success'`）、行锁 `FOR UPDATE`、库存扣减账本幂等与状态机条件迁移保证重试/并发/跨通道到达时只改单一次、只扣一次库存、只记一笔账。内部故障（如短暂 DB 抖动）返回 503 后，微信重推或主动查单/运维补单均可恢复。
+- **日志脱敏**：回调仅输出脱敏结构化日志：`code`、剔除控制字符并截断至 200 字符的 `reason`、平台证书公开序列号 `serial`、`has_signature`（布尔值）、`body_len`（字节数）、`status`；绝不打印签名值、`nonce`、APIv3 密钥、商户私钥、平台公钥 PEM、`ciphertext` 或完整报文原文。
+
+### 26.3 主动查单接口 `POST /mp/orders/{order_id}/query-payment`
+
+- **鉴权与参数**：`Authorization: Bearer <小程序会话 token>`（`MpUser` 提取器，未登录/无效 token 返回 401）。路径参数 `order_id` 支持订单数字 ID 或商户订单号 `order_no`（如 `/mp/orders/HP202612280000002/query-payment`）。
+- **处理顺序**：按 ID 或 `order_no` 查本地订单（不存在 -> 404 `ORDER_NOT_FOUND`）→ 本人归属校验（`order.user_id != 当前用户` -> **403 `FORBIDDEN`**）→ 频率限制（超限 -> **429 `PAYMENT_QUERY_RATE_LIMITED`**，带 `Retry-After: 60`）→ 调用微信查单。鉴权、归属、限流被拒绝时不发起任何微信请求、不修改订单。
+- **微信查单协议**：`GET {WECHAT_PAY_API_BASE}/v3/pay/transactions/out-trade-no/{out_trade_no}?mchid={mchid}`；使用商户 API 私钥对 `GET\n<path+query>\n<timestamp>\n<nonce>\n\n` 签名（`Authorization: WECHATPAY2-SHA256-RSA2048 ...`）。响应必须 HTTP 2xx、平台公钥对 `Wechatpay-Timestamp\nWechatpay-Nonce\n<body>\n` 验签通过（含 ±300 秒时间戳窗口）且 `mchid`、`appid`（非空时）、`out_trade_no` 与配置/请求订单完全一致；验签失败返回 401 `PAYMENT_SIGNATURE_INVALID`，绝不改单。
+- **结果契约**（所有分支均**绝不修改订单金额 `pay_amount`**）：
+
+| 场景 | HTTP | `code` | `result` | `paid` | 本地订单与副作用 |
+| --- | --- | --- | --- | --- | --- |
+| 验签通过且 `trade_state=SUCCESS`，本次完成改单 | 200 | `PAYMENT_QUERY_SUCCESS` | `success` | `true` | 与回调同一 `apply_payment_event` 事务逻辑：记 `payment`、扣库存（账本幂等）、写状态流水、入队并驱动营销/佣金副作用；响应返回提交后最新 `order_status` |
+| 已改单过（主动查单/回调先到），幂等命中 | 200 | `PAYMENT_QUERY_SUCCESS` | `idempotent_success` | `true` | 不重复记账/扣库存/发券/快照佣金，返回当前订单状态 |
+| 已取消后收到成功款等既有回调分支 | 200 | `PAYMENT_QUERY_SUCCESS` | `anomaly_refund` / `ignored` | `false` | 与回调完全一致：记录异常、必要时发起异常退款，绝不把已取消单误改回已支付 |
+| 微信侧未支付（`NOTPAY` / `USERPAYING`）或微信返回 404 `ORDERNOTEXIST` | 200 | `WECHAT_PAY_NOT_PAID` | `not_paid` | `false` | `trade_state` 分别为 `NOTPAY`/`USERPAYING`/`ORDERNOTEXIST`；本地订单状态不变，**不写 `order_anomaly`**（避免用户点击查询产生误告警） |
+| 微信侧其他非成功状态（`CLOSED` / `REVOKED` / `PAYERROR` / `REFUND` 等） | 200 | `WECHAT_TRADE_NOT_SUCCESS` | `not_success` | `false` | 返回实际 `trade_state`；本地订单状态不变、不写异常 |
+| 查单超时（服务层 `tokio::time::timeout` 或网关/HTTP 超时） | 504 | `PAYMENT_QUERY_TIMEOUT` | `timeout` | `false` | `message` 提示稍后重试；本地订单状态与流水不变，可安全重试 |
+| 查单金额与订单金额不一致 | 400 | `PAYMENT_AMOUNT_MISMATCH` | `amount_mismatch` | `false` | 复用回调金额核对：不改订单状态与金额，`order_anomaly` 记 `amount_mismatch` |
+| 查单响应验签失败 / 商户号或订单号不符 | 401 / 400 | `PAYMENT_SIGNATURE_INVALID` / `PAYMENT_QUERY_MISMATCH` | 标准错误体 | — | 拒绝处理，不改单 |
+| 非本人订单 / 未登录 / 本地订单不存在 | 403 / 401 / 404 | `FORBIDDEN` / `UNAUTHORIZED` / `ORDER_NOT_FOUND` | 标准错误体 | — | 不请求微信、不改单 |
+| 频率超限 | 429 | `PAYMENT_QUERY_RATE_LIMITED` | 标准错误体 | — | 带 `Retry-After: 60`，不请求微信、不改单 |
+| 微信上游非 2xx（非 404）/网络异常/响应缺关键字段 | 503 / 400 | `PAYMENT_UPSTREAM_ERROR` / `PAYMENT_QUERY_INVALID` | 标准错误体 | — | 不改单（DB 内部错误映射为 503） |
+
+- **限流与超时环境变量**（进程内基于 `Instant` 的滑动窗口，单实例内生效；数据库行锁与唯一约束跨实例兜底）：
+  - `PAYMENT_QUERY_RATE_LIMIT_MAX_PER_USER`：每窗口每用户最大请求数，默认 `20`；
+  - `PAYMENT_QUERY_RATE_LIMIT_MAX_PER_ORDER`：每窗口同订单最大请求数，默认 `10`；
+  - `PAYMENT_QUERY_RATE_LIMIT_WINDOW_SECS`：窗口秒数，默认 `60`；
+  - `WECHAT_PAY_QUERY_TIMEOUT_MS`：主动查单单次超时毫秒，默认 `10000`（网关 HTTP 读取超时与服务层整体超时双重保护）。
+
+### 26.4 运维补单命令行 `reconcile_payment`（用于 `HP202612280000002`）
+
+- **二进制**：`crates/api/src/bin/reconcile_payment.rs`（Cargo 自动识别 `src/bin/reconcile_payment.rs` 为 bin `reconcile_payment`，未改 `Cargo.toml`/`Cargo.lock`）。
+- **安全口径**：
+  - 按精确 `order_no` 查本地订单（不存在返回 `ORDER_NOT_FOUND`），只读调用微信查单（`GET .../out-trade-no/{order_no}?mchid=...`）并做平台公钥响应验签、商户号/AppID/订单号核对；**不接受任何金额参数、绝不手工修改订单金额 `pay_amount`**，只有验签通过且 `trade_state=SUCCESS` 才走与回调完全一致的幂等改单逻辑（金额不一致时记录 `amount_mismatch` 异常并拒绝改单）。
+  - 进程内装配与 `shop-api` 完全一致（真实库存服务、`MarketingService` 营销核销与 `DistributionCommissionGateway` 佣金快照、支付成功副作用补偿任务、操作日志）；`APP_ENV=production` 下拒绝 `WECHAT_PAY_ADAPTER=mock`。
+  - 平台参数与线上一致按「库 > env」读取并用 `CONFIG_ENCRYPTION_KEY` 解密（只连接运行 DML 账号 `DATABASE_URL`，不需要迁移账号、不执行迁移）；三种平台公钥格式均直接可用，因此线上已保存的 `BEGIN CERTIFICATE` 无需先改配置即可补单。
+- **构建与执行用法**：
+
+```bash
+# 服务器上构建补单工具（或在发布流水线与 shop-api 一同构建并部署到同一机器）
+cargo build --release --locked --bin reconcile_payment
+
+# 补单指定商户订单号（支持 --order-no 与位置参数两种写法）
+./target/release/reconcile_payment --order-no HP202612280000002
+./target/release/reconcile_payment HP202612280000002
+
+# 查看用法帮助（退出码 0）
+./target/release/reconcile_payment --help
+```
+
+- **环境要求**：`DATABASE_URL`（运行 DML 账号，指向业务库对应 schema；如需指定非默认 schema 可在 URL 传 `options=-c%20search_path%3D<schema>`）；平台参数来源为 `platform_config` 表时需提供与线上一致的 `CONFIG_ENCRYPTION_KEY` 以解密；若走 env 兜底则需提供完整的 `WECHAT_APP_ID`、`WECHAT_PAY_MCH_ID`、`WECHAT_PAY_MCH_SERIAL_NO`、`WECHAT_PAY_PRIVATE_KEY`、`WECHAT_PAY_API_V3_KEY`、`WECHAT_PAY_PLATFORM_PUBLIC_KEY`、`WECHAT_PAY_NOTIFY_URL`（`WECHAT_PAY_API_BASE` 默认 `https://api.mch.weixin.qq.com`）。
+- **输出与退出码**：`stdout` **只输出一行 JSON**，所有日志写 `stderr`（`RUST_LOG` 默认 `warn`，不含密钥与完整报文）。
+  - `0`：已确认支付成功（`result="success"` 或 `idempotent_success`、`paid=true`），可安全重复执行。
+  - `2`：查单完成但微信侧未支付/未成功（`code="WECHAT_PAY_NOT_PAID"` 或 `"WECHAT_TRADE_NOT_SUCCESS"`、`paid=false`），本地订单未改动——代表该单在微信侧实际未成功扣款，需按真实未支付核查，而非脚本故障。
+  - `1`：执行异常（`PAYMENT_QUERY_TIMEOUT` 超时、`PAYMENT_AMOUNT_MISMATCH` 金额不一致、`ORDER_NOT_FOUND` 订单不存在、验签/上游/数据库/参数错误等），stdout JSON 含具体 `code` 与脱敏 `message`，本地订单状态与金额保持原样。
+  - 成功 `stdout` 示例：
+    `{"code":"PAYMENT_QUERY_SUCCESS","result":"success","message":"查单确认支付成功，已按幂等逻辑完成改单","paid":true,"order_id":123,"order_no":"HP202612280000002","order_status":"paid","pay_amount":2,"transaction_id":"420000...","trade_state":"SUCCESS"}`
+- **补单后核对 SQL（只读）**：
+
+```sql
+SELECT o.order_no, o.status AS order_status, o.pay_amount,
+       p.transaction_id, p.pay_amount AS payment_amount, p.status AS payment_status, p.paid_at
+FROM orders o
+LEFT JOIN payment p ON p.order_id = o.id AND p.status = 'success'
+WHERE o.order_no = 'HP202612280000002';
+```
+
+- **顺序建议**：新代码部署上线后，配置修复自动热生效（`RealWechatPayGateway` 每次经 `PlatformConfigProvider` 读库/env），可任选其一或组合恢复卡单：
+  1. 立即执行 `reconcile_payment --order-no HP202612280000002` 主动补单（退出码 0 即已补为已支付；也可由微信后台「重新发送通知」触发新回调逻辑补单）；
+  2. 若用户仍在小程序端停留支付页，前端也可调用 `POST /mp/orders/{order_id}/query-payment` 自助触发查单改单（受上述限流保护）。
+
+### 26.5 回退方案与兼容性
+
+- **代码回退**：本次无数据库迁移、无表结构变更、无破坏性写入；回退 `shop-api` 代码与摘除 `reconcile_payment` 二进制即可回到基线，已按幂等逻辑改为 `paid` 的订单保持 `paid`，不需要也不允许手工回改订单状态。
+- **兼容性**：
+  - 回调成功应答保留原有 `result/order_no/transaction_id/order_status/anomaly` 字段，仅新增 `code="SUCCESS"`、`message="成功"`；既有 200/400/401/404/409 非内部错误码与 `code` 字符串全部保持不变；原 500 内部异常改为 503（仍属非 2xx，微信重试策略不变）。
+  - 平台参数库内存储格式与 `metadata`（含 `pem_type="certificate"`、证书序列号与有效期）保持不变；无需重存已有配置，部署后立即兼容三种格式。
+
+### 26.6 测试与自检结果（隔离 PostgreSQL 17 实测）
+
+- **新增测试共 15 项**：
+  - `shop-infra` 单元测试 **4 项**：`platform_spki_accepts_spki_pkcs1_and_certificate`（三种格式规范化得到完全一致的 SPKI 且支持 `\n` 转义，证书元数据保持不变）、`platform_spki_rejects_invalid_cert_pkcs1_and_non_rsa`（假证书、截断 DER、EC 证书、EC 公钥、假 PKCS#1、尾部多余数据均拒绝且不泄露原文）、`platform_key_three_formats_verify_notify_and_bad_key_not_internal`（三种格式 + `\n` 转义真实网关回调验签通过，坏证书报 `WECHAT_PLATFORM_KEY_INVALID` 且非 Internal）、`query_transaction_real_http_verifies_signature_and_maps_outcomes`（本地 HTTP 服务校验商户 GET path+query 请求签名、平台响应验签、SUCCESS/NOTPAY/404/伪造签名/订单号不符/超时全分支）。
+  - `crates/api/tests/payment_recovery_tests.rs` 集成测试 **11 项**：三种公钥格式保存+自检+真实网关回调与幂等重放、非法证书/EC 证书保存 400 与 env 坏证书自检 fail、DB 异常回调 503 非 500 且恢复后重推成功幂等、回调 panic 与坏平台密钥均不返回 500 且不泄露密钥/报文、主动查单成功改单幂等与回调跨通道幂等、金额不一致不改单并记异常、未支付/`USERPAYING`/`CLOSED`/微信 404/响应验签失败不改单且无异常误报、非本人 403/未登录 401/不存在 404 且不调上游、频率限制 429（订单级+用户级独立桶）且在触发前拦截上游请求、超时 504 不误改单、补单二进制 `reconcile_payment` 子进程端到端（证书/PKCS#1/SPKI 三种 key 补单成功与幂等、金额不一致退出码 1 且不改金额与状态、未支付退出码 2、订单不存在退出码 1）。
+- 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过。
+- 全量测试：`cargo test --workspace --locked`（真实连接本地隔离 PostgreSQL 17，未跳过集成测试）**605 项通过、0 失败**（既有 590 项零回退 + 新增 15 项）。
+- 未验证边界：真实微信商户平台线上网络联调与生产部署本身由发布窗口执行（本次仅完成本地真实 PG 与模拟微信 HTTP/协议级全链路验证）；前端「主动查单」按钮接入不在本次后端范围内。

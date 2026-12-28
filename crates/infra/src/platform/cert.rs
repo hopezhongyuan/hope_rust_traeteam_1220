@@ -7,7 +7,7 @@
 use base64::Engine;
 use chrono::{DateTime, NaiveDateTime, TimeZone, Utc};
 use rsa::pkcs1::{DecodeRsaPrivateKey, DecodeRsaPublicKey};
-use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePublicKey};
+use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePublicKey, LineEnding};
 use rsa::traits::PublicKeyParts;
 use rsa::{RsaPrivateKey, RsaPublicKey};
 use serde::{Deserialize, Serialize};
@@ -241,7 +241,52 @@ fn parse_cert_time(tag: u8, value: &[u8]) -> Result<DateTime<Utc>, CertError> {
     Ok(Utc.from_utc_datetime(&naive))
 }
 
+/// 将三种平台公钥/证书输入统一解析为 RSA 公钥（内部统一按 SPKI 语义使用）：
+/// - `BEGIN PUBLIC KEY`（SPKI）
+/// - `BEGIN RSA PUBLIC KEY`（PKCS#1）
+/// - `BEGIN CERTIFICATE`（X.509 证书，提取 SPKI 公钥）
+///
+/// 错误信息只含静态原因，不回显 PEM / 密钥内容。
+pub fn parse_platform_rsa_public_key(
+    raw: &str,
+    allow_file: bool,
+) -> Result<RsaPublicKey, CertError> {
+    let pem = normalize_pem_input(raw, allow_file);
+    let (label, der) = decode_one_pem(&pem, &["CERTIFICATE", "PUBLIC KEY", "RSA PUBLIC KEY"])?;
+    let key = match label.as_str() {
+        "CERTIFICATE" => {
+            let (_, spki_der) = parse_certificate_der(&der)?;
+            RsaPublicKey::from_public_key_der(&spki_der)
+                .map_err(|_| CertError::new("CERT_PARSE", "证书公钥无法解析为 RSA 公钥"))?
+        }
+        "RSA PUBLIC KEY" => RsaPublicKey::from_pkcs1_der(&der).map_err(|_| {
+            CertError::new("PLATFORM_KEY_PARSE", "平台公钥 PEM 无法解析为 RSA 公钥")
+        })?,
+        _ => RsaPublicKey::from_public_key_der(&der).map_err(|_| {
+            CertError::new("PLATFORM_KEY_PARSE", "平台公钥 PEM 无法解析为 RSA 公钥")
+        })?,
+    };
+    if key.n().bits() < 256 {
+        return Err(CertError::new(
+            "PLATFORM_KEY_PARSE",
+            "平台 RSA 公钥模数长度异常",
+        ));
+    }
+    Ok(key)
+}
+
+/// 将三种输入规范化为标准 SPKI PEM（`BEGIN PUBLIC KEY`）。
+pub fn platform_spki_pem(raw: &str, allow_file: bool) -> Result<String, CertError> {
+    let key = parse_platform_rsa_public_key(raw, allow_file)?;
+    key.to_public_key_pem(LineEnding::LF)
+        .map_err(|_| CertError::new("PLATFORM_KEY_PARSE", "平台公钥导出 SPKI 失败"))
+}
+
 fn inspect_certificate_der(der: &[u8]) -> Result<PlatformKeyInfo, CertError> {
+    parse_certificate_der(der).map(|(info, _)| info)
+}
+
+fn parse_certificate_der(der: &[u8]) -> Result<(PlatformKeyInfo, Vec<u8>), CertError> {
     let mut outer = DerReader::new(der);
     let (outer_tag, cert_body) = outer.read_tlv()?;
     if outer_tag != 0x30 || !cert_body.is_empty() && outer.pos != der.len() {
@@ -291,14 +336,17 @@ fn inspect_certificate_der(der: &[u8]) -> Result<PlatformKeyInfo, CertError> {
     let spki_der = &tbs_body[spki_start..tbs.pos];
     let key = RsaPublicKey::from_public_key_der(spki_der)
         .map_err(|_| CertError::new("CERT_PARSE", "证书公钥无法解析为 RSA 公钥"))?;
-    Ok(PlatformKeyInfo {
-        pem_type: "certificate".to_string(),
-        rsa_bits: key.n().bits(),
-        serial_no: Some(serial_no),
-        not_before: Some(not_before),
-        not_after: Some(not_after),
-        fingerprint: sha256_hex(der),
-    })
+    Ok((
+        PlatformKeyInfo {
+            pem_type: "certificate".to_string(),
+            rsa_bits: key.n().bits(),
+            serial_no: Some(serial_no),
+            not_before: Some(not_before),
+            not_after: Some(not_after),
+            fingerprint: sha256_hex(der),
+        },
+        spki_der.to_vec(),
+    ))
 }
 
 /// 评估平台证书有效期：过期 / 剩余 ≤7 天 / 剩余 ≤30 天 / 正常；无有效期的公钥返回 None。
@@ -318,8 +366,13 @@ pub fn cert_expiry_status(info: &PlatformKeyInfo, now: DateTime<Utc>) -> Option<
 }
 
 #[cfg(test)]
+pub(crate) use tests::MOCK_MATCH_CERT;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+    use rsa::pkcs1::EncodeRsaPublicKey;
+    use rsa::pkcs8::LineEnding;
 
     // 2048 位测试私钥（PKCS#8），与 wechat_pay 测试密钥同源，仅用于本地单测。
     const TEST_PRIVATE_KEY: &str = "-----BEGIN PRIVATE KEY-----
@@ -503,5 +556,111 @@ pW3+9hgDjJHTLwN+YBcqHw4toGS6bXFdUw==
             cert_expiry_status(&make(-1), now),
             Some(CertExpiryStatus::Expired { .. })
         ));
+    }
+
+    // 与 MOCK_PLATFORM_PUBLIC_KEY / TEST_PUBLIC_KEY 同一 RSA 公钥的 X.509 自签证书（有效期 2026–2036）。
+    #[cfg(test)]
+    pub(crate) const MOCK_MATCH_CERT: &str = "-----BEGIN CERTIFICATE-----
+MIIC7zCCAdegAwIBAgIQGis8TV5vcIGSo7TF1uf4CTANBgkqhkiG9w0BAQsFADAi
+MSAwHgYDVQQDDBd3ZWNoYXRwYXktdGVzdC1wbGF0Zm9ybTAeFw0yNjAxMDEwMDAw
+MDBaFw0zNjAxMDEwMDAwMDBaMCIxIDAeBgNVBAMMF3dlY2hhdHBheS10ZXN0LXBs
+YXRmb3JtMIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA2vazgPXZe7XY
+RckSfkDTGPfykamRWZkhxGmR1GPGlMwo9TW1ec7Jkm/AlUPEQDD777mKjmi8KYHX
+/NVtD4oLGPL5sY/YLukzRbtJXpNn7YczSLSuvCWMDyLcCJdKx7+Qxiu2EFVb17ap
+db8uHWjg9fJXsJaJcrfeQDnRpXeqKRVF/zVKNyw57rNRr+vqvIQnvtMAr/KVxJQo
+AiaPyOf6HrUsD7C0WxIjR7AzWkJiVEVCxDnpBMYKf6Nerjbqa4MxYjsd6+aGMHVr
+lMAQgosX0Wd6sNcxSbfwpDu1oKrw+xsbTKIsNTLsw5vDpTvcHoCa574AIbq42Lwc
+vKYxJCrCXQIDAQABoyEwHzAdBgNVHQ4EFgQU7AdVi2jsOdKhcPMR0weOEt70wYcw
+DQYJKoZIhvcNAQELBQADggEBAI+6rPyKI5eecMtgzufoSB9b5c/k+DEO+78MNlJ0
+Amb1MdIkiT41kHOEWm3R2TIk60RJZemkJcSp/4TIKbe34msjQSHndCtkBOswbLNS
+UVV7NjwcyX4S6Oynu5T3dOkwEdQCdFQwx5pwSN2hNwQEQ3o0EjuiHD8OVPpy1uC7
+xXO6Qdz33CBvD6/FV/QGULF8EA4nGw2YyiQOp4KJ6CigGYTgV06vHnKdklxX5/jw
+tLOXssJy5Kw5XKtbba36EgYvhpu6ng7ieQ+Z9Sq0mNOLfen89VEIBMYgVFeH3BHn
+Fl2LZW67/WZ8h1QYolH81jKSt3Pq9w9oBxXTMinZieEHMl8=
+-----END CERTIFICATE-----";
+
+    const EC_CERT: &str = "-----BEGIN CERTIFICATE-----
+MIIBgzCCASmgAwIBAgIUM2m0Wyn6dvogdTgoKP/zYoE3qZswCgYIKoZIzj0EAwIw
+FzEVMBMGA1UEAwwMZWMtdGVzdC1jZXJ0MB4XDTI2MTIyODA4Mzg1M1oXDTM2MTIy
+NTA4Mzg1M1owFzEVMBMGA1UEAwwMZWMtdGVzdC1jZXJ0MFkwEwYHKoZIzj0CAQYI
+KoZIzj0DAQcDQgAE0ck6VBIco/ELlRcaE8xoWcaFMJBbtDSebqPwEsJJRTvBqrZr
+nZ8d0W8rwDFOr+JNQ6KTg0XPvvPbV6qcScmwvKNTMFEwHQYDVR0OBBYEFPKhTb0y
+Vx+44TcM8RXH2W11Os0FMB8GA1UdIwQYMBaAFPKhTb0yVx+44TcM8RXH2W11Os0F
+MA8GA1UdEwEB/wQFMAMBAf8wCgYIKoZIzj0EAwIDSAAwRQIgIdGeHJw41ho/OQ4k
+kvdcNbXTL/JHHGbq/7rphoQCcDcCIQDBP/jAc0dsUZT05PcD8tQCVnqWDqL8PAeh
+CArkX1ZRqQ==
+-----END CERTIFICATE-----";
+
+    const EC_PUBLIC_KEY: &str = "-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEQW2WLB/X0qcrftv93iUh+Fss1P+I
+Mr2Xg52dT0d002mjMgGbKAzxjUAZBbnZ5bHrkbFT//ISrVL5+w/ro+Yh8g==
+-----END PUBLIC KEY-----";
+
+    #[test]
+    fn platform_spki_accepts_spki_pkcs1_and_certificate() {
+        let expected_key = RsaPublicKey::from_public_key_pem(TEST_PUBLIC_KEY).unwrap();
+        let expected_spki = expected_key.to_public_key_pem(LineEnding::LF).unwrap();
+        let pkcs1_pem = expected_key.to_pkcs1_pem(LineEnding::LF).unwrap();
+
+        for input in [
+            TEST_PUBLIC_KEY.to_string(),
+            pkcs1_pem,
+            MOCK_MATCH_CERT.to_string(),
+            TEST_PUBLIC_KEY.replace('\n', "\\n"),
+        ] {
+            let spki = platform_spki_pem(&input, false).unwrap();
+            assert_eq!(spki, expected_spki);
+            assert!(spki.starts_with("-----BEGIN PUBLIC KEY-----\n"));
+            assert!(spki.trim_end().ends_with("-----END PUBLIC KEY-----"));
+        }
+        // 元数据提取保持原有证书语义，不受影响。
+        let cert_info = inspect_platform_key(MOCK_MATCH_CERT, false).unwrap();
+        assert_eq!(cert_info.pem_type, "certificate");
+        assert_eq!(
+            cert_info.serial_no.as_deref(),
+            Some("1A2B3C4D5E6F708192A3B4C5D6E7F809")
+        );
+        assert_eq!(
+            cert_info.not_before,
+            Some(Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap())
+        );
+    }
+
+    #[test]
+    fn platform_spki_rejects_invalid_cert_pkcs1_and_non_rsa() {
+        let der = base64::engine::general_purpose::STANDARD
+            .decode(
+                MOCK_MATCH_CERT
+                    .lines()
+                    .filter(|line| !line.starts_with("-----"))
+                    .collect::<String>(),
+            )
+            .unwrap();
+        let truncated = format!(
+            "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----",
+            base64::engine::general_purpose::STANDARD.encode(&der[..der.len() / 2])
+        );
+        let non_rsa_der_cert = format!(
+            "-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----",
+            base64::engine::general_purpose::STANDARD.encode(b"not a certificate at all")
+        );
+        for bad in [
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----".to_string(),
+            truncated,
+            non_rsa_der_cert,
+            EC_CERT.to_string(),
+            EC_PUBLIC_KEY.to_string(),
+            "-----BEGIN RSA PUBLIC KEY-----\nAAAA\n-----END RSA PUBLIC KEY-----".to_string(),
+            "not a pem".to_string(),
+            format!("{TEST_PUBLIC_KEY}\n-----END PUBLIC KEY-----"),
+        ] {
+            let err = platform_spki_pem(&bad, false).unwrap_err();
+            assert!(!err.message.is_empty(), "expected non-empty error");
+            assert!(
+                !err.message.contains("MIIB") && !err.message.contains("MFkw"),
+                "error must not echo key/cert body: {}",
+                err.message
+            );
+        }
     }
 }
