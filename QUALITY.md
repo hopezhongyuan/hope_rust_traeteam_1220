@@ -2495,3 +2495,125 @@ node /home/trae/05-e2e-gate-20261228/scripts/probe_admin_soldout_refreshed.mjs
 # 3) 定向单测
 cd /home/trae/05-e2e-gate-20261228/repo && npx vitest run miniprogram/src/utils/__tests__/overlayLayering.test.ts admin-web/src/utils/__tests__/marketing.test.ts
 ```
+
+## 18 发布前门禁验收（首轮 `ad1f72e` 未通过 → 复跑 main `c5e8738` 通过；独立克隆/独立 PG17/独立 npm ci/独立构建）
+
+- **结论（先写，2026-12-28 复跑 `c5e8738` 后更新）**：
+  1. **发布前门禁：通过（复跑 main `c5e8738`），可放行。** 在全新独立克隆（HEAD=`c5e873883e0f5520ea942a9865d17c860d2d32f7`）、独立 PG17.12（55601）、独立 `npm ci`（204 packages）、独立从 `c5e8738` 源码编译的 `shop-api`/`migrate`、本地 OSS 替身上执行未修改的 `npm run test:e2e`：**实测总数 291 项，通过 291 项，`failed=0`，`fontViolations=0`**，`ALL E2E PASSED: 291 checks`，退出码 0，113 张截图；`consoleErrors=6` 均为用例预期的 4xx（409×4、403×1、404×1），无 pageerror。**独立复现了 04 自报的 291 全过 / `failed=0` / `fontViolations=0`**；291 为全量实跑总数（非源码推算）。首轮 `ad1f72e` 的「未通过（209 通过 + 1 失败中止，G-18-01）」结论由本次复跑取代。
+  2. **G-18-01 已关闭（阻断项解除）。** 静态：`diff -rq` 确认 `ad1f72e`→`c5e8738` 仅 `e2e/cart11-verify.mjs` 变更（48 行 diff）；D-17-01 段（L501-L522）不再硬查 `.mtab-item[data-nav-type="cart"]`，改为枚举 `.mtab` 下全部 `.mtab-item` 逐项断言 `!inTab && inOverlay`，并新增前置断言 `assert(tabHits.length > 0, '列表页底栏未渲染任何 .mtab-item，无法核对弹层打开时底栏不可点')`（L517）。动态（全量顺序）：前序 `decoration06` 已发布无 cart 的 4 tab 导航后，第 210 项 `11 D-17-01/O-17-03` 通过，明细为 `底栏 4 项（page/category/community/mine）中心点均被弹层/遮罩覆盖`，证明用例不再依赖 cart 项。前置断言有效性（独立故障注入探针，不改仓库文件）：真实底栏 4 项时断言通过；移除全部 `.mtab-item` 后 `tabCount=0`，前置断言抛出「列表页底栏未渲染任何 `.mtab-item`…」失败；将遮罩/面板设为 `pointer-events:none` 后 4 项均 `inTab=true`，逐项断言抛出失败；探针 `ok=true`、`pageerror=0`。详见 §18.5。
+  3. **上轮未跑项本轮全量覆盖**：首轮在 cart11 第 210 项中止，其后 `cart11` 余 16 项及 `nav-cart`、`nav-redesign`、`self-reset`、`quickfix`、`customer-service`、`tabbar-fixed`、`tags12`、`product-batch`、`payquery` 等套件本轮均在未修改的全量顺序中跑完并通过，逐套件明细见 §18.4（18 个套件合计 291/291）。
+  4. **仍存风险（不阻断本轮门禁，但未验证、不记为通过）**：**真机未测**（仅 375 浏览器预览壳 + CDP 安全区模拟，未在 iOS/Android 微信或微信开发者工具验证，R-18-01）；**真实微信支付未测**（`WECHAT_PAY_ADAPTER=mock` + 浏览器 `page.route` 注入查单响应，未验证真实预支付/查单/回调验签重放/退款/对账，R-18-02）；**真实 OSS 未测**（本地 OSS 替身，未验证真实上传/签名/读取/删除/CDN，R-18-03）；**压测未做**（未做吞吐、P95/P99、资源与长稳压测，不能外推生产容量，R-18-05）；真实 Redis 多实例缓存/限流、生产迁移回退、并发库存竞争未验证；全量 `npm test`、`npm run typecheck`、`npm run lint`、`cargo test --workspace` 不在本轮范围未重跑；O-18-01（详情底栏 `.mbar` z=5 既有基线口径）仍待确认。
+- **复跑基线与范围（2026-12-28 第二轮）**：独立克隆 `/home/trae/05-release-gate-rerun-20261228/repo`（`main`，HEAD=`c5e873883e0f5520ea942a9865d17c860d2d32f7`，`git status` 干净）；该提交为合入 `7756bef`（D-17-01 安全区用例顺序依赖修复）的合并提交，相对首轮 `ad1f72e` 仅 `e2e/cart11-verify.mjs` 一个文件变更；本轮未修改任何业务代码或测试断言，仅本文件更新 §18。
+- **复跑独立环境（不复用首轮/§17 的克隆、库、构建或服务）**：独立 PG17.12 实例（端口 55601，数据目录 `/tmp/qa05rerun-pgdata`，角色 `qa05rerun_mig`/`qa05rerun_app` 分离，库 `qa05rerun_e2e`，18 条迁移）；独立 `npm ci`（204 packages，23s，EXIT=0）；独立 `CARGO_TARGET_DIR=/home/trae/05-release-gate-rerun-20261228/target`，`cargo build --locked --bin shop-api --bin migrate`（2m39s，EXIT=0）；独立 `shop-api` 监听 `127.0.0.1:28121`（`APP_ENV=development`，`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=internal`、`COMMISSION_ADAPTER=mock`、`DISTRIBUTION_WECHAT_ADAPTER=mock`，本地 OSS 替身 19101），独立 admin-web（25213）与小程序 375 预览（25214）；经真实接口写入 8 张 800×800 素材与 31 个演示商品后执行 `npm run test:e2e`。**全量结果以 `/home/trae/05-release-gate-rerun-20261228/data/e2e-results.json` 为准（`passed=291, failed=0, fontViolations=[], results 291 项全 ok, generatedAt=2026-12-28T15:09:34.650Z`），`logs/42-e2e.log` 记录 `ALL E2E PASSED: 291 checks` 与 `E2E_EXIT=0`，`artifacts/screenshots/` 113 张。**
+- **首轮门禁记录（`ad1f72e`，2026-12-28，已被本轮复跑取代）**：独立克隆、独立 PG17.12（55581）、独立 `npm ci`、独立从 `ad1f72e` 源码编译的真实 `shop-api` 上执行未修改的 `npm run test:e2e`，运行到第 210 项检查时中止：已通过 209 项、失败 1 项（`failed=1`）、`fontViolations=0`，退出码 1，未跑完；根因是 `931faed` 新增的 `e2e/cart11-verify.mjs:501-503` 在列表弹层打开后硬查 `.mtab-item[data-nav-type="cart"]` 并直接读 `getBoundingClientRect()`，而前序 `decoration06` 已发布无 cart 的 4 tab 导航（`fallback=false`，4 项为 page/category/community/mine），查询返回 `null` 抛 `TypeError` 中止，记为 **G-18-01（阻断，高；全量测试缺陷/顺序依赖，非业务代码缺陷）**。首轮定向复核一（D-17-01/O-17-03 安全区，独立探针 13/13 通过）、定向复核二（D-17-02 兑换库存，独立探针 7/7 通过）与 5 套件抽检（payquery 7/7、product-batch 5/5、tags12 10/10、cart11 23/23、marketing10 23/23）均通过，证据保留于 §18.1–§18.3 与 `/home/trae/05-release-gate-20261228/`；首轮未在全量顺序执行的剩余 82 项由本轮全量复跑全部覆盖。
+
+### 18.1 首轮定向复核一（`ad1f72e`）：D-17-01/O-17-03 底部安全区（独立探针 13/13 通过）
+
+环境：独立探针库 `qa05rel_probe` + 独立 `shop-api`（28101）+ 独立 admin-web（25195）+ 独立小程序预览（25196）；自写 Playwright 探针 `scripts/probe_safearea.mjs`，在 375×812 预览壳内用 CDP `Emulation.setSafeAreaInsetsOverride(bottom=34)` 注入安全区，实测 computed style、坐标命中、真实点击效果与底栏拦截。
+
+| 核对点 | 结果 | 独立证据（实测） |
+| --- | --- | --- |
+| 列表多规格弹层：层级不变且 env() 生效 | **通过** | `.mtab` z=40、`.msheet-mask` z=100、`.msheet` z=101；`.mtab` 高度 62→96px、`padding-bottom=34px` |
+| 列表多规格加购按钮（`list-sheet-add-cart`） | **通过** | 按钮底距屏底 **54px**（≥34px），中心点命中按钮本体；真实坐标点击后弹层关闭、提示「已加入购物车」 |
+| 列表多规格立即购买按钮（`list-sheet-buy-now`） | **通过** | 按钮底距屏底 **54px**（≥34px），中心点命中按钮本体 |
+| 列表弹层打开时底栏不可点 | **通过** | 底栏区域（含底栏中心与左缘）命中 `.cart-sheet-foot`/弹层按钮而非 `.mtab-item`；底栏捕获点击计数 0、hash 不变、弹层保持 1 个 |
+| 详情加购弹层（cart 模式）按钮 | **通过** | `sheet-add-cart-btn`/`sheet-buy-now-btn` 底距屏底均 **54px**（≥34px），中心点均命中按钮本体；真实点击加购后弹层关闭、出现成功横幅「已加入购物车」；遮罩/面板 z=100/101，高于 `.mbar` z=5 |
+| 详情选规格弹层（select 模式）确认按钮 | **通过** | `sheet-confirm-btn` 底距屏底 **58px**（≥34px），中心点命中按钮本体；真实点击后弹层关闭、已选摘要更新为「云白 · 库存 5 件」；遮罩/面板 z=100/101 |
+| 详情选规格弹层打开时底栏不可点 | **通过** | 「立即购买」位置命中弹层确认按钮/弹层区域而非 `.mbar`/`buy-now-btn`；`buy-now-btn` 捕获点击计数 0、未跳转 `order/confirm` |
+| 详情底部操作条（`.mbar`，弹层关闭） | **通过** | `.mbar` `padding-bottom=44px`（10+34）、高度随安全区增加；`add-cart-btn`/`buy-now-btn` 底距屏底均 **72px**（≥34px），中心点均命中按钮本体；真实点击加购打开加购弹层，真实点击立即购买跳转 `#/pages/order/confirm?id=34&sku_id=79&qty=1` |
+| 层级口径说明 | **通过（附注）** | 列表/共享底栏 `.mtab` 实测 **40**，遮罩 **100**，面板 **101**，均未变；详情底栏 `.mbar` 实测 **5**（与 `1b47d2d` 及既有 e2e 断言 `barInfo.mbarZ === 5` 一致，低于遮罩/面板）。若门禁口径要求详情底栏也为 40，则与既有基线和测试不一致，需另行确认，本轮按既有基线记通过 |
+| 浏览器运行异常 | **通过** | 全程 `pageerror=0` |
+
+### 18.2 首轮定向复核二（`ad1f72e`）：D-17-02 兑换商品绑定 SKU 实时库存（独立探针 7/7 通过）
+
+环境：同上独立探针库/服务；自写 Playwright 探针 `scripts/probe_exchange_d17.mjs` 走真实 admin-web UI + 真实 HTTP 接口；用真实买家下单锁库 5 件把绑定 SKU 可售变为 0（无 SQL 改库存），并验证接口最新 `sku_available_stock=0` 且可售规格下拉接口不再返回该售罄 SKU。
+
+| 核对点 | 结果 | 独立证据（实测） |
+| --- | --- | --- |
+| 前置：列表缓存旧值 5 未刷新，接口实时可售已为 0 | **通过** | 列表库存单元格「5 SKU 可售」；新开列表接口该行 `sku_available_stock=0`；规格下拉接口不含该售罄 SKU |
+| 请求在途不闪现旧值 | **通过** | 用 Playwright `page.route` 挂起按 SKU 编码的列表查询：打开编辑后立即与 300ms 后，摘要均为「SKU 实时可售库存：加载中…」、绑定规格下拉项「云白（SKU：…，库存查询中）」，全程不含「5 件」/「当前可售 5」，未提前出现售罄提示或错误提示；请求计数 1 |
+| 接口返回 0 显示 0 与售罄提示 | **通过** | 放行后摘要「SKU 实时可售库存：0 件」、所选 SKU 提示「所选 SKU 实时可售库存：0 件；SKU 编码：…」、下拉项「云白（SKU：…，当前可售 0）」、售罄提示「该规格已售罄，兑换将不可用」 |
+| 关闭编辑后列表仍为旧缓存 5 | **通过** | 关闭弹层不刷新列表，列表单元格仍为「5 SKU 可售」，确保失败场景处于陈旧缓存条件 |
+| 查询失败（HTTP 500）显示占位不回落缓存 | **通过** | 摘要「SKU 实时可售库存：—」、错误提示「HTTP 500 · INTERNAL_ERROR：模拟实时库存查询失败」、下拉项「库存查询中」；不含「5 件」/「当前可售 5」，无误报售罄（售罄提示计数 0） |
+| 查询失败（网络中断）显示占位不回落缓存 | **通过** | 摘要「SKU 实时可售库存：—」、错误提示「网络连接失败，请确认后端服务已启动」、下拉项「库存查询中」；不含「5 件」，无误报售罄 |
+| 浏览器运行异常 | **通过** | 全程 `pageerror=0` |
+
+### 18.3 首轮回归抽检（`ad1f72e`，5 套件独立运行；已由 §18.4 全量顺序覆盖）
+
+环境：探针库 `qa05rel_probe` + `shop-api`(28101) + admin-web(25195) + 小程序预览(25196)；先写入 8 张素材与 31 个演示商品；使用仓库自带 `e2e/targeted-verify.mjs`（cart11/marketing10/payquery）及仅作入口包装的 `scripts/run_extra_suites.mjs`（复用同套件函数与 ctx，product-batch/tags12），未修改套件断言。
+
+| 套件 | 结果 | 检查数 | 证据 |
+| --- | --- | --- | --- |
+| `payquery` 支付查单 | **通过** | 7/7 | `logs/72-targeted-cart11-marketing10-payquery.log`（`SUITE payquery PASSED: 7 checks`）、`data/e2e-targeted-payquery-results.json` |
+| `product-batch` 批量上下架 | **通过** | 5/5 | `logs/73-targeted-productbatch-tags12.log`（`SUITE productBatch PASSED: 5 checks`）、`data/e2e-targeted-productBatch-results.json` |
+| `tags12` 用户标签 | **通过** | 10/10 | `logs/74-targeted-tags12.log`（`SUITE tags12 PASSED: 10 checks`）、`data/e2e-targeted-tags12-results.json`（首轮包装入口未传与 `shop-api` 一致的 `E2E_PHONE_ENCRYPTION_KEY` 导致夹具手机号解密不一致，补设后重跑 10/10，非产品缺陷） |
+| `cart11` 购物车 | **通过（仅独立运行）** | 23/23 | `logs/72-targeted-cart11-marketing10-payquery.log`（`SUITE cart11 PASSED: 23 checks`）、`data/e2e-targeted-cart11-results.json`；注意未修改的全量顺序中因 G-18-01 在 D-17-01 检查处中止 |
+| `marketing10` 兑换/营销 | **通过** | 23/23 | `logs/72-targeted-cart11-marketing10-payquery.log`（`SUITE marketing10 PASSED: 23 checks`，含 D-17-02 新增回归项）、`data/e2e-targeted-marketing10-results.json` |
+
+### 18.4 复跑全量 e2e（`c5e8738`，291/291 通过，逐套件明细）
+
+- **命令与结果**：未修改仓库任何文件，独立环境中执行 `npm run test:e2e`（`node e2e/verify.mjs`）；`logs/42-e2e.log` 共 291 条 `PASS`，`ALL E2E PASSED: 291 checks`，`E2E_EXIT=0`；`data/e2e-results.json`：`passed=291, failed=0, fontViolations=[], results 291 项全 ok, generatedAt=2026-12-28T15:09:34.650Z`；`consoleErrors=6` 均为用例预期 4xx（409×4、403×1、404×1），无 pageerror；113 张截图。逐套件结果与 `data/suite-breakdown.json` 一致，合计 291/291：
+
+| 套件（按 `verify.mjs` 调用顺序） | 通过/总数 | 备注 |
+| --- | --- | --- |
+| verify 核心（01 商品/05 素材/08 库存/09 鉴权等基础） | 54/54 | 含分类/商品/素材/库存/登录/会话等 |
+| `user02` 用户与协议 | 25/25 | |
+| `order03` 订单与售后 | 19/19 | |
+| `dist04` 分销与佣金 | 18/18 | |
+| `decoration06` 店铺装修与导航 | 16/16 | 第 126 项发布无 cart 的 4 tab 导航（page/category/community/mine） |
+| `marketing10` 营销/积分/社区/兑换 | 23/23 | 含 D-17-02 实时库存回归项 |
+| `analytics07` 数据分析 | 37/37 | |
+| `platform09` 平台参数 | 10/10 | |
+| `cart11` 购物车与限购 | 23/23 | 第 210 项 D-17-01/O-17-03 在无 cart 的已发布导航下通过（见 §18.5） |
+| `nav-cart` 导航购物车项 | 4/4 | 首轮未跑到，本轮全量覆盖 |
+| `nav-redesign` 后台改版 | 12/12 | 首轮未跑到，本轮全量覆盖 |
+| `self-reset` 自助重置 | 9/9 | 首轮未跑到，本轮全量覆盖 |
+| `quickfix` 快修 | 8/8 | 首轮未跑到，本轮全量覆盖 |
+| `customer-service` 客服拨号 | 6/6 | 首轮未跑到，本轮全量覆盖 |
+| `tabbar-fixed` 底栏固定与安全区 | 5/5 | 首轮未跑到，本轮全量覆盖 |
+| `tags12` 用户标签 | 10/10 | 首轮未跑到，本轮全量覆盖 |
+| `product-batch` 商品批量上下架 | 5/5 | 首轮未跑到，本轮全量覆盖 |
+| `payquery` 支付查单 | 7/7 | 首轮未跑到，本轮全量覆盖 |
+| **合计** | **291/291** | `failed=0`、`fontViolations=0` |
+
+- 首轮未在全量顺序执行的 82 项（`cart11` 余 16 项 + 上述 8 个首轮未跑到套件 66 项）本轮均在未修改的全量顺序中执行通过。
+
+### 18.5 G-18-01 关闭证据（静态 + 全量顺序 + 前置断言可失败）
+
+- **静态（修复范围与断言位置）**：`diff -rq --exclude=.git --exclude=node_modules --exclude=artifacts --exclude=dist` 对比首轮克隆 `ad1f72e` 与复跑克隆 `c5e8738`，唯一差异文件为 `e2e/cart11-verify.mjs`（`data/diff-ad1f72e-to-c5e8738.txt`；逐行 diff 见 `data/g18-01-cart11-diff.txt`，48 行）。D-17-01 段（`repo/e2e/cart11-verify.mjs:501-522`）不再执行 `document.querySelector('.mtab-item[data-nav-type="cart"]')`，改为 `document.querySelector('.mtab')` 下枚举全部 `.mtab-item` 并逐项校验 `!th.inTab && th.inOverlay`（L503-L520）；新增前置断言 `assert(tabHits.length > 0, '列表页底栏未渲染任何 .mtab-item，无法核对弹层打开时底栏不可点')`（L517），并断言弹层打开时路由与弹层状态不变（L521）。
+- **全量顺序动态验证**：`logs/42-e2e.log:130` 第 126 项 `decoration06` 发布无 cart 的 4 tab 导航通过；其后 `logs/42-e2e.log:216` 第 210 项 `11 D-17-01/O-17-03` 通过，detail 实测 `底栏 4 项（page/category/community/mine）中心点均被弹层/遮罩覆盖`；`data/e2e-results.json` 中该项 `ok=true`。即用例不再依赖已发布导航含 cart，G-18-01 关闭。
+- **前置断言真实存在且能失败（独立故障注入探针）**：`scripts/probe_g18_01_precondition.mjs`（仅独立探针复刻 `cart11` 同款断言逻辑，不改仓库测试/业务文件），日志 `logs/75-probe-g18-01-precondition.log`，结果 `data/probe-g18-01-precondition.json`（`ok=true`、`pageErrors=[]`）：
+  - 场景 A（真实页面，底栏 4 项 page/category/community/mine）：`tabCount=4`，断言通过；
+  - 场景 B（故障注入移除全部 `.mtab-item`，`tabCount=0`）：前置断言失败，抛出「断言失败: 列表页底栏未渲染任何 .mtab-item，无法核对弹层打开时底栏不可点」——不会在底栏为空时静默通过；
+  - 场景 C（故障注入 `.msheet`/`.msheet-mask` 为 `pointer-events:none`）：4 项均 `inTab=true, inOverlay=false`，逐项断言失败，抛出「弹层打开时底栏位置须被弹层/遮罩覆盖而非命中底栏项…」——不可点断言本身亦非空转。
+
+### 18.6 剩余风险与未覆盖场景（不记为通过）
+
+- **R-18-01（中，验证覆盖风险；真机未测）**：小程序仅在 375 浏览器预览壳运行；安全区通过 Chrome CDP `Emulation.setSafeAreaInsetsOverride(bottom=34)` 模拟，**未在 iOS/Android 真机或微信开发者工具验证**，未测刘海/灵动岛 top 安全区、横屏、Android 手势导航、系统字体缩放及真实 WebView 弹层滚动交互。
+- **R-18-02（中，验证覆盖风险；真实微信支付未测）**：全量与 `payquery` 均在 `WECHAT_PAY_ADAPTER=mock` 下运行，查单响应由 Playwright `page.route` 注入（仅浏览器预览壳生效），回调为本地 mock；**未验证真实微信支付**下单、签名、真实查单、支付回调验签/重放、退款、对账与生产证书配置。
+- **R-18-03（中，验证覆盖风险；真实 OSS 未测）**：素材上传/读取使用本地 OSS 替身（127.0.0.1:19101）；**未验证真实 OSS** 表单上传、签名/权限、回源、CDN/防盗链、跨域与对象删除。
+- **R-18-05（中，压测未做）**：本轮未做性能/长稳/并发压测（无吞吐、P95/P99、资源与长稳数据），不能外推生产容量与稳定性；验证为单机 debug 构建、单实例 PG17、mock 适配器与本地 OSS 替身，未验证真实 Redis 多实例缓存/限流、生产迁移回退与高并发库存竞争。
+- **R-18-06（低/中，工程检查范围外）**：全量 `npm test`、`npm run typecheck`、`npm run lint`、`cargo test --workspace` 不在本轮门禁范围，未重跑，不写作通过。
+- **O-18-01（低，口径待确认）**：首轮任务口径写「底栏 40、遮罩 100、面板 101」，实测列表/共享底栏 `.mtab`=40、遮罩=100、面板=101；详情底栏 `.mbar` 为 5（既有基线且 `cart11`/`overlayLayering` 测试均断言 5），仍低于遮罩/面板。若要求详情底栏也为 40，请确认后另行调整与复验。
+- **未覆盖场景（不记为通过）**：**真机**（iOS/Android 微信、微信开发者工具、真机安全区/手势/字体缩放）；**真实微信支付**（真实预支付、支付结果、查单、回调验签重放、退款、对账）；**真实 OSS**（真实上传/签名/读取/删除/CDN）；**压测/长稳**；真实 Redis 多实例；生产配置与发布回退演练；并发库存竞争与跨实例一致性。
+
+### 18.7 证据路径与复现命令
+
+- **复跑证据根目录**：`/home/trae/05-release-gate-rerun-20261228/`（`repo/` 独立克隆 `c5e8738` 分支 `main`，`target/` 独立构建，`scripts/env.sh`；PG 数据目录 `/tmp/qa05rerun-pgdata` 端口 55601；库 `qa05rerun_e2e` + API 28121 + admin 25213 + mp 25214 + OSS 替身 19101）。
+- **关键日志与数据**：
+  - 全量：`logs/00-clone.log`、`logs/01-npm-ci.log`（204 packages，23s，EXIT=0）、`logs/02-cargo-build.log`（2m39s，EXIT=0）、`logs/03-initdb.log`、`logs/04-pg.log`、`logs/05-roles.log`、`logs/06-migrate-qa05rerun_e2e.log`、`logs/08-seed-admin-qa05rerun_e2e.log`、`logs/10-oss-stub.log`、`logs/11-shop-api.log`、`logs/12-vite-admin.log`、`logs/13-vite-mp.log`、`logs/15-seed-demo.log`、`logs/16-seed-assets.log`、`logs/42-e2e.log`（`ALL E2E PASSED: 291 checks`、`E2E_EXIT=0`）。
+  - 数据与产物：`data/e2e-results.json`（`passed=291, failed=0, fontViolations=[], results 291 项全 ok`）、`data/suite-breakdown.json`（逐套件 291/291）、`data/commit.txt`（`c5e873883e0f5520ea942a9865d17c860d2d32f7`）、`artifacts/screenshots/`（113 张）。
+  - G-18-01：`data/diff-ad1f72e-to-c5e8738.txt`（仅 `e2e/cart11-verify.mjs` 差异）、`data/g18-01-cart11-diff.txt`（48 行 diff）、`scripts/probe_g18_01_precondition.mjs`、`logs/75-probe-g18-01-precondition.log`、`data/probe-g18-01-precondition.json`（`ok=true`）。
+- **首轮证据根目录（保留）**：`/home/trae/05-release-gate-20261228/`（`ad1f72e` 克隆、首轮定向探针 13/13 与 7/7、5 套件抽检 68/68、首轮 `data/e2e-results.json` `passed=209, failed=1` 与 `data/nav-after-decoration06.json`）。
+- **交付**：本节在 workspace `main` 本地提交；当前环境如 `git push origin main` 因无 GitHub 凭据失败，按约定将补丁输出至 `/home/trae/05-release-gate-rerun-20261228/`。
+
+```bash
+# 1) 独立全量 e2e（独立克隆/npm ci/PG17 55601/独立构建/种子/服务）
+source /home/trae/05-release-gate-rerun-20261228/scripts/env.sh
+/home/trae/05-release-gate-rerun-20261228/scripts/init_pg.sh
+/home/trae/05-release-gate-rerun-20261228/scripts/setup_dbs.sh
+/home/trae/05-release-gate-rerun-20261228/scripts/start_services.sh
+/home/trae/05-release-gate-rerun-20261228/scripts/run_e2e.sh   # ALL E2E PASSED: 291 checks，E2E_EXIT=0
+# 2) G-18-01 前置断言故障注入探针（独立环境，不改仓库文件）
+node /home/trae/05-release-gate-rerun-20261228/scripts/probe_g18_01_precondition.mjs
+```
