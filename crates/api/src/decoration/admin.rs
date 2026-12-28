@@ -253,6 +253,14 @@ pub async fn save_theme(
 
 // ---------------- 店铺信息 ----------------
 
+/// 任意已登录后台账号可读；不校验 decoration:read，也不放宽店铺信息写权限。
+pub async fn get_brand(
+    State(state): State<AppState>,
+    _principal: Principal,
+) -> Result<Json<BrandView>, ApiError> {
+    Ok(Json(state.decoration.get_brand().await?))
+}
+
 pub async fn get_shop(
     State(state): State<AppState>,
     principal: Principal,

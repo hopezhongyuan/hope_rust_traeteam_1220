@@ -1064,6 +1064,63 @@ async fn user_n_12_skipped_profile_shows_default_avatar_and_entry() {
 }
 
 #[tokio::test]
+async fn user_admin_list_returns_synced_avatar_only_and_omits_sensitive_fields() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_, default_uid, _) = login_new_user(&env, "wx_list_default", "13800006801").await;
+    let (synced_token, synced_uid, _) = login_new_user(&env, "wx_list_synced", "13800006802").await;
+    let object_key = set_valid_avatar(&env, &synced_token, synced_uid).await;
+    let expected_url = format!("https://oss.test.example.com/{object_key}");
+    let (_, legacy_uid, _) = login_new_user(&env, "wx_list_legacy", "13800006803").await;
+    // 历史遗留的微信临时链接不得透出到后台列表。
+    sqlx::query("UPDATE \"user\" SET avatar_url = $2 WHERE id = $1")
+        .bind(legacy_uid)
+        .bind("http://tmp/wx-legacy-avatar.jpg")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
+    let (status, list) = admin_get(&env, "/admin/users?page_size=100", USER_A).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let items = list["items"].as_array().unwrap();
+    let item_of = |uid: i64| {
+        items
+            .iter()
+            .find(|item| item["id"].as_i64() == Some(uid))
+            .unwrap_or_else(|| panic!("missing user {uid} in {list}"))
+    };
+
+    assert_eq!(item_of(default_uid)["avatar_url"], "");
+    assert_eq!(item_of(default_uid)["avatar_is_default"], true);
+    assert_eq!(item_of(synced_uid)["avatar_url"], expected_url);
+    assert_eq!(item_of(synced_uid)["avatar_is_default"], false);
+    assert_eq!(item_of(legacy_uid)["avatar_url"], "");
+    assert_eq!(item_of(legacy_uid)["avatar_is_default"], true);
+
+    let text = serde_json::to_string(&list).unwrap();
+    for forbidden in [
+        "13800006801",
+        "13800006802",
+        "13800006803",
+        "phone_cipher",
+        "phone_hash",
+        "openid",
+        "unionid",
+        "wx_list_default",
+        "wx-legacy-avatar",
+        "http://tmp/",
+        DEFAULT_AVATAR_URL,
+    ] {
+        assert!(
+            !text.contains(forbidden),
+            "unexpected {forbidden} in {text}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn user_n_13_balance_reversal_1250() {
     if !require_env() {
         return;

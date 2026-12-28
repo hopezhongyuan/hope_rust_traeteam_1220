@@ -29,6 +29,7 @@ pub fn build_router(state: AppState) -> Router {
             "/admin/auth/change-password",
             post(settings::change_password),
         )
+        .route("/admin/auth/self-reset", post(settings::self_reset))
         .route("/admin/auth/me", get(settings::me))
         .route(
             "/admin/settings/accounts",
@@ -510,6 +511,8 @@ pub fn build_router(state: AppState) -> Router {
                 .patch(deco_admin::update_shop)
                 .put(deco_admin::update_shop),
         )
+        // 任意已登录后台账号可读的店铺品牌（只读，不放宽 /admin/shop 写权限）
+        .route("/admin/brand", get(deco_admin::get_brand))
         .route(
             "/admin/terms",
             get(deco_admin::list_terms).post(deco_admin::publish_terms),

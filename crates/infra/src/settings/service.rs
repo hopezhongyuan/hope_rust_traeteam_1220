@@ -161,6 +161,7 @@ struct TargetUserRow {
     phone_masked: String,
     role_id: i64,
     role_name: String,
+    role_code: String,
     is_super: i16,
     status: i16,
     failed_count: i16,
@@ -315,6 +316,12 @@ fn db_error(err: sqlx::Error) -> AppError {
     }
     tracing::error!(error = %err, "settings database error");
     AppError::internal("数据库操作失败")
+}
+
+/// 超管身份认定：`is_super = 1` 或角色为系统内置 `super_admin`。
+/// 最后（当前系统仅保留唯一）超管不可删除、降级或停用。
+fn is_super_admin_identity(is_super: i16, role_code: &str) -> bool {
+    is_super == 1 || role_code == "super_admin"
 }
 
 fn authorize_message() -> AppError {
@@ -800,7 +807,8 @@ impl SettingsService {
         let now = Utc::now();
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         let row: Option<TargetUserRow> = sqlx::query_as(
-            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, u.is_super, \
+            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, \
+                r.code AS role_code, u.is_super, \
                 u.status, u.failed_count, u.locked_until, u.must_change_password, \
                 u.password_hash, u.password_history, u.remark \
              FROM admin_user u JOIN role r ON r.id = u.role_id WHERE u.id = $1 FOR UPDATE OF u",
@@ -882,6 +890,209 @@ impl SettingsService {
         write_log(&mut *tx, &log).await.map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
         Ok(ChangePasswordResponse { changed: true })
+    }
+
+    /// 超管自助重置：修改当前超管自己的手机号与/或密码。
+    /// 选择保留当前会话：改密成功后仅吊销该账号其他会话；仅改手机号不吊销会话。
+    /// 审计只记录发生变更的字段名（changed_fields），不记录手机号或密码值。
+    pub async fn self_reset(
+        &self,
+        principal: &AuthenticatedAdmin,
+        req: SelfResetRequest,
+        meta: &RequestMeta,
+    ) -> Result<SelfResetResponse, AppError> {
+        if !principal.is_super {
+            let log = NewLog::from_principal(principal, "auth", "auth.self_reset", "admin_user")
+                .with_object(principal.operator_id, None)
+                .with_result(0, Some("FORBIDDEN"))
+                .with_meta(meta);
+            self.log_best_effort(log).await;
+            return Err(AppError::forbidden());
+        }
+        let new_phone = match req.new_phone.as_deref() {
+            Some(raw) => {
+                let phone = normalize_phone(raw);
+                if !is_valid_phone(&phone) {
+                    return Err(AppError::validation("new_phone", "请输入 11 位有效手机号"));
+                }
+                Some(phone)
+            }
+            None => None,
+        };
+        if let Some(password) = req.new_password.as_deref() {
+            validate_password_strength(password, "new_password")?;
+        }
+        if new_phone.is_none() && req.new_password.is_none() {
+            return Err(AppError::validation(
+                "new_phone",
+                "至少提供新手机号或新密码",
+            ));
+        }
+        let now = Utc::now();
+        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let target: Option<TargetUserRow> = sqlx::query_as(
+            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, \
+                r.code AS role_code, u.is_super, u.status, u.failed_count, u.locked_until, \
+                u.must_change_password, u.password_hash, u.password_history, u.remark \
+             FROM admin_user u JOIN role r ON r.id = u.role_id WHERE u.id = $1 FOR UPDATE OF u",
+        )
+        .bind(principal.operator_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_error)?;
+        let Some(user) = target else {
+            tx.rollback().await.ok();
+            return Err(AppError::new(
+                ErrorKind::Unauthorized,
+                "UNAUTHORIZED",
+                "账号不存在",
+            ));
+        };
+        if !is_super_admin_identity(user.is_super, &user.role_code) {
+            tx.rollback().await.ok();
+            let log = NewLog::from_principal(principal, "auth", "auth.self_reset", "admin_user")
+                .with_object(user.id, None)
+                .with_result(0, Some("FORBIDDEN"))
+                .with_meta(meta);
+            self.log_best_effort(log).await;
+            return Err(AppError::forbidden());
+        }
+        if !verify_password(&req.current_password, &user.password_hash) {
+            tx.rollback().await.ok();
+            let log = NewLog::from_principal(principal, "auth", "auth.self_reset", "admin_user")
+                .with_object(user.id, None)
+                .with_result(0, Some("INVALID_OLD_PASSWORD"))
+                .with_meta(meta);
+            self.log_best_effort(log).await;
+            return Err(
+                AppError::bad_request("INVALID_OLD_PASSWORD", "当前密码不正确")
+                    .with_field("current_password"),
+            );
+        }
+        let history = history_list(&user.password_history);
+        if let Some(new_password) = req.new_password.as_deref() {
+            if verify_password(new_password, &user.password_hash)
+                || history
+                    .iter()
+                    .any(|hash| verify_password(new_password, hash))
+            {
+                tx.rollback().await.ok();
+                let log =
+                    NewLog::from_principal(principal, "auth", "auth.self_reset", "admin_user")
+                        .with_object(user.id, None)
+                        .with_result(0, Some("PASSWORD_REUSED"))
+                        .with_meta(meta);
+                self.log_best_effort(log).await;
+                return Err(AppError::bad_request(
+                    "PASSWORD_REUSED",
+                    "新密码不得与最近 3 次密码相同",
+                )
+                .with_field("new_password"));
+            }
+        }
+        let phone_update = if let Some(phone) = new_phone.as_deref() {
+            let phone_hash = hash_phone(phone);
+            let existing: Option<i64> =
+                sqlx::query_scalar("SELECT id FROM admin_user WHERE phone_hash = $1 AND id <> $2")
+                    .bind(&phone_hash)
+                    .bind(user.id)
+                    .fetch_optional(&mut *tx)
+                    .await
+                    .map_err(db_error)?;
+            if existing.is_some() {
+                tx.rollback().await.ok();
+                let log =
+                    NewLog::from_principal(principal, "auth", "auth.self_reset", "admin_user")
+                        .with_object(user.id, None)
+                        .with_result(0, Some("PHONE_EXISTS"))
+                        .with_meta(meta);
+                self.log_best_effort(log).await;
+                return Err(
+                    AppError::conflict("PHONE_EXISTS", "该手机号已被其他账号使用")
+                        .with_field("new_phone"),
+                );
+            }
+            let phone_cipher = encrypt_phone(phone, &self.phone_key)?;
+            Some((phone_hash, phone_cipher, mask_phone(phone)))
+        } else {
+            None
+        };
+        let mut changed_fields: Vec<String> = Vec::new();
+        if let Some((phone_hash, phone_cipher, phone_masked)) = phone_update.as_ref() {
+            let updated = sqlx::query(
+                "UPDATE admin_user SET phone_hash = $2, phone_cipher = $3, phone_masked = $4, \
+                    updated_at = $5 WHERE id = $1",
+            )
+            .bind(user.id)
+            .bind(phone_hash)
+            .bind(phone_cipher)
+            .bind(phone_masked)
+            .bind(now)
+            .execute(&mut *tx)
+            .await;
+            if let Err(err) = updated {
+                tx.rollback().await.ok();
+                let mapped = db_error(err);
+                let error_code: &'static str = if mapped.code == "PHONE_EXISTS" {
+                    "PHONE_EXISTS"
+                } else {
+                    "SELF_RESET_FAILED"
+                };
+                let log =
+                    NewLog::from_principal(principal, "auth", "auth.self_reset", "admin_user")
+                        .with_object(user.id, None)
+                        .with_result(0, Some(error_code))
+                        .with_meta(meta);
+                self.log_best_effort(log).await;
+                return Err(mapped.with_field("new_phone"));
+            }
+            changed_fields.push("phone".to_string());
+        }
+        let mut password_changed = false;
+        if let Some(new_password) = req.new_password.as_deref() {
+            let new_hash = hash_password(new_password)?;
+            let mut new_history = vec![user.password_hash.clone()];
+            new_history.extend(history.into_iter().take(2));
+            sqlx::query(
+                "UPDATE admin_user SET password_hash = $2, password_history = $3, \
+                    must_change_password = 0, updated_at = $4 WHERE id = $1",
+            )
+            .bind(user.id)
+            .bind(&new_hash)
+            .bind(serde_json::to_value(new_history).unwrap_or_else(|_| json!([])))
+            .bind(now)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            password_changed = true;
+            changed_fields.push("password".to_string());
+        }
+        let other_sessions_revoked = if password_changed {
+            sqlx::query(
+                "UPDATE admin_session SET revoked_at = $2 \
+                 WHERE admin_user_id = $1 AND revoked_at IS NULL AND id <> $3",
+            )
+            .bind(user.id)
+            .bind(now)
+            .bind(principal.session_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?
+            .rows_affected()
+        } else {
+            0
+        };
+        let log = NewLog::from_principal(principal, "auth", "auth.self_reset", "admin_user")
+            .with_object(user.id, None)
+            .with_after(Some(json!({ "changed_fields": &changed_fields })))
+            .with_meta(meta);
+        write_log(&mut *tx, &log).await.map_err(db_error)?;
+        tx.commit().await.map_err(db_error)?;
+        Ok(SelfResetResponse {
+            account_id: user.id,
+            changed_fields,
+            other_sessions_revoked,
+        })
     }
 
     // ---------------- 子账号管理 ----------------
@@ -1107,7 +1318,8 @@ impl SettingsService {
         let now = Utc::now();
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         let target: Option<TargetUserRow> = sqlx::query_as(
-            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, u.is_super, \
+            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, \
+                r.code AS role_code, u.is_super, \
                 u.status, u.failed_count, u.locked_until, u.must_change_password, \
                 u.password_hash, u.password_history, u.remark \
              FROM admin_user u JOIN role r ON r.id = u.role_id WHERE u.id = $1 FOR UPDATE OF u",
@@ -1141,7 +1353,7 @@ impl SettingsService {
             .ok_or_else(|| {
                 AppError::not_found("ROLE_NOT_FOUND", "角色不存在").with_field("role_id")
             })?;
-            if target.is_super == 1 || role.is_system == 1 {
+            if is_super_admin_identity(target.is_super, &target.role_code) || role.is_system == 1 {
                 tx.rollback().await.ok();
                 let log =
                     NewLog::from_principal(principal, "settings", "account.update", "admin_user")
@@ -1214,7 +1426,8 @@ impl SettingsService {
         let now = Utc::now();
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         let target: Option<TargetUserRow> = sqlx::query_as(
-            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, u.is_super, \
+            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, \
+                r.code AS role_code, u.is_super, \
                 u.status, u.failed_count, u.locked_until, u.must_change_password, \
                 u.password_hash, u.password_history, u.remark \
              FROM admin_user u JOIN role r ON r.id = u.role_id WHERE u.id = $1 FOR UPDATE OF u",
@@ -1227,9 +1440,11 @@ impl SettingsService {
             tx.rollback().await.ok();
             return Err(AppError::not_found("ACCOUNT_NOT_FOUND", "子账号不存在"));
         };
-        if target.is_super == 1 || target.id == principal.operator_id {
+        if is_super_admin_identity(target.is_super, &target.role_code)
+            || target.id == principal.operator_id
+        {
             tx.rollback().await.ok();
-            let (code, message) = if target.is_super == 1 {
+            let (code, message) = if is_super_admin_identity(target.is_super, &target.role_code) {
                 ("SUPER_ADMIN_PROTECTED", "唯一超管不可停用")
             } else {
                 ("SELF_PROTECTED", "不可停用自己的账号")
@@ -1287,7 +1502,8 @@ impl SettingsService {
         let now = Utc::now();
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         let target: Option<TargetUserRow> = sqlx::query_as(
-            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, u.is_super, \
+            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, \
+                r.code AS role_code, u.is_super, \
                 u.status, u.failed_count, u.locked_until, u.must_change_password, \
                 u.password_hash, u.password_history, u.remark \
              FROM admin_user u JOIN role r ON r.id = u.role_id WHERE u.id = $1 FOR UPDATE OF u",
@@ -1348,7 +1564,8 @@ impl SettingsService {
         let now = Utc::now();
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         let target: Option<TargetUserRow> = sqlx::query_as(
-            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, u.is_super, \
+            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, \
+                r.code AS role_code, u.is_super, \
                 u.status, u.failed_count, u.locked_until, u.must_change_password, \
                 u.password_hash, u.password_history, u.remark \
              FROM admin_user u JOIN role r ON r.id = u.role_id WHERE u.id = $1 FOR UPDATE OF u",
@@ -1418,7 +1635,8 @@ impl SettingsService {
         let now = Utc::now();
         let mut tx = self.pool.begin().await.map_err(db_error)?;
         let target: Option<TargetUserRow> = sqlx::query_as(
-            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, u.is_super, \
+            "SELECT u.id, u.name, u.phone_masked, u.role_id, r.name AS role_name, \
+                r.code AS role_code, u.is_super, \
                 u.status, u.failed_count, u.locked_until, u.must_change_password, \
                 u.password_hash, u.password_history, u.remark \
              FROM admin_user u JOIN role r ON r.id = u.role_id WHERE u.id = $1 FOR UPDATE OF u",
@@ -1471,17 +1689,18 @@ impl SettingsService {
         id: i64,
         meta: &RequestMeta,
     ) -> Result<(), AppError> {
-        let target: Option<(i64, String, i16, String)> = sqlx::query_as(
-            "SELECT u.id, u.name, u.is_super, u.phone_masked FROM admin_user u WHERE u.id = $1",
+        let target: Option<(i64, String, i16, String, String)> = sqlx::query_as(
+            "SELECT u.id, u.name, u.is_super, u.phone_masked, r.code \
+             FROM admin_user u JOIN role r ON r.id = u.role_id WHERE u.id = $1",
         )
         .bind(id)
         .fetch_optional(&self.pool)
         .await
         .map_err(db_error)?;
-        let Some((target_id, _, is_super, phone_masked)) = target else {
+        let Some((target_id, _, is_super, phone_masked, role_code)) = target else {
             return Err(AppError::not_found("ACCOUNT_NOT_FOUND", "子账号不存在"));
         };
-        let (code, message) = if is_super == 1 {
+        let (code, message) = if is_super_admin_identity(is_super, &role_code) {
             ("SUPER_ADMIN_PROTECTED", "系统必须保留唯一超管")
         } else if target_id == principal.operator_id {
             ("SELF_PROTECTED", "不可删除自己的账号")
@@ -2219,7 +2438,10 @@ fn locked_error(locked_until: DateTime<Utc>, remaining_seconds: i64) -> AppError
 }
 
 fn is_password_change_allowed_path(path: &str) -> bool {
-    matches!(path, "/admin/auth/change-password" | "/admin/auth/logout")
+    matches!(
+        path,
+        "/admin/auth/change-password" | "/admin/auth/self-reset" | "/admin/auth/logout"
+    )
 }
 
 fn history_list(value: &Value) -> Vec<String> {

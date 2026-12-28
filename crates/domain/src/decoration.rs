@@ -1773,6 +1773,15 @@ pub struct ShopView {
     pub updated_at: DateTime<Utc>,
 }
 
+/// 任意已登录后台账号可读的店铺品牌信息（只含侧栏品牌区与浏览器标题所需字段）。
+/// `configured = false` 表示尚未保存店铺信息，此时 `name` / `logo_url` 均为 `null`，接口仍返回 200。
+#[derive(Debug, Clone, Serialize)]
+pub struct BrandView {
+    pub configured: bool,
+    pub name: Option<String>,
+    pub logo_url: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct TermsVersionView {
     pub id: i64,

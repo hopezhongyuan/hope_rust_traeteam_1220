@@ -564,6 +564,25 @@ pub struct ChangePasswordResponse {
     pub changed: bool,
 }
 
+/// 超管自助重置：修改当前超管自己的手机号与/或密码，须验证当前密码。
+/// `new_phone` / `new_password` 至少提供一个；`current_password` 兼容别名 `old_password`。
+#[derive(Debug, Deserialize)]
+pub struct SelfResetRequest {
+    #[serde(alias = "old_password")]
+    pub current_password: String,
+    #[serde(default)]
+    pub new_phone: Option<String>,
+    #[serde(default)]
+    pub new_password: Option<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SelfResetResponse {
+    pub account_id: i64,
+    pub changed_fields: Vec<String>,
+    pub other_sessions_revoked: u64,
+}
+
 #[derive(Debug, Serialize)]
 pub struct LogoutResponse {
     pub logged_out: bool,

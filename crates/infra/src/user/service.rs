@@ -113,12 +113,13 @@ struct AdminUserListRow {
 
 impl AdminUserListRow {
     fn into_item(self) -> AdminUserItem {
+        let avatar_url = synced_avatar_url(&self.avatar_url);
         AdminUserItem {
             id: self.id,
             user_no: self.user_no,
-            avatar_is_default: avatar_is_default(&self.avatar_url),
+            avatar_is_default: avatar_url.is_empty(),
             nickname: self.nickname,
-            avatar_url: self.avatar_url,
+            avatar_url,
             phone_masked: self.phone_masked,
             level_value: self.level_value,
             level_name: self.level_name,

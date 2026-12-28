@@ -5,7 +5,9 @@ use chrono::{Duration, Utc};
 use common::*;
 use serde_json::{json, Value};
 use shop_domain::settings::PERMISSION_CATALOG;
-use shop_infra::settings::crypto::{encrypt_phone, hash_password, hash_phone, phone_key_from_str};
+use shop_infra::settings::crypto::{
+    decrypt_phone, encrypt_phone, hash_password, hash_phone, phone_key_from_str,
+};
 
 async fn seed_super(env: &TestEnv, phone: &str, password: &str) -> (i64, String) {
     let password_hash = hash_password(password).unwrap();
@@ -1860,6 +1862,342 @@ async fn settings_auth_auto_unlock_after_expiry_and_password_history() {
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{reused}");
     assert_eq!(reused["code"], "PASSWORD_REUSED");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn settings_super_self_reset_phone_and_password_audits_field_names_only() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (super_id, token) = seed_super(&env, "13800000001", "AdminPass1").await;
+    let (status, second_login) = login(&env, "13800000001", "AdminPass1").await;
+    assert_eq!(status, StatusCode::OK, "{second_login}");
+    let second_token = second_login["token"].as_str().unwrap().to_string();
+
+    let (status, reset) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/self-reset",
+        &token,
+        Some(json!({
+            "current_password": "AdminPass1",
+            "new_phone": "13800009991",
+            "new_password": "NewPass456",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{reset}");
+    assert_eq!(reset["account_id"], super_id);
+    assert_eq!(reset["changed_fields"], json!(["phone", "password"]));
+    assert!(reset["other_sessions_revoked"].as_u64().unwrap() >= 1);
+
+    // 选择保留当前会话：当前 token 继续可用，其他会话被吊销。
+    let (status, me) = auth_call(&env, Method::GET, "/admin/auth/me", &token, None).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(me["user"]["phone_masked"], "138****9991");
+    let (status, other) = auth_call(&env, Method::GET, "/admin/auth/me", &second_token, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{other}");
+    assert_eq!(other["code"], "SESSION_EXPIRED");
+
+    // 旧手机号/旧密码失效，新手机号 + 新密码可登录。
+    let (status, old_phone) = login(&env, "13800000001", "AdminPass1").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{old_phone}");
+    let (status, old_password) = login(&env, "13800009991", "AdminPass1").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{old_password}");
+    let (status, new_login) = login(&env, "13800009991", "NewPass456").await;
+    assert_eq!(status, StatusCode::OK, "{new_login}");
+    assert_eq!(new_login["must_change_password"], false);
+
+    let (phone_cipher, phone_hash): (String, String) =
+        sqlx::query_as("SELECT phone_cipher, phone_hash FROM admin_user WHERE id = $1")
+            .bind(super_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        decrypt_phone(&phone_cipher, &phone_key_from_str("")).unwrap(),
+        "13800009991"
+    );
+    assert_eq!(phone_hash, hash_phone("13800009991"));
+
+    // 审计只记字段名，不含手机号、密码或脱敏值。
+    let (before, after, result, object_label, error_code): (
+        Option<Value>,
+        Option<Value>,
+        i16,
+        Option<String>,
+        Option<String>,
+    ) = sqlx::query_as(
+        "SELECT before_json, after_json, result, object_label, error_code \
+         FROM operation_log WHERE action = 'auth.self_reset' AND result = 1 \
+         ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(result, 1);
+    assert!(before.is_none());
+    assert_eq!(
+        after,
+        Some(json!({ "changed_fields": ["phone", "password"] }))
+    );
+    assert!(object_label.is_none());
+    assert!(error_code.is_none());
+    let log_text = serde_json::to_string(&json!({ "before": before, "after": after })).unwrap();
+    for forbidden in [
+        "13800009991",
+        "13800000001",
+        "138****9991",
+        "AdminPass1",
+        "NewPass456",
+    ] {
+        assert!(!log_text.contains(forbidden), "{forbidden} in {log_text}");
+    }
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn settings_super_self_reset_validates_scope_password_and_phone_uniqueness() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (super_id, token) = seed_super(&env, "13800000001", "AdminPass1").await;
+    create_account_ok(&env, &token, "运营", "13900001001", 2, "InitPass123").await;
+    let sub_token =
+        login_and_change_password(&env, "13900001001", "InitPass123", "NewPass456").await;
+
+    // 非超管不可调用自助重置。
+    let (status, forbidden) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/self-reset",
+        &sub_token,
+        Some(json!({
+            "current_password": "NewPass456",
+            "new_phone": "13900001002",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{forbidden}");
+    assert_eq!(forbidden["code"], "FORBIDDEN");
+
+    // 当前密码错误。
+    let (status, wrong) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/self-reset",
+        &token,
+        Some(json!({
+            "current_password": "WrongPass1",
+            "new_phone": "13800009992",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{wrong}");
+    assert_eq!(wrong["code"], "INVALID_OLD_PASSWORD");
+    assert_eq!(wrong["field"], "current_password");
+
+    // 新手机号格式错误。
+    let (status, invalid_phone) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/self-reset",
+        &token,
+        Some(json!({
+            "current_password": "AdminPass1",
+            "new_phone": "12345",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{invalid_phone}");
+    assert_eq!(invalid_phone["code"], "VALIDATION_ERROR");
+    assert_eq!(invalid_phone["field"], "new_phone");
+
+    // 新手机号与其他账号重复。
+    let (status, duplicate) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/self-reset",
+        &token,
+        Some(json!({
+            "current_password": "AdminPass1",
+            "new_phone": "13900001001",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{duplicate}");
+    assert_eq!(duplicate["code"], "PHONE_EXISTS");
+
+    // 弱密码与历史复用沿现有规则。
+    let (status, weak) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/self-reset",
+        &token,
+        Some(json!({
+            "current_password": "AdminPass1",
+            "new_password": "weak",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{weak}");
+    assert_eq!(weak["code"], "WEAK_PASSWORD");
+
+    let (status, reused) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/self-reset",
+        &token,
+        Some(json!({
+            "current_password": "AdminPass1",
+            "new_password": "AdminPass1",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{reused}");
+    assert_eq!(reused["code"], "PASSWORD_REUSED");
+
+    // 未提供任何新字段。
+    let (status, empty) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/self-reset",
+        &token,
+        Some(json!({ "current_password": "AdminPass1" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{empty}");
+    assert_eq!(empty["code"], "VALIDATION_ERROR");
+
+    // 以上失败均未改动账号；失败审计同样不含手机号与密码值。
+    let (status, _) = login(&env, "13800000001", "AdminPass1").await;
+    assert_eq!(status, StatusCode::OK);
+    let failure_logs: Vec<String> = sqlx::query_scalar(
+        "SELECT COALESCE(before_json::text, '') || COALESCE(after_json::text, '') || \
+                COALESCE(object_label, '') || COALESCE(error_code, '') \
+         FROM operation_log WHERE action = 'auth.self_reset' AND result = 0",
+    )
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    assert!(!failure_logs.is_empty());
+    for text in &failure_logs {
+        for forbidden in [
+            "13800009992",
+            "13900001001",
+            "AdminPass1",
+            "WrongPass1",
+            "weak",
+        ] {
+            assert!(!text.contains(forbidden), "{forbidden} in {text}");
+        }
+    }
+
+    // 仅改手机号不吊销其他会话；响应明确 changed_fields 与吊销数量。
+    let (status, second_login) = login(&env, "13800000001", "AdminPass1").await;
+    assert_eq!(status, StatusCode::OK, "{second_login}");
+    let second_token = second_login["token"].as_str().unwrap().to_string();
+    let (status, phone_only) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/self-reset",
+        &token,
+        Some(json!({
+            "current_password": "AdminPass1",
+            "new_phone": "13800009992",
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{phone_only}");
+    assert_eq!(phone_only["changed_fields"], json!(["phone"]));
+    assert_eq!(phone_only["other_sessions_revoked"], 0);
+    let (status, me) = auth_call(&env, Method::GET, "/admin/auth/me", &second_token, None).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(me["user"]["phone_masked"], "138****9992");
+    let (is_super, role_id): (i16, i64) =
+        sqlx::query_as("SELECT is_super, role_id FROM admin_user WHERE id = $1")
+            .bind(super_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(is_super, 1);
+    assert_eq!(role_id, 1);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn settings_last_super_admin_cannot_delete_demote_or_disable() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (super_id, token) = seed_super(&env, "13800000001", "AdminPass1").await;
+
+    // 降级：改角色为商品运营 -> 409 SUPER_ADMIN_PROTECTED。
+    let (status, demote) = auth_call(
+        &env,
+        Method::PATCH,
+        &format!("/admin/settings/accounts/{super_id}"),
+        &token,
+        Some(json!({ "role_id": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{demote}");
+    assert_eq!(demote["code"], "SUPER_ADMIN_PROTECTED");
+
+    // 停用 -> 409 SUPER_ADMIN_PROTECTED。
+    let (status, disable) = auth_call(
+        &env,
+        Method::POST,
+        &format!("/admin/settings/accounts/{super_id}/disable"),
+        &token,
+        Some(json!({ "reason": "离职" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{disable}");
+    assert_eq!(disable["code"], "SUPER_ADMIN_PROTECTED");
+
+    // 删除 -> 409 SUPER_ADMIN_PROTECTED。
+    let (status, delete) = auth_call(
+        &env,
+        Method::DELETE,
+        &format!("/admin/settings/accounts/{super_id}"),
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{delete}");
+    assert_eq!(delete["code"], "SUPER_ADMIN_PROTECTED");
+
+    let (role_id, is_super, status): (i64, i16, i16) =
+        sqlx::query_as("SELECT role_id, is_super, status FROM admin_user WHERE id = $1")
+            .bind(super_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(role_id, 1);
+    assert_eq!(is_super, 1);
+    assert_eq!(status, 1);
+
+    // 即使 is_super 标记缺失，只要仍挂 super_admin 角色也受保护。
+    sqlx::query("UPDATE admin_user SET is_super = 0 WHERE id = $1")
+        .bind(super_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, blocked) = auth_call(
+        &env,
+        Method::PATCH,
+        &format!("/admin/settings/accounts/{super_id}"),
+        &token,
+        Some(json!({ "role_id": 2 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{blocked}");
+    assert_eq!(blocked["code"], "SUPER_ADMIN_PROTECTED");
     env.cleanup().await;
 }
 

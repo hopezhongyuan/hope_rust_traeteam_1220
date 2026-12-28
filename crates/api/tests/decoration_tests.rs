@@ -1362,6 +1362,69 @@ async fn dec_e_11_publish_permission_denied_and_failure_log() {
 }
 
 #[tokio::test]
+async fn dec_brand_read_any_logged_in_role_and_unconfigured_marker() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+
+    // 无任何权限的已登录后台账号也可读品牌；未配置 Logo 时 logo_url 为 null。
+    let (status, brand) = admin_with(&env, 413, "", Method::GET, "/admin/brand", None).await;
+    assert_eq!(status, StatusCode::OK, "{brand}");
+    assert_eq!(brand["configured"], true);
+    assert_eq!(brand["name"], "HOPE 严选");
+    assert!(brand["logo_url"].is_null());
+
+    // 未登录仍为 401。
+    let (status, unauth) = api(&env, Method::GET, "/admin/brand", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{unauth}");
+
+    // 店铺信息保存后，品牌接口读取同一份已保存的 name / logo_url。
+    let (status, updated) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({
+            "name": "新品牌",
+            "logo_url": "https://oss.test.example.com/logo.png"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{updated}");
+    let (status, brand) = admin_with(&env, 413, "", Method::GET, "/admin/brand", None).await;
+    assert_eq!(status, StatusCode::OK, "{brand}");
+    assert_eq!(brand["configured"], true);
+    assert_eq!(brand["name"], "新品牌");
+    assert_eq!(brand["logo_url"], "https://oss.test.example.com/logo.png");
+
+    // 写权限未放宽：无 shop:manage 仍 403 且店铺信息不变。
+    let (status, denied) = admin_with(
+        &env,
+        411,
+        DECO_EDIT,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "name": "越权品牌" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+
+    // 店铺信息未配置（无已保存记录）时返回明确缺省标记而不是报错。
+    sqlx::query("DELETE FROM shop_profile")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, brand) = admin_with(&env, 413, "", Method::GET, "/admin/brand", None).await;
+    assert_eq!(status, StatusCode::OK, "{brand}");
+    assert_eq!(brand["configured"], false);
+    assert!(brand["name"].is_null());
+    assert!(brand["logo_url"].is_null());
+    env.cleanup().await;
+}
+
+#[tokio::test]
 async fn dec_e_12_shop_permission_denied_and_unchanged() {
     if !require_env() {
         return;
