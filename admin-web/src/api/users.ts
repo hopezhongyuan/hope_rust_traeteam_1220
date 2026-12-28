@@ -1,4 +1,7 @@
 import { apiRequest, type RequestOptions } from './client';
+import type { UserTagBrief } from './tags';
+
+export type { UserTagBrief } from './tags';
 
 export interface PointAccountView {
   balance: number;
@@ -28,6 +31,7 @@ export interface AdminUserItem {
   disabled_reason: string | null;
   registered_at: string;
   last_login_at: string | null;
+  tags?: UserTagBrief[];
 }
 
 export interface AdminUserListResponse {
@@ -121,6 +125,8 @@ export interface AdminUserListParams {
   keyword?: string;
   level_value?: number | '';
   status?: number | '';
+  tag_ids?: number[];
+  tag_match?: 'any' | 'all';
   page: number;
   page_size?: number;
 }
@@ -136,6 +142,8 @@ export function listAdminUsers(params: AdminUserListParams): Promise<AdminUserLi
       keyword: params.keyword?.trim() || undefined,
       level_value: params.level_value === '' || params.level_value === undefined ? undefined : params.level_value,
       status: params.status === '' || params.status === undefined ? undefined : params.status,
+      tag_ids: params.tag_ids?.length ? params.tag_ids.join(',') : undefined,
+      tag_match: params.tag_ids?.length ? params.tag_match || 'any' : undefined,
       page: params.page,
       page_size: params.page_size ?? 20,
     },

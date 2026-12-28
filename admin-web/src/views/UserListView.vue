@@ -3,6 +3,7 @@ import { computed, onMounted, reactive, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import UserDisableDialog from '../components/user/UserDisableDialog.vue';
 import UserEnableDialog from '../components/user/UserEnableDialog.vue';
+import TagAssignModal from '../components/tag/TagAssignModal.vue';
 import { ApiClientError } from '../api/client';
 import {
   disableAdminUser,
@@ -10,10 +11,12 @@ import {
   listAdminUsers,
   type AdminUserItem,
 } from '../api/users';
+import { listTags, type TagDetail, type TagBatchAssignResponse } from '../api/tags';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { navigate, route } from '../router';
 import { formatCents, formatShortTime } from '../utils/format';
+import { tagLayerClass } from '../utils/tag';
 import {
   USER_LEVEL_OPTIONS,
   formatPoints,
@@ -30,10 +33,17 @@ function onAvatarError(id: number): void {
 
 const pageSize = 20;
 
+const initialTagIds = String(route.query.tag_ids || '')
+  .split(',')
+  .map((s) => Number(s.trim()))
+  .filter((n) => Number.isSafeInteger(n) && n > 0);
+
 const filters = reactive({
   keyword: String(route.query.keyword || ''),
   level_value: route.query.level_value ? Number(route.query.level_value) : ('' as number | ''),
   status: route.query.status !== undefined && route.query.status !== '' ? Number(route.query.status) : ('' as number | ''),
+  tagIds: Array.from(new Set(initialTagIds)) as number[],
+  tagMatch: (route.query.tag_match === 'all' ? 'all' : 'any') as 'any' | 'all',
 });
 
 const page = ref(Math.max(1, Number(route.query.page) || 1));
@@ -48,6 +58,25 @@ const actionLoading = ref(false);
 const actionServerError = ref('');
 
 const canWrite = computed(() => session.hasPermission('user:write'));
+const canTagRead = computed(() => session.hasPermission('tag:read'));
+const canTagAssign = computed(() => session.hasPermission('tag:assign'));
+
+const enabledTags = ref<TagDetail[]>([]);
+const tagFilterOpen = ref(false);
+const tagFilterError = ref('');
+const selectedUserIds = ref<number[]>([]);
+const batchOpen = ref(false);
+const batchNotice = ref('');
+
+const selectedTagObjects = computed(() => enabledTags.value.filter((t) => filters.tagIds.includes(t.id)));
+const tagFilterSummary = computed(() => {
+  if (!selectedTagObjects.value.length) return '+ 选择标签（可多选）';
+  const names = selectedTagObjects.value.map((t) => t.name);
+  return names.length <= 2 ? names.join('、') : `${names.slice(0, 2).join('、')} 等 ${names.length} 个`;
+});
+const allPageSelected = computed(() =>
+  items.value.length > 0 && items.value.every((item) => selectedUserIds.value.includes(item.id)),
+);
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 const pageNumbers = computed(() => {
   const pages: (number | string)[] = [];
@@ -75,13 +104,27 @@ const tableState = computed(() => {
 
 onMounted(() => {
   void loadList();
+  if (canTagRead.value) void loadEnabledTags();
 });
+
+async function loadEnabledTags(): Promise<void> {
+  tagFilterError.value = '';
+  try {
+    const res = await listTags({ status: 'enabled', page: 1, page_size: 100 });
+    enabledTags.value = res.items || [];
+  } catch (err) {
+    enabledTags.value = [];
+    tagFilterError.value = err instanceof Error ? err.message : '标签选项加载失败';
+  }
+}
 
 function syncListUrl(): void {
   navigate('/admin/user', {
     keyword: filters.keyword.trim() || undefined,
     level_value: filters.level_value === '' ? undefined : filters.level_value,
     status: filters.status === '' ? undefined : filters.status,
+    tag_ids: canTagRead.value && filters.tagIds.length ? filters.tagIds.join(',') : undefined,
+    tag_match: canTagRead.value && filters.tagIds.length ? filters.tagMatch : undefined,
     page: page.value > 1 ? page.value : undefined,
   }, { replace: true });
 }
@@ -91,6 +134,10 @@ function listFromKey(): string {
   if (filters.keyword.trim()) params.keyword = filters.keyword.trim();
   if (filters.level_value !== '') params.level_value = String(filters.level_value);
   if (filters.status !== '') params.status = String(filters.status);
+  if (canTagRead.value && filters.tagIds.length) {
+    params.tag_ids = filters.tagIds.join(',');
+    params.tag_match = filters.tagMatch;
+  }
   if (page.value > 1) params.page = String(page.value);
   const qs = new URLSearchParams(params).toString();
   return `/admin/user${qs ? `?${qs}` : ''}`;
@@ -107,6 +154,8 @@ async function loadList(): Promise<void> {
       keyword: filters.keyword,
       level_value: filters.level_value,
       status: filters.status,
+      tag_ids: canTagRead.value ? filters.tagIds : [],
+      tag_match: filters.tagMatch,
       page: page.value,
       page_size: pageSize,
     });
@@ -136,8 +185,37 @@ function resetFilters(): void {
   filters.keyword = '';
   filters.level_value = '';
   filters.status = '';
+  filters.tagIds = [];
+  filters.tagMatch = 'any';
+  tagFilterOpen.value = false;
   page.value = 1;
   syncListUrl();
+  void loadList();
+}
+
+function toggleSelectAll(): void {
+  if (allPageSelected.value) {
+    const pageIds = new Set(items.value.map((i) => i.id));
+    selectedUserIds.value = selectedUserIds.value.filter((id) => !pageIds.has(id));
+  } else {
+    selectedUserIds.value = Array.from(new Set([...selectedUserIds.value, ...items.value.map((i) => i.id)]));
+  }
+}
+
+function toggleSelectUser(id: number): void {
+  if (selectedUserIds.value.includes(id)) {
+    selectedUserIds.value = selectedUserIds.value.filter((n) => n !== id);
+  } else {
+    selectedUserIds.value = [...selectedUserIds.value, id];
+  }
+}
+
+function onBatchAssigned(result: TagBatchAssignResponse | import('../api/tags').UserTagMutationResponse): void {
+  if (!('requested_user_count' in result)) return;
+  batchOpen.value = false;
+  batchNotice.value = `批量打标完成：共提交 ${result.requested_user_count} 位用户、${result.requested_tag_count} 个标签，新增 ${result.added_count} 个用户-标签关系（跳过已存在 ${result.skipped_count} 个）。`;
+  selectedUserIds.value = [];
+  showToast(`批量打标完成：新增 ${result.added_count} 个标签关系`);
   void loadList();
 }
 
@@ -218,7 +296,7 @@ async function confirmEnable(): Promise<void> {
 
     <div class="card">
       <div class="card-body">
-        <form class="u-filter" data-testid="user-filter-form" @submit.prevent="applyFilters">
+        <form class="u-filter" :class="{ 'u-filter-with-tags': canTagRead }" data-testid="user-filter-form" @submit.prevent="applyFilters">
           <div class="field">
             <label>关键词</label>
             <div class="u-input-affix">
@@ -246,6 +324,35 @@ async function confirmEnable(): Promise<void> {
               <option :value="0">禁用</option>
             </select>
           </div>
+          <div v-if="canTagRead" class="field" data-testid="user-tag-filter-box" style="position:relative">
+            <label>标签（多选）</label>
+            <button type="button" class="input tg-ms-trigger" data-testid="user-tag-filter-toggle" @click="tagFilterOpen = !tagFilterOpen">
+              <span :style="filters.tagIds.length ? '' : 'color:var(--text-3)'">{{ tagFilterSummary }}</span>
+              <Icon name="down" :size="12" />
+            </button>
+            <div v-if="tagFilterOpen" class="tg-ms-pop" data-testid="user-tag-filter-pop" @click.stop>
+              <div class="field" style="margin-bottom:8px">
+                <label>匹配方式</label>
+                <select v-model="filters.tagMatch" class="select" data-testid="user-tag-match">
+                  <option value="any">任一标签（并集）</option>
+                  <option value="all">全部标签（交集）</option>
+                </select>
+              </div>
+              <div v-if="tagFilterError" class="field-error" style="margin-bottom:6px">{{ tagFilterError }}</div>
+              <div class="tg-ms-list">
+                <label v-for="t in enabledTags" :key="t.id" class="tg-ms-item">
+                  <input v-model="filters.tagIds" type="checkbox" :value="t.id" :data-testid="`user-tag-filter-check-${t.id}`" />
+                  <span>{{ t.name }}</span>
+                  <span class="hint" style="margin-left:auto">{{ t.layer === 'manual' ? '手工' : '自动' }}</span>
+                </label>
+                <div v-if="!enabledTags.length && !tagFilterError" class="hint" style="padding:8px 0">暂无启用的标签</div>
+              </div>
+              <div style="display:flex;justify-content:space-between;margin-top:10px">
+                <button type="button" class="btn-link" data-testid="user-tag-filter-clear" @click="filters.tagIds = []">清空</button>
+                <button type="button" class="btn btn-primary btn-sm" data-testid="user-tag-filter-ok" @click="tagFilterOpen = false; applyFilters()">确定</button>
+              </div>
+            </div>
+          </div>
           <div style="display:flex;gap:8px">
             <button type="submit" class="btn btn-primary" data-testid="user-filter-submit">查询</button>
             <button type="button" class="btn btn-secondary" data-testid="user-filter-reset" @click="resetFilters">重置</button>
@@ -255,7 +362,26 @@ async function confirmEnable(): Promise<void> {
 
       <div class="u-list-toolbar">
         <div class="u-list-count" data-testid="user-list-count">共 <b>{{ total.toLocaleString('en-US') }}</b> 位用户</div>
-        <span class="hint">手机号脱敏展示；查看全量需 user:phone:read · {{ canWrite ? '已具备禁用/启用权限' : '当前无 user:write 权限，禁用/启用按钮不可用' }}</span>
+        <div style="display:flex;align-items:center;gap:10px">
+          <template v-if="canTagAssign">
+            <span v-if="selectedUserIds.length" class="hint" style="color:var(--text)" data-testid="user-selected-count">已选 {{ selectedUserIds.length }} 位用户</span>
+            <button
+              type="button"
+              class="btn btn-secondary btn-sm"
+              :disabled="selectedUserIds.length === 0"
+              data-testid="user-batch-tag-btn"
+              @click="batchOpen = true"
+            >
+              批量打标
+            </button>
+            <button v-if="selectedUserIds.length" type="button" class="btn-link" data-testid="user-batch-clear" @click="selectedUserIds = []">清空</button>
+          </template>
+          <span class="hint">手机号脱敏展示 · {{ canWrite ? '已具备禁用/启用权限' : '无 user:write 权限' }}</span>
+        </div>
+      </div>
+
+      <div v-if="batchNotice" class="tg-save-banner is-blue" data-testid="user-batch-tag-notice" role="status">
+        <Icon name="check" :size="14" /><span>{{ batchNotice }}</span>
       </div>
 
       <div v-if="loadError && items.length" class="u-ledger-error-bar" data-testid="user-list-refresh-error" @click="loadList">
@@ -267,11 +393,11 @@ async function confirmEnable(): Promise<void> {
       <div v-if="tableState === 'loading'" class="tbl-wrap" data-state="loading" data-testid="user-list-loading">
         <table class="tbl">
           <thead>
-            <tr><th>用户</th><th>手机号</th><th>等级</th><th>积分</th><th>余额</th><th>状态</th><th>注册时间</th><th class="th-right">操作</th></tr>
+            <tr><th v-if="canTagAssign" style="width:40px"></th><th>用户</th><th>手机号</th><th>等级</th><th v-if="canTagRead">标签</th><th>积分</th><th>余额</th><th>状态</th><th>注册时间</th><th class="th-right">操作</th></tr>
           </thead>
           <tbody>
             <tr v-for="i in 6" :key="i">
-              <td colspan="8"><div class="skeleton" style="height:24px;width:100%"></div></td>
+              <td colspan="11"><div class="skeleton" style="height:24px;width:100%"></div></td>
             </tr>
           </tbody>
         </table>
@@ -298,18 +424,32 @@ async function confirmEnable(): Promise<void> {
         <table class="tbl" data-testid="user-table">
           <thead>
             <tr>
-              <th style="width:270px">用户</th>
-              <th style="width:130px">手机号</th>
-              <th style="width:110px">等级</th>
-              <th class="th-right" style="width:100px">积分</th>
-              <th class="th-right" style="width:110px">余额</th>
-              <th style="width:120px">状态</th>
-              <th style="width:130px">注册时间</th>
-              <th class="th-right" style="width:140px">操作</th>
+              <th v-if="canTagAssign" style="width:40px">
+                <input type="checkbox" class="tg-row-check" :checked="allPageSelected" aria-label="全选本页用户" data-testid="user-select-all" @change="toggleSelectAll" />
+              </th>
+              <th style="width:230px">用户</th>
+              <th style="width:120px">手机号</th>
+              <th style="width:100px">等级</th>
+              <th v-if="canTagRead" style="width:190px">标签</th>
+              <th class="th-right" style="width:86px">积分</th>
+              <th class="th-right" style="width:96px">余额</th>
+              <th style="width:100px">状态</th>
+              <th style="width:120px">注册时间</th>
+              <th class="th-right" style="width:130px">操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="item in items" :key="item.id" :data-user-id="item.id" :data-testid="`user-row-${item.id}`">
+              <td v-if="canTagAssign">
+                <input
+                  type="checkbox"
+                  class="tg-row-check"
+                  :checked="selectedUserIds.includes(item.id)"
+                  :aria-label="`选择用户 ${item.nickname}`"
+                  :data-testid="`user-select-${item.id}`"
+                  @change="toggleSelectUser(item.id)"
+                />
+              </td>
               <td>
                 <div class="u-user-cell">
                   <div class="u-avatar u-avatar-default" :data-avatar-state="!item.avatar_is_default && item.avatar_url && !failedAvatars.has(item.id) ? 'custom' : 'default'" data-testid="user-avatar">
@@ -330,6 +470,26 @@ async function confirmEnable(): Promise<void> {
               </td>
               <td class="num" data-testid="user-row-phone">{{ item.phone_masked }}</td>
               <td><span :class="levelChipClass(item.level_value)">{{ item.level_name }}</span></td>
+              <td v-if="canTagRead" data-testid="user-row-tags">
+                <div v-if="item.tags && item.tags.length" style="display:flex;gap:4px;flex-wrap:wrap;align-items:center">
+                  <span
+                    v-for="t in item.tags.slice(0, 2)"
+                    :key="t.id"
+                    class="tg-layer-chip"
+                    :class="tagLayerClass(t.layer)"
+                    :title="t.name + (t.status === 'disabled' ? '（已停用冻结）' : '')"
+                    data-testid="user-tag-chip"
+                    :data-tag-id="t.id"
+                  >{{ t.name }}</span>
+                  <span
+                    v-if="item.tags.length > 2"
+                    class="tg-layer-chip"
+                    :title="item.tags.slice(2).map((t) => t.name).join('、')"
+                    data-testid="user-tag-more"
+                  >+{{ item.tags.length - 2 }}</span>
+                </div>
+                <span v-else class="hint">—</span>
+              </td>
               <td class="td-right num">{{ formatPoints(item.points_balance) }}</td>
               <td class="td-right num" style="font-weight:500">{{ formatCents(item.balance_cents) }}</td>
               <td>
@@ -404,6 +564,14 @@ async function confirmEnable(): Promise<void> {
       :server-error="actionServerError"
       @close="!actionLoading && (enableTarget = null)"
       @confirm="confirmEnable"
+    />
+    <TagAssignModal
+      :open="batchOpen"
+      :user-ids="selectedUserIds"
+      is-batch
+      title="批量打手工标签"
+      @close="batchOpen = false"
+      @done="onBatchAssigned"
     />
   </section>
 </template>

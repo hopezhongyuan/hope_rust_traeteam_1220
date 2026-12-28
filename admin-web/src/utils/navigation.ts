@@ -53,6 +53,7 @@ export const NAV_MODULES: NavModule[] = [
     icon: 'user',
     tabs: [
       { key: 'user-list', label: '用户列表', path: '/admin/user', permission: 'user:read', matchPaths: ['/admin/user', '/admin/user/detail'], testid: 'tab-user-list' },
+      { key: 'user-tags', label: '用户标签', path: '/admin/user/tags', permission: 'tag:read', matchPaths: ['/admin/user/tags', '/admin/tags'], testid: 'tab-user-tags' },
     ],
   },
   {

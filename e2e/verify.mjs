@@ -23,6 +23,7 @@ import { runSelfResetE2e } from './self-reset-verify.mjs';
 import { runQuickFixE2e } from './quickfix-verify.mjs';
 import { runCustomerServiceE2e } from './customer-service-verify.mjs';
 import { runFixedTabBarE2e } from './tabbar-fixed-verify.mjs';
+import { runTags12E2e } from './tags12-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -750,14 +751,14 @@ async function main() {
   await subCtx.close();
   pass('09 改密：首次登录强制改密，未改密业务接口 403 PASSWORD_CHANGE_REQUIRED，弱密码 400，改密后原密码失效（S-N-02/S-E-18/S-E-24）');
 
-  // 角色与权限树：预置五类 + 超管锁定 + 42 节点（10 菜单结构码 + 32 业务码，含新增平台参数读取权限）
+  // 角色与权限树：预置五类 + 超管锁定 + 45 节点（10 菜单结构码 + 35 业务码，含平台参数读取与用户标签三权限）
   await page.goto(`${ADMIN}/#role`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="permission-tree"] .tree-check');
   const roleItemCount = await page.locator('#app .role-item[data-role-id]').count();
   assert(roleItemCount >= 5, `预置五类角色应齐全，实测 ${roleItemCount}`);
   const menuRows = await page.locator('.perm-menu-row').count();
   const childRows = await page.locator('.perm-child-row').count();
-  assert(menuRows === 10 && childRows === 32, `权限树应为 10 菜单结构码 + 32 业务码 = 42 项，实测 ${menuRows}+${childRows}`);
+  assert(menuRows === 10 && childRows === 35, `权限树应为 10 菜单结构码 + 35 业务码 = 45 项，实测 ${menuRows}+${childRows}`);
   const structureTags = await page.locator('.perm-menu-row .tag', { hasText: '不作鉴权' }).count();
   assert(structureTags === 10, '菜单节点必须标注「结构码 · 不作鉴权」');
   await page.click('.role-item[data-role-code="super_admin"]');
@@ -765,7 +766,7 @@ async function main() {
   assert(await page.isDisabled('[data-testid="role-save-permissions"]'), '超管角色保存权限按钮必须禁用');
   const enabledChecks = await page.locator('[data-testid="permission-tree"] .tree-check:not(:disabled)').count();
   assert(enabledChecks === 0, '超管角色权限树全部复选框必须禁用');
-  pass('09 角色：预置五类齐全，42 项含 10 结构码并标注不作鉴权，超管全选且不可编辑（S-N-12）');
+  pass('09 角色：预置五类齐全，45 项含 10 结构码并标注不作鉴权，超管全选且不可编辑（S-N-12）');
 
   // 自定义角色勾选 + 父子联动 + 保存 product:write / order:read
   const customRoleName = `联调角色${String(Date.now()).slice(-4)}`;
@@ -1395,6 +1396,24 @@ async function main() {
     shootPhone,
     uiLoginOnCurrentPage,
     createStockedPublishedProduct,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
+
+  await runTags12E2e({
+    browser,
+    API,
+    ADMIN,
+    pass,
+    assert,
+    apiFetch,
+    apiJson,
+    rawLogin,
+    refreshAdminToken,
+    createReadyAccount,
+    uniquePhone,
+    auditVisual,
+    shootAdmin,
     ADMIN_PHONE,
     ADMIN_PASSWORD,
   });
