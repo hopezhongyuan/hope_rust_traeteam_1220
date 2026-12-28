@@ -1,6 +1,8 @@
-import { fetchMpNav, fetchMpShop, fetchMpTheme } from '../../api/decoration';
+import { fetchMpShop, fetchMpTheme } from '../../api/decoration';
+import { getCartBadgeText } from '../../api/cart';
 import { formatMinuteBj, getStatusBarHeight } from '../../utils/userFormat';
-import { buildNavViewItems, executeLinkAction, isShopNotConfiguredError, isShopUnconfigured, resolveLinkAction, type NavItemView } from '../../utils/decoration';
+import { isShopNotConfiguredError, isShopUnconfigured } from '../../utils/decoration';
+import { buildSharedTabBar, handleSharedTabBarTap, loadSharedTabBar } from '../../utils/tabBar';
 import { callShopServicePhone } from '../../utils/customerService';
 
 Page({
@@ -16,7 +18,8 @@ Page({
     businessHours: '',
     updatedAtText: '',
     primaryColor: '#0071E3',
-    navItems: [] as NavItemView[],
+    cartBadgeText: '',
+    navItems: buildSharedTabBar(null, { page: 'shop' }),
   },
 
   onLoad() {
@@ -26,12 +29,19 @@ Page({
 
   onShow() {
     if (!this.data.loading && (this.data.name || this.data.loadError)) void this.loadShop(true);
+    void getCartBadgeText().then((cartBadgeText) => this.setData({ cartBadgeText })).catch(() => {});
+    void this.loadTabBar();
+  },
+
+  async loadTabBar() {
+    const navItems = await loadSharedTabBar({ page: 'shop' });
+    this.setData({ navItems });
   },
 
   async loadShop(silent = false) {
     if (!silent) this.setData({ loading: true, loadError: '', isEmpty: false });
     try {
-      const [shop, theme, nav] = await Promise.all([fetchMpShop(), fetchMpTheme().catch(() => null), fetchMpNav().catch(() => null)]);
+      const [shop, theme] = await Promise.all([fetchMpShop(), fetchMpTheme().catch(() => null)]);
       const empty = isShopUnconfigured(shop);
       this.setData({
         loading: false,
@@ -44,7 +54,6 @@ Page({
         businessHours: shop.business_hours,
         updatedAtText: shop.updated_at ? formatMinuteBj(shop.updated_at) : '',
         primaryColor: theme?.primary_color || '#0071E3',
-        navItems: buildNavViewItems(nav, undefined, false),
       });
     } catch (err) {
       if (isShopNotConfiguredError(err)) {
@@ -75,7 +84,6 @@ Page({
   },
 
   onTabTap(e: { currentTarget?: { dataset?: Record<string, any> } }) {
-    const ds = e?.currentTarget?.dataset || {};
-    executeLinkAction(resolveLinkAction(String(ds.navType || ''), ds.navTarget as string | number));
+    handleSharedTabBarTap(e);
   },
 });

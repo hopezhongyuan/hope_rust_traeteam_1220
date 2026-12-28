@@ -722,8 +722,8 @@ export async function runDecoration06E2e(ctx) {
 
       // MP 底部导航渲染 4 个 tab
       await openMp(mp, '#dec1');
-      await mp.waitForSelector('[data-testid="mp-tabbar"]');
-      const tabTexts = await mp.locator('[data-testid="mp-tab-item"]').allTextContents();
+      await mp.waitForSelector('[data-testid="shared-tabbar"]');
+      const tabTexts = await mp.locator('[data-testid="tabbar-item"]').allTextContents();
       assert(tabTexts.length === 4 && tabTexts[2].includes('社区与活动精') && tabTexts[3].includes('我的'), `小程序底部应展示 4 个 tab 文案：${tabTexts.join('/')}`);
       pass(`[06] DEC-NAV-01..05 N-06 E-05/E-06/E-07 底部导航草稿不提前生效、发布后小程序 4 tab 生效、越界与缺图标与超字截断提示`);
     }
@@ -809,8 +809,9 @@ export async function runDecoration06E2e(ctx) {
       await openMp(mp, '#dec1');
       await mp.waitForSelector('[data-testid="mp-goods-price"]');
       const priceColor = await mp.locator('[data-testid="mp-goods-price"]').first().evaluate((e) => getComputedStyle(e).color);
-      const activeTabColor = await mp.locator('[data-testid="mp-tab-item"][data-active="true"] span').evaluate((e) => getComputedStyle(e).color);
-      assert(priceColor === 'rgb(200, 16, 46)' && activeTabColor === 'rgb(200, 16, 46)', `小程序价格与导航选中态应即时换色 #C8102E：price=${priceColor} tab=${activeTabColor}`);
+      const activeTabColor = await mp.locator('[data-testid="tabbar-item"][data-active="true"]').last().evaluate((e) => getComputedStyle(e).color);
+      const activeTabCount = await mp.locator('[data-testid="tabbar-item"].is-active').count();
+      assert(priceColor === 'rgb(200, 16, 46)' && activeTabColor === 'rgb(29, 29, 31)' && activeTabCount === 1, `小程序价格应随主题换色且六页统一底栏选中态深色唯一高亮：price=${priceColor} tab=${activeTabColor} active=${activeTabCount}`);
       await shootPhone(mp, '06-mp-theme-red.png');
 
       // 恢复原主题并确认小程序同步恢复（无需重新发布页面）

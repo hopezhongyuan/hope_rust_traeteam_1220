@@ -40,7 +40,8 @@
 
 .dec-canvas-wrap { background: #e9e9ee; border-radius: 20px; padding: 14px 10px 16px; }
 .dec-canvas-label { text-align: center; font-size: 11px; color: var(--text-2); margin-bottom: 10px; font-weight: 500; }
-.dec-canvas-phone { width: 375px; height: 740px; margin: 0 auto; border-radius: 30px; background: #f5f5f7; border: 8px solid #1d1d1f; overflow: hidden; display: flex; flex-direction: column; box-shadow: 0 16px 34px -22px rgba(0, 0, 0, 0.4); }
+.dec-canvas-phone { width: 375px; height: 740px; margin: 0 auto; border-radius: 30px; background: #f5f5f7; border: 8px solid #1d1d1f; overflow: hidden; display: flex; flex-direction: column; position: relative; transform: translateZ(0); box-sizing: border-box; box-shadow: 0 16px 34px -22px rgba(0, 0, 0, 0.4); }
+.dec-canvas-phone.has-preview-mtab { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); }
 .dec-canvas-head { height: 50px; flex: 0 0 50px; background: #fff; display: flex; align-items: flex-end; justify-content: center; padding-bottom: 8px; font-size: 15px; font-weight: 600; border-bottom: 1px solid #f0f0f4; }
 .dec-canvas-scroll { flex: 1; min-height: 0; overflow-y: auto; }
 .dec-canvas-block { position: relative; cursor: pointer; }
@@ -110,9 +111,17 @@
 .dec-textarea:focus { border-color: var(--blue); box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.13); }
 
 .dec-phone-nav { display: flex; flex: 1; }
-.dec-phone-nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; color: #8e8e93; }
-.dec-phone-nav-item.is-active { font-weight: 600; }
-.dec-phone-nav-item img { width: 20px; height: 20px; object-fit: contain; }
+.dec-phone-nav-item { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 9.5px; color: #a1a1a6; }
+.dec-phone-nav-item.is-active { color: #1d1d1f; font-weight: 600; }
+.dec-phone-nav-item img { width: 21px; height: 21px; object-fit: contain; }
+
+/* 与小程序 .mtab 同尺寸、同固定贴底口径；transform 使 fixed 相对预览手机壳定位 */
+.dec-canvas-phone .mtab { position: fixed; left: 0; right: 0; bottom: 0; z-index: 10; height: calc(62px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: flex-start; padding-top: 7px; padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid #ededf1; background: rgba(255, 255, 255, 0.98); box-sizing: border-box; }
+.dec-canvas-phone .mtab-item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 9.5px; line-height: 1.2; color: #a1a1a6; box-sizing: border-box; }
+.dec-canvas-phone .mtab-item.is-active { color: #1d1d1f; font-weight: 600; }
+.dec-canvas-phone .mtab-ico-wrap { position: relative; display: flex; align-items: center; justify-content: center; }
+.dec-canvas-phone .mtab-icon { width: 21px; height: 21px; object-fit: contain; }
+.dec-canvas-phone .mtab-preview-badge { position: absolute; top: -6px; left: 13px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: #c8102e; color: #fff; font-size: 9px; font-weight: 600; line-height: 16px; text-align: center; }
 
 .dec-version-item { border: 1px solid var(--line); border-radius: 14px; padding: 13px 15px; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-bottom: 9px; background: #fff; }
 .dec-version-item.is-current { border-color: rgba(0, 113, 227, 0.35); background: var(--surface-2); }

@@ -116,19 +116,28 @@ describe('共享底部导航与购物车跳转', () => {
     expect(wx.showToast).not.toHaveBeenCalled();
   });
 
-  it('四页 WXML 共用 navItems 渲染与 app.wxss 底栏样式，不添加原生 tabBar', () => {
-    const pages = ['category/index', 'product/list', 'cart/index', 'mine/index'];
+  it('六主页面 WXML 共用 navItems 渲染，app.wxss 底栏固定贴底带安全区且不添加原生 tabBar', () => {
+    const pages = ['index/index', 'category/index', 'product/list', 'cart/index', 'mine/index', 'shop/index'];
     const pagesDir = path.resolve(__dirname, '../../pages');
     for (const page of pages) {
       const wxml = fs.readFileSync(path.join(pagesDir, `${page}.wxml`), 'utf8');
       expect(wxml).toContain('wx:for="{{navItems}}"');
       expect(wxml).toContain('data-testid="tabbar-item"');
+      expect(wxml).toContain('has-mtab');
       expect(wxml).not.toContain('data-tab="home"');
+      expect(wxml).not.toContain('dec-mp-tabbar');
     }
     const appWxss = fs.readFileSync(path.resolve(__dirname, '../../app.wxss'), 'utf8');
-    expect(appWxss).toContain('.mtab { height: 62px; flex: 0 0 62px;');
+    expect(appWxss).toContain('.mtab { position: fixed;');
+    expect(appWxss).toContain('env(safe-area-inset-bottom');
+    expect(appWxss).toContain('.page-root.has-mtab');
     expect(appWxss).toContain('font-size: 9.5px');
     const appJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../app.json'), 'utf8'));
     expect(appJson.tabBar).toBeUndefined();
+  });
+
+  it('首页与店铺短路由及路由路径上下文均正确识别', () => {
+    expect(buildSharedTabBar(publishedNav, { page: '/pages/index/index', pageId: 9, isHome: true })[0].active).toBe(true);
+    expect(buildSharedTabBar(publishedNav, { page: 'shop' }).map((i) => i.active)).toEqual([false, false, false, false]);
   });
 });

@@ -1,4 +1,4 @@
-<view class="page-root dec-home-root" data-testid="home-root" data-version-no="{{versionNo}}" data-page-id="{{pageId}}">
+<view class="page-root dec-home-root has-mtab" data-testid="home-root" data-version-no="{{versionNo}}" data-page-id="{{pageId}}">
   <view class="statusbar" style="height: {{statusBarHeight}}px;background:#fff"></view>
 
   <view wx:if="{{!notFound}}" class="dec-home-head">
@@ -132,21 +132,11 @@
     <button class="dec-terms-banner-btn" style="background: {{primaryColor}}" bindtap="onTermsOpenBanner" data-testid="terms-pending-open-btn">去同意</button>
   </view>
 
-  <!-- 底部导航：读取已发布导航（/api/nav） -->
-  <view wx:if="{{!notFound && navItems.length >= 2}}" class="dec-mp-tabbar" data-testid="mp-tabbar" data-fallback="{{navItems.length}}">
-    <view
-      wx:for="{{navItems}}"
-      wx:for-item="n"
-      wx:key="key"
-      class="dec-mp-tab {{n.active ? 'is-active' : ''}}"
-      data-nav-type="{{n.navType}}"
-      data-nav-target="{{n.navTarget}}"
-      data-active="{{n.active}}"
-      bindtap="onTabTap"
-      data-testid="mp-tab-item"
-    >
-      <image class="dec-mp-tab-icon" src="{{n.iconUrl}}" mode="aspectFit" />
-      <text style="font-size:11px;{{n.active ? 'color:' + primaryColor : ''}}">{{n.text}}</text>
+  <!-- 底部导航：六主页面共享已发布导航（/api/nav），固定贴底 -->
+  <view class="mtab" data-testid="shared-tabbar">
+    <view wx:for="{{navItems}}" wx:for-item="n" wx:key="key" class="mtab-item {{n.active ? 'is-active' : ''}}" data-tab="{{n.navType}}" data-nav-type="{{n.navType}}" data-nav-target="{{n.navTarget}}" data-active="{{n.active}}" bindtap="onTabTap" data-testid="tabbar-item">
+      <view class="mtab-ico-wrap" data-testid="{{n.navType === 'cart' ? 'list-cart-badge' : 'tabbar-icon-wrap'}}"><image class="mtab-icon" src="{{n.iconUrl}}" mode="aspectFit" /><text wx:if="{{n.navType === 'cart' && cartBadgeText}}" class="cart-tab-badge" data-testid="cart-tab-badge">{{cartBadgeText}}</text></view>
+      <text>{{n.text}}</text>
     </view>
   </view>
 
