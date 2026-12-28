@@ -19,6 +19,7 @@ import { runPlatform09E2e } from './platform09-verify.mjs';
 import { runCart11E2e } from './cart11-verify.mjs';
 import { runNavCartE2e } from './nav-cart-verify.mjs';
 import { runNavRedesignE2e } from './nav-redesign-verify.mjs';
+import { runSelfResetE2e } from './self-reset-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -1313,6 +1314,25 @@ async function main() {
     API,
     ADMIN,
     MP_PREVIEW,
+    pass,
+    assert,
+    apiFetch,
+    apiJson,
+    rawLogin,
+    refreshAdminToken,
+    uiLoginOnCurrentPage,
+    createReadyAccount,
+    uniquePhone,
+    auditVisual,
+    shootAdmin,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
+
+  await runSelfResetE2e({
+    browser,
+    API,
+    ADMIN,
     pass,
     assert,
     apiFetch,

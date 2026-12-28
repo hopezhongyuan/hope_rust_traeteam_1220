@@ -16,7 +16,7 @@ import type { AdminAccountItem, RoleItem } from '../api/types';
 import { listRoles } from '../api/settings';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { route } from '../router';
+import { navigate, route } from '../router';
 import { formatFullTime } from '../utils/format';
 import {
   DISABLE_REASON_OPTIONS,
@@ -47,6 +47,7 @@ const filters = reactive({
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 const canWrite = computed(() => session.canRoleWrite);
+const isSuper = computed(() => Boolean(session.isSuperAdmin));
 
 let clockTimer: ReturnType<typeof setInterval> | null = null;
 
@@ -404,6 +405,15 @@ async function confirmUnlock(): Promise<void> {
 <template>
   <section class="page" data-testid="settings-account-page">
     <Teleport to="#admin-top-actions" defer>
+      <button
+        v-if="isSuper"
+        type="button"
+        class="btn btn-secondary"
+        data-testid="self-reset-entry"
+        @click="navigate('/admin/settings/self-reset')"
+      >
+        自助重置
+      </button>
       <button
           type="button"
           class="btn btn-primary"
