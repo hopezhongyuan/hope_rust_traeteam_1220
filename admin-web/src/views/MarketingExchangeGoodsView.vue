@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
 import InventoryPager from '../components/InventoryPager.vue';
 import InventoryTableState from '../components/InventoryTableState.vue';
 import { marketingApi, type CouponTemplateItem, type ExchangeGoodsItem } from '../api/marketing';
@@ -113,11 +112,9 @@ async function save() {
 
 <template>
   <section class="page" data-testid="marketing-exchange-goods-page">
-    <div class="page-head">
-      <div><h2 class="page-title">兑换商品</h2><p class="page-sub">支持实物与优惠券；库存为积分商城自管库存（不占 01/08 库存），扣库存与扣积分同事务。</p></div>
-      <div class="page-actions"><button v-if="session.canMarketingConfig" type="button" class="btn btn-primary" data-testid="exchange-goods-create-btn" @click="openCreate">新建兑换商品</button></div>
-    </div>
-    <MarketingSubNav />
+    <Teleport to="#admin-top-actions" defer>
+      <button v-if="session.canMarketingConfig" type="button" class="btn btn-primary" data-testid="exchange-goods-create-btn" @click="openCreate">新建兑换商品</button>
+    </Teleport>
 
     <div class="card" style="margin-top:16px">
       <div class="card-body mkt-filter-bar">

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import DecoSectionNav from '../components/decoration/DecoSectionNav.vue';
 import {
   decorationApi,
   type ConsentItemView,
@@ -86,17 +85,10 @@ onMounted(async () => {
 
 <template>
   <section class="page" data-testid="consents-page">
-    <DecoSectionNav />
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">同意记录</h2>
-        <p class="page-sub">按文档类型记录同意行为，含版本、时间、IP 与来源；同一用户同一文档版本仅一条（幂等）。记录永久保留，仅追加，不清理不过期。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" disabled title="导出能力后续单独提供（DEC-TRM-06）">导出（后续提供）</button>
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" disabled title="导出能力后续单独提供（DEC-TRM-06）">导出（后续提供）</button>
         <button type="button" class="btn btn-primary" data-testid="consents-refresh-btn" :disabled="loading" @click="load()">刷新</button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="card" style="margin-bottom:16px">
       <div class="card-body" style="display:flex;gap:24px;align-items:center;flex-wrap:wrap;padding:14px 20px;font-size:13px">
@@ -138,7 +130,7 @@ onMounted(async () => {
 
       <div v-else-if="loadError" class="empty-state" data-testid="consents-load-error">
         <div style="font-size:15px;font-weight:600;margin-bottom:8px">同意记录加载失败</div>
-        <div class="page-sub" style="margin:0 auto 16px">{{ loadError }}</div>
+        <div class="hint" style="margin:0 auto 16px">{{ loadError }}</div>
         <button type="button" class="btn btn-primary" data-testid="consents-retry-btn" @click="load(true)">重新加载</button>
       </div>
 

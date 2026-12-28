@@ -143,13 +143,9 @@ async function reconcileAfterError(err: unknown): Promise<void> {
 
 <template>
   <section class="page" data-testid="dist-detail-page">
-    <div class="page-head">
-      <div>
-        <button type="button" class="btn-link" style="margin-bottom:8px" data-testid="dist-detail-back" @click="goBack"><Icon name="back" :size="12" />返回分销员列表</button>
-        <h2 class="page-title">分销员详情</h2>
-      </div>
-      <div v-if="detail" class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" @click="loadDetail"><Icon name="refresh" :size="14" />刷新</button>
+    <Teleport to="#admin-top-actions" defer>
+      <template v-if="detail">
+<button type="button" class="btn btn-secondary" :disabled="loading" @click="loadDetail"><Icon name="refresh" :size="14" />刷新</button>
         <button
           type="button"
           class="btn btn-secondary"
@@ -171,8 +167,11 @@ async function reconcileAfterError(err: unknown): Promise<void> {
         >
 {{ detail.status === 'active' ? '停用分销员' : '启用分销员' }}
 </button>
-      </div>
-    </div>
+      </template>
+    </Teleport>
+
+
+    
 
     <div v-if="loading && !detail" class="card" data-state="loading" data-testid="dist-detail-loading">
       <div class="card-body">
@@ -188,6 +187,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
     </div>
 
     <template v-else-if="detail">
+      <div style="margin-bottom:12px"><button type="button" class="btn-link" style="margin-bottom:8px" data-testid="dist-detail-back" @click="goBack"><Icon name="back" :size="12" />返回分销员列表</button></div>
       <div v-if="actionError && !unbindOpen && !statusOpen" class="d-err-inline" style="margin-bottom:14px" data-testid="detail-action-error">
         {{ actionError }}
       </div>

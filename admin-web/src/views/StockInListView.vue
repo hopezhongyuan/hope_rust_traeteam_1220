@@ -152,16 +152,10 @@ watch(() => route.fullKey, () => {
 
 <template>
   <section class="page" data-testid="stock-in-list-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">入库单</h2>
-        <p class="page-sub">提交后在同一事务内增加在库并写入正数流水；已提交单据只读，重复提交按幂等键返回原结果。</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-secondary" :disabled="loading" @click="load"><Icon name="refresh" :size="14" />刷新</button>
+    <Teleport to="#admin-top-actions" defer>
+      <button class="btn btn-secondary" :disabled="loading" @click="load"><Icon name="refresh" :size="14" />刷新</button>
         <button class="btn btn-primary" data-testid="new-stock-in-btn" @click="openNew"><Icon name="plus" :size="14" />新建入库单</button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="card">
       <div class="card-body">

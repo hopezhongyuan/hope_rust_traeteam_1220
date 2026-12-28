@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
-import DecoSectionNav from '../components/decoration/DecoSectionNav.vue';
 import type { PickerSelected } from '../api/types';
 import {
   decorationApi,
@@ -226,17 +225,10 @@ onMounted(() => { void loadAll(); });
 
 <template>
   <section class="page" data-testid="terms-page">
-    <DecoSectionNav />
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">条款与隐私</h2>
-        <p class="page-sub">两份独立富文本文档，各自版本号递增、当前版本唯一；发布后内容不可修改，旧版本只读保留。发布后用户需重新同意。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" @click="navigateConsents()">查看同意记录</button>
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" @click="navigateConsents()">查看同意记录</button>
         <button type="button" class="btn btn-primary" :disabled="!canManage || loading" data-testid="terms-publish-btn" @click="openPublishModal">发布新版本</button>
-      </div>
-    </div>
+    </Teleport>
 
     <div v-if="!canManage" class="dec-alert dec-alert-warn" data-testid="terms-perm-banner"><Icon name="lock" :size="14" /><div>当前角色缺少 <b>shop:manage</b> 权限，条款发布按钮已禁用（直接调用发布接口返回 403）。</div></div>
     <div v-if="publishSuccess" class="dec-alert dec-alert-success" data-testid="terms-publish-success"><Icon name="check" :size="14" /><div>{{ publishSuccess }}</div></div>

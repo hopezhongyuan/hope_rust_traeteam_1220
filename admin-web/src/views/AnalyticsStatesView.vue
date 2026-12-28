@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
-import AnalyticsSubNav from '../components/analytics/AnalyticsSubNav.vue';
 import DateRangeFilter from '../components/analytics/DateRangeFilter.vue';
 import FreshnessBanners from '../components/analytics/FreshnessBanners.vue';
 import AsyncState from '../components/analytics/AsyncState.vue';
@@ -191,17 +190,9 @@ onMounted(load);
 
 <template>
   <section class="page an-page" data-testid="analytics-states-page">
-    <AnalyticsSubNav current="states" />
-
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">批次状态、对账与异常边界</h1>
-        <p class="page-sub">实时读取 T+1 跑批批次、新鲜度、部分缺失、归档口径与 03/04/02 对账结果；下方边界工具直接向真实后端发起请求验证错误码。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="states-refresh" @click="load"><Icon name="refresh" :size="14" />刷新批次状态</button>
-      </div>
-    </div>
+<Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="states-refresh" @click="load"><Icon name="refresh" :size="14" />刷新批次状态</button>
+    </Teleport>
 
     <DateRangeFilter
       :start="start"

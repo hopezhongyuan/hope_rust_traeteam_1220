@@ -214,15 +214,8 @@ function onDeleteError(code: string): void {
 
 <template>
   <section class="page platform-page" data-testid="platform-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">平台参数配置</h2>
-        <p class="page-sub">
-          小程序、微信支付与分享 3 组 9 字段集中配置。库内加密配置优先（db）、环境变量兜底（env）；库内密文解密失败直接报错（503），绝不回落环境变量。读取需 <span class="mono">platform:read</span>，写操作仅超管。
-        </p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary btn-sm" data-testid="platform-audit-btn" @click="goAudit">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary btn-sm" data-testid="platform-audit-btn" @click="goAudit">
           <Icon name="list" :size="13" />平台参数审计
         </button>
         <button
@@ -235,8 +228,7 @@ function onDeleteError(code: string): void {
         >
           <Icon name="refresh" :size="13" />{{ checking ? '自检中…' : '重新自检' }}
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div v-if="!isSuper" class="plt-banner plt-banner-gray plt-readonly-banner" data-testid="platform-readonly-banner">
       <div class="plt-banner-title">

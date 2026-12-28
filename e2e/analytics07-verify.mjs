@@ -572,16 +572,12 @@ export async function runAnalytics07E2e(ctx) {
     await auditVisual(readOnlyPage, '07-export-403-page');
     await shootAdmin(readOnlyPage, 'admin07-export-403-page.png');
 
-    // 返回数据总览 -> 侧栏「导出中心」入口与页内 Tab 入口 -> 同样进入真实 403 页
+    // 返回数据总览 -> 权限过滤后「导出中心」顶部页签不渲染；深链仍由服务端/路由拦截 403
     await readOnlyPage.click('[data-testid="forbidden-back-workbench"]');
     await readOnlyPage.waitForSelector('[data-testid="overview-export-btn"]');
-    await readOnlyPage.click('[data-testid="nav-analytics-exports"]');
-    await readOnlyPage.waitForSelector('[data-testid="forbidden-card"]');
-    assert((await readOnlyPage.locator('[data-testid="forbidden-apply-hint"]').innerText()).includes('analytics:export'), '侧栏入口进入403缺少申请说明');
-    await readOnlyPage.goto(`${ADMIN}/?back=${Date.now()}#overview`, { waitUntil: 'networkidle' });
-    await readOnlyPage.waitForSelector('[data-testid="overview-export-btn"]');
-    await readOnlyPage.click('[data-testid="an-tab-exports"]');
-    await readOnlyPage.waitForSelector('[data-testid="forbidden-card"]');
+    assert((await readOnlyPage.locator('[data-testid="tab-an-exports"]').count()) === 0, '无 analytics:export 时导出中心页签必须隐藏');
+    assert((await readOnlyPage.locator('[data-testid="page-tabs"] .tab').count()) === 6, '仅 analytics:read 账号数据分析应显示其余 6 个页签');
+    await auditVisual(readOnlyPage, '07-analytics-tabs-filtered');
 
     // 创建接口同样 403 且不建任务
     const expBefore = Number(querySql(`SELECT COUNT(*) FROM export_task WHERE user_id=${readOnlyExp.id}`));

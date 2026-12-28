@@ -229,17 +229,11 @@ function withdraw_noLine(w: WithdrawItem): string {
 
 <template>
   <section class="page" data-testid="withdrawals-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">提现审核</h2>
-        <p class="page-sub">最低 1 元，同一分销员同一时间仅一笔待审核；提交即冻结，审核通过后由财务人工线下打款并回填凭证号，不做自动转账，打款失败不自动重试。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="withdrawals-refresh-btn" @click="loadList(); loadCounts()">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="withdrawals-refresh-btn" @click="loadList(); loadCounts()">
           <Icon name="refresh" :size="14" />刷新
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="d-stat-grid">
       <button type="button" class="d-stat-card" data-testid="withdraw-stat-pending" @click="filters.status = 'pending'; applyFilters()">

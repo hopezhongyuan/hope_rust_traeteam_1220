@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
-import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
 import { marketingApi, type PointRuleView } from '../api/marketing';
 import { navigate } from '../router';
 import { session } from '../stores/session';
@@ -55,11 +54,9 @@ async function save() {
 
 <template>
   <section class="page" data-testid="marketing-points-page">
-    <div class="page-head">
-      <div><h2 class="page-title">积分规则</h2><p class="page-sub">返还积分 = 实付金额（元）× 返还比例向下取整；退款按比例扣回，积分长期有效、只兑换不抵现。</p></div>
-      <div class="page-actions"><button class="btn btn-secondary" type="button" @click="navigate('/admin/marketing/exchange-goods')">去配置兑换商品</button></div>
-    </div>
-    <MarketingSubNav />
+    <Teleport to="#admin-top-actions" defer>
+      <button class="btn btn-secondary" type="button" @click="navigate('/admin/marketing/exchange-goods')">去配置兑换商品</button>
+    </Teleport>
 
     <div v-if="loading" class="card" style="padding:28px"><div class="skeleton" style="height:180px"></div></div>
     <div v-else-if="loadError" class="card empty-state" data-testid="point-rule-error"><div class="empty-title">积分规则加载失败</div><div class="empty-desc">{{ loadError }}</div><button class="btn btn-primary" data-testid="point-rule-retry" @click="loadRule">重试</button></div>

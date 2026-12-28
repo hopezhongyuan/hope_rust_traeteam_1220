@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
 import InventoryPager from '../components/InventoryPager.vue';
 import InventoryTableState from '../components/InventoryTableState.vue';
 import CouponGrantDialog from '../components/marketing/CouponGrantDialog.vue';
@@ -163,11 +162,9 @@ async function toggleStatus(item: CouponTemplateItem) {
 
 <template>
   <section class="page" data-testid="marketing-coupons-page">
-    <div class="page-head">
-      <div><h2 class="page-title">优惠券模板</h2><p class="page-sub">门槛按商品原价判定，优惠在会员折扣后扣减；一单一张，券后实付最低 1 分。本模块不提供模板复制与券作废入口。</p></div>
-      <div class="page-actions"><button v-if="session.canMarketingCoupon" type="button" class="btn btn-primary" data-testid="coupon-create-btn" @click="openCreate">新建优惠券</button></div>
-    </div>
-    <MarketingSubNav />
+    <Teleport to="#admin-top-actions" defer>
+      <button v-if="session.canMarketingCoupon" type="button" class="btn btn-primary" data-testid="coupon-create-btn" @click="openCreate">新建优惠券</button>
+    </Teleport>
 
     <div class="mkt-stat-grid" style="margin-top:16px">
       <div class="card mkt-stat"><div class="mkt-stat-label">当前页进行中模板</div><div class="mkt-stat-value num">{{ pageSummary.active }}</div><div class="hint">总筛选命中 {{ formatPoints(total) }} 个模板</div></div>

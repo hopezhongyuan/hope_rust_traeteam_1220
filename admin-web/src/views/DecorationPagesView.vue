@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
-import DecoSectionNav from '../components/decoration/DecoSectionNav.vue';
 import PublishPageDialog from '../components/decoration/PublishPageDialog.vue';
 import VersionsDialog from '../components/decoration/VersionsDialog.vue';
 import {
@@ -211,18 +210,11 @@ onMounted(() => {
 
 <template>
   <section class="page" data-testid="pages-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">微页面</h2>
-        <p class="page-sub">共 {{ total }} 个页面（上限 20 含首页）· 草稿与发布两态，每页保留最近 5 个版本；未发布页面在小程序返回 404 不可访问。</p>
-      </div>
-      <div class="page-actions">
-        <a class="btn btn-secondary" href="http://localhost:5174/#dec1" target="_blank" rel="noopener">看小程序</a>
+    <Teleport to="#admin-top-actions" defer>
+      <a class="btn btn-secondary" href="http://localhost:5174/#dec1" target="_blank" rel="noopener">看小程序</a>
         <button type="button" class="btn btn-primary" :disabled="!canEdit" data-testid="create-page-btn" @click="openCreate">新建页面</button>
-      </div>
-    </div>
+    </Teleport>
 
-    <DecoSectionNav />
 
     <div v-if="!canEdit" class="dec-alert dec-alert-warn">
       <Icon name="lock" :size="14" /><div>当前角色无 <b>decoration:edit</b> 权限，新建 / 删除草稿入口已禁用。</div>
@@ -259,7 +251,7 @@ onMounted(() => {
 
       <div v-else-if="loadError" class="empty-state" data-testid="pages-load-error">
         <div style="font-size:15px;font-weight:600;margin-bottom:8px">页面列表加载失败</div>
-        <div class="page-sub" style="margin:0 auto 16px;max-width:520px">{{ loadError }}</div>
+        <div class="hint" style="margin:0 auto 16px;max-width:520px">{{ loadError }}</div>
         <button type="button" class="btn btn-primary" data-testid="pages-retry-btn" @click="load(true)">重新加载</button>
       </div>
 

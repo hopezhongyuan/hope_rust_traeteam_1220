@@ -332,15 +332,9 @@ watch(
 
 <template>
   <section class="page" data-page="list">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">商品列表</h2>
-        <p class="page-sub">按名称或 SPU 编码、末级分类、状态与更新时间筛选；仅上架商品进入小程序。库存实时读取 08 台账可用库存。</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-primary" data-testid="new-product-btn" @click="goNew"><Icon name="plus" :size="14" />新建商品</button>
-      </div>
-    </div>
+    <Teleport to="#admin-top-actions" defer>
+      <button class="btn btn-primary" data-testid="new-product-btn" @click="goNew"><Icon name="plus" :size="14" />新建商品</button>
+    </Teleport>
 
     <div class="card" style="margin-bottom:16px">
       <div class="card-body">

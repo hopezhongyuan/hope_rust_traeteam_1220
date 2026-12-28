@@ -298,20 +298,8 @@ onMounted(() => {
 
 <template>
   <section class="page" data-testid="stocktake-entry-page">
-    <div class="page-head">
-      <div>
-        <button class="back-link" @click="navigate(LIST_PATH)"><Icon name="back" :size="13" />返回盘点单</button>
-        <h2 class="page-title">盘点录入</h2>
-        <div v-if="detail" class="doc-meta">
-          <span>单据号 <b class="mono">{{ detail.doc_no }}</b></span>
-          <span>范围 <b>{{ scopeText }}</b></span>
-          <span>快照时间 <b>{{ formatFullTime(detail.snapshot_at) }}</b></span>
-          <span>明细 <b>{{ detail.item_count }} 行</b></span>
-          <span>状态 <span class="doc-status" :class="docStatusMeta(detail.status).cls">{{ docStatusMeta(detail.status).label }}</span></span>
-        </div>
-      </div>
-      <div v-if="detail" class="page-actions">
-        <template v-if="!isReadonly">
+    <Teleport v-if="detail" to="#admin-top-actions" defer>
+      <template v-if="!isReadonly">
           <button class="btn btn-secondary" :disabled="saving || submitting || recalculating" data-testid="save-stocktake-btn" @click="saveDraft">{{ saving ? '保存中…' : '保存草稿' }}</button>
           <button class="btn btn-primary" :disabled="!allActualsValid || saving || submitting || recalculating" data-testid="submit-stocktake-btn" @click="openSubmit">{{ submitting ? '提交中…' : '提交盘点' }}</button>
         </template>
@@ -319,8 +307,18 @@ onMounted(() => {
           <button class="btn btn-secondary" @click="goLedger"><Icon name="doc" :size="14" />查看流水</button>
           <button v-if="detail.status === 'submitted' && session.canInventoryStocktake" class="btn btn-primary" :disabled="submitting" data-testid="repeat-stocktake-btn" @click="repeatSubmit">{{ submitting ? '校验中…' : '再次提交（幂等验证）' }}</button>
         </template>
-      </div>
+    </Teleport>
+    <div v-if="detail" class="doc-meta-strip">
+      <button class="back-link" @click="navigate(LIST_PATH)"><Icon name="back" :size="13" />返回盘点单</button>
+      <div v-if="detail" class="doc-meta">
+          <span>单据号 <b class="mono">{{ detail.doc_no }}</b></span>
+          <span>范围 <b>{{ scopeText }}</b></span>
+          <span>快照时间 <b>{{ formatFullTime(detail.snapshot_at) }}</b></span>
+          <span>明细 <b>{{ detail.item_count }} 行</b></span>
+          <span>状态 <span class="doc-status" :class="docStatusMeta(detail.status).cls">{{ docStatusMeta(detail.status).label }}</span></span>
+        </div>
     </div>
+    
 
     <div v-if="loading" class="card form-load-box"><div class="skeleton" style="height:180px"></div></div>
     <div v-else-if="loadError" class="card empty-state" data-testid="doc-load-error">

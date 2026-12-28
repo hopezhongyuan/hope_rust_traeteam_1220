@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
-import AnalyticsSubNav from '../components/analytics/AnalyticsSubNav.vue';
 import DateRangeFilter from '../components/analytics/DateRangeFilter.vue';
 import FreshnessBanners from '../components/analytics/FreshnessBanners.vue';
 import AsyncState from '../components/analytics/AsyncState.vue';
@@ -267,13 +266,8 @@ onMounted(async () => {
 
 <template>
   <section class="page an-page" data-testid="analytics-goods-page">
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">商品与分类分析</h1>
-        <p class="page-sub">销量、销售额、退款额、维度退款率与下单转化；分类行可下钻到该分类商品，指标可与 03 订单明细对账。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="goods-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="goods-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
         <button
           type="button"
           class="btn btn-primary"
@@ -284,10 +278,8 @@ onMounted(async () => {
         >
 导出
 </button>
-      </div>
-    </div>
+    </Teleport>
 
-    <AnalyticsSubNav current="goods" />
 
     <div class="an-toolbar-row an-banner-stack">
       <div class="an-seg an-subtabs" role="tablist" aria-label="商品或分类视图">

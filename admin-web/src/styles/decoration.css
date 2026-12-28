@@ -148,3 +148,4 @@
 
 .dec-pager { display: flex; align-items: center; justify-content: flex-end; gap: 10px; padding: 13px 16px; font-size: 12px; color: var(--text-2); }
 .dec-rich h4, .dec-rich h5, .dec-rich h6, .dec-rich pre, .dec-rich blockquote { font-size: 13px; }
+.dec-color-picker { font-size: 13px; }

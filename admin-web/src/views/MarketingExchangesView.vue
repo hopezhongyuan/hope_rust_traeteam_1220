@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
 import InventoryPager from '../components/InventoryPager.vue';
 import InventoryTableState from '../components/InventoryTableState.vue';
 import { marketingApi, type ExchangeOrderItem } from '../api/marketing';
@@ -57,9 +56,12 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
 
 <template>
   <section class="page" data-testid="marketing-exchanges-page">
-    <div class="page-head"><div><h2 class="page-title">兑换记录</h2><p class="page-sub">兑换提交即 completed 终态，不可撤销；库存、积分或发券任一步失败整单回滚，不写入 failed 单。</p></div></div>
-    <MarketingSubNav />
-    <div class="card" style="margin-top:16px">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="exchanges-refresh-btn" @click="loadList">
+        刷新
+      </button>
+    </Teleport>
+<div class="card" style="margin-top:16px">
       <div class="card-body mkt-filter-bar">
         <select v-model="filters.status" class="select" style="width:140px" data-testid="exchange-status-filter"><option value="">全部状态</option><option value="completed">已完成</option><option value="failed">失败</option></select>
         <input v-model="filters.userId" class="input num" style="width:160px" placeholder="用户 ID" data-testid="exchange-user-filter" @keyup.enter="applyFilters" />

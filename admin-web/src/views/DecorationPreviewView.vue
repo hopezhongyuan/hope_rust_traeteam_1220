@@ -107,7 +107,7 @@ onMounted(() => { void loadAll(); });
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:500px"></div></div>
     <div v-else-if="loadError || !preview || !detail" class="card empty-state" data-testid="preview-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">页面预览加载失败</div>
-      <div class="page-sub" style="margin:0 auto 16px">{{ loadError || '页面不存在' }}</div>
+      <div class="hint" style="margin:0 auto 16px">{{ loadError || '页面不存在' }}</div>
       <div style="display:flex;gap:8px;justify-content:center">
         <button type="button" class="btn btn-secondary" @click="navigate('/admin/decoration')">返回列表</button>
         <button type="button" class="btn btn-primary" data-testid="preview-retry-load" @click="loadAll">重试</button>
@@ -115,18 +115,12 @@ onMounted(() => { void loadAll(); });
     </div>
 
     <template v-else>
-      <div class="page-head">
-        <div>
-          <h2 class="page-title">预览 · {{ preview.name }}</h2>
-          <p class="page-sub">预览当前草稿，标注未发布状态；发布后小程序按同一结构读取线上快照。</p>
-        </div>
-        <div class="page-actions">
-          <span class="chip" :class="preview.unpublished ? 'chip-amber' : 'chip-green'" style="height:28px;font-size:12px" data-testid="preview-badge">{{ preview.badge }} · {{ preview.unpublished ? '未发布修改或未上线' : '与线上一致' }}</span>
+      <Teleport to="#admin-top-actions" defer>
+      <span class="chip" :class="preview.unpublished ? 'chip-amber' : 'chip-green'" style="height:28px;font-size:12px" data-testid="preview-badge">{{ preview.badge }} · {{ preview.unpublished ? '未发布修改或未上线' : '与线上一致' }}</span>
           <button type="button" class="btn btn-secondary" data-testid="preview-back-edit" @click="navigate('/admin/decoration/edit', { id: detail.id })">返回编辑</button>
           <button type="button" class="btn btn-secondary" @click="versionsOpen = true">版本历史</button>
           <button type="button" class="btn btn-primary" :disabled="!canPublish" data-testid="preview-publish-btn" @click="publishOpen = true">发布</button>
-        </div>
-      </div>
+    </Teleport>
 
       <div style="display:grid;grid-template-columns:1fr 425px;gap:20px;align-items:start">
         <div>

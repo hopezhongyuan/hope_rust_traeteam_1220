@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
 import InventoryPager from '../components/InventoryPager.vue';
 import InventoryTableState from '../components/InventoryTableState.vue';
 import CouponGrantDialog from '../components/marketing/CouponGrantDialog.vue';
@@ -76,11 +75,9 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
 
 <template>
   <section class="page" data-testid="marketing-coupon-grants-page">
-    <div class="page-head">
-      <div><h2 class="page-title">发放与领取</h2><p class="page-sub">覆盖领券中心主动领取（claim）、后台定向发放（grant）与积分兑换发券（exchange）三种渠道。</p></div>
-      <div class="page-actions"><button v-if="session.canMarketingCoupon" type="button" class="btn btn-primary" data-testid="grants-open-grant-btn" @click="pickerTemplateId = ''; grantModalOpen = true">定向发放</button></div>
-    </div>
-    <MarketingSubNav />
+    <Teleport to="#admin-top-actions" defer>
+      <button v-if="session.canMarketingCoupon" type="button" class="btn btn-primary" data-testid="grants-open-grant-btn" @click="pickerTemplateId = ''; grantModalOpen = true">定向发放</button>
+    </Teleport>
 
     <div class="card" style="margin-top:16px">
       <div class="card-body mkt-filter-bar">

@@ -1,0 +1,76 @@
+<script setup lang="ts">
+import { computed } from 'vue';
+import Icon from '../components/Icon.vue';
+import { navigate } from '../router';
+import { session } from '../stores/session';
+import { brandState, loadShopBrand } from '../stores/brand';
+import { visibleModules } from '../utils/navigation';
+
+const entries = computed(() =>
+  visibleModules((code) => session.hasPermission(code))
+    .filter(({ module }) => module.key !== 'overview')
+    .map(({ module, tabs }) => ({
+      key: module.key,
+      label: module.label,
+      icon: module.icon,
+      path: tabs[0].path,
+      firstTabLabel: tabs[0].label,
+      count: tabs.length,
+    })),
+);
+</script>
+
+<template>
+  <section class="page" data-testid="overview-page">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" data-testid="overview-refresh-btn" @click="loadShopBrand(true)">刷新品牌</button>
+    </Teleport>
+    <div class="card" style="padding:22px 24px;margin-bottom:20px">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:20px">
+        <div>
+          <div style="font-size:17px;font-weight:600;color:var(--text)">{{ session.user?.name }}，欢迎使用{{ brandState.name || '管理后台' }}</div>
+          <p class="muted" style="margin:8px 0 0;font-size:13px">以下入口按当前账号权限实时过滤，点击一级模块进入其首个有权限页签；经营指标与数据范围口径另立需求。</p>
+        </div>
+        <span class="chip chip-blue">{{ session.role.roleLabel }}</span>
+      </div>
+    </div>
+
+    <div class="card" data-testid="overview-quick-nav">
+      <div class="card-head">
+        <div class="card-title">可访问模块 <span class="card-sub">共 {{ entries.length }} 个一级模块</span></div>
+      </div>
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;padding:20px">
+        <button
+          v-for="entry in entries"
+          :key="entry.key"
+          type="button"
+          class="ov-entry-card"
+          :data-testid="`overview-entry-${entry.key}`"
+          @click="navigate(entry.path)"
+        >
+          <span class="ov-entry-icon"><Icon :name="entry.icon" :size="18" /></span>
+          <span style="flex:1;min-width:0;text-align:left">
+            <span style="display:block;font-size:15px;font-weight:600;color:var(--text)">{{ entry.label }}</span>
+            <span class="hint" style="display:block;margin-top:4px">默认进入：{{ entry.firstTabLabel }} · {{ entry.count }} 个页签</span>
+          </span>
+          <Icon name="chev" :size="14" class="muted" />
+        </button>
+      </div>
+    </div>
+  </section>
+</template>
+
+<style scoped>
+.ov-entry-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  transition: 0.16s var(--ease);
+}
+.ov-entry-card:hover { border-color: var(--line-2); background: #fff; box-shadow: 0 6px 18px -14px rgba(0, 0, 0, 0.22); }
+.ov-entry-icon { width: 36px; height: 36px; border-radius: 10px; background: var(--blue-soft); color: var(--blue-deep); display: grid; place-items: center; flex: 0 0 36px; }
+</style>

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
 import { marketingApi, type MemberLevelItem } from '../api/marketing';
 import { route } from '../router';
 import { session } from '../stores/session';
@@ -97,18 +96,11 @@ async function save() {
 
 <template>
   <section class="page" data-testid="marketing-levels-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">会员等级</h2>
-        <p class="page-sub">成长值按累计实付 1 元 = 1 点；阈值唯一且按升序决定等级，退款扣回后重算并允许降级。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" @click="loadList">刷新</button>
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" @click="loadList">刷新</button>
         <button v-if="session.canMarketingConfig" type="button" class="btn btn-primary" data-testid="level-create-btn" @click="openCreate">新增等级</button>
-      </div>
-    </div>
+    </Teleport>
 
-    <MarketingSubNav />
 
     <div class="mkt-stat-grid" style="grid-template-columns:repeat(3,1fr)">
       <div class="card mkt-stat"><div class="mkt-stat-label">会员数合计（按当前等级归属）</div><div class="mkt-stat-value num">{{ formatPoints(totalMembers) }}</div><div class="hint">来自服务端各等级 member_count</div></div>

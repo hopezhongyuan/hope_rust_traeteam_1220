@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
-import AnalyticsSubNav from '../components/analytics/AnalyticsSubNav.vue';
 import AsyncState from '../components/analytics/AsyncState.vue';
 import ExportCreateModal from '../components/analytics/ExportCreateModal.vue';
 import {
@@ -211,15 +210,8 @@ onBeforeUnmount(stopPolling);
 
 <template>
   <section class="page an-page" data-testid="analytics-exports-page">
-    <AnalyticsSubNav current="exports" />
-
-    <div class="page-head">
-      <div>
-        <h1 class="page-title">导出中心</h1>
-        <p class="page-sub">异步生成 CSV，文件 7 天有效；需 analytics:export，创建、重试、获取签名链接与下载均写审计日志；仅创建人可查看和下载。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="exports-refresh" @click="load()"><Icon name="refresh" :size="14" />刷新</button>
+<Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="exports-refresh" @click="load()"><Icon name="refresh" :size="14" />刷新</button>
         <button
           type="button"
           class="btn btn-primary"
@@ -230,8 +222,7 @@ onBeforeUnmount(stopPolling);
         >
 新建导出
 </button>
-      </div>
-    </div>
+    </Teleport>
 
     <AsyncState
       :loading="loading && !data"

@@ -1,9 +1,7 @@
 <script setup lang="ts">
 import { ref } from 'vue';
-import DecoSectionNav from '../components/decoration/DecoSectionNav.vue';
 import { decorationApi } from '../api/decoration';
 import { navigate } from '../router';
-import { session } from '../stores/session';
 import { describeDecorationError } from '../utils/decoration';
 
 const probeRunning = ref('');
@@ -79,16 +77,7 @@ const guides = [
 
 <template>
   <section class="page" data-testid="states-page">
-    <DecoSectionNav />
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">异常与边界态</h2>
-        <p class="page-sub">06 装修模块异常码、幂等、并发与权限口径速查与真实接口非破坏探测（对应需求 v0.3 §8.2 与 TECH §15.3–15.4）。</p>
-      </div>
-      <div class="page-actions"><span class="chip chip-blue">当前角色：{{ session.role.roleLabel }}</span></div>
-    </div>
-
-    <div class="card" style="margin-bottom:16px">
+<div class="card" style="margin-bottom:16px">
       <div class="card-head"><div class="card-title">真实接口非破坏探测 <span class="card-sub">以下请求均被服务端拒绝、不会修改线上配置；结果实时展示</span></div></div>
       <div class="card-body">
         <div style="display:flex;flex-wrap:wrap;gap:8px">

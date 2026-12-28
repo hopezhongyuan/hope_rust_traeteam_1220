@@ -19,7 +19,6 @@ import { showToast } from '../stores/toast';
 import { navigate, navigateFull, route } from '../router';
 import { formatCents, formatFullTime, formatShortTime } from '../utils/format';
 import {
-  avatarTone,
   balanceBizLabel,
   formatDisplayPhone,
   formatPoints,
@@ -226,29 +225,8 @@ async function confirmEnable(): Promise<void> {
     </div>
 
     <template v-else>
-      <div class="u-detail-head">
-        <div class="u-detail-id">
-          <div class="u-avatar lg" :class="avatarTone(detail.id)">
-            <img v-if="!detail.avatar_is_default && detail.avatar_url && !avatarLoadFailed" :src="detail.avatar_url" :alt="detail.nickname" @error="avatarLoadFailed = true" />
-            <span v-else>{{ (detail.nickname || '微').slice(0, 1) }}</span>
-          </div>
-          <div>
-            <div class="u-detail-name">
-              <span data-testid="user-detail-nickname">{{ detail.nickname }}</span>
-              <span v-if="detail.status === 1" class="chip chip-green"><span class="dot"></span>正常</span>
-              <span v-else class="chip chip-red" data-testid="user-detail-disabled-chip"><span class="dot"></span>禁用</span>
-              <span :class="levelChipClass(detail.level_value)" data-testid="user-detail-level">{{ detail.level_name }}</span>
-            </div>
-            <div class="u-detail-meta">
-              <span class="num" data-testid="user-detail-no">{{ detail.user_no }}</span>
-              <span class="num" data-testid="user-detail-phone">{{ displayPhone }}</span>
-              <span>{{ detail.wechat_bound ? '微信已绑定' : '微信未绑定' }}</span>
-              <span>{{ registeredDaysText(detail.registered_at) }}</span>
-            </div>
-          </div>
-        </div>
-        <div class="page-actions">
-          <button type="button" class="btn btn-secondary" aria-disabled="true" data-testid="user-view-orders-btn" @click="openOrdersTip">查看订单</button>
+      <Teleport to="#admin-top-actions" defer>
+        <button type="button" class="btn btn-secondary" aria-disabled="true" data-testid="user-view-orders-btn" @click="openOrdersTip">查看订单</button>
           <button
             v-if="detail.status === 1"
             type="button"
@@ -271,8 +249,29 @@ async function confirmEnable(): Promise<void> {
           >
 启用账号
 </button>
+      </Teleport>
+      <div class="u-detail-head">
+        <div class="u-detail-id">
+          <div class="u-avatar lg u-avatar-default">
+            <img v-if="!detail.avatar_is_default && detail.avatar_url && !avatarLoadFailed" :src="detail.avatar_url" alt="" @error="avatarLoadFailed = true" />
+            <Icon v-else name="user" :size="26" />
+          </div>
+          <div>
+            <div class="u-detail-name">
+              <span data-testid="user-detail-nickname">{{ detail.nickname }}</span>
+              <span v-if="detail.status === 1" class="chip chip-green"><span class="dot"></span>正常</span>
+              <span v-else class="chip chip-red" data-testid="user-detail-disabled-chip"><span class="dot"></span>禁用</span>
+              <span :class="levelChipClass(detail.level_value)" data-testid="user-detail-level">{{ detail.level_name }}</span>
+            </div>
+            <div class="u-detail-meta">
+              <span class="num" data-testid="user-detail-no">{{ detail.user_no }}</span>
+              <span class="num" data-testid="user-detail-phone">{{ displayPhone }}</span>
+              <span>{{ detail.wechat_bound ? '微信已绑定' : '微信未绑定' }}</span>
+              <span>{{ registeredDaysText(detail.registered_at) }}</span>
+            </div>
+          </div>
         </div>
-      </div>
+</div>
 
       <div class="u-stat-grid">
         <div class="u-stat">

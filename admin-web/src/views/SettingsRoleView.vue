@@ -311,14 +311,7 @@ function goReassign(): void {
 
 <template>
   <section class="page" data-testid="settings-role-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">角色与权限</h2>
-        <p class="page-sub">权限树以 §5.4 权威清单为准：菜单为结构码（仅作层级展示与父子联动，标注不作鉴权），仅业务权限码参与服务端鉴权与保存。</p>
-      </div>
-    </div>
-
-    <div v-if="loadError" class="card card-body" style="margin-bottom:16px">
+<div v-if="loadError" class="card card-body" style="margin-bottom:16px">
       <div class="auth-error"><Icon name="alert" :size="14" /><span>{{ loadError }}</span></div>
       <div style="margin-top:12px"><button type="button" class="btn btn-secondary btn-sm" @click="initPage">重新加载</button></div>
     </div>

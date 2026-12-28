@@ -120,15 +120,9 @@ watch(
 
 <template>
   <section class="page" data-testid="inventory-balance-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">库存台账</h2>
-        <p class="page-sub">按 SKU 展示在库、锁定与可用；低库存阈值固定 10，零库存按可用为 0 判定。数量只统计实物，不含金额。</p>
-      </div>
-      <div class="page-actions">
-        <button class="btn btn-secondary" :disabled="loading" @click="load"><Icon name="refresh" :size="14" />{{ loading ? '刷新中…' : '刷新' }}</button>
-      </div>
-    </div>
+    <Teleport to="#admin-top-actions" defer>
+      <button class="btn btn-secondary" :disabled="loading" @click="load"><Icon name="refresh" :size="14" />{{ loading ? '刷新中…' : '刷新' }}</button>
+    </Teleport>
 
     <div class="inv-stat-grid">
       <div class="inv-stat">

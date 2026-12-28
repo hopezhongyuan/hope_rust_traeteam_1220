@@ -271,18 +271,12 @@ watch(() => session.roleKey, () => load());
 
 <template>
   <section class="page" data-page="cat">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">分类管理</h2>
-        <p class="page-sub">一二级同表展示，二级缩进显示归属；排序按同级生效，一级整组移动。分类图用于小程序一级导轨小图与二级宫格方图。</p>
-      </div>
-      <div class="page-actions">
-        <span v-if="!session.canWrite" class="chip chip-gray">只读身份（缺 product:write）</span>
+    <Teleport to="#admin-top-actions" defer>
+      <span v-if="!session.canWrite" class="chip chip-gray">只读身份（缺 product:write）</span>
         <button class="btn btn-primary" data-testid="create-cat-btn" @click="openCreateL1">
           <Icon name="plus" :size="14" />新建一级分类
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div class="card">
       <div class="card-head">

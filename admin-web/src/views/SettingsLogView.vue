@@ -112,14 +112,12 @@ function closeDrawer(): void {
 
 <template>
   <section class="page" data-testid="settings-log-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">操作日志</h2>
-        <div v-if="filters.module === 'platform'" class="chip chip-blue" style="margin-top:6px" data-testid="log-module-platform-chip">当前模块筛选：平台参数（module=platform · 只读详情）</div>
-        <p class="page-sub">记录登录成功 / 失败 / 锁定 / 解锁 / 退出与后台写操作。密码与密钥永不记录，手机号脱敏，历史日志展示操作时的角色名快照。</p>
-      </div>
-    </div>
-
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="log-refresh-btn" @click="loadList()">
+        <Icon name="refresh" :size="14" />刷新
+      </button>
+    </Teleport>
+<div v-if="filters.module === 'platform'" class="chip chip-blue" style="margin-top:6px" data-testid="log-module-platform-chip">当前模块筛选：平台参数（module=platform · 只读详情）</div>
     <div class="notice" style="margin-bottom:16px" data-testid="log-append-only-notice">
       <Icon name="lock" :size="14" />
       <span>操作日志为只追加审计记录：<b>不可修改、不可删除</b>，数据库触发器同步拒绝 UPDATE / DELETE；在线保留 1 年，本期不提供导出。</span>

@@ -2,7 +2,6 @@
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
-import DecoSectionNav from '../components/decoration/DecoSectionNav.vue';
 import type { PickerSelected, ProductAdminListItem, CategoryAdminItem } from '../api/types';
 import { decorationApi, type NavAdminResponse } from '../api/decoration';
 import { api } from '../api/endpoints';
@@ -203,19 +202,12 @@ onMounted(() => {
 
 <template>
   <section class="page" data-testid="nav-page">
-    <DecoSectionNav />
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">底部导航</h2>
-        <p class="page-sub">2–5 个 tab，配置文字、图标与跳转目标；保存后需发布生效，未发布沿用旧导航。跳转目标仅支持站内已发布对象。</p>
-      </div>
-      <div class="page-actions">
-        <span v-if="hasUnpublished" class="chip chip-amber" data-testid="nav-unpublished-chip">有未发布修改</span>
+    <Teleport to="#admin-top-actions" defer>
+      <span v-if="hasUnpublished" class="chip chip-amber" data-testid="nav-unpublished-chip">有未发布修改</span>
         <a class="btn btn-secondary" href="http://localhost:5174/#dec1" target="_blank" rel="noopener">看小程序</a>
         <button type="button" class="btn btn-secondary" :disabled="saving || !canEdit" data-testid="nav-save-btn" @click="saveDraft">保存草稿</button>
         <button type="button" class="btn btn-primary" :disabled="saving || !canPublish" data-testid="nav-publish-btn" @click="publishModalOpen = true; errorBanner = ''">发布导航</button>
-      </div>
-    </div>
+    </Teleport>
 
     <div v-if="errorBanner" class="dec-alert dec-alert-error" data-testid="nav-error-banner">
       <Icon name="alert" :size="14" />
@@ -229,7 +221,7 @@ onMounted(() => {
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:360px"></div></div>
     <div v-else-if="loadError" class="card empty-state" data-testid="nav-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">导航配置加载失败</div>
-      <div class="page-sub" style="margin:0 auto 16px">{{ loadError }}</div>
+      <div class="hint" style="margin:0 auto 16px">{{ loadError }}</div>
       <button type="button" class="btn btn-primary" data-testid="nav-retry-load" @click="load">重试</button>
     </div>
 

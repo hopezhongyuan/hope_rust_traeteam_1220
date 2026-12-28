@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
-import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
 import InventoryPager from '../components/InventoryPager.vue';
 import InventoryTableState from '../components/InventoryTableState.vue';
 import { marketingApi, type AdminCommunityItem, type CommunitySummary } from '../api/marketing';
@@ -104,11 +103,9 @@ async function submitReject() {
 
 <template>
   <section class="page" data-testid="marketing-community-page">
-    <div class="page-head">
-      <div><h2 class="page-title">社区审核</h2><p class="page-sub">主题与评论均先审后发；敏感词命中转人工复核（不自动拒绝），拒绝需填写理由，已通过内容可隐藏。</p></div>
-      <div class="page-actions"><button type="button" class="btn btn-secondary" :disabled="loading" @click="loadList">刷新</button></div>
-    </div>
-    <MarketingSubNav />
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" @click="loadList">刷新</button>
+    </Teleport>
 
     <div class="mkt-stat-grid" style="margin-top:16px">
       <div class="card mkt-stat"><div class="mkt-stat-label">待审核</div><div class="mkt-stat-value num">{{ summary.pending_count }}</div><div class="hint">主题与评论合计</div></div>

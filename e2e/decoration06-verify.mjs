@@ -514,7 +514,7 @@ export async function runDecoration06E2e(ctx) {
       const noRead = await makeAdminWithPerms('无装修读权限', ['asset:read']);
       const { page: p403, context: c403 } = await makeAuthedAdminPage(noRead, '#dec-pages');
       await p403.waitForSelector('[data-testid="forbidden-card"]', { timeout: 15000 });
-      assert(!(await p403.locator('[data-testid="nav-dec-pages"]').count()), '无 decoration:read 角色侧栏不展示装修菜单');
+      assert(!(await p403.locator('[data-testid="nav-menu-decoration"]').count()) && !(await p403.locator('[data-testid="tab-dec-pages"]').count()), '无 decoration:read 角色一级菜单与页签均不展示装修入口');
       await c403.close();
 
       // 有 read/edit 无 publish 与 shop:manage

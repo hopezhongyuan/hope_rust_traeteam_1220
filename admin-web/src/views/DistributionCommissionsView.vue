@@ -230,17 +230,11 @@ async function openOrder(item: AdminCommissionItem): Promise<void> {
 
 <template>
   <section class="page" data-testid="dist-commissions-page">
-    <div class="page-head">
-      <div>
-        <h2 class="page-title">佣金与结算</h2>
-        <p class="page-sub">佣金按支付快照生成，订单完成 T+7（上海自然日）每日 02:00 入账 02 余额；退款按比例向下取整回冲，余额不足转待抵扣，不写负余额。</p>
-      </div>
-      <div class="page-actions">
-        <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="commissions-refresh-btn" @click="loadCurrent">
+    <Teleport to="#admin-top-actions" defer>
+      <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="commissions-refresh-btn" @click="loadCurrent">
           <Icon name="refresh" :size="14" />刷新
         </button>
-      </div>
-    </div>
+    </Teleport>
 
     <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px">
       <div class="d-tabs" role="tablist">

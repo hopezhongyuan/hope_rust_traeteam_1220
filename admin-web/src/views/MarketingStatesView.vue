@@ -1,19 +1,11 @@
 <script setup lang="ts">
-import MarketingSubNav from '../components/marketing/MarketingSubNav.vue';
 import { navigate } from '../router';
-import { session } from '../stores/session';
 import { MARKETING_STATES_GUIDE, UNOPENED_MARKETING_ITEMS } from '../utils/marketing';
 </script>
 
 <template>
   <section class="page" data-testid="marketing-states-page">
-    <div class="page-head">
-      <div><h2 class="page-title">异常、权限与范围边界</h2><p class="page-sub">对应需求 v0.4 §8.2（23 条异常/边界）与 TECH §16.4 实现口径。前端提示不替代服务端裁决，所有权限由接口逐对象校验。</p></div>
-      <div class="page-actions"><span class="chip chip-blue">{{ session.role.roleLabel }}</span></div>
-    </div>
-    <MarketingSubNav />
-
-    <div class="mkt-guide-grid" style="margin-top:16px">
+<div class="mkt-guide-grid" style="margin-top:16px">
       <div v-for="s in MARKETING_STATES_GUIDE" :key="s.key" class="card mkt-guide-card" :data-guide-key="s.key" data-testid="marketing-guide-card">
         <span class="chip" :class="s.chip">{{ s.badge }}</span>
         <div class="mkt-guide-title">{{ s.title }}</div>
