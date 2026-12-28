@@ -17,8 +17,9 @@ function checker(granted: string[]) {
 describe('PC 后台一级导航与页签配置', () => {
   it('一级菜单固定 10 项且顺序正确，素材并入商品且无旧编号', () => {
     expect(NAV_MODULES.map((m) => m.label)).toEqual([
-      '概览', '商品', '订单', '用户', '库存', '营销', '分销', '装修', '数据分析', '设置',
+      '概览', '商品', '订单', '用户', '库存', '营销', '分销', '装修', '数据', '设置',
     ]);
+    expect(NAV_MODULES.find((m) => m.key === 'analytics')?.label).toBe('数据');
     expect(NAV_MODULES.map((m) => m.label).join('')).not.toMatch(/0[1-9]|10/);
     const product = NAV_MODULES.find((m) => m.key === 'product')!;
     expect(product.tabs.map((t) => t.label)).toEqual(['商品列表', '分类管理', '素材中心', '上传队列']);

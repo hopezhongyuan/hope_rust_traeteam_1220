@@ -134,7 +134,7 @@ Page({
 
   loadedOnce: false,
   allLoadedCount: 0,
-  guestUnchecked: new Set<number>(),
+  guestUnchecked: undefined as unknown as Set<number>,
   autoMergeAttempted: false,
   touchStartX: 0,
   touchStartY: 0,
@@ -143,6 +143,7 @@ Page({
   touchTracking: false,
 
   onLoad() {
+    this.guestUnchecked = new Set<number>();
     this.setData({ statusBarHeight: getStatusBarHeight() });
     void this.loadCart('initial');
   },

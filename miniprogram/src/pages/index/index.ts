@@ -42,6 +42,7 @@ Page({
       primaryColor: '#0071E3',
       primaryDark: '#005DBA',
       blocks: [] as ReturnType<typeof buildBlockViewModels>,
+      bannerSwiperIndex: {} as Record<string, number>,
     navItems: [] as NavItemView[],
     _couponBusy: false,
     popupAd: null as AdItem | null,
@@ -137,6 +138,17 @@ Page({
       });
       this.hasLoadedOnce = true;
       void this.checkTerms(false);
+    },
+
+    onBannerSwiperChange(e: WechatMiniprogram.CustomEvent<{ current: number }>) {
+      const blockKey = String(e.currentTarget?.dataset?.blockKey || '');
+      if (!blockKey) return;
+      this.setData({
+        bannerSwiperIndex: {
+          ...this.data.bannerSwiperIndex,
+          [blockKey]: Number(e.detail?.current || 0),
+        },
+      });
     },
 
     onRetryLoad() {

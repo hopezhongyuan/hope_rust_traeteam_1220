@@ -10,7 +10,7 @@ import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatShortTime } from '../utils/format';
-import { distributionErrorMessage, formatBpsPercent, validateRatePair } from '../utils/distribution';
+import { distributionErrorMessage, formatBpsPercent, formatRateInput, validateRatePair } from '../utils/distribution';
 
 const filters = reactive({
   keyword: String(route.query.keyword || ''),
@@ -49,16 +49,16 @@ const categoryOptions = computed(() => {
 
 const editOpen = ref(false);
 const editItem = ref<RuleItem | null>(null);
-const editL1 = ref('0');
-const editL2 = ref('0');
+const editL1 = ref('0.00%');
+const editL2 = ref('0.00%');
 const saving = ref(false);
 const saveError = ref('');
 const editValidation = computed(() => validateRatePair(editL1.value, editL2.value));
 
 const batchOpen = ref(false);
 const batchCategoryId = ref('');
-const batchL1 = ref('800');
-const batchL2 = ref('400');
+const batchL1 = ref('8.00%');
+const batchL2 = ref('4.00%');
 const batchConfirmed = ref(false);
 const batchSaving = ref(false);
 const batchError = ref('');
@@ -146,8 +146,8 @@ function onPageChange(nextPage: number, nextSize: number): void {
 function openEdit(item: RuleItem): void {
   if (!session.canDistConfig) return;
   editItem.value = item;
-  editL1.value = String(item.level1_bps);
-  editL2.value = String(item.level2_bps);
+  editL1.value = formatRateInput(item.level1_bps);
+  editL2.value = formatRateInput(item.level2_bps);
   saveError.value = '';
   editOpen.value = true;
 }
@@ -174,11 +174,23 @@ async function submitEdit(): Promise<void> {
   }
 }
 
+function normalizeRateInput(scope: 'edit' | 'batch', level: 1 | 2): void {
+  const raw = scope === 'edit' ? (level === 1 ? editL1.value : editL2.value) : (level === 1 ? batchL1.value : batchL2.value);
+  const parsed = validateRatePair(level === 1 ? raw : '0%', level === 2 ? raw : '0%');
+  const bps = level === 1 ? parsed.l1 : parsed.l2;
+  if (bps === null) return;
+  if (scope === 'edit') {
+    if (level === 1) editL1.value = formatRateInput(bps);
+    else editL2.value = formatRateInput(bps);
+  } else if (level === 1) batchL1.value = formatRateInput(bps);
+  else batchL2.value = formatRateInput(bps);
+}
+
 function openBatch(): void {
   if (!session.canDistConfig) return;
   batchCategoryId.value = filters.category_id || (categoryOptions.value[0] ? String(categoryOptions.value[0].id) : '');
-  batchL1.value = '800';
-  batchL2.value = '400';
+  batchL1.value = '8.00%';
+  batchL2.value = '4.00%';
   batchConfirmed.value = false;
   batchError.value = '';
   batchSuccess.value = '';
@@ -250,7 +262,7 @@ async function submitBatch(): Promise<void> {
       <div class="d-stat-card">
         <div class="d-stat-k">本页一级平均比例</div>
         <div class="d-stat-v num">{{ formatBpsPercent(avgL1) }}</div>
-        <div class="d-stat-sub">{{ avgL1 }} BP · 仅统计当前页</div>
+        <div class="d-stat-sub">按当前页商品平均计算</div>
       </div>
       <div class="d-stat-card">
         <div class="d-stat-k">本页二级平均比例</div>
@@ -331,13 +343,11 @@ async function submitBatch(): Promise<void> {
               <td style="font-size:12px;color:var(--text-2)">{{ item.category_name || '—' }}</td>
               <td>
                 <div class="num" style="font-weight:600">{{ formatBpsPercent(item.level1_bps, true) }}</div>
-                <div class="cell-sub num">{{ item.level1_bps }} BP</div>
               </td>
               <td>
                 <div class="num" style="font-weight:600">{{ formatBpsPercent(item.level2_bps, true) }}</div>
-                <div class="cell-sub num">{{ item.level2_bps }} BP</div>
               </td>
-              <td class="num">{{ item.level1_bps + item.level2_bps > 0 ? formatBpsPercent(item.level1_bps + item.level2_bps) : '—' }}</td>
+              <td class="num">{{ formatBpsPercent(item.level1_bps + item.level2_bps, true) }}</td>
               <td>
                 <span class="chip" :class="item.configured ? 'chip-green' : 'chip-gray'">{{ item.configured ? '已配置' : '未配置' }}</span>
               </td>
@@ -379,7 +389,7 @@ async function submitBatch(): Promise<void> {
           <div class="d-kv-grid" style="grid-template-columns:1fr 1fr">
             <div class="d-kv-item">
               <div class="d-kv-k">当前线上值（原值）</div>
-              <div class="d-kv-v num">一级 {{ editItem.level1_bps }} / 二级 {{ editItem.level2_bps }} BP</div>
+              <div class="d-kv-v num">一级 {{ formatRateInput(editItem.level1_bps) }} / 二级 {{ formatRateInput(editItem.level2_bps) }}</div>
             </div>
             <div class="d-kv-k" style="display:flex;flex-direction:column;justify-content:center;background:var(--surface-2);border-radius:12px;padding:11px 13px">
               <div>生效范围</div>
@@ -388,18 +398,14 @@ async function submitBatch(): Promise<void> {
           </div>
           <div class="d-choice-row">
             <div class="field">
-              <label>一级比例（万分比整数）<span class="req">*</span></label>
-              <div class="d-rate-input-wrap">
-                <input v-model="editL1" class="input num" inputmode="numeric" data-testid="rule-edit-l1" />
-                <span class="num muted" style="width:66px;font-size:12px">= {{ formatBpsPercent(editValidation.l1 || 0, true) }}</span>
-              </div>
+              <label>一级比例（%）<span class="req">*</span></label>
+              <input v-model="editL1" class="input num" inputmode="decimal" placeholder="0.00%" data-testid="rule-edit-l1" @blur="normalizeRateInput('edit', 1)" />
+              <div class="field-hint">0.00%–100.00%，最多两位小数</div>
             </div>
             <div class="field">
-              <label>二级比例（万分比整数）<span class="req">*</span></label>
-              <div class="d-rate-input-wrap">
-                <input v-model="editL2" class="input num" inputmode="numeric" data-testid="rule-edit-l2" />
-                <span class="num muted" style="width:66px;font-size:12px">= {{ formatBpsPercent(editValidation.l2 || 0, true) }}</span>
-              </div>
+              <label>二级比例（%）<span class="req">*</span></label>
+              <input v-model="editL2" class="input num" inputmode="decimal" placeholder="0.00%" data-testid="rule-edit-l2" @blur="normalizeRateInput('edit', 2)" />
+              <div class="field-hint">0.00%–100.00%，最多两位小数</div>
             </div>
           </div>
           <div class="d-rate-box" :class="{ 'is-error': !editValidation.valid }" data-testid="rule-rate-preview">{{ editValidation.message }}</div>
@@ -436,12 +442,14 @@ async function submitBatch(): Promise<void> {
           </div>
           <div class="d-choice-row">
             <div class="field">
-              <label>一级比例（BP）</label>
-              <input v-model="batchL1" class="input num" data-testid="rule-batch-l1" />
+              <label>一级比例（%）</label>
+              <input v-model="batchL1" class="input num" inputmode="decimal" placeholder="0.00%" data-testid="rule-batch-l1" @blur="normalizeRateInput('batch', 1)" />
+              <div class="field-hint">0.00%–100.00%，最多两位小数</div>
             </div>
             <div class="field">
-              <label>二级比例（BP）</label>
-              <input v-model="batchL2" class="input num" data-testid="rule-batch-l2" />
+              <label>二级比例（%）</label>
+              <input v-model="batchL2" class="input num" inputmode="decimal" placeholder="0.00%" data-testid="rule-batch-l2" @blur="normalizeRateInput('batch', 2)" />
+              <div class="field-hint">0.00%–100.00%，最多两位小数</div>
             </div>
           </div>
           <div class="d-rate-box" :class="{ 'is-error': !batchValidation.valid }">{{ batchValidation.message }}</div>

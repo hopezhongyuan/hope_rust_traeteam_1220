@@ -206,6 +206,15 @@ export function buildBlockViewModels(blocks: MpDecoBlock[], _primaryColor?: stri
   return out;
 }
 
+export function isShopUnconfigured(shop: { name?: string; configured?: boolean } | null | undefined): boolean {
+  return !shop || shop.configured === false || typeof shop.name !== 'string' || shop.name.trim().length === 0;
+}
+
+export function isShopNotConfiguredError(err: unknown): boolean {
+  const e = err as { statusCode?: number; code?: string } | null | undefined;
+  return e?.statusCode === 404 || ['SHOP_NOT_CONFIGURED', 'SHOP_NOT_FOUND', 'DECORATION_NOT_CONFIGURED'].includes(e?.code || '');
+}
+
 export const NAV_DEFAULT_ICONS: Record<string, string> = {
   page: '/assets/icons/home.svg',
   product: '/assets/icons/bag.svg',

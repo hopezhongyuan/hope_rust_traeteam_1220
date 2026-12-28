@@ -2,10 +2,18 @@
 import { computed, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import { navigate } from '../router';
-import { DIST_STATES_GUIDE, validateRatePair } from '../utils/distribution';
+import { DIST_STATES_GUIDE, formatRateInput, validateRatePair } from '../utils/distribution';
 
-const demoL1 = ref('6000');
-const demoL2 = ref('5000');
+const demoL1 = ref('60.00%');
+const demoL2 = ref('50.00%');
+function formatDemoInput(key: 'l1' | 'l2') {
+  const parsed = key === 'l1' ? validateRatePair(demoL1.value, '0%') : validateRatePair('0%', demoL2.value);
+  const bps = key === 'l1' ? parsed.l1 : parsed.l2;
+  if (bps !== null) {
+    if (key === 'l1') demoL1.value = formatRateInput(bps);
+    else demoL2.value = formatRateInput(bps);
+  }
+}
 const result = computed(() => validateRatePair(demoL1.value, demoL2.value));
 
 const actions: Record<string, { label: string; path: string; perm?: string }> = {
@@ -25,12 +33,12 @@ const actions: Record<string, { label: string; path: string; perm?: string }> = 
       </div>
       <div class="card-body" style="display:flex;align-items:flex-end;gap:14px">
         <div class="field" style="width:200px">
-          <label>一级比例（BP）</label>
-          <input v-model="demoL1" class="input num" data-testid="states-demo-l1" />
+          <label>一级比例</label>
+          <input v-model="demoL1" class="input num" inputmode="decimal" placeholder="0.00%" data-testid="states-demo-l1" @blur="formatDemoInput('l1')" />
         </div>
         <div class="field" style="width:200px">
-          <label>二级比例（BP）</label>
-          <input v-model="demoL2" class="input num" data-testid="states-demo-l2" />
+          <label>二级比例</label>
+          <input v-model="demoL2" class="input num" inputmode="decimal" placeholder="0.00%" data-testid="states-demo-l2" @blur="formatDemoInput('l2')" />
         </div>
         <div class="d-rate-box" :class="{ 'is-error': !result.valid }" style="flex:1;margin:0" data-testid="states-demo-result">{{ result.message }}</div>
         <button type="button" class="btn btn-secondary" data-testid="states-go-rules" @click="navigate('/admin/distribution/rules')">去真实配置</button>

@@ -8,6 +8,8 @@ import {
   distributorStatusLabel,
   distributionErrorMessage,
   formatBpsPercent,
+  formatRateInput,
+  parseRatePercentInput,
   isConflictOrNotFound,
   isNetworkFailure,
   levelLabel,
@@ -30,25 +32,34 @@ describe('04 分销员后台工具与权限映射', () => {
     expect(inferRequiredPermission('GET', '/admin/distribution/settlements')).toBe('distribution:read');
   });
 
-  it('比例边界：10000 合计合法，11000 判超上限且不影响其他商品', () => {
-    expect(validateRatePair('1000', '500').valid).toBe(true);
-    expect(validateRatePair(5000, 5000).sum).toBe(10000);
-    expect(validateRatePair(5000, 5000).valid).toBe(true);
-    const over = validateRatePair('6000', '5000');
+  it('百分比输入转换为底层 bps：两位小数精确转换，合计 100.00% 合法、超 100% 判超上限', () => {
+    expect(validateRatePair('10.00%', '5%')).toMatchObject({ valid: true, l1: 1000, l2: 500, sum: 1500, sumPercentText: '15.00%' });
+    expect(validateRatePair(50, '50.00%')).toMatchObject({ valid: true, l1: 5000, l2: 5000, sum: 10000 });
+    const over = validateRatePair('60.00%', '50.00%');
     expect(over.valid).toBe(false);
     expect(over.code).toBe('RATE_SUM_EXCEEDS');
+    expect(over.l1).toBe(6000);
+    expect(over.l2).toBe(5000);
     expect(over.sum).toBe(11000);
+    expect(over.message).toContain('合计 110.00%');
+    expect(over.message).not.toMatch(/BP|10000|万分比|\/\s*10000/);
+    expect(validateRatePair('8%', '4%').message).toBe('合计 12.00%，配置只影响之后的订单');
   });
 
-  it('比例范围：拒绝负数、小数、超 10000 与空白输入', () => {
-    for (const [a, b] of [['-1', '0'], ['10.5', '0'], ['10001', '0'], ['', '100'], ['abc', '1']]) {
+  it('百分比输入范围：0.00%–100.00%、最多两位小数，拒绝负数、三位小数、超界与空白', () => {
+    for (const [a, b] of [['-1%', '0%'], ['10.555%', '0%'], ['100.01%', '0%'], ['', '10%'], ['abc', '1%']]) {
       expect(validateRatePair(a, b).valid).toBe(false);
     }
-    expect(validateRatePair('0', '0').valid).toBe(true);
+    expect(validateRatePair('0%', '0%').valid).toBe(true);
+    expect(validateRatePair('0.01%', '100%').l1).toBe(1);
+    expect(parseRatePercentInput('12.34%')).toBe(1234);
+    expect(parseRatePercentInput('100%')).toBe(10000);
+    expect(parseRatePercentInput('100.01%')).toBeNull();
   });
 
-  it('BP 百分比格式化：整数去尾零、两位小数与千分金额兼容', () => {
-    expect(formatBpsPercent(1000)).toBe('10%');
+  it('比例格式化：输入固定两位小数百分比，展示保留简洁百分比', () => {
+    expect(formatRateInput(800)).toBe('8.00%');
+    expect(formatRateInput(10000)).toBe('100.00%');
     expect(formatBpsPercent(1050)).toBe('10.5%');
     expect(formatBpsPercent(800, true)).toBe('8.00%');
     expect(formatBpsPercent(null)).toBe('0%');

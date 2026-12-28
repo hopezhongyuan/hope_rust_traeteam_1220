@@ -34,6 +34,10 @@
 .mkt-note-bar { margin-top: 14px; padding: 12px 16px; border-radius: 12px; background: #eef4fd; color: #28527f; font-size: 12px; line-height: 1.6; }
 
 .mkt-points-layout { display: grid; grid-template-columns: 1.05fr 1fr; gap: 16px; margin-top: 18px; }
+.point-rule-sentence { margin: 0 0 12px; font-size: 22px; font-weight: 600; line-height: 1.4; color: var(--text); }
+.point-rule-advanced { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 11px; font-size: 12px; color: var(--text-2); }
+.point-rule-advanced summary { cursor: pointer; color: var(--text-2); font-size: 12px; }
+.point-rule-advanced-body { padding-top: 6px; }
 .mkt-kv { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; padding: 11px 0; border-bottom: 1px solid #f3f3f6; font-size: 13px; }
 .mkt-kv > span:first-child { color: var(--text-2); flex: 0 0 auto; }
 .mkt-kv > *:last-child { text-align: right; }

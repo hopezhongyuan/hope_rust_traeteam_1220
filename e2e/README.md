@@ -231,3 +231,17 @@ npm run test:e2e
 3. **最后再发布新版微信小程序**（不加 `app.json` 原生 `tabBar`，所有底栏跳转统一 `wx.reLaunch`）。
 
 回滚时先回退小程序版本，再按需恢复旧后台导航；不要在未给后端升级前强写 `cart` 导航。
+
+## 11. 六项界面与文案快修 e2e（含在 `npm run test:e2e` 内）
+
+`e2e/quickfix-verify.mjs` 在既有套件之后追加 **8 项**浏览器断言（全量通过数以 `artifacts/e2e-results.json` 的 `passed` 与 `fontViolations` 为准）：
+
+- 左侧一级菜单第 9 项为「数据」，并同步 `docs/design/admin-nav-redesign.html` 侧栏示例与 `docs/product/design-index.html` 索引。
+- 后台装修预览与小程序装修轮播在多张图时显示小圆点、切换后选中态同步，单张图不显示圆点，且不再以 `1 / 3` 数字替代圆点。
+- 「我的」社区行图标与底部导航社区默认图标同源 `/assets/icons/chat.svg`、非白色描边且真实加载成功。
+- 商品详情底栏「店铺」进入 `pages/shop/index`；店铺未配置或明确返回未配置时显示「店铺信息暂未配置」空态而非报错，不再弹「店铺装修模块未开发」。
+- 购物车页正常加载且无 `onLoad` / `guestUnchecked` 警告（非简单 `Set` 值移入 `onLoad` 内初始化）。
+- 佣金编辑、分类批量与本地预检统一为两位小数百分比输入（`0.00%`–`100.00%`），底层仍提交整数 bps，弹窗无 `BP` / `/ 10000` 文案且合计显示百分比。
+- 积分规则主区显示「每消费 1 元返 X 积分」与 80 元示例，仅保留 1 个每元积分/百分比输入；`ratio_tenths` 等技术字段收在默认收起的「高级」折叠内。
+
+上述页面均执行 `auditVisual` 字号与 emoji 检查，全量要求 `fontViolations=0`。

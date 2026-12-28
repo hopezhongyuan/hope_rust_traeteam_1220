@@ -38,8 +38,8 @@
           </swiper-item>
         </swiper>
         <view wx:else class="mswiper ms-ph">主图 1:1</view>
-        <view wx:if="{{summary.slides.length > 1}}" class="mdots">
-          <view wx:for="{{summary.slides}}" wx:key="*this" class="mdot {{index === swiperIndex ? 'on' : ''}}"></view>
+        <view wx:if="{{summary.slides.length > 1}}" class="mdots" data-testid="detail-banner-dots">
+          <view wx:for="{{summary.slides}}" wx:key="*this" class="mdot {{index === swiperIndex ? 'on' : ''}}" data-active="{{index === swiperIndex}}" data-testid="detail-banner-dot"></view>
         </view>
       </view>
 
@@ -92,7 +92,7 @@
 
     <view class="mbar mbar-m6">
       <view class="mbar-icons">
-        <view class="mbar-ico" data-type="shop" bindtap="onStubService"><image class="mbar-ico-img" src="/assets/icons/shop.svg" mode="aspectFit" /><text>店铺</text></view>
+        <view class="mbar-ico" data-type="shop" data-testid="detail-shop-entry" bindtap="onGoShop"><image class="mbar-ico-img" src="/assets/icons/shop.svg" mode="aspectFit" /><text>店铺</text></view>
         <view class="mbar-ico" data-type="cs" bindtap="onStubService"><image class="mbar-ico-img" src="/assets/icons/user.svg" mode="aspectFit" /><text>客服</text></view>
         <view class="mbar-ico" bindtap="onGoCart" data-testid="detail-cart-entry" aria-label="购物车">
           <view class="mbar-bag-wrap">

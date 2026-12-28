@@ -267,19 +267,19 @@ export async function runDist04E2e(ctx) {
   await gotoAdmin(page, `#/admin/distribution/rules?keyword=${encodeURIComponent(prodRow.spu_code || prod.name)}`);
   await page.waitForSelector(`[data-testid="rule-edit-btn-${prod.id}"]`, { timeout: 15000 });
   await page.click(`[data-testid="rule-edit-btn-${prod.id}"]`);
-  await page.fill('[data-testid="rule-edit-l1"]', '1200');
-  await page.fill('[data-testid="rule-edit-l2"]', '600');
+  await page.fill('[data-testid="rule-edit-l1"]', '12.00%');
+  await page.fill('[data-testid="rule-edit-l2"]', '6.00%');
   await page.click('[data-testid="rule-edit-submit"]');
   await page.waitForSelector('[data-testid="rule-edit-modal"]', { state: 'detached', timeout: 10000 });
   const afterRuleEdit = (await adminApi(`/admin/distribution/rules?keyword=${encodeURIComponent(prod.name)}&page_size=50`)).body.items.find((i) => i.product_id === prod.id);
   assert(afterRuleEdit.level1_bps === 1200 && afterRuleEdit.level2_bps === 600, '04 单品比例保存未生效');
   await auditVisual(page, 'admin04-rules');
   await shootAdmin(page, 'admin04-01-rules.png');
-  pass('[04] P1 佣金配置真实列表与单品比例保存（1000/500 → 1200/600）生效并落库');
+  pass('[04] P1 佣金配置百分比输入保存（10.00%/5.00% → 12.00%/6.00%）按 1200/600 落库');
 
   await page.click(`[data-testid="rule-edit-btn-${prod.id}"]`);
-  await page.fill('[data-testid="rule-edit-l1"]', '6000');
-  await page.fill('[data-testid="rule-edit-l2"]', '5000');
+  await page.fill('[data-testid="rule-edit-l1"]', '60.00%');
+  await page.fill('[data-testid="rule-edit-l2"]', '50.00%');
   await page.click('[data-testid="rule-edit-submit"]');
   await page.waitForSelector('[data-testid="rule-server-error"]');
   const overText = await page.textContent('[data-testid="rule-server-error"]');
@@ -291,8 +291,8 @@ export async function runDist04E2e(ctx) {
 
   await page.click('[data-testid="rule-batch-open-btn"]');
   await page.selectOption('[data-testid="rule-batch-category"]', String(subCat.id));
-  await page.fill('[data-testid="rule-batch-l1"]', '800');
-  await page.fill('[data-testid="rule-batch-l2"]', '400');
+  await page.fill('[data-testid="rule-batch-l1"]', '8.00%');
+  await page.fill('[data-testid="rule-batch-l2"]', '4.00%');
   await page.click('[data-testid="rule-batch-submit"]');
   assert((await page.textContent('[data-testid="rule-batch-error"]')).length > 0, '04 未勾选二次确认应拦截批量覆盖');
   await page.check('[data-testid="rule-batch-confirm-check"]');

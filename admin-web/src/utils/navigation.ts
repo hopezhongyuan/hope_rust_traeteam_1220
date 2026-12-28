@@ -112,7 +112,7 @@ export const NAV_MODULES: NavModule[] = [
   },
   {
     key: 'analytics',
-    label: '数据分析',
+    label: '数据',
     icon: 'chart',
     tabs: [
       { key: 'an-overview', label: '经营总览', path: '/admin/analytics/overview', permission: 'analytics:read', matchPaths: ['/admin/analytics', '/admin/analytics/overview'], testid: 'tab-an-overview' },

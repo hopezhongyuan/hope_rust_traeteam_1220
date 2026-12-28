@@ -500,6 +500,9 @@ button::after { border: none; }
 .dec-mp-banner { position: relative; width: 100%; background: #eef2f9; overflow: hidden; }
 .dec-mp-swiper { width: 100%; }
 .dec-mp-banner-img { width: 100%; display: block; }
+.dec-mp-dots { position: absolute; bottom: 12px; left: 0; right: 0; display: flex; justify-content: center; gap: 5px; z-index: 2; pointer-events: none; }
+.dec-mp-dot { width: 5px; height: 5px; border-radius: 50%; background: rgba(255, 255, 255, 0.6); box-shadow: 0 0 2px rgba(0, 0, 0, 0.16); }
+.dec-mp-dot.on { width: 14px; border-radius: 3px; background: #ffffff; }
 .dec-mp-img-single { padding: 8px 12px; background: #fff; }
 .dec-mp-img-double { display: flex; flex-wrap: wrap; gap: 8px; padding: 8px 12px; background: #fff; }
 .dec-mp-img-half { width: 170px; border-radius: 12px; overflow: hidden; background: #eef2f9; }

@@ -85,6 +85,31 @@ export function percentInputToBps(raw: string): { bps: number | null; error: str
   return { bps, error: '' };
 }
 
+export function formatPointRatio(value: number | null | undefined): string {
+  const n = Number.isFinite(Number(value)) ? Number(value) : 0;
+  return String(Number(n.toFixed(1)));
+}
+
+export function parsePointRatioInput(raw: string | number): { ratio: number | null; error: string } {
+  const s = String(raw).trim();
+  if (s.endsWith('%')) {
+    const pctRaw = s.slice(0, -1).trim();
+    if (!/^\d{1,4}$/.test(pctRaw)) return { ratio: null, error: '按百分比填写时请填整数（如 100%、250%）' };
+    const pct = Number(pctRaw);
+    if (pct > 1000 || pct % 10 !== 0) return { ratio: null, error: '百分比须为 0%–1000% 之间 10% 的整数倍' };
+    return { ratio: pct / 100, error: '' };
+  }
+  if (!/^\d{1,2}(\.\d)?$/.test(s)) return { ratio: null, error: '每元返积分需为 0–10 的数值，最多 1 位小数' };
+  const n = Number(s);
+  if (n < 0 || n > 10) return { ratio: null, error: '每元返积分须在 0–10 之间' };
+  return { ratio: n, error: '' };
+}
+
+export function pointRuleExamplePoints(ratio: number | null | undefined, amountYuan = 80): number {
+  const tenths = Math.max(0, Math.min(100, Math.round(Number(ratio || 0) * 10)));
+  return Math.floor((Math.round(amountYuan * 100) * tenths) / 1000);
+}
+
 export function parseNonNegativeInt(raw: string): number | null {
   if (!/^\d+$/.test(String(raw).trim())) return null;
   const n = Number(raw);

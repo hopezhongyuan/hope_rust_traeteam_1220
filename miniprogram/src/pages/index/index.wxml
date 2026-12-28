@@ -53,11 +53,14 @@
     <block wx:for="{{blocks}}" wx:for-item="b" wx:key="key">
       <!-- 轮播 -->
       <view wx:if="{{b.type === 'banner'}}" class="dec-mp-banner" data-testid="mp-banner" data-block-type="banner">
-        <swiper class="dec-mp-swiper" style="height: {{b.heightPx}}px" indicator-dots="{{b.indicatorDots}}" autoplay="{{b.autoplay}}" interval="{{b.intervalMs}}" duration="400" circular="{{b.circular}}">
+        <swiper class="dec-mp-swiper" style="height: {{b.heightPx}}px" indicator-dots="{{false}}" autoplay="{{b.autoplay}}" interval="{{b.intervalMs}}" duration="400" circular="{{b.circular}}" bindchange="onBannerSwiperChange" data-block-key="{{b.key}}">
           <swiper-item wx:for="{{b.images}}" wx:for-item="img" wx:key="key">
             <image class="dec-mp-banner-img" style="height: {{b.heightPx}}px" src="{{img.url}}" mode="aspectFill" bindtap="onBlockLinkTap" data-link-type="{{b.linkType}}" data-link-target="{{b.linkTarget}}" data-testid="mp-banner-img" />
           </swiper-item>
         </swiper>
+        <view wx:if="{{b.images.length > 1}}" class="dec-mp-dots" data-testid="mp-banner-dots">
+          <view wx:for="{{b.images}}" wx:key="key" class="dec-mp-dot {{index === (bannerSwiperIndex[b.key] || 0) ? 'on' : ''}}" data-active="{{index === (bannerSwiperIndex[b.key] || 0)}}" data-testid="mp-banner-dot"></view>
+        </view>
       </view>
 
       <!-- 图片 -->

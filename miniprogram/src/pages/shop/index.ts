@@ -1,12 +1,13 @@
 import { fetchMpNav, fetchMpShop, fetchMpTheme } from '../../api/decoration';
 import { formatMinuteBj, getStatusBarHeight } from '../../utils/userFormat';
-import { buildNavViewItems, executeLinkAction, resolveLinkAction, type NavItemView } from '../../utils/decoration';
+import { buildNavViewItems, executeLinkAction, isShopNotConfiguredError, isShopUnconfigured, resolveLinkAction, type NavItemView } from '../../utils/decoration';
 
 Page({
   data: {
     statusBarHeight: 20,
     loading: true,
     loadError: '',
+    isEmpty: false,
     name: '',
     logoUrl: '',
     intro: '',
@@ -27,13 +28,15 @@ Page({
   },
 
   async loadShop(silent = false) {
-    if (!silent) this.setData({ loading: true, loadError: '' });
+    if (!silent) this.setData({ loading: true, loadError: '', isEmpty: false });
     try {
       const [shop, theme, nav] = await Promise.all([fetchMpShop(), fetchMpTheme().catch(() => null), fetchMpNav().catch(() => null)]);
+      const empty = isShopUnconfigured(shop);
       this.setData({
         loading: false,
         loadError: '',
-        name: shop.name,
+        isEmpty: empty,
+        name: shop.name || '',
         logoUrl: shop.logo_url || '',
         intro: shop.intro,
         servicePhone: shop.service_phone,
@@ -43,7 +46,11 @@ Page({
         navItems: buildNavViewItems(nav, undefined, false),
       });
     } catch (err) {
-      this.setData({ loading: false, loadError: (err as { message?: string })?.message || '网络异常，请稍后重试' });
+      if (isShopNotConfiguredError(err)) {
+        this.setData({ loading: false, loadError: '', isEmpty: true });
+        return;
+      }
+      if (!silent) this.setData({ loading: false, isEmpty: false, loadError: (err as { message?: string })?.message || '网络异常，请稍后重试' });
     }
   },
 

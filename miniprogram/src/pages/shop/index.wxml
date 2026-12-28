@@ -19,6 +19,13 @@
     <view class="state-actions"><button class="btn-pill" bindtap="onRetry" data-testid="shop-retry-btn">重试</button></view>
   </view>
 
+  <view wx:elif="{{isEmpty}}" class="page-body state-block" data-testid="shop-empty-state">
+    <view class="state-icon"><image class="state-icon-img" src="/assets/icons/shop.svg" mode="aspectFit" /></view>
+    <view class="state-title">店铺信息暂未配置</view>
+    <view class="state-desc">商家还未完善店铺资料，请稍后再来看看。</view>
+    <view class="state-actions"><button class="btn-pill btn-pill-outline" bindtap="onGoHome" data-testid="shop-empty-home-btn">返回首页</button></view>
+  </view>
+
   <scroll-view wx:else scroll-y class="page-body dec-shop-body" data-testid="shop-content">
     <view class="dec-shop-hero">
       <view class="dec-shop-logo-wrap">

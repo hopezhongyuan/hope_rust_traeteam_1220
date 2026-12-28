@@ -95,7 +95,19 @@ const shouldRender = computed(() => {
         <img v-if="images[bannerIndex]?.url" class="dec-blk-banner-img" :src="images[bannerIndex]?.url" :style="{ height: bannerHeight }" alt="" />
         <div class="dec-blk-banner-bar">
           <span>轮播图 · {{ images.length }} 张 · 间隔 {{ p.interval_seconds || 4 }}s</span>
-          <button type="button" style="color:#fff;font-size:11px" data-testid="preview-banner-next" @click.stop="bannerIndex = (bannerIndex + 1) % images.length">{{ bannerIndex + 1 }} / {{ images.length }}</button>
+          <div v-if="images.length > 1" class="dec-blk-banner-dots" data-testid="preview-banner-dots">
+            <button
+              v-for="(_img, idx) in images"
+              :key="idx"
+              type="button"
+              class="dec-blk-banner-dot"
+              :class="{ 'is-active': idx === bannerIndex }"
+              :data-active="idx === bannerIndex ? 'true' : 'false'"
+              :aria-label="`第 ${idx + 1} 张轮播图`"
+              data-testid="preview-banner-dot"
+              @click.stop="bannerIndex = idx"
+            ></button>
+          </div>
         </div>
       </div>
       <div v-else class="dec-blk-placeholder">轮播图区块 · 请通过 05 素材选择器选图（发布至少 1 张）</div>

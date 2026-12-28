@@ -154,7 +154,7 @@ export async function runNavRedesignE2e(ctx) {
         logoFallbackSvg: Boolean(logo?.querySelector('svg')) && logo.querySelectorAll('img').length === 0,
       };
     });
-    assert(JSON.stringify(navState.labels) === JSON.stringify(['概览', '商品', '订单', '用户', '库存', '营销', '分销', '装修', '数据分析', '设置']), `一级菜单顺序异常：${JSON.stringify(navState.labels)}`);
+    assert(JSON.stringify(navState.labels) === JSON.stringify(['概览', '商品', '订单', '用户', '库存', '营销', '分销', '装修', '数据', '设置']), `一级菜单顺序异常：${JSON.stringify(navState.labels)}`);
     assert(navState.activeFirst && !navState.hasNumber, '概览必须固定首位激活且不显示编号');
     assert(navState.overviewTabs === 1 && navState.activeTabText === '概览' && Math.round(navState.railH) === 44, '概览单页签行必须保留且高 44px');
     assert(!navState.hasOldTopRight, '顶栏不得再出现业务口径胶囊、时钟或重复头像');

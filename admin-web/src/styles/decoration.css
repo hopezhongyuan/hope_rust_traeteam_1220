@@ -54,6 +54,9 @@
 .dec-blk-banner { position: relative; width: 100%; overflow: hidden; background: linear-gradient(135deg, #dce7f8, #eef3fb); }
 .dec-blk-banner-img { width: 100%; object-fit: cover; display: block; }
 .dec-blk-banner-bar { position: absolute; left: 0; right: 0; bottom: 0; padding: 6px 10px; background: linear-gradient(transparent, rgba(0, 0, 0, 0.42)); color: #fff; font-size: 11px; display: flex; justify-content: space-between; align-items: center; }
+.dec-blk-banner-dots { display: flex; align-items: center; gap: 5px; }
+.dec-blk-banner-dot { width: 5px; height: 5px; padding: 0; font-size: 12px; border: none; border-radius: 50%; background: rgba(255, 255, 255, 0.55); cursor: pointer; transition: width 0.15s ease, background 0.15s ease; }
+.dec-blk-banner-dot.is-active { width: 14px; border-radius: 3px; background: #fff; }
 .dec-blk-img-double { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; background: #fff; }
 .dec-blk-img-single { padding: 6px; background: #fff; }
 .dec-blk-img-cell { width: 100%; border-radius: 8px; overflow: hidden; background: linear-gradient(135deg, #e6ecf7, #f4f6fb); position: relative; }

@@ -17,25 +17,32 @@ export function formatBpsPercent(bps: number | null | undefined, twoDecimals = f
   return `${text}%`;
 }
 
+export function formatRateInput(bps: number | null | undefined): string {
+  return formatBpsPercent(Number.isFinite(bps) ? Number(bps) : 0, true);
+}
+
+export function parseRatePercentInput(raw: string | number): number | null {
+  const s = String(raw).trim().replace(/%$/, '').trim();
+  if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return null;
+  const pct = Number(s);
+  if (!Number.isFinite(pct) || pct < 0 || pct > 100) return null;
+  return Math.round(pct * 100);
+}
+
 export function validateRatePair(level1Raw: string | number, level2Raw: string | number): RateValidation {
-  const parseOne = (raw: string | number): number | null => {
-    const s = String(raw).trim();
-    if (!/^\d{1,5}$/.test(s)) return null;
-    const n = Number(s);
-    return n >= 0 && n <= 10000 ? n : null;
-  };
-  const l1 = parseOne(level1Raw);
-  const l2 = parseOne(level2Raw);
+  const l1 = parseRatePercentInput(level1Raw);
+  const l2 = parseRatePercentInput(level2Raw);
   const sum = (l1 ?? 0) + (l2 ?? 0);
+  const sumPercentText = `${(sum / 100).toFixed(2)}%`;
   if (l1 === null || l2 === null) {
     return {
       valid: false,
       l1,
       l2,
       sum,
-      sumPercentText: formatBpsPercent(Math.min(sum, 99999), true),
+      sumPercentText,
       code: 'RATE_RANGE',
-      message: '单级比例须为 0–10000 的整数（万分比）',
+      message: '单级比例须为 0.00%–100.00%，最多两位小数',
     };
   }
   if (sum > 10000) {
@@ -44,9 +51,9 @@ export function validateRatePair(level1Raw: string | number, level2Raw: string |
       l1,
       l2,
       sum,
-      sumPercentText: `${(sum / 100).toFixed(2)}%`,
+      sumPercentText,
       code: 'RATE_SUM_EXCEEDS',
-      message: `两级合计 ${sum}（${(sum / 100).toFixed(2)}%）超过 100%，服务端将拒绝保存`,
+      message: `两级合计 ${sumPercentText}，超过 100%，服务端将拒绝保存`,
     };
   }
   return {
@@ -54,9 +61,9 @@ export function validateRatePair(level1Raw: string | number, level2Raw: string |
     l1,
     l2,
     sum,
-    sumPercentText: `${(sum / 100).toFixed(2)}%`,
+    sumPercentText,
     code: '',
-    message: `合计 ${sum} / 10000（${(sum / 100).toFixed(2)}%），配置只影响之后的订单`,
+    message: `合计 ${sumPercentText}，配置只影响之后的订单`,
   };
 }
 
@@ -127,8 +134,8 @@ export function bindLogText(log: { action: string; source: string; operator: str
 
 const DIST_ERROR_MAP: Record<string, string> = {
   FORBIDDEN: '无权限执行该操作（403 FORBIDDEN），服务端未修改数据并已记录失败操作日志',
-  RATE_SUM_EXCEEDS: '两级比例合计超过 100%（10000），本次未保存，原规则保持不变',
-  RATE_OUT_OF_RANGE: '比例超出允许范围（0–10000 的整数）',
+  RATE_SUM_EXCEEDS: '两级比例合计超过 100%，本次未保存，原规则保持不变',
+  RATE_OUT_OF_RANGE: '比例超出允许范围（0.00%–100.00%，最多两位小数）',
   CONFIRM_REQUIRED: '按分类批量覆盖需要二次确认（confirm=true）',
   RELATION_NOT_FOUND: '该分销员当前没有上级关系，无需解绑',
   DISTRIBUTOR_NOT_FOUND: '分销员不存在或已被移除',
@@ -181,7 +188,7 @@ export const DIST_STATES_GUIDE = [
     badge: '409 RATE_SUM_EXCEEDS',
     chip: 'chip-red',
     title: '两级比例合计超 100% 拦截',
-    desc: '例如一级 6000 + 二级 5000 = 11000：服务端拒绝保存并保留原值，配置弹层内联提示且不回写表格。仅影响当前商品，其他商品配置不受影响。',
+    desc: '例如一级 60.00% + 二级 50.00% = 110.00%：服务端拒绝保存并保留原值，配置弹层内联提示且不回写表格。仅影响当前商品，其他商品配置不受影响。',
     perm: 'distribution:config',
   },
   {

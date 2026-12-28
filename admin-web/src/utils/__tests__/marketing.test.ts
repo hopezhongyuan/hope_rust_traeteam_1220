@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   discountRateLabel,
   formatMoney,
+  formatPointRatio,
+  parsePointRatioInput,
+  pointRuleExamplePoints,
   highlightSegments,
   nonNegativeYuanToCents,
   parseUserIds,
@@ -26,6 +29,18 @@ describe('10 营销后台工具函数', () => {
     expect(percentInputToBps('110').bps).toBeNull();
     expect(discountRateLabel(9500)).toBe('9.5 折');
     expect(discountRateLabel(10000)).toBe('无折扣');
+  });
+
+  it('积分规则用每元积分或百分比表达并保持 0–10、步进 0.1 边界与 80 元示例', () => {
+    expect(formatPointRatio(1.0)).toBe('1');
+    expect(formatPointRatio(0.5)).toBe('0.5');
+    expect(parsePointRatioInput('1')).toEqual({ ratio: 1, error: '' });
+    expect(parsePointRatioInput('100%')).toEqual({ ratio: 1, error: '' });
+    expect(parsePointRatioInput('250%')).toEqual({ ratio: 2.5, error: '' });
+    expect(parsePointRatioInput('2.5').ratio).toBe(2.5);
+    for (const bad of ['-1', '10.1', '2.55', '15%', 'abc', '']) expect(parsePointRatioInput(bad).ratio).toBeNull();
+    expect(pointRuleExamplePoints(1, 80)).toBe(80);
+    expect(pointRuleExamplePoints(2.5, 80)).toBe(200);
   });
 
   it('定向发放用户 ID 去重并校验正整数', () => {

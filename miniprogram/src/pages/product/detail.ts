@@ -212,6 +212,10 @@ Page({
     wx.navigateTo({ url: '/pages/cart/index' });
   },
 
+  onGoShop() {
+    wx.navigateTo({ url: '/pages/shop/index' });
+  },
+
   onDismissCartTip() {
     this.setData({ cartSuccessTip: '', cartErrorTip: '' });
   },
@@ -376,8 +380,7 @@ Page({
     wx.navigateTo({ url: `/pages/distribution/share?product_id=${this.data.productId}` });
   },
 
-  onStubService(e: WechatMiniprogram.CustomEvent<{ type: string }>) {
-    const type = e.currentTarget.dataset.type;
-    wx.showToast({ title: type === 'shop' ? '店铺装修模块未开发（06）' : '在线客服模块未开发', icon: 'none' });
+  onStubService() {
+    wx.showToast({ title: '在线客服模块未开发', icon: 'none' });
   },
 });
