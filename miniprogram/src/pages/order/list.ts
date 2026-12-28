@@ -284,15 +284,4 @@ Page({
     wx.navigateTo({ url: '/pages/login/index' });
   },
 
-  onTabCategory() {
-    wx.reLaunch({ url: '/pages/category/index' });
-  },
-
-  onTabMine() {
-    wx.reLaunch({ url: '/pages/mine/index' });
-  },
-
-  onTabHome() {
-    wx.showToast({ title: '商城首页属 06 模块，本期未开放', icon: 'none' });
-  },
 });

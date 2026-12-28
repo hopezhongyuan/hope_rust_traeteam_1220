@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import Icon from '../components/Icon.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
 import BlockPreviewCard, { type GoodsDisplayItem } from '../components/decoration/BlockPreviewCard.vue';
+import MpTabBarPreview from '../components/decoration/MpTabBarPreview.vue';
 import CategoryPickerDialog from '../components/decoration/CategoryPickerDialog.vue';
 import LinkTargetInput from '../components/decoration/LinkTargetInput.vue';
 import ProductPickerDialog from '../components/decoration/ProductPickerDialog.vue';
@@ -52,7 +53,7 @@ const loadError = ref('');
 
 const theme = ref<ThemeView | null>(null);
 const shopName = ref('HOPE 严选');
-const publishedNavItems = ref<Array<Record<string, any>>>([]);
+const onlineNav = ref<{ items: Record<string, any>[]; fallback?: boolean } | null>(null);
 
 const goodsLookup = reactive<Record<number, GoodsDisplayItem>>({});
 const categoryGoodsCache = reactive<Record<number, GoodsDisplayItem[]>>({});
@@ -268,8 +269,7 @@ async function loadAuxiliary(): Promise<void> {
     shopName.value = shop.name;
   } catch { /* ignore */ }
   try {
-    const nav = await decorationApi.getNav();
-    publishedNavItems.value = nav.published_items?.length ? nav.published_items : nav.items;
+    onlineNav.value = await decorationApi.getOnlineNav();
   } catch { /* ignore */ }
 }
 
@@ -302,13 +302,6 @@ function blockForCanvas(b: DecoBlock): DecoBlock {
   }
   return b;
 }
-
-const canvasNavItems = computed(() => {
-  if (publishedNavItems.value.length >= 2) return publishedNavItems.value;
-  return [
-    { text: '首页' }, { text: '分类' }, { text: '社区' }, { text: '我的' },
-  ];
-});
 
 // ---------------- 区块操作 ----------------
 
@@ -575,6 +568,7 @@ const publishOpen = ref(false);
 function onPublished(res: PagePublishResponse, navPublished: boolean): void {
   showToast(res.idempotent ? `内容无变化，线上仍为 v${res.version_no}` : `已直接发布 v${res.version_no}${navPublished ? '，底部导航同步生效' : ''}，小程序立即生效`);
   void loadDetail(false);
+  void loadAuxiliary();
 }
 
 function onRolledback(res: PagePublishResponse): void {
@@ -706,7 +700,7 @@ onBeforeUnmount(() => {
         <div>
           <div class="dec-canvas-wrap">
             <div class="dec-canvas-label">375 × 812 草稿预览 · 线上仍为 {{ detail.published_version_no ? `v${detail.published_version_no}` : '未发布' }}</div>
-            <div class="dec-canvas-phone">
+            <div class="dec-canvas-phone has-preview-mtab">
               <div class="dec-canvas-head">{{ shopName }}</div>
               <div class="dec-canvas-scroll" data-testid="editor-canvas">
                 <div
@@ -727,14 +721,7 @@ onBeforeUnmount(() => {
                   <div class="hint" style="margin-top:6px">添加区块后按顺序纵向渲染；空页面发布后小程序降级为空态提示。</div>
                 </div>
               </div>
-              <div class="dec-canvas-foot">
-                <div class="dec-phone-nav">
-                  <div v-for="(n, i) in canvasNavItems" :key="i" class="dec-phone-nav-item" :class="{ 'is-active': i === 0 }" :style="i === 0 ? { color: theme?.primary_color || '#0071E3' } : {}">
-                    <img v-if="n.icon_url" :src="n.icon_url" alt="" />
-                    <span>{{ n.text }}</span>
-                  </div>
-                </div>
-              </div>
+              <MpTabBarPreview :nav="onlineNav" :page-id="detail?.id" :is-home="detail?.is_home !== false" />
             </div>
           </div>
         </div>

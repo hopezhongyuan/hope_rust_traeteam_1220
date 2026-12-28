@@ -1,4 +1,4 @@
-<view class="page-root">
+<view class="page-root has-mtab">
   <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
   <view class="mnav">分类</view>
   <view class="page-body">

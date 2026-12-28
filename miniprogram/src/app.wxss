@@ -36,11 +36,12 @@ button::after { border: none; }
 
 .page-body { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
 
-/* 共享底部导航：分类、商品列表、购物车、我的四页统一复用，保持原高度/安全区/字号 */
-.mtab { height: 62px; flex: 0 0 62px; display: flex; align-items: flex-start; padding-top: 7px; border-top: 1px solid #ededf1; background: rgba(255, 255, 255, 0.98); }
-.mtab-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 9.5px; color: #a1a1a6; }
+/* 共享底部导航：六个主页面统一固定贴底（position: fixed + 安全区 inset），内容区底部预留同高留白 */
+.mtab { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; height: calc(62px + env(safe-area-inset-bottom, 0px)); display: flex; align-items: flex-start; padding-top: 7px; padding-bottom: env(safe-area-inset-bottom, 0px); border-top: 1px solid #ededf1; background: rgba(255, 255, 255, 0.98); box-sizing: border-box; }
+.mtab-item { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 9.5px; line-height: 1.2; color: #a1a1a6; box-sizing: border-box; }
 .mtab-item.is-active { color: #1d1d1f; font-weight: 600; }
 .mtab-icon { width: 21px; height: 21px; }
+.page-root.has-mtab { padding-bottom: calc(62px + env(safe-area-inset-bottom, 0px)); box-sizing: border-box; }
 
 .btn-pill {
   display: inline-flex; align-items: center; justify-content: center;
@@ -539,10 +540,6 @@ button::after { border: none; }
 .dec-mp-notice-text { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dec-mp-notice-text.is-static { white-space: normal; }
 
-.dec-mp-tabbar { flex: 0 0 58px; display: flex; align-items: center; background: #fff; border-top: 1px solid #ececf0; padding-bottom: 4px; box-sizing: border-box; }
-.dec-mp-tab { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; font-size: 11px; color: #8e8e93; }
-.dec-mp-tab.is-active { font-weight: 600; }
-.dec-mp-tab-icon { width: 21px; height: 21px; }
 
 .dec-terms-mask { position: fixed; inset: 0; background: rgba(20,20,22,.42); z-index: 90; display: flex; align-items: flex-end; }
 .dec-terms-sheet { width: 100%; background: #fff; border-radius: 22px 22px 0 0; padding: 20px 18px 24px; box-sizing: border-box; max-height: 92%; overflow: hidden; }

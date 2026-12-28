@@ -1,16 +1,22 @@
-import { fetchMpDecoPage, fetchMpNav, fetchMpShop, fetchMpTheme } from '../../api/decoration';
+import { fetchMpDecoPage, fetchMpShop, fetchMpTheme } from '../../api/decoration';
 import { closePopupAd, fetchPopupAd, type AdItem } from '../../api/marketing';
+import { getCartBadgeText } from '../../api/cart';
 import { resolveAdJumpUrl } from '../../utils/marketing';
 import { MpApiError } from '../../api/request';
 import { getStatusBarHeight } from '../../utils/userFormat';
 import {
   DEFAULT_THEME,
   buildBlockViewModels,
-  buildNavViewItems,
   executeLinkAction,
   resolveLinkAction,
   type NavItemView,
 } from '../../utils/decoration';
+import {
+  buildSharedTabBar,
+  handleSharedTabBarTap,
+  loadSharedTabBar,
+  refreshSharedTabBarActive,
+} from '../../utils/tabBar';
 import { getAccessToken } from '../../utils/session';
 import {
   ensureTermsBeforeCoreAction,
@@ -43,7 +49,8 @@ Page({
       primaryDark: '#005DBA',
       blocks: [] as ReturnType<typeof buildBlockViewModels>,
       bannerSwiperIndex: {} as Record<string, number>,
-    navItems: [] as NavItemView[],
+    navItems: buildSharedTabBar(null, { page: 'home' }) as NavItemView[],
+    cartBadgeText: '',
     _couponBusy: false,
     popupAd: null as AdItem | null,
     popupVisible: false,
@@ -63,8 +70,21 @@ Page({
       if (this.hasLoadedOnce) {
         void this.loadPage(true);
       }
+      void getCartBadgeText().then((cartBadgeText) => this.setData({ cartBadgeText })).catch(() => {});
+      void this.loadTabBar();
       void this.checkTerms(false);
       void this.checkPopupAd();
+    },
+
+    async loadTabBar() {
+      const navItems = await loadSharedTabBar({ page: 'home', pageId: this.data.pageId || undefined, isHome: this.data.isHome });
+      this.setData({
+        navItems: refreshSharedTabBarActive(navItems, {
+          page: 'home',
+          pageId: this.data.pageId || undefined,
+          isHome: this.data.isHome,
+        }),
+      });
     },
 
     onPullDownRefresh() {
@@ -96,7 +116,6 @@ Page({
             notFoundMessage: err.message || '页面尚未发布或已下线',
             blocks: [],
             isEmpty: false,
-            navItems: [],
             shopName: '',
           });
           return;
@@ -108,8 +127,7 @@ Page({
         return;
       }
 
-      const [nav, theme, shop] = await Promise.all([
-        fetchMpNav().catch(() => null),
+      const [theme, shop] = await Promise.all([
         fetchMpTheme().catch(() => null),
         fetchMpShop().catch(() => null),
       ]);
@@ -117,7 +135,6 @@ Page({
       const primaryColor = t.primary_color || DEFAULT_THEME.primary_color;
       const blockViews = buildBlockViewModels(pageData.blocks, primaryColor);
       const isEmpty = blockViews.length === 0;
-      const navItems = buildNavViewItems(nav, pageData.page_id, Boolean(pageData.is_home));
 
       this.setData({
         loading: false,
@@ -134,7 +151,11 @@ Page({
         primaryColor,
         primaryDark: t.dark_color || '#005DBA',
         blocks: blockViews,
-        navItems,
+        navItems: refreshSharedTabBarActive(this.data.navItems, {
+          page: 'home',
+          pageId: pageData.page_id,
+          isHome: Boolean(pageData.is_home),
+        }),
       });
       this.hasLoadedOnce = true;
       void this.checkTerms(false);
@@ -193,8 +214,7 @@ Page({
     },
 
     onTabTap(e: { currentTarget?: { dataset?: Record<string, any> } }) {
-      const ds = e?.currentTarget?.dataset || {};
-      executeLinkAction(resolveLinkAction(String(ds.navType || ''), ds.navTarget as string | number));
+      handleSharedTabBarTap(e);
     },
 
     async onCouponTap(_e: { currentTarget?: { dataset?: Record<string, any> } }) {
