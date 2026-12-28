@@ -33,6 +33,34 @@ export function orderStatusLabel(status: string | null | undefined): string {
   return status ? STATUS_LABEL[status] || status : '—';
 }
 
+/** 已取消订单收到支付成功款后自动发起的异常退款是否仍在处理中。 */
+export function isAnomalyRefunding(order: {
+  status: string;
+  refunds?: Array<{ after_sale_id?: number | null; status?: string }>;
+  logs?: Array<{ action?: string }>;
+} | null | undefined): boolean {
+  if (!order || order.status !== 'cancelled') return false;
+  const anomalyRefunds = (order.refunds || []).filter((r) => r.after_sale_id === null || r.after_sale_id === undefined);
+  if (anomalyRefunds.length) {
+    return anomalyRefunds.some((r) => r.status !== 'success' && r.status !== 'failed');
+  }
+  return (order.logs || []).some((l) => l.action === 'payment_anomaly_refund');
+}
+
+/** 支付状态文案：待支付 / 已支付 / 已取消 / 异常退款中（与订单履约状态文案区分）。 */
+export function paymentStatusLabel(status: string | null | undefined, anomalyRefunding = false): string {
+  if (anomalyRefunding) return '异常退款中';
+  switch (status) {
+    case 'pending_pay': return '待支付';
+    case 'paid':
+    case 'shipped':
+    case 'completed':
+    case 'refunded': return '已支付';
+    case 'cancelled': return '已取消';
+    default: return status ? orderStatusLabel(status) : '—';
+  }
+}
+
 export function statusToneClass(status: string | null | undefined): string {
   switch (status) {
     case 'pending_pay': return 'st-amber';

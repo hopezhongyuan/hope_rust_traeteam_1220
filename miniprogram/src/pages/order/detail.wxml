@@ -33,6 +33,7 @@
         <view class="o-dt-hero">
           <view class="o-dt-status" data-testid="mp-detail-status">{{statusLabel}}</view>
           <view class="o-dt-sub">{{statusDesc}}</view>
+          <button wx:if="{{canPay}}" class="o-btn-pill-sm primary" style="margin-top:10px" data-testid="mp-detail-query-paid-btn" bindtap="onQueryPaid">我已支付，查询结果</button>
           <view wx:if="{{statusLabel !== '已取消' && statusLabel !== '已退款'}}" class="o-dt-steps">
             <view wx:for="{{stepsVm}}" wx:key="label" class="o-dt-step {{item.on ? 'on' : ''}}">
               <view class="o-dt-dot"></view>
@@ -74,6 +75,7 @@
         <!-- 支付、物流、订单信息 -->
         <view class="o-card">
           <view class="o-info-row"><text class="o-k">订单号</text><text class="o-v num" data-testid="mp-detail-order-no">{{infoVm.orderNo}}</text></view>
+          <view class="o-info-row"><text class="o-k">支付状态</text><text class="o-v" data-testid="mp-detail-payment-status">{{paymentStatusText}}</text></view>
           <view class="o-info-row"><text class="o-k">支付方式</text><text class="o-v">{{infoVm.method}}</text></view>
           <view class="o-info-row"><text class="o-k">微信交易号</text><text class="o-v num" style="font-size:11px">{{infoVm.transactionId}}</text></view>
           <view class="o-info-row"><text class="o-k">物流</text><text class="o-v num" data-testid="mp-detail-logistics">{{infoVm.logistics}}</text></view>

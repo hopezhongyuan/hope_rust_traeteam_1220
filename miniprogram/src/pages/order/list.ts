@@ -17,8 +17,10 @@ import {
   orderStatusLabel,
   payExpiresAtIso,
   payRemainingText,
+  paymentStatusLabel,
   statusToneClass,
 } from '../../utils/order';
+import { isQueryConfirmedPaid, runPaymentQuery } from '../../utils/paymentQuery';
 import { runOrderPayFlow } from '../../utils/payFlow';
 
 function toOrderCard(item: OrderListItem) {
@@ -30,6 +32,7 @@ function toOrderCard(item: OrderListItem) {
     orderNo: item.order_no,
     status: item.status,
     statusLabel: orderStatusLabel(item.status),
+    paymentStatusLabel: paymentStatusLabel(item.status),
     statusClass: statusToneClass(item.status),
     remainText: item.status === 'pending_pay' ? payRemainingText(payExpiresAtIso(item.created_at, item.expires_at)) : '',
     timeText: formatMpTime(item.created_at),
@@ -89,6 +92,12 @@ Page({
 
   loadedOnce: false,
   loadSeq: 0,
+  pendingSyncRunning: false,
+  destroyed: false,
+
+  onUnload() {
+    this.destroyed = true;
+  },
 
   onLoad(query: Record<string, string | undefined>) {
     const status = String(query.status || query.tab || '');
@@ -139,6 +148,9 @@ Page({
           loadError: '',
           refreshError: '',
         });
+        // 刷新列表时对待支付订单顺带主动查单一次（单次、失败静默），避免用户必须点进详情。
+        const pendingIds = res.items.filter((it) => it.status === 'pending_pay').map((it) => it.id);
+        if (pendingIds.length) void this.syncPendingPayments(pendingIds, seq);
       }
       this.loadedOnce = true;
     } catch (err) {
@@ -150,6 +162,27 @@ Page({
       } else {
         this.setData({ loading: false, loadError: msg, needLogin: e?.statusCode === 401 });
       }
+    }
+  },
+
+  async syncPendingPayments(ids: number[], seq: number) {
+    if (!ids.length || this.pendingSyncRunning) return;
+    this.pendingSyncRunning = true;
+    let anyPaid = false;
+    try {
+      for (const id of ids) {
+        if (this.destroyed || seq !== this.loadSeq) break;
+        const outcome = await runPaymentQuery(id);
+        if (outcome.kind === 'response' && isQueryConfirmedPaid(outcome.data)) {
+          anyPaid = true;
+          break;
+        }
+      }
+    } finally {
+      this.pendingSyncRunning = false;
+    }
+    if (anyPaid && !this.destroyed && seq === this.loadSeq) {
+      await this.loadList(true);
     }
   },
 

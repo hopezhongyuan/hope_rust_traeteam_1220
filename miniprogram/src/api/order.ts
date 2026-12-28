@@ -210,6 +210,20 @@ export interface PrepayResponse {
   adapter: string;
 }
 
+/** 主动查单接口 POST /mp/orders/{order_id}/query-payment 响应（TECH.md §26.3）。 */
+export interface PaymentQueryResponse {
+  code: string;
+  result: string;
+  message: string;
+  paid: boolean;
+  order_id?: number;
+  order_no?: string;
+  order_status?: string;
+  pay_amount?: number;
+  transaction_id?: string | null;
+  trade_state?: string | null;
+}
+
 export interface AfterSaleItemView {
   id: number;
   order_item_id: number;
@@ -344,6 +358,11 @@ export function confirmMpOrderReceipt(ref: string | number): Promise<OrderDetail
 
 export function prepayMpOrder(ref: string | number): Promise<PrepayResponse> {
   return authApiRequest<PrepayResponse>(`${refPath('/mp/orders', ref)}/pay`, { method: 'POST' });
+}
+
+/** 主动向微信查单并幂等改单；order_id 支持数字 ID 或商户订单号 order_no。 */
+export function queryMpOrderPayment(ref: string | number): Promise<PaymentQueryResponse> {
+  return authApiRequest<PaymentQueryResponse>(`${refPath('/mp/orders', ref)}/query-payment`, { method: 'POST' });
 }
 
 export function createMpAfterSale(orderRef: string | number, body: AfterSaleCreatePayload): Promise<AfterSaleDetail> {

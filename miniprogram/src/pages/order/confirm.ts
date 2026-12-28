@@ -476,13 +476,11 @@ Page({
       );
       const payResult = await runOrderPayFlow(order.id);
       const mockFlag = payResult.adapter === 'mock' ? '&mock=1' : '';
-      if (payResult.outcome === 'paid') {
-        wx.redirectTo({ url: `/pages/order/pay-result?id=${order.id}&mock=${mockFlag ? '1' : '0'}` });
-      } else {
-        wx.redirectTo({
-          url: `/pages/order/pay-result?id=${order.id}&state=${payResult.outcome}&reason=${encodeURIComponent(payResult.message)}${mockFlag}`,
-        });
-      }
+      // 微信收银台成功不代表已入账：统一进入支付结果页，由结果页调用主动查单接口后再决定页面态。
+      const stateParam = payResult.outcome === 'query' ? 'query' : payResult.outcome;
+      wx.redirectTo({
+        url: `/pages/order/pay-result?id=${order.id}&state=${stateParam}&reason=${encodeURIComponent(payResult.message)}${mockFlag}`,
+      });
     } catch (err) {
       if (isTermsNotAcceptedError(err)) {
         this.setData({ submitError: '未同意最新条款（403 TERMS_NOT_ACCEPTED），请在弹窗中分别勾选同意后重新提交', submitting: false });

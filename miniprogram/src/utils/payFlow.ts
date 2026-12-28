@@ -2,14 +2,14 @@ import { fetchMpOrder, prepayMpOrder, type OrderDetail, type PrepayResponse } fr
 import { orderActionErrorText } from './order';
 
 export interface PayFlowResult {
-  outcome: 'paid' | 'cancel' | 'fail' | 'pending';
+  /**
+   * query：微信支付调起成功，但订单是否已支付必须以服务端主动查单结果为准，
+   * 由支付结果页调用 POST /mp/orders/{id}/query-payment 后再决定页面态。
+   */
+  outcome: 'query' | 'cancel' | 'fail';
   order: OrderDetail | null;
   message: string;
   adapter: string;
-}
-
-function delay(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
 function invokeRequestPayment(prepay: PrepayResponse): Promise<'success' | 'cancel' | 'fail'> {
@@ -33,24 +33,10 @@ function invokeRequestPayment(prepay: PrepayResponse): Promise<'success' | 'canc
   });
 }
 
-async function pollOrderTerminal(orderRef: string | number, attempts = 8): Promise<OrderDetail | null> {
-  let last: OrderDetail | null = null;
-  for (let i = 0; i < attempts; i++) {
-    try {
-      const detail = await fetchMpOrder(orderRef);
-      last = detail;
-      if (detail.status !== 'pending_pay') return detail;
-    } catch {
-      // 弱网轮询继续尝试
-    }
-    await delay(380);
-  }
-  return last;
-}
-
 /**
  * 下单后或待支付订单再次发起支付。
- * 真实 JSAPI 参数全部来自后端 /pay 预支付；结果始终以服务端订单详情为准。
+ * 真实 JSAPI 参数全部来自后端 /pay 预支付；wx.requestPayment 成功只代表微信收银台完成，
+ * 不代表订单已入账，绝不直接判定「支付成功」，必须由结果页调用主动查单接口确认。
  */
 export async function runOrderPayFlow(orderRef: string | number): Promise<PayFlowResult> {
   let prepay: PrepayResponse;
@@ -72,18 +58,10 @@ export async function runOrderPayFlow(orderRef: string | number): Promise<PayFlo
     return { outcome: 'fail', order: current, message: '支付调起失败或未完成，订单仍保留在待支付状态，可重新发起支付。', adapter: prepay.adapter };
   }
 
-  // 异步支付回调由支付渠道投递；客户端只轮询服务端订单终态（浏览器预览的模拟回调在 preview 壳内模拟）。
-  const settled = await pollOrderTerminal(orderRef, 8);
-  if (settled && settled.status !== 'pending_pay' && settled.status !== 'cancelled') {
-    return { outcome: 'paid', order: settled, message: '支付成功', adapter: prepay.adapter };
-  }
-  if (settled?.status === 'cancelled') {
-    return { outcome: 'fail', order: settled, message: '订单已取消，如已扣款将由异常退款原路退回。', adapter: prepay.adapter };
-  }
   return {
-    outcome: 'pending',
-    order: settled,
-    message: '支付结果确认中：暂未收到支付成功回调，可稍后点击刷新或重新支付查询终态。',
+    outcome: 'query',
+    order: null,
+    message: '微信收银台已完成，正在向微信查询支付结果…',
     adapter: prepay.adapter,
   };
 }

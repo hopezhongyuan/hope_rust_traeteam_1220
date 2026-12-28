@@ -49,6 +49,7 @@
             <view class="o-order-main">
               <view class="o-item-name">{{item.productName}}</view>
               <view class="o-muted-line">{{item.specText}}</view>
+              <view class="o-muted-line" data-testid="order-card-payment-status">支付状态：{{item.paymentStatusLabel}}</view>
               <view wx:if="{{item.shipmentText}}" class="o-muted-line num">物流：{{item.shipmentText}}</view>
             </view>
             <view class="o-order-amt">

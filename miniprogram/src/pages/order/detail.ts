@@ -8,11 +8,13 @@ import {
   formatMpTime,
   fullRegionAddress,
   isAfterSaleWindowOpen,
+  isAnomalyRefunding,
   orderActionErrorText,
   orderStatusLabel,
   orderErrorKind,
   payExpiresAtIso,
   payRemainingText,
+  paymentStatusLabel,
 } from '../../utils/order';
 import { runOrderPayFlow } from '../../utils/payFlow';
 
@@ -39,6 +41,8 @@ Page({
     order: null as OrderDetail | null,
     statusLabel: '',
     statusDesc: '',
+    paymentStatusText: '',
+    anomalyRefunding: false,
     addressReceiver: '',
     addressPhone: '',
     addressFull: '',
@@ -83,6 +87,7 @@ Page({
       this.loadedOnce = true;
       this.orderRef = String(order.id);
       const expiresIso = payExpiresAtIso(order.created_at, order.expires_at);
+      const anomalyRefunding = isAnomalyRefunding(order);
       const canAfterSale = isAfterSaleWindowOpen(order.status, order.after_sale_deadline) || order.after_sale_eligible;
       const logistics = order.shipment ? `${order.shipment.company} · ${order.shipment.tracking_no}` : order.status === 'pending_pay' || order.status === 'paid' ? '待发货' : '—';
       const stepIdx = order.status === 'pending_pay' ? 0 : order.status === 'paid' ? 1 : order.status === 'shipped' ? 2 : order.status === 'completed' ? 4 : 0;
@@ -93,7 +98,11 @@ Page({
         errorKind: '',
         order,
         statusLabel: orderStatusLabel(order.status),
-        statusDesc: orderStatusDesc(order.status, expiresIso, order.after_sale_deadline),
+        statusDesc: anomalyRefunding
+          ? '订单已取消后收到支付款，系统正在自动原路退款（异常退款中），款项将退回原支付账户，无需重复支付。'
+          : orderStatusDesc(order.status, expiresIso, order.after_sale_deadline),
+        paymentStatusText: paymentStatusLabel(order.status, anomalyRefunding),
+        anomalyRefunding,
         addressReceiver: order.address?.receiver || '',
         addressPhone: order.address?.phone_masked || '',
         addressFull: fullRegionAddress(order.address),
@@ -169,6 +178,11 @@ Page({
 
   onGoLogin() {
     wx.navigateTo({ url: '/pages/login/index' });
+  },
+
+  onQueryPaid() {
+    if (!this.data.order) return;
+    wx.navigateTo({ url: `/pages/order/pay-result?id=${this.data.order.id}&state=query` });
   },
 
   async onPayNow() {

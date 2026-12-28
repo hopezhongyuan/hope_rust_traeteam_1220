@@ -366,7 +366,7 @@ const wxShim = {
     method?: string;
     data?: Record<string, unknown>;
     header?: Record<string, string>;
-    success?: (res: { statusCode: number; data: unknown }) => void;
+    success?: (res: { statusCode: number; data: unknown; header?: Record<string, string> }) => void;
     fail?: (err: { errMsg: string }) => void;
   }) {
     const u = new URL(options.url);
@@ -438,7 +438,9 @@ const wxShim = {
             ? { order_no: String(data.order_no), amount_cents: Number(data.pay_amount) }
             : null;
         }
-        options.success?.({ statusCode: res.status, data });
+        const header: Record<string, string> = {};
+        res.headers.forEach((value, key) => { header[key] = value; });
+        options.success?.({ statusCode: res.status, data, header });
       })
       .catch((err) => options.fail?.({ errMsg: String(err) }));
   },
@@ -1093,6 +1095,13 @@ async function bootstrap() {
   window.addEventListener('hashchange', () => {
     if (location.hash === lastWrittenHash) return;
     void parseInitialDeepLink();
+  });
+
+  // 模拟小程序从后台回到前台：页面可见性恢复时触发栈顶页面 onShow（仅预览壳行为）。
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return;
+    const top = stack[stack.length - 1]?.instance;
+    if (top && typeof top.onShow === 'function') top.onShow();
   });
 
   await parseInitialDeepLink();
