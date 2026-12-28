@@ -148,6 +148,7 @@ onMounted(() => { void load(); });
           <div class="field">
             <label>客服电话 *</label>
             <input v-model="form.service_phone" class="input num" :class="{ 'is-error': fieldError === 'service_phone' }" :disabled="!canManage" placeholder="5–20 位数字，可带区号与连字符，如 400-820-1188" data-testid="shop-phone-input" />
+            <div class="field-hint" data-testid="shop-phone-hint">展示在小程序商品详情与店铺页，点击直接拨号</div>
           </div>
 
           <div class="field">

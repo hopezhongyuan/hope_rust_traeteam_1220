@@ -1,6 +1,7 @@
 import { fetchMpNav, fetchMpShop, fetchMpTheme } from '../../api/decoration';
 import { formatMinuteBj, getStatusBarHeight } from '../../utils/userFormat';
 import { buildNavViewItems, executeLinkAction, isShopNotConfiguredError, isShopUnconfigured, resolveLinkAction, type NavItemView } from '../../utils/decoration';
+import { callShopServicePhone } from '../../utils/customerService';
 
 Page({
   data: {
@@ -70,10 +71,7 @@ Page({
   },
 
   onCall() {
-    if (!this.data.servicePhone) return;
-    if (typeof wx.makePhoneCall === 'function') {
-      wx.makePhoneCall({ phoneNumber: this.data.servicePhone });
-    }
+    return callShopServicePhone();
   },
 
   onTabTap(e: { currentTarget?: { dataset?: Record<string, any> } }) {

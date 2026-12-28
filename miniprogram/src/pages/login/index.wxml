@@ -6,7 +6,7 @@
     <view class="state-title">账号已被禁用</view>
     <view class="state-desc">您的账号已被禁用，暂时无法登录。如有疑问请联系客服，处理后可重新尝试登录。</view>
     <view class="state-actions" style="width:100%">
-      <button open-type="contact" class="u-service-btn" data-testid="login-contact-service">联系客服</button>
+      <button class="u-service-btn" bindtap="onContactService" data-testid="login-contact-service">联系客服</button>
       <button class="btn-text" style="height:38px;color:#0071e3;font-size:13px" bindtap="onDisabledRetry" data-testid="login-disabled-retry">重新尝试登录</button>
     </view>
   </view>

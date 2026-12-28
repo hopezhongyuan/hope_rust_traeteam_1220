@@ -15,7 +15,7 @@
     <view class="state-title">账号已被禁用</view>
     <view class="state-desc">您的账号已被禁用，登录态已失效且无法查看个人数据。如有疑问请联系客服。</view>
     <view class="state-actions" style="width:100%">
-      <button open-type="contact" class="u-service-btn" data-testid="mine-contact-service">联系客服</button>
+      <button class="u-service-btn" bindtap="onContactService" data-testid="mine-contact-service">联系客服</button>
       <button class="btn-text" style="height:38px;font-size:13px" bindtap="onGoLogin" data-testid="mine-disabled-login-btn">返回登录页</button>
     </view>
   </view>

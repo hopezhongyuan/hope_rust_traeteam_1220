@@ -93,7 +93,7 @@
     <view class="mbar mbar-m6">
       <view class="mbar-icons">
         <view class="mbar-ico" data-type="shop" data-testid="detail-shop-entry" bindtap="onGoShop"><image class="mbar-ico-img" src="/assets/icons/shop.svg" mode="aspectFit" /><text>店铺</text></view>
-        <view class="mbar-ico" data-type="cs" bindtap="onStubService"><image class="mbar-ico-img" src="/assets/icons/user.svg" mode="aspectFit" /><text>客服</text></view>
+        <view class="mbar-ico" data-type="cs" data-testid="detail-contact-service" bindtap="onContactService"><image class="mbar-ico-img" src="/assets/icons/user.svg" mode="aspectFit" /><text>客服</text></view>
         <view class="mbar-ico" bindtap="onGoCart" data-testid="detail-cart-entry" aria-label="购物车">
           <view class="mbar-bag-wrap">
             <image class="mbar-ico-img" src="/assets/icons/bag.svg" mode="aspectFit" />

@@ -58,7 +58,7 @@
       </view>
     </view>
 
-    <button open-type="contact" class="btn-pill" style="width:calc(100% - 28px);margin:18px 14px 0;background: {{primaryColor}};color:#fff" data-testid="shop-contact-btn">联系客服</button>
+    <button class="btn-pill" style="width:calc(100% - 28px);margin:18px 14px 0;background: {{primaryColor}};color:#fff" bindtap="onCall" data-testid="shop-contact-btn">联系客服</button>
     <view class="dec-shop-foot">信息来自后台「店铺信息」，保存后即时更新{{updatedAtText ? ' · 最近更新 ' + updatedAtText : ''}}</view>
   </scroll-view>
 

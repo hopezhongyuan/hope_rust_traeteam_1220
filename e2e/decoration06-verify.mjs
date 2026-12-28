@@ -839,6 +839,7 @@ export async function runDecoration06E2e(ctx) {
       assert((await mp.textContent('[data-testid="shop-intro"]')) === newIntro, `MP 店铺简介应即时更新，实际 ${await mp.textContent('[data-testid="shop-intro"]')}`);
       assert((await mp.textContent('[data-testid="shop-phone"]')) === '400-820-1999', 'MP 客服电话应即时更新');
       await mp.click('[data-testid="shop-call-btn"]');
+      await mp.waitForFunction(() => window.__lastPhoneCall === '400-820-1999', null, { timeout: 5000 });
       assert(await mp.evaluate(() => window.__lastPhoneCall) === '400-820-1999', '点击拨号应调用 wx.makePhoneCall 传入最新电话');
       await shootPhone(mp, '06-mp-shop-info.png');
 

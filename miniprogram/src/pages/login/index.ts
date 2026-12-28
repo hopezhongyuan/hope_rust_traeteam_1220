@@ -3,6 +3,7 @@ import { fetchMpTermsCurrent } from '../../api/decoration';
 import { ensureGuestCartMerged } from '../../api/cart';
 import { MpApiError } from '../../api/request';
 import { saveSession } from '../../utils/session';
+import { callShopServicePhone } from '../../utils/customerService';
 import {
   buildAgreementVersionParam,
   getStatusBarHeight,
@@ -130,6 +131,10 @@ Page({
 
   onDisabledRetry() {
     this.setData({ disabledBlocked: false, errorMessage: '' });
+  },
+
+  onContactService() {
+    return callShopServicePhone();
   },
 
   async runLogin(extra: { phone_code?: string; confirm_rebind?: boolean }) {

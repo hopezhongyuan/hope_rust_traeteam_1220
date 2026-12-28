@@ -6,6 +6,7 @@ import { cartMaxQtyReason, cartRowMaxQty } from '../../utils/cart';
 import { bindNoticeFromResponse, distMpErrorMessage, extractDistFromQuery } from '../../utils/distribution';
 import type { MpCategoryNode, MpProductDetail, MpSkuDto } from '../../types';
 import { findCategoryPath } from '../../utils/format';
+import { callShopServicePhone } from '../../utils/customerService';
 import {
   alignSelectionToGroups,
   buildDetailSummary,
@@ -380,7 +381,7 @@ Page({
     wx.navigateTo({ url: `/pages/distribution/share?product_id=${this.data.productId}` });
   },
 
-  onStubService() {
-    wx.showToast({ title: '在线客服模块未开发', icon: 'none' });
+  onContactService() {
+    return callShopServicePhone();
   },
 });

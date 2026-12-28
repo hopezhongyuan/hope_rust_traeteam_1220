@@ -4,6 +4,7 @@ import { MpApiError } from '../../api/request';
 import { clearSession, getAccessToken, updateCachedUser } from '../../utils/session';
 import { formatCount, getStatusBarHeight, mpUserErrorMessage } from '../../utils/userFormat';
 import { buildSharedTabBar, handleSharedTabBarTap, loadSharedTabBar } from '../../utils/tabBar';
+import { callShopServicePhone } from '../../utils/customerService';
 import type { MpUserProfile } from '../../types';
 
 Page({
@@ -175,6 +176,10 @@ Page({
 
   onGoLogin() {
     wx.reLaunch({ url: '/pages/login/index' });
+  },
+
+  onContactService() {
+    return callShopServicePhone();
   },
 
   onTabCategory() {

@@ -21,6 +21,7 @@ import { runNavCartE2e } from './nav-cart-verify.mjs';
 import { runNavRedesignE2e } from './nav-redesign-verify.mjs';
 import { runSelfResetE2e } from './self-reset-verify.mjs';
 import { runQuickFixE2e } from './quickfix-verify.mjs';
+import { runCustomerServiceE2e } from './customer-service-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -1350,6 +1351,22 @@ async function main() {
   });
 
   await runQuickFixE2e({
+    browser,
+    API,
+    ADMIN,
+    MP_PREVIEW,
+    pass,
+    assert,
+    apiFetch,
+    apiJson,
+    auditVisual,
+    shootAdmin,
+    shootPhone,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
+
+  await runCustomerServiceE2e({
     browser,
     API,
     ADMIN,
