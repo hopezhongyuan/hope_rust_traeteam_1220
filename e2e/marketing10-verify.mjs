@@ -147,6 +147,7 @@ export async function runMarketing10E2e(ctx) {
   const adIds = [];
   let levelIdToDisable = 0;
   let productIdForCleanup = 0;
+  let exchangeProductIdForCleanup = 0;
   const initialShop = await adminApi('/admin/shop');
 
   try {
@@ -221,7 +222,31 @@ export async function runMarketing10E2e(ctx) {
     pass('[10] MKT-BR-AUTH-01/02 四权限码页面隐藏/只读与真实 403 路由及服务端 FORBIDDEN 校验一致');
 
     // ---------- 4. 后台空态、骨架/首屏失败重试、刷新失败保留列表 ----------
-    await adminApi('/admin/marketing/exchange-goods', 'POST', { name: `列表四态夹具${runTag}`, type: 'goods', points: 100, stock: 5, status: 'enabled' });
+    const exCats = (await adminApi('/admin/categories')).body.items.filter((c) => c.level === 2 && c.status === 1);
+    assert(exCats.length > 0, '10 兑换夹具需要可用二级分类');
+    const exProdRes = await adminApi('/admin/products', 'POST', {
+      name: `10兑换规格款${runTag}`, spu_code: `MKT10-EX-${runTag}`, category_id: exCats[0].id,
+      main_image: { url: 'http://127.0.0.1:5173/seed/knit-1.png', width: 800, height: 800, size_bytes: 9002, mime: 'image/png' },
+      images: [], detail_html: '<p>10 兑换 SKU 绑定联调商品</p>',
+      spec_groups: [{ name: '颜色', values: ['云白', '曜石黑', '雾灰'] }],
+      skus: [
+        { code: `MKT10-EXA-${runTag}`, price_cents: 8800, initial_stock: 12, spec_values: ['云白'] },
+        { code: `MKT10-EXB-${runTag}`, price_cents: 9800, initial_stock: 5, spec_values: ['曜石黑'] },
+        { code: `MKT10-EXC-${runTag}`, price_cents: 18800, initial_stock: 2, spec_values: ['雾灰'] },
+      ],
+    });
+    assert(exProdRes.status === 200 && exProdRes.body.id, `10 创建兑换绑定商品失败：${JSON.stringify(exProdRes.body)}`);
+    const exchangeProductId = exProdRes.body.id;
+    exchangeProductIdForCleanup = exchangeProductId;
+    const pubEx = await adminApi(`/admin/products/${exchangeProductId}/publish`, 'POST');
+    assert(pubEx.status === 200 && pubEx.body.status === 'on_sale', `10 兑换绑定商品上架失败：${JSON.stringify(pubEx.body)}`);
+    const exchangeAdminDetail = (await adminApi(`/admin/products/${exchangeProductId}`)).body;
+    const skuListId = exchangeAdminDetail.skus.find((s) => s.code === `MKT10-EXA-${runTag}`).id;
+    const skuCouponId = exchangeAdminDetail.skus.find((s) => s.code === `MKT10-EXB-${runTag}`).id;
+    const skuExpensiveId = exchangeAdminDetail.skus.find((s) => s.code === `MKT10-EXC-${runTag}`).id;
+    const exchangeSkuStock = async (id) => (await fetch(`${API}/mp/products/${exchangeProductId}`).then((r) => r.json())).skus.find((s) => s.id === id).available_stock;
+    const listFixture = await adminApi('/admin/marketing/exchange-goods', 'POST', { name: `列表四态夹具${runTag}`, type: 'goods', points: 100, product_id: exchangeProductId, sku_id: skuListId, status: 'enabled' });
+    assert(listFixture.status === 200 && listFixture.body.stock === 12 && listFixture.body.sku_available_stock === 12, `列表四态夹具须绑定 SKU 并取 SKU 库存：${JSON.stringify(listFixture.body)}`);
     await openAdmin(page, null, '#mk-goods');
     await page.waitForSelector('[data-testid="exchange-goods-table"]');
     await page.fill('[data-testid="exchange-goods-keyword"]', `绝不存在的商品${runTag}`);
@@ -456,29 +481,47 @@ export async function runMarketing10E2e(ctx) {
     await openAdmin(page, null, '#mk-goods');
     await page.click('[data-testid="exchange-goods-create-btn"]');
     await page.waitForSelector('[data-testid="exchange-goods-modal"]');
-    await page.fill('[data-testid="goods-name-input"]', `10元券兑换${runTag}`);
+    await page.fill('[data-testid="exchange-product-keyword"]', `10兑换规格款${runTag}`);
+    await page.click('[data-testid="exchange-product-search-btn"]');
+    await page.waitForSelector(`[data-testid="exchange-product-option-${exchangeProductId}"]`, { timeout: 10000 });
+    await page.click(`[data-testid="exchange-product-option-${exchangeProductId}"]`);
+    await page.waitForSelector(`[data-testid="goods-sku-select"] option[value="${skuCouponId}"]`, { state: 'attached' });
+    await page.selectOption('[data-testid="goods-sku-select"]', String(skuCouponId));
+    assert((await page.textContent('[data-testid="goods-name-hint"]')).includes('「商品名 规格名」'), 'name 留空须提示自动使用「商品名 规格名」');
+    assert((await page.textContent('[data-testid="goods-selected-sku-stock"]')).includes('5'), '弹层须展示所选 SKU 实时可售库存 5');
+    // 名称留空，验证后端按「商品名 规格名」自动命名
     await page.selectOption('[data-testid="goods-type-select"]', 'coupon');
     await page.waitForSelector(`[data-testid="goods-coupon-select"] option[value="${exCouponTpl.id}"]`, { state: 'attached' });
     await page.selectOption('[data-testid="goods-coupon-select"]', String(exCouponTpl.id));
     await page.fill('[data-testid="goods-points-input"]', '300');
-    await page.fill('[data-testid="goods-stock-input"]', '5');
     await page.click('[data-testid="goods-save-btn"]');
     await page.waitForSelector('[data-testid="exchange-goods-modal"]', { state: 'detached', timeout: 10000 });
-    const goodsList = (await adminApi(`/admin/marketing/exchange-goods?keyword=${encodeURIComponent(`10元券兑换${runTag}`)}`)).body;
-    const exchangeGoods = goodsList.items.find((g) => g.name === `10元券兑换${runTag}`);
-    assert(exchangeGoods?.points === 300 && exchangeGoods.stock === 5, '后台 UI 新建积分兑换商品成功');
+    const goodsList = (await adminApi(`/admin/marketing/exchange-goods?keyword=${encodeURIComponent(`10兑换规格款${runTag}`)}`)).body;
+    const exchangeGoods = goodsList.items.find((g) => g.sku_id === skuCouponId);
+    assert(exchangeGoods?.points === 300 && exchangeGoods.stock === 5 && exchangeGoods.sku_available_stock === 5, `后台 UI 绑定 SKU 新建积分兑换商品成功：${JSON.stringify(exchangeGoods)}`);
+    assert(exchangeGoods.legacy === false && exchangeGoods.product_id === exchangeProductId && exchangeGoods.exchangeable === true, '新建项应为已绑定且可兑换状态');
+    assert(exchangeGoods.name.startsWith(`10兑换规格款${runTag}`) && exchangeGoods.name.includes(exchangeGoods.spec_text), `name 留空自动命名异常：${exchangeGoods.name}`);
+
+    // 列表「绑定规格」与「库存」展示 SKU 信息及 SKU 实时可售库存
+    await page.fill('[data-testid="exchange-goods-keyword"]', `10兑换规格款${runTag}`);
+    await page.locator('[data-testid="marketing-exchange-goods-page"] .mkt-filter-bar button', { hasText: '查询' }).click();
+    await page.waitForSelector(`[data-testid="exchange-goods-binding-${exchangeGoods.id}"]`, { timeout: 10000 });
+    assert((await page.textContent(`[data-testid="exchange-goods-binding-${exchangeGoods.id}"]`)).includes(exchangeGoods.sku_code), '列表绑定规格列须展示 SKU 编码');
+    assert((await page.textContent(`[data-testid="exchange-goods-stock-${exchangeGoods.id}"]`)).includes('5'), '列表库存列须显示 SKU 实时可售库存 5');
 
     await openMp(mp, ptsUser.token, '#/pages/points/mall');
     await mp.waitForSelector(`[data-testid="mall-exchange-btn-${exchangeGoods.id}"]`);
+    assert(!(await mp.locator(`[data-testid="mall-exchange-btn-${exchangeGoods.id}"]`).isDisabled()), '绑定 SKU 可售且积分充足时兑换按钮必须可用');
     assert((await mp.textContent('[data-testid="mall-points-balance"]')).includes('500'), '积分商城应显示 500 可用积分');
     await mp.click(`[data-testid="mall-exchange-btn-${exchangeGoods.id}"]`);
     await mp.waitForSelector('[data-testid="exchange-result-success"]', { timeout: 15000 });
     const resultText = await mp.textContent('[data-testid="exchange-result-success"]');
     assert(resultText.includes('300 分') && resultText.includes('200 分'), `兑换成功页应显示扣 300 剩 200：${resultText}`);
     const ptsCenter = (await mpApi(ptsUser.token, 'GET', '/api/member/center')).body;
-    const exGoodsAfter = (await adminApi(`/admin/marketing/exchange-goods?keyword=${encodeURIComponent(`10元券兑换${runTag}`)}`)).body.items.find((g) => g.id === exchangeGoods.id);
+    const exGoodsAfter = (await adminApi(`/admin/marketing/exchange-goods?keyword=${encodeURIComponent(`10兑换规格款${runTag}`)}`)).body.items.find((g) => g.id === exchangeGoods.id);
     const exchangedCoupons = (await mpApi(ptsUser.token, 'GET', '/api/coupons/mine?status=unused')).body.items;
-    assert(ptsCenter.points_balance === 200 && exGoodsAfter.stock === 4, '兑换后积分扣至 200 且库存 5→4');
+    assert(ptsCenter.points_balance === 200 && exGoodsAfter.stock === 4 && exGoodsAfter.sku_available_stock === 4, `兑换后积分扣至 200 且 SKU 库存 5→4：${JSON.stringify(exGoodsAfter)}`);
+    assert((await exchangeSkuStock(skuCouponId)) === 4, '兑换后底层 SKU 可售库存须真实从 5 扣至 4');
     assert(exchangedCoupons.some((c) => c.template_id === exCouponTpl.id), '兑换券类商品后券即时进入我的券');
     await auditVisual(mp, 'mp-mkt-exchange-result', '#mp-screen');
     await shootPhone(mp, '10-mp-exchange-success.png');
@@ -494,8 +537,9 @@ export async function runMarketing10E2e(ctx) {
     assert((await mp.textContent('[data-testid="points-ledger-list"]')).includes('积分兑换'), '02 积分明细应展示 10 兑换扣减中文业务类型');
 
     const expensiveGoods = await adminApi('/admin/marketing/exchange-goods', 'POST', {
-      name: `高价实物${runTag}`, type: 'goods', points: 1000, stock: 2, status: 'enabled',
+      name: `高价实物${runTag}`, type: 'goods', points: 1000, product_id: exchangeProductId, sku_id: skuExpensiveId, status: 'enabled',
     });
+    assert(expensiveGoods.status === 200 && expensiveGoods.body.stock === 2 && expensiveGoods.body.sku_available_stock === 2, `高价实物夹具须绑定 SKU 库存 2：${JSON.stringify(expensiveGoods.body)}`);
     const poorUser = await makeMpUser('insufficient_points');
     await internalPost(`/internal/users/${poorUser.id}/points/change`, {
       change_amount: 100, biz_type: 'payment_rebate', biz_id: `LOW-${runTag}`, idempotency_key: `low-pts:${runTag}`,
@@ -508,6 +552,7 @@ export async function runMarketing10E2e(ctx) {
     const poorExchange = await mpApi(poorUser.token, 'POST', '/api/points/exchanges', { goods_id: expensiveGoods.body.id, idempotency_key: `poor-ex:${runTag}` });
     assert(poorExchange.status === 409 && poorExchange.body.code === 'POINTS_INSUFFICIENT', '积分不足 API 应 409 POINTS_INSUFFICIENT');
     assert((await mpApi(poorUser.token, 'GET', '/api/points/exchanges')).body.total === poorOrderCountBefore, '积分不足失败整单回滚不生成兑换单');
+    assert((await exchangeSkuStock(skuExpensiveId)) === 2, '积分不足回滚后绑定 SKU 库存仍为 2 不得扣减');
     pass('[10] MKT-N-03/E-04/E-23 积分兑换券扣 300 剩 200、库存扣减即时发券、明细中文展示；不可撤销与积分不足整单回滚');
 
     // ---------- 11. 广告窗口、优先级、失效目标跳过、自然日一次与启停（05 asset_id） ----------
@@ -689,9 +734,9 @@ export async function runMarketing10E2e(ctx) {
   } finally {
     for (const id of adIds) if (id) await adminApi(`/admin/marketing/ads/${id}/disable`, 'POST').catch(() => {});
     if (levelIdToDisable) await adminApi(`/admin/marketing/levels/${levelIdToDisable}`, 'PATCH', { status: 'disabled' }).catch(() => {});
-    if (productIdForCleanup) {
-      await adminApi(`/admin/products/${productIdForCleanup}/off-sale`, 'POST').catch(() => {});
-      await adminApi(`/admin/products/${productIdForCleanup}`, 'DELETE').catch(() => {});
+    for (const pid of [productIdForCleanup, exchangeProductIdForCleanup].filter(Boolean)) {
+      await adminApi(`/admin/products/${pid}/off-sale`, 'POST').catch(() => {});
+      await adminApi(`/admin/products/${pid}`, 'DELETE').catch(() => {});
     }
     // 若用例中途改动了店铺资料（当前版本只读），原样恢复
     if (initialShop.status === 200 && initialShop.body?.name) {

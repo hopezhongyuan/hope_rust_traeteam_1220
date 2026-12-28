@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  defaultExchangeGoodsName,
+  marketingErrorMessage,
   discountRateLabel,
   formatMoney,
   formatPointRatio,
@@ -60,6 +62,28 @@ describe('10 营销后台工具函数', () => {
     const segs = highlightSegments('谈到最低价，也谈最低价。', ['最低价']);
     expect(segs.filter((s) => s.hit)).toHaveLength(2);
     expect(segs.map((s) => s.text).join('')).toBe('谈到最低价，也谈最低价。');
+  });
+
+  it('兑换商品自动命名留空提示与 SKU 绑定错误码中文映射', () => {
+    expect(defaultExchangeGoodsName(' 针织衫 ', ' 云白 / M ')).toBe('针织衫 云白 / M');
+    expect(defaultExchangeGoodsName(' 针织衫 ', '')).toBe('针织衫');
+    expect(Array.from(defaultExchangeGoodsName('长', '')).length).toBeLessThanOrEqual(60);
+    expect(defaultExchangeGoodsName('a'.repeat(70), '均码').length).toBe(60);
+
+    const cases: Record<string, string> = {
+      SKU_NOT_FOUND: 'SKU',
+      PRODUCT_NOT_ON_SALE: '上架',
+      SKU_PRODUCT_MISMATCH: '商品',
+      EXCHANGE_SKU_DUPLICATE: 'SKU',
+      EXCHANGE_STOCK_INSUFFICIENT: '库存',
+      EXCHANGE_GOODS_UNAVAILABLE: '兑换商品',
+    };
+    for (const [code, keyword] of Object.entries(cases)) {
+      const msg = marketingErrorMessage({ code, message: 'raw english message', status: code === 'SKU_NOT_FOUND' ? 404 : 409 });
+      expect(msg).toContain(keyword);
+      expect(msg).not.toContain('raw english message');
+      expect(/[\u4e00-\u9fa5]/.test(msg)).toBe(true);
+    }
   });
 
   it('09 权限推断覆盖 10 读写四类权限码', () => {

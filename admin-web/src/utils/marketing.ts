@@ -121,6 +121,13 @@ export function parsePositiveInt(raw: string): number | null {
   return n !== null && n > 0 ? n : null;
 }
 
+export function defaultExchangeGoodsName(productName: string, specText: string): string {
+  const product = String(productName || '').trim();
+  const spec = String(specText || '').trim();
+  const raw = spec ? `${product} ${spec}` : product;
+  return Array.from(raw).slice(0, 60).join('');
+}
+
 export function nonNegativeYuanToCents(raw: string): number | null {
   const value = String(raw).trim();
   if (value === '0' || value === '0.0' || value === '0.00') return 0;
@@ -180,7 +187,12 @@ const ERROR_TEXT: Record<string, string> = {
   COUPON_LIMIT_EXCEEDED: '已达到每人限领上限（409 COUPON_LIMIT_EXCEEDED）。',
   COUPON_SOLD_OUT: '优惠券发放量已领完（409 COUPON_SOLD_OUT）。',
   COMMUNITY_STATUS_INVALID: '当前状态不支持该审核动作（409 COMMUNITY_STATUS_INVALID），列表已刷新请重试。',
-  EXCHANGE_GOODS_UNAVAILABLE: '兑换商品已下架或不可用（409 EXCHANGE_GOODS_UNAVAILABLE）。',
+  EXCHANGE_GOODS_UNAVAILABLE: '兑换商品已下架、绑定商品不可售或规格已失效（409 EXCHANGE_GOODS_UNAVAILABLE）。',
+  SKU_NOT_FOUND: '所选 SKU 不存在或已删除，请重新搜索并选择有效规格（404 SKU_NOT_FOUND）。',
+  PRODUCT_NOT_ON_SALE: '绑定商品未上架或已下架，请选择已上架的可售商品（409 PRODUCT_NOT_ON_SALE）。',
+  SKU_PRODUCT_MISMATCH: '所选规格不属于当前绑定商品，请重新选择商品与规格（409 SKU_PRODUCT_MISMATCH）。',
+  EXCHANGE_SKU_DUPLICATE: '该 SKU 已被其他启用中的兑换商品绑定，请更换规格或先停用原绑定项（409 EXCHANGE_SKU_DUPLICATE）。',
+  EXCHANGE_STOCK_INSUFFICIENT: 'SKU 可售库存不足，无法创建、绑定或启用，请先补充库存或更换规格（409 EXCHANGE_STOCK_INSUFFICIENT）。',
   ASSET_IN_USE: '素材正在被引用，不能删除（409 ASSET_IN_USE）。',
 };
 
