@@ -2346,6 +2346,31 @@ impl DecorationService {
         Ok(Self::shop_view(&row))
     }
 
+    /// 品牌只读口径：读取已保存的店铺信息，不自动初始化、不依赖 decoration:read；
+    /// 未配置时返回 200 与明确缺省标记（configured = false，name/logo_url = null）。
+    pub async fn get_brand(&self) -> Result<BrandView, AppError> {
+        let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        let Some(row) = self.load_shop_row(&mut conn, false).await? else {
+            return Ok(BrandView {
+                configured: false,
+                name: None,
+                logo_url: None,
+            });
+        };
+        let name = row.name.trim();
+        let logo_url = row
+            .logo_url
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(ToString::to_string);
+        Ok(BrandView {
+            configured: !name.is_empty(),
+            name: (!name.is_empty()).then(|| name.to_string()),
+            logo_url,
+        })
+    }
+
     pub async fn update_shop(
         &self,
         actor: &AdminDecorationActor,

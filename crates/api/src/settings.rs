@@ -71,6 +71,21 @@ pub async fn change_password(
     ))
 }
 
+pub async fn self_reset(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Json(req): Json<SelfResetRequest>,
+) -> Result<Json<SelfResetResponse>, ApiError> {
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .settings
+            .self_reset(&principal_view(&principal), req, &meta)
+            .await?,
+    ))
+}
+
 pub async fn me(
     State(state): State<AppState>,
     principal: Principal,

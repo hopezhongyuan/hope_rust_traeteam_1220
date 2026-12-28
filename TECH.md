@@ -437,6 +437,7 @@ cargo test --workspace
 | POST | `/admin/auth/login` | 公开 | 手机号 + 密码；严格按 §6.2 六步判定；成功返回 `token/expires_at/must_change_password/user/permissions`；失败按账号累计，第 5 次返回 423 `ACCOUNT_LOCKED`（`details.remaining_seconds/locked_until`） |
 | POST | `/admin/auth/logout` | 登录 | 当前会话立即失效，写日志 |
 | POST | `/admin/auth/change-password` | 登录（含首次改密） | 校验原密码、强度 8–20 含大小写与数字、最近密码不得复用；成功后撤销其他会话并清 `must_change_password` |
+| POST | `/admin/auth/self-reset` | 仅 `super_admin`（`is_super=1` 或角色 `super_admin`） | 超管自助重置自己的手机号与/或密码：`{current_password, new_phone?, new_password?}`（`current_password` 兼容别名 `old_password`，至少提供一个新字段）；校验当前密码、手机号 11 位且不与其他账号重复、密码强度与最近 3 次复用规则；响应 `{account_id, changed_fields, other_sessions_revoked}`；**选择保留当前会话**：改密成功后仅吊销该账号其他会话，仅改手机号不吊销；审计 `auth.self_reset` 只记 `changed_fields` 字段名，不含手机号/密码值；非超管 403 `FORBIDDEN` |
 | GET | `/admin/auth/me` | 登录 | 当前账号资料与权限码列表 |
 
 子账号（写需 `role:write`，读登录即用）：
@@ -447,8 +448,8 @@ cargo test --workspace
 | GET | `/admin/settings/accounts/{id}` | 详情（手机号仅脱敏值） |
 | POST | `/admin/settings/accounts` | 创建；姓名 2–20 字、手机号 11 位、角色存在、初始密码可指定或系统生成（响应 `generated_password`）；`must_change_password=1`；手机号重复 409 `PHONE_EXISTS`（含停用账号，附原账号状态） |
 | PATCH | `/admin/settings/accounts/{id}` | 编辑姓名、角色、备注；手机号不可改；超管不可降级、不可分配超管角色；角色变更后下一次请求实时按新权限判定 |
-| DELETE | `/admin/settings/accounts/{id}` | 固定拒绝：超管 409 `SUPER_ADMIN_PROTECTED`（“系统必须保留唯一超管”）、自己 409 `SELF_PROTECTED`、普通账号 409 `ACCOUNT_DELETE_NOT_ALLOWED`；写失败日志 |
-| POST | `/admin/settings/accounts/{id}/disable` | 停用；`reason` 必填、`note` 可选；会话立即失效；超管或自己 409 `SUPER_ADMIN_PROTECTED` / `SELF_PROTECTED` 并写失败日志 |
+| DELETE | `/admin/settings/accounts/{id}` | 固定拒绝：最后/唯一超管（`is_super=1` 或角色 `code=super_admin`）409 `SUPER_ADMIN_PROTECTED`（“系统必须保留唯一超管”）、自己 409 `SELF_PROTECTED`、普通账号 409 `ACCOUNT_DELETE_NOT_ALLOWED`；写失败日志 |
+| POST | `/admin/settings/accounts/{id}/disable` | 停用；`reason` 必填、`note` 可选；会话立即失效；最后/唯一超管（`is_super=1` 或角色 `code=super_admin`）或自己 409 `SUPER_ADMIN_PROTECTED` / `SELF_PROTECTED` 并写失败日志 |
 | POST | `/admin/settings/accounts/{id}/enable` | 启用；清停用审计、失败计数与锁定 |
 | POST | `/admin/settings/accounts/{id}/reset-password` | 重置密码（`new_password` 可选，缺省生成并返回 `generated_password`）；撤销全部会话，`must_change_password=1` |
 | POST | `/admin/settings/accounts/{id}/unlock` | 手动解锁；`reason` 必填；未锁 409 `ACCOUNT_NOT_LOCKED`；清零失败计数并写日志 |
@@ -546,7 +547,7 @@ cargo test --workspace
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/admin/users` | `user:read` | 筛选：`keyword`（用户 ID 精确、昵称模糊、手机号前缀 ≥3 位）、`level_value`、`status`、`page`、`page_size`（默认 20，最大 100）；默认 `registered_at DESC`；列表手机号始终脱敏，不返回密文/全量号 |
+| GET | `/admin/users` | `user:read` | 筛选：`keyword`（用户 ID 精确、昵称模糊、手机号前缀 ≥3 位）、`level_value`、`status`、`page`、`page_size`（默认 20，最大 100）；默认 `registered_at DESC`；列表手机号始终脱敏，不返回密文/全量号/微信 openid/unionid；每行 `avatar_url` 仅返回已同步到自有存储的头像地址，未同步（默认占位）或疑似微信临时链接返回空串 `""` 且 `avatar_is_default=true` |
 | GET | `/admin/users/{id}` | `user:read` | 详情：`AdminUserItem` 全字段 + 绑定列表（openid/unionid 脱敏）+ 积分/余额账户 + 最近 20 条状态审计 + 禁用操作人姓名；`phone_full` 默认仅在有 `user:phone:read` 时返回全量并写 `user.phone_view` 成功审计；无权限时返回脱敏；显式 `?include_phone=true`（别名 `full_phone`）但无 `user:phone:read` 返回 403 `FORBIDDEN`、不返回手机号并写失败审计 |
 | GET | `/admin/users/{id}/points/ledger` | `user:read` | 后台积分流水分页（口径同小程序） |
 | GET | `/admin/users/{id}/balance/ledger` | `user:read` | 后台余额流水分页（口径同小程序） |
@@ -891,6 +892,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | GET | `/admin/theme` | `decoration:read` | 主题主色、派生浅/深色、对比度与可读性警告 |
 | POST/PUT/PATCH | `/admin/theme` | `decoration:edit` | 保存主色（6 位 hex，非法 400 `COLOR_INVALID` 保留原值）；服务端派生浅/深色；立即失效缓存并全站生效；对比度 <3:1 返回 `contrast_warning` 不阻断 |
 | GET | `/admin/shop` | `decoration:read` | 店铺信息 |
+| GET | `/admin/brand` | 任意已登录后台会话（不依赖 `decoration:read`，不放宽写权限） | 店铺品牌只读：`{configured, name, logo_url}`，数据源为装修-店铺信息已保存内容；未配置（无 `shop_profile` 记录）返回 200 `{configured:false, name:null, logo_url:null}`，不报错；未设 Logo 时 `logo_url=null`；未登录 401 |
 | PATCH/PUT | `/admin/shop` | `shop:manage` | 修改名称/Logo（`logo_asset_id` 经 05 校验并同步引用，支持仅 `logo_url`）/简介/客服电话/营业时间；写操作日志与前后值 |
 | GET | `/admin/terms` | `decoration:read` | 条款版本列表与两份文档当前版本（`doc_type` 过滤） |
 | POST | `/admin/terms` | `shop:manage` | 按 `doc_type` 发布新版本（自动 `vN+1` 或显式递增 `version_no`；内容为空 400 `TERMS_EMPTY`；旧当前转 `history`；返回需重新同意用户数） |
@@ -1806,3 +1808,37 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 范围：仅装修底部导航新增无目标固定站内类型 `cart`（行为对齐 `mine`），无数据库迁移，公告区块白名单未改。
 - 改动：`crates/domain/src/decoration.rs` `normalize_nav_items` 白名单加入 `cart`（`normalize_link` 归一化为 `{"type":"cart","target_id":null}`，非空 `target_id` 按现有规则保留）；`crates/infra/src/decoration/service.rs` `validate_link_target_on` 无目标白名单与 `nav_item_target_valid` 同步识别 `cart`。
 - 测试：新增 `crates/api/tests/decoration_tests.rs` 集成 1 项（`dec_nav_cart_fixed_tab_legacy_types_and_coupon_unchanged`，覆盖草稿保存/发布、`/api/nav` 含购物车项且 `hidden_count=0`、非空 `target_id` 保留、原有 5 种类型与公告 `coupon` 行为不变）及 `shop-domain` 单元 2 项；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；隔离 PostgreSQL 17 下 `cargo test --workspace` **577 项通过、0 失败**（既有 574 项零回退 + 新增 3 项）。
+
+## 24. PC 后台改版配套后端（2026-12-28，设计稿 `docs/design/admin-nav-redesign.html` main `195d0d5`）
+
+> 范围仅 `crates/` 与 `TECH.md`；无新增迁移、无数据库结构变更（无需回退迁移）。未改动 `admin-web/`、`miniprogram/`、`e2e/`。
+
+### 24.1 店铺品牌只读接口
+
+| 方法 | 路径 | 权限 | 响应与口径 |
+| --- | --- | --- | --- |
+| GET | `/admin/brand` | 任意已登录后台会话（`Principal`）；不依赖 `decoration:read`，未登录 401 `UNAUTHORIZED` | `{configured, name, logo_url}`：读取 `shop_profile` 已保存的 `name` / `logo_url`（与 `/admin/shop` 同一份数据，不自动初始化）。`shop_profile` 无记录时返回 **200** `{configured:false, name:null, logo_url:null}`，作为明确缺省标记、不报错；已保存但未设 Logo 时 `configured:true, logo_url:null`。`/admin/shop` 的 `GET` 仍要求 `decoration:read`，`PATCH/PUT` 仍要求 `shop:manage`，写权限未放宽 |
+
+### 24.2 用户列表头像口径
+
+- `GET /admin/users` 每行 `avatar_url` 仅返回已同步到自有存储的头像地址（http/https 且长度 ≤512，排除默认占位 `/assets/default-avatar.png`、`wxfile://`、`/tmp/` 临时路径及微信头像域名 `qlogo.cn`/`weixin.qq.com`）；未同步或疑似微信临时链接返回空串 `""` 并令 `avatar_is_default=true`。
+- 列表仍只返回脱敏手机号；不返回 `phone_cipher`、`phone_hash`、`openid`、`unionid` 或微信原始临时链接。
+
+### 24.3 超管自助重置与最后超管保护
+
+| 方法 | 路径 | 权限 | 说明 |
+| --- | --- | --- | --- |
+| POST | `/admin/auth/self-reset` | 仅 `super_admin`（`is_super=1` 或角色 `code=super_admin`）；非超管 403 `FORBIDDEN` | 修改当前超管自己的手机号与/或密码。请求 `{current_password, new_phone?, new_password?}`（`current_password` 兼容别名 `old_password`，`new_phone`/`new_password` 至少提供一项）；响应 `{account_id, changed_fields, other_sessions_revoked}`，`changed_fields` 为 `["phone"]` / `["password"]` / `["phone","password"]` 的子集 |
+
+- 校验与错误码：当前密码错误 400 `INVALID_OLD_PASSWORD`（field `current_password`）；新手机号非 11 位有效号码 400 `VALIDATION_ERROR`（field `new_phone`）；未提供新字段 400 `VALIDATION_ERROR`；新手机号被其他账号占用 409 `PHONE_EXISTS`（field `new_phone`，同号本人不冲突，含停用账号）；弱密码沿用现有 8–20 位含大小写与数字 400 `WEAK_PASSWORD`（field `new_password`）；复用当前或最近 3 次密码 400 `PASSWORD_REUSED`（field `new_password`）。
+- 会话策略（已选择并固定）：**改密成功后保留当前会话，仅吊销该账号其他会话**（`admin_session.revoked_at`，排除当前 `session_id`）；仅改手机号不吊销任何会话。
+- 手机号以 `normalize_phone` + `is_valid_phone` 校验，更新 `phone_hash` / AES-GCM `phone_cipher` / `phone_masked`；密码更新 `password_hash` / `password_history`（保留最近 3 个）/清 `must_change_password`。
+- 审计：`operation_log.action = 'auth.self_reset'`，成功日志 `after_json = {"changed_fields":["phone","password"]}`（仅字段名），`object_label` 为空，不记录旧/新手机号、脱敏号或密码值；失败日志同样无值。
+- 最后超管保护：`is_super_admin_identity` 统一认定 `is_super=1` 或角色 `code='super_admin'`；`PATCH /admin/settings/accounts/{id}` 降级/分配超管角色、`POST .../disable`、`DELETE .../{id}` 均对超管返回 409 `SUPER_ADMIN_PROTECTED` 且不落库；已有 `uk_admin_super` 唯一索引保持不变。
+
+### 24.4 测试与自检结果（本地隔离 PostgreSQL 17）
+
+- 新增测试 **6 项**：`shop-domain` 单元 1 项（`synced_avatar_url` 仅返回已同步地址）；`crates/api/tests/decoration_tests.rs` 集成 1 项（`dec_brand_read_any_logged_in_role_and_unconfigured_marker`）；`crates/api/tests/user_tests.rs` 集成 1 项（`user_admin_list_returns_synced_avatar_only_and_omits_sensitive_fields`）；`crates/api/tests/settings_tests.rs` 集成 3 项（`settings_super_self_reset_phone_and_password_audits_field_names_only`、`settings_super_self_reset_validates_scope_password_and_phone_uniqueness`、`settings_last_super_admin_cannot_delete_demote_or_disable`）。
+- 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 全量测试：`cargo test --workspace` **583 项通过、0 失败**（既有 577 项零回退 + 新增 6 项）。
+- 未做：真实 PC 前端联调（本轮仅后端契约）、真实生产 OSS/微信联调；按角色权限与接口契约由 QA 独立复验。

@@ -269,6 +269,34 @@ pub fn avatar_is_default(avatar_url: &str) -> bool {
     avatar_url.trim().is_empty() || avatar_url == DEFAULT_AVATAR_URL
 }
 
+/// 后台列表头像口径：仅返回已同步到自有存储的头像地址；
+/// 未同步、默认占位、非法地址或疑似微信临时链接一律返回空串（不向前端透出原始临时链接）。
+pub fn synced_avatar_url(avatar_url: &str) -> String {
+    let trimmed = avatar_url.trim();
+    if avatar_is_default(trimmed) || trimmed.len() > 512 {
+        return String::new();
+    }
+    if trimmed
+        .chars()
+        .any(|ch| ch.is_whitespace() || ch.is_control())
+    {
+        return String::new();
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    if lower.starts_with("wxfile://")
+        || lower.contains("://tmp/")
+        || lower.contains("qlogo.cn")
+        || lower.contains("weixin.qq.com")
+    {
+        return String::new();
+    }
+    if lower.starts_with("http://") || lower.starts_with("https://") {
+        trimmed.to_string()
+    } else {
+        String::new()
+    }
+}
+
 pub fn profile_completed(nickname: &str, avatar_url: &str) -> bool {
     nickname != DEFAULT_NICKNAME && !avatar_is_default(avatar_url)
 }
@@ -657,6 +685,21 @@ mod tests {
         assert_eq!(mask_openid("wx_oGZ123456789f2"), "wx_oGZ****9f2");
         assert_eq!(format_yuan(8640), "86.40");
         assert_eq!(format_yuan(0), "0.00");
+    }
+
+    #[test]
+    fn synced_avatar_url_only_returns_synced_storage_url() {
+        assert_eq!(synced_avatar_url(DEFAULT_AVATAR_URL), "");
+        assert_eq!(synced_avatar_url(""), "");
+        assert_eq!(synced_avatar_url("http://tmp/wx-temp-avatar.jpg"), "");
+        assert_eq!(
+            synced_avatar_url("https://thirdwx.qlogo.cn/mmopen/avatar"),
+            ""
+        );
+        assert_eq!(
+            synced_avatar_url("https://oss.example.com/user-avatar/7/a.jpg"),
+            "https://oss.example.com/user-avatar/7/a.jpg"
+        );
     }
 
     #[test]
