@@ -7,6 +7,7 @@ pub const MAX_PRICE_CENTS: i32 = 999_999_999;
 pub const MAX_SKU_COUNT: usize = 200;
 pub const MAX_SPEC_GROUPS: usize = 3;
 pub const MAX_CAROUSEL_IMAGES: usize = 9;
+pub const MAX_BATCH_PRODUCT_COUNT: usize = 100;
 
 pub const CATEGORY_IMAGE_RULE: &str = "需 1:1、≥600×600、≤2MB";
 pub const PRODUCT_IMAGE_RULE: &str = "需 1:1、≥800×800、≤5MB";
@@ -129,6 +130,34 @@ pub fn validate_schedule_time(
         ));
     }
     Ok(())
+}
+
+/// 批量商品 ID 校验与去重：非空、提交数组长度 ≤100（超出整批 400 `BATCH_LIMIT`），
+/// 重复 ID 按首次出现顺序去重后逐条处理。
+pub fn normalize_batch_product_ids(product_ids: &[i64]) -> Result<Vec<i64>, AppError> {
+    if product_ids.is_empty() {
+        return Err(AppError::validation("product_ids", "请至少选择一个商品"));
+    }
+    if product_ids.len() > MAX_BATCH_PRODUCT_COUNT {
+        return Err(AppError::new(
+            super::error::ErrorKind::BadRequest,
+            "BATCH_LIMIT",
+            format!("单批最多 {MAX_BATCH_PRODUCT_COUNT} 个商品，整批不处理"),
+        )
+        .with_field("product_ids")
+        .with_details(serde_json::json!({
+            "limit": MAX_BATCH_PRODUCT_COUNT,
+            "count": product_ids.len(),
+        })));
+    }
+    let mut seen = std::collections::HashSet::with_capacity(product_ids.len());
+    let mut normalized = Vec::with_capacity(product_ids.len());
+    for product_id in product_ids {
+        if seen.insert(*product_id) {
+            normalized.push(*product_id);
+        }
+    }
+    Ok(normalized)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -467,6 +496,25 @@ mod tests {
         assert_eq!(
             parse_code_sequence("SPU-20261219-abc", "SPU-20261219-"),
             None
+        );
+    }
+
+    #[test]
+    fn batch_product_ids_limit_and_dedup() {
+        assert_eq!(
+            normalize_batch_product_ids(&[]).unwrap_err().code,
+            "VALIDATION_ERROR"
+        );
+        let hundred: Vec<i64> = (1..=100).collect();
+        assert_eq!(normalize_batch_product_ids(&hundred).unwrap().len(), 100);
+        let over: Vec<i64> = (1..=101).collect();
+        let err = normalize_batch_product_ids(&over).unwrap_err();
+        assert_eq!(err.code, "BATCH_LIMIT");
+        assert_eq!(err.message, "单批最多 100 个商品，整批不处理");
+        assert_eq!(err.field.as_deref(), Some("product_ids"));
+        assert_eq!(
+            normalize_batch_product_ids(&[3, 1, 3, 2, 1]).unwrap(),
+            vec![3, 1, 2]
         );
     }
 }

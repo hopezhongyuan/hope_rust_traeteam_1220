@@ -372,6 +372,45 @@ pub struct ScheduleRunReport {
     pub failed: u32,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchProductIdsRequest {
+    /// 单次最多 100 个商品 ID；`ids` 为兼容别名，重复 ID 按首次出现去重。
+    #[serde(alias = "ids")]
+    pub product_ids: Vec<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BatchScheduleRequest {
+    /// 单次最多 100 个商品 ID；`ids` 为兼容别名，重复 ID 按首次出现去重。
+    #[serde(alias = "ids")]
+    pub product_ids: Vec<i64>,
+    /// on_sale / off_sale
+    pub action: String,
+    pub scheduled_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchItemResult {
+    pub product_id: i64,
+    pub success: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct BatchOperationResponse {
+    /// publish / off_sale / on_sale / cancel
+    pub action: String,
+    pub total: u32,
+    pub success_count: u32,
+    pub failure_count: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scheduled_at: Option<DateTime<Utc>>,
+    pub items: Vec<BatchItemResult>,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct MpProductCard {
     pub id: i64,
