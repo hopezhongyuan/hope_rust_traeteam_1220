@@ -206,8 +206,28 @@ npm run test:e2e
 
 ## 9. 11 购物车与商品限购前端补充 e2e（含在 `npm run test:e2e` 内）
 
-`e2e/verify.mjs` 在原 **200 项**（含 OBS-07-06 基础断言）基础上新增：`analytics07-verify.mjs` 内 OBS-07-06 收口断言 **1 项**（无 `analytics:read` 时「返回来源页」不指向 overview、点击路径 overview 请求为 0，安全来源 `exports` 点击返回正常）与 `e2e/cart11-verify.mjs` **21 项**（合计 **222 项**，以 `artifacts/e2e-results.json` 实际 `passed` 与 `fontViolations` 为准）。
+`e2e/verify.mjs` 在原 **200 项**（含 OBS-07-06 基础断言）基础上新增：`analytics07-verify.mjs` 内 OBS-07-06 收口断言 **1 项**（无 `analytics:read` 时「返回来源页」不指向 overview、点击路径 overview 请求为 0，安全来源 `exports` 点击返回正常）与 `e2e/cart11-verify.mjs` **22 项**（含模块末尾 `pageerror` / `fontViolations` 汇总断言；未含下方 §10 前合计 **223 项**，全量以 `artifacts/e2e-results.json` 实际 `passed` 与 `fontViolations` 为准）。
 
 - 覆盖：后台商品新建/编辑「每人限购」回填、`0–9999` 整数前端校验、`purchase_limit` 随创建/编辑保存、`GET/PUT/PATCH /admin/products/{id}/purchase-limit` 专用接口与列表「每人限购」列；小程序 M1–M8（购物车列表、空态、未登录态、失效置灰、一键清理二次确认、详情加购底栏、选规格加购弹层数量与库存/99/限购上限、列表单 SKU 直加与多规格弹层与售罄置灰）；勾选/全选服务端 `selected` 持久化、改量乐观更新与失败回滚、左滑删除与幂等重删及失败恢复、本机 50 款上限、未登录本地失效清理不调服务端、登录自动合并与结果摘要、同 `batch_id` 重放不翻倍、合并失败保留暂存与同批次重试、`登录后结算` 真实 mock 直登回跳合并、`source=cart` + `items[]` 多明细确认订单与下单成功按单清理购物车（未勾选保留）、停留确认订单期间并发库存不足 409 不删购物车、`PURCHASE_LIMIT_EXCEEDED`（`details` 剩余可购数）/ `CART_ITEM_NOT_FOUND` / `CART_RATE_LIMITED` 第 31 次 429 的具体提示。全部关键页执行 `auditVisual`（字号白名单 34/28/22/17/15/13/12/11/9.5/9 + 无 emoji）与截图。
 - 深链与预览工具：375 深链 `#cart`（或 `#/pages/cart/index`）直达购物车，工具栏「11 购物车（#cart）」按钮可直接进入；预览故障注入下拉新增 `cart_load_fail`（列表加载失败整页重试）、`cart_qty_fail`（改量回滚）、`cart_remove_fail`（删除恢复）、`cart_merge_fail`（合并失败保留暂存重试）、`cart_add_fail`、`cart_select_fail`、`cart_clear_fail`（均仅在 `preview/` 预览壳生效，生产 `dist/` 不含故障注入逻辑）。左滑手势在预览壳通过标准 `touchstart/touchmove/touchend` 事件分发支持。
 - 环境注意：购物车写接口按用户 30 次/分钟限流，各用例组使用独立 C 端测试用户避免跨组触发限流（`CART_RATE_LIMITED` 用例显式构造第 31 次写请求）；测试商品在 `finally` 中下架并软删，测试账号间数据隔离。后端需为包含 `TECH.md` §23 购物车与多明细下单接口的版本。
+
+## 10. B 方案：导航 `cart` 类型与共享底部栏（含在 `npm run test:e2e` 内）
+
+`e2e/nav-cart-verify.mjs` 在 `cart11-verify.mjs` 之后执行，新增 **4 项**浏览器端到端断言，全量 `npm run test:e2e` 合计 **227 项**（实测以 `artifacts/e2e-results.json` 的 `passed` 与 `fontViolations` 为准）：
+
+- 后台「底部导航」类型下拉出现「购物车」（`cart`），选中后不渲染目标 ID 下拉、提示「跳转站内购物车」，草稿实时预览与发布确认本地预检同步通过，并通过 UI 真实发布。
+- `/api/nav` 返回已发布 `cart` 项；小程序首页与分类、商品列表、购物车、我的四页读取同一组已发布导航项（文案、类型、图标一致），高亮分别按页面类型/分类目标匹配；分类页高亮分类、购物车页高亮购物车、我的页高亮我的。
+- 从首页及分类/列表/我的点击底栏购物车均通过 `reLaunch` 进入 `/pages/cart/index`，无「未配置跳转目标」或旧「未开放」toast；四页底栏复用 `.mtab`（高 62px、文字 9.5px、图标 21px），375 画布不横向溢出，且 `fontViolations=0`。
+- 发布含购物车导航后真实加购 1 件，列表/分类底栏购物车角标通过现有 `getCartBadgeText` / 购物车汇总同步为 `1`。11 购物车 M8 用例适配「已发布导航不含购物车时不渲染该 tab」的新规则：始终核对服务端购物车有效件数，并在 cart tab 存在时核对底栏角标 DOM。
+- 拦截 `/api/nav` 返回服务端无发布配置的 `fallback=true` 载荷及模拟接口失败，四页均回退本地默认四项「首页 / 分类 / 购物车 / 我的」，角标沿用页面现有 `cartBadgeText`。用例 `finally` 恢复原已发布导航与草稿。
+
+### 上线顺序风险（必须遵守）
+
+统一后分类、商品列表、购物车、我的四页的底栏与首页一样**以已发布导航为准**。负责人当前线上导航只有 4 项且不含购物车，若先发新版小程序而不先改导航，这四页会立即按旧发布项渲染，分类等页面将暂时看不到购物车入口（服务端无发布配置回退项也含购物车，但已有 4 项发布导航时不会触发回退）。因此必须严格按以下顺序发布：
+
+1. **先部署支持 `cart` 链接类型的后端与新版 `admin-web`**（否则后台保存/发布 `cart` 会被后端以 `400 LINK_INVALID` 拒绝）。
+2. **在后台把「购物车」设为一个底部导航项（`cart`）并点击「发布导航」**，确认公开 `/api/nav` 返回 `fallback=false` 且包含 `link.type === "cart"`。
+3. **最后再发布新版微信小程序**（不加 `app.json` 原生 `tabBar`，所有底栏跳转统一 `wx.reLaunch`）。
+
+回滚时先回退小程序版本，再按需恢复旧后台导航；不要在未给后端升级前强写 `cart` 导航。

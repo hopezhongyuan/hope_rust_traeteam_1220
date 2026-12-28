@@ -1,6 +1,7 @@
 import { fetchMpCategories } from '../../api/request';
 import { getCartBadgeText } from '../../api/cart';
 import type { MpCategoryNode } from '../../types';
+import { buildSharedTabBar, handleSharedTabBarTap, loadSharedTabBar } from '../../utils/tabBar';
 
 function getStatusBarHeight(): number {
   try {
@@ -24,6 +25,7 @@ Page({
     activeIndex: 0,
     activeNode: null as MpCategoryNode | null,
     cartBadgeText: '',
+    navItems: buildSharedTabBar(null, { page: 'category' }),
   },
 
   firstLoaded: false,
@@ -36,6 +38,12 @@ Page({
   onShow() {
     if (this.firstLoaded) void this.loadCategories(true);
     void getCartBadgeText().then((cartBadgeText) => this.setData({ cartBadgeText })).catch(() => {});
+    void this.loadTabBar();
+  },
+
+  async loadTabBar() {
+    const navItems = await loadSharedTabBar({ page: 'category' });
+    this.setData({ navItems });
   },
 
   onPullDownRefresh() {
@@ -94,17 +102,7 @@ Page({
     });
   },
 
-  onTabTap(e: WechatMiniprogram.CustomEvent<{ tab: string }>) {
-    const tab = e.currentTarget.dataset.tab;
-    if (tab === 'category') return;
-    if (tab === 'home') {
-      wx.reLaunch({ url: '/pages/index/index' });
-      return;
-    }
-    if (tab === 'cart') {
-      wx.reLaunch({ url: '/pages/cart/index' });
-      return;
-    }
-    wx.showToast({ title: '该入口属未立项模块，本期仅开放分类与商品', icon: 'none' });
+  onTabTap(e: WechatMiniprogram.CustomEvent<{ navType?: string; navTarget?: string | number }>) {
+    handleSharedTabBarTap(e);
   },
 });

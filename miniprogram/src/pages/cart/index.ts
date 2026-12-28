@@ -1,6 +1,7 @@
 import { getStatusBarHeight } from '../../utils/userFormat';
 import { formatCents } from '../../utils/format';
 import { getAccessToken } from '../../utils/session';
+import { buildSharedTabBar, handleSharedTabBarTap, loadSharedTabBar } from '../../utils/tabBar';
 import {
   CART_QTY_MAX,
   buildCartSummary,
@@ -119,6 +120,7 @@ Page({
     summaryAmountText: '¥0.00',
     allSelected: false,
     cartBadgeText: '',
+    navItems: buildSharedTabBar(null, { page: 'cart' }),
     guestSkuCount: 0,
     mergeState: 'idle' as 'idle' | 'merging' | 'failed',
     mergeNotice: '',
@@ -147,6 +149,12 @@ Page({
 
   onShow() {
     if (this.loadedOnce) void this.syncOnShow();
+    void this.loadTabBar();
+  },
+
+  async loadTabBar() {
+    const navItems = await loadSharedTabBar({ page: 'cart' });
+    this.setData({ navItems });
   },
 
   onPullDownRefresh() {
@@ -647,12 +655,8 @@ Page({
     wx.reLaunch({ url: '/pages/category/index' });
   },
 
-  onTabTap(e: WechatMiniprogram.CustomEvent<{ tab?: string }>) {
-    const tab = e.currentTarget.dataset.tab || '';
-    if (tab === 'cart') return;
-    if (tab === 'category') wx.reLaunch({ url: '/pages/category/index' });
-    else if (tab === 'home') wx.reLaunch({ url: '/pages/index/index' });
-    else if (tab === 'mine') wx.reLaunch({ url: '/pages/mine/index' });
+  onTabTap(e: WechatMiniprogram.CustomEvent<{ navType?: string; navTarget?: string | number }>) {
+    handleSharedTabBarTap(e);
   },
 });
 

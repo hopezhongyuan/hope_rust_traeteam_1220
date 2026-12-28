@@ -36,6 +36,7 @@ button::after { border: none; }
 
 .page-body { flex: 1; min-height: 0; position: relative; overflow: hidden; display: flex; flex-direction: column; }
 
+/* 共享底部导航：分类、商品列表、购物车、我的四页统一复用，保持原高度/安全区/字号 */
 .mtab { height: 62px; flex: 0 0 62px; display: flex; align-items: flex-start; padding-top: 7px; border-top: 1px solid #ededf1; background: rgba(255, 255, 255, 0.98); }
 .mtab-item { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 9.5px; color: #a1a1a6; }
 .mtab-item.is-active { color: #1d1d1f; font-weight: 600; }

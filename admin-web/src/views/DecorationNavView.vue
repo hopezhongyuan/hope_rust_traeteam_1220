@@ -105,7 +105,7 @@ function moveTab(idx: number, delta: -1 | 1): void {
 
 function onTabTypeChange(item: Record<string, any>, ev: Event): void {
   const type = (ev.target as HTMLSelectElement).value;
-  item.link = { type, target_id: type === 'community' || type === 'mine' ? null : null };
+  item.link = { type, target_id: null };
   item.link_type = type;
   item.target_id = null;
 }
@@ -269,7 +269,7 @@ onMounted(() => {
                   <option value="">请选择具体目标</option>
                   <option v-for="opt in targetOptions(it)" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
                 </select>
-                <span v-else class="hint">跳转站内{{ NAV_TARGET_LABELS[navItemLink(it).type] }}（仅跳转，不渲染其内容）</span>
+                <span v-else class="hint" data-testid="nav-link-hint">跳转站内{{ NAV_TARGET_LABELS[navItemLink(it).type] }}<template v-if="navItemLink(it).type !== 'cart'">（仅跳转，不渲染其内容）</template></span>
               </div>
             </div>
 

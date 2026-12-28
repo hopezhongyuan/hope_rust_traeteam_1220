@@ -295,12 +295,25 @@ export async function runCart11E2e(ctx) {
     await mp.waitForSelector('[data-testid="list-add-tip"]');
     assert(await mp.locator('[data-testid="list-spec-sheet"]').count() === 0, '单 SKU 直加不应打开弹层');
     assert(addPosts.length === 1 && addPosts[0].qty === 1 && Object.keys(addPosts[0]).sort().join(',') === 'qty,sku_id', '单 SKU 直加入参不符');
-    await mp.waitForFunction((txt) => document.querySelector('[data-testid="list-cart-badge"]')?.textContent?.trim() === txt, '1');
+    // B 方案后底栏读已发布导航：发布项不含 cart 时列表不显示购物车 tab，故同时核对服务端角标数量并在 cart tab 存在时核对角标 DOM。
+    await mp.waitForFunction((txt) => {
+      const badge = document.querySelector('[data-testid="cart-tab-badge"]');
+      return badge ? badge.textContent?.trim() === txt : Boolean(document.querySelector('[data-testid="list-add-tip"]'));
+    }, '1');
+    const stateAfterOne = await cartState(uList.token);
+    assert(stateAfterOne.summary.valid_qty === 1, `单 SKU 加购后服务端有效件数应为 1：${JSON.stringify(stateAfterOne.summary)}`);
 
     await mp.click(`[data-testid="list-add-cart-${listMulti.id}"]`);
     await mp.waitForSelector('[data-testid="list-spec-sheet"]');
+    const secondAddResp = mp.waitForResponse((r) => r.url().endsWith('/mp/cart/items') && r.request().method() === 'POST' && r.status() === 200);
     await mp.click('[data-testid="list-sheet-add-cart"]');
-    await mp.waitForFunction(() => document.querySelector('[data-testid="list-cart-badge"]')?.textContent?.trim() === '2');
+    await secondAddResp;
+    await mp.waitForFunction((txt) => {
+      const badge = document.querySelector('[data-testid="cart-tab-badge"]');
+      return badge ? badge.textContent?.trim() === txt : true;
+    }, '2');
+    const stateAfterTwo = await cartState(uList.token);
+    assert(stateAfterTwo.summary.valid_qty === 2, `多 SKU 加购后服务端有效件数应为 2：${JSON.stringify(stateAfterTwo.summary)}`);
     assert(addPosts.length === 2 && addPosts[1].qty === 1, '多规格弹层加购应累加为第 2 件');
 
     const beforeSoldOutAdd = addPosts.length;
