@@ -369,22 +369,22 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
 <div class="reviewbar">
   <div class="rb-left">
     <span class="rb-dot"></span>
-    <span class="rb-title">HOPE 商城 · 12 用户标签体系设计稿 · v0.2 新框架布局稿</span>
-    <span class="rb-sub">PC 后台 1440 · 左栏一级菜单「用户」· 顶部页签「用户列表 | 用户标签」· 标签列表 / 新建编辑 / 成员 / 合并 / 删除 / 用户列表与详情 / 按标签发券 / 跨模块关系 / 拍板清单 / 异常与边界 / 页签权限自查</span>
+    <span class="rb-title">HOPE 商城 · 12 用户标签体系设计稿 · v0.3 已确认待开发</span>
+    <span class="rb-sub">PC 后台 1440 · 左栏一级菜单「用户」· 顶部页签「用户列表 | 用户标签」· 标签列表 / 新建编辑 / 成员 / 合并 / 删除 / 用户列表与详情 / 按标签发券 / 跨模块关系 / 确认清单 / 异常与边界 / 页签权限自查</span>
   </div>
-  <div class="rb-right">v0.2 布局重画 · 功能策划已获负责人认可 · 待负责人复核 · 2026-12-28 · 无 emoji · 仅内联 SVG</div>
+  <div class="rb-right">v0.3 已确认，待开发 · 负责人已确认标签方案与布局 · 2026-12-28 · 无 emoji · 仅内联 SVG</div>
 </div>
 
 <main class="stage">
   <div class="stage-head">
     <div>
-      <div class="stage-kicker">PC Admin · 1440 · Module 12 · Relayout v0.2</div>
+      <div class="stage-kicker">PC Admin · 1440 · Module 12 · v0.3</div>
       <h1 class="stage-title">用户标签体系</h1>
-      <p class="stage-desc">按现行后台框架（main 3567359）重画：左栏仅一级菜单、顶部 44px 页签行、页面无大标题与说明段、业务口径收进面包屑标题旁「?」、刷新 / 新建按钮位于面包屑顶栏右侧。仅调整页面布局与需求文档结构章节；四层标签、自动规则、权限码（tag:read / tag:manage / tag:assign）与断言编号均保持不变。功能策划已获负责人认可；T-01 入口已确认，T-02..T-14 待拍板（#decisions）。需求见 product-12-tags-requirements.md。</p>
+      <p class="stage-desc">按现行后台框架（main 3567359）布局：左栏仅一级菜单、顶部 44px 页签行、页面无大标题与说明段、业务口径收进面包屑标题旁「?」、刷新 / 新建按钮位于面包屑顶栏右侧。四层标签、自动规则、权限码（tag:read / tag:manage / tag:assign）与断言编号保持不变。负责人已确认标签方案与布局，T-01..T-14 共 14 项全部已确认（#decisions），状态：已确认，待开发。需求见 product-12-tags-requirements.md。</p>
     </div>
     <div class="head-stats">
       <div class="hs"><b>4</b><span>标签层</span></div>
-      <div class="hs"><b>13</b><span>待拍板项（T-02..T-14）</span></div>
+      <div class="hs"><b>14</b><span>已确认项（T-01..T-14）</span></div>
       <div class="hs"><b>4</b><span>新表草案</span></div>
       <div class="hs"><b>0</b><span>业务代码</span></div>
     </div>
@@ -399,9 +399,9 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
     <a href="#users"><b>#users</b>用户列表（改后）</a>
     <a href="#user-detail"><b>#user-detail</b>用户详情（改后）</a>
     <a href="#assign"><b>#assign</b>添加手工标签</a>
-    <a href="#coupon"><b>#coupon</b>按标签发券（待拍板）</a>
+    <a href="#coupon"><b>#coupon</b>按标签发券</a>
     <a href="#relations" class="sep-link"><b>#relations</b>跨模块关系</a>
-    <a href="#decisions" class="sep-link"><b>#decisions</b>拍板清单</a>
+    <a href="#decisions" class="sep-link"><b>#decisions</b>确认清单</a>
     <a href="#states" class="sep-link"><b>#states</b>异常与边界态</a>
     <a href="#perm-tabs" class="sep-link"><b>#perm-tabs</b>页签与权限自查</a>
   </nav>
@@ -480,7 +480,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
           <!-- ================= #tags 标签列表 ================= -->
           <section class="page is-active" data-page="tags" id="tags">
             <div class="stat-grid">
-              <div class="stat"><div class="stat-label"><svg class="i" style="width:12px;height:12px"><use href="#i-tag"/></svg>标签总数</div><div class="stat-value">38 <small>/ 100</small></div><div class="stat-sub">上限建议值，待拍板 T-04</div></div>
+              <div class="stat"><div class="stat-label"><svg class="i" style="width:12px;height:12px"><use href="#i-tag"/></svg>标签总数</div><div class="stat-value">38 <small>/ 100</small></div><div class="stat-sub">上限 100 个（已确认 T-04）</div></div>
               <div class="stat"><div class="stat-label">启用 / 停用</div><div class="stat-value">34 <small>/ 4</small></div><div class="stat-sub">停用后不参与筛选与发券</div></div>
               <div class="stat"><div class="stat-label">产生方式</div><div class="stat-value">26 <small>自动 · 12 手工</small></div><div class="stat-sub">交易 11 · 行为 8 · 来源 7</div></div>
               <div class="stat"><div class="stat-label">覆盖用户（去重）</div><div class="stat-value">3,842 <small>人</small></div><div class="stat-sub">最近全量重算 12-28 03:00</div></div>
@@ -502,7 +502,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
                     <tr>
                       <td><div class="cell-name">累计实付 ≥ 100 元</div><div class="cell-sub">高价值交易客户</div></td>
                       <td><span class="tag trade">交易</span></td><td>自动规则</td>
-                      <td>累计实付金额 ≥ 100 元（净实付口径待 T-02）</td>
+                      <td>累计实付金额 ≥ 100 元（净实付 = 已支付实付 − 退款，不含运费）</td>
                       <td class="td-right num"><b>1,286</b></td>
                       <td><span class="chip chip-green"><span class="dot"></span>启用</span></td>
                       <td class="num" style="color:var(--text-3)">12-28 03:00</td>
@@ -574,10 +574,10 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
                   </tbody>
                 </table>
               </div>
-              <div class="card-foot">上限 100 / 单用户 20 / 名称全局唯一均为建议值，待拍板 T-04、T-05；被优惠券按标签发放引用的标签禁止删除与合并（409 <span class="mono">TAG_IN_USE</span>）。当前仓库无标签表与接口，本页为方案稿。</div>
+              <div class="card-foot">上限 100 / 单用户 20 / 名称全局唯一已确认（T-04、T-05）；被优惠券按标签发放引用的标签禁止删除与合并（409 <span class="mono">TAG_IN_USE</span>）。当前仓库无标签表与接口，本页为方案稿。</div>
             </div>
 
-            <div class="notice amber" style="margin-top:12px"><svg class="i"><use href="#i-info"/></svg><span>现状缺口：<b>注册渠道</b>无字段（T-07 待拍板，本期不作为条件）；<b>浏览 / 搜索 / 收藏 / 分享 / 广告点击</b>无埋点，本期不做行为条件。规则条件只允许需求 §5.1 白名单字段。</span></div>
+            <div class="notice amber" style="margin-top:12px"><svg class="i"><use href="#i-info"/></svg><span>现状缺口：<b>注册渠道</b>无字段（T-07 已确认本期不做，不作为条件）；<b>浏览 / 搜索 / 收藏 / 分享 / 广告点击</b>无埋点，本期不做行为条件。规则条件只允许需求 §5.1 白名单字段。</span></div>
           </section>
 
           <!-- ================= #users 用户列表（改后） ================= -->
@@ -588,7 +588,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
                   <div class="field"><label>关键词</label><div class="input-affix"><svg class="i"><use href="#i-search"/></svg><input class="input" placeholder="手机号（≥3 位前缀）/ 昵称 / 用户 ID"></div></div>
                   <div class="field"><label>等级</label><select class="select"><option>全部等级</option><option>普通会员</option><option>银卡会员</option><option>金卡会员</option><option>钻石会员</option></select></div>
                   <div class="field"><label>状态</label><select class="select"><option>全部状态</option><option>正常</option><option>禁用</option></select></div>
-                  <div class="field"><label>标签（待拍板 T-11）</label><select class="select"><option>全部标签</option><option selected>累计实付 ≥ 100 元</option><option>高意向客户</option><option>重点跟进</option></select></div>
+                  <div class="field"><label>标签（多选，已确认 T-11）</label><div class="multi"><span class="pill">累计实付 ≥ 100 元<button type="button" aria-label="移除"><svg class="i"><use href="#i-close"/></svg></button></span><span class="pill">高意向客户<button type="button" aria-label="移除"><svg class="i"><use href="#i-close"/></svg></button></span><span class="ph">+ 选择标签</span></div></div>
                   <div style="display:flex;gap:8px"><button class="btn btn-primary" data-toast="已按标签筛选（设计稿）">查询</button><button class="btn btn-secondary" data-toast="已重置筛选">重置</button></div>
                 </form>
               </div>
@@ -620,7 +620,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
                   </tbody>
                 </table>
               </div>
-              <div class="card-foot">标签列最多展示 2 个 + 「+N」；点击标签按该标签筛选（T-11 单选为建议）；无 <span class="mono">tag:read</span> 不展示标签列；禁用用户仍可展示标签，但按标签发券时默认排除。</div>
+              <div class="card-foot">标签列最多展示 2 个 + 「+N」；标签筛选支持多选展示（已确认 T-11）；无 <span class="mono">tag:read</span> 不展示标签列；禁用用户仍可展示标签，但按标签发券时默认排除。</div>
             </div>
           </section>
 
@@ -641,7 +641,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
               <div class="stat"><div class="stat-label"><svg class="i" style="width:12px;height:12px"><use href="#i-star"/></svg>积分</div><div class="stat-value">1,280 <small>分</small></div><div class="stat-sub">累计获得 2,140 · 消耗 860</div></div>
               <div class="stat"><div class="stat-label">余额</div><div class="stat-value">¥86.40</div><div class="stat-sub">8640 分 · 仅佣金入账</div></div>
               <div class="stat"><div class="stat-label"><svg class="i" style="width:12px;height:12px"><use href="#i-shield"/></svg>等级</div><div class="stat-value" style="font-size:17px">金卡会员</div><div class="stat-sub">由 10 营销维护 · 成长值 2,186</div></div>
-              <div class="stat"><div class="stat-label">标签</div><div class="stat-value">5 <small>/ 20</small></div><div class="stat-sub">自动 3 · 手工 2（上限为建议 T-04）</div></div>
+              <div class="stat"><div class="stat-label">标签</div><div class="stat-value">5 <small>/ 20</small></div><div class="stat-sub">自动 3 · 手工 2（上限 20，已确认 T-04）</div></div>
             </div>
 
             <div class="detail-grid">
@@ -652,7 +652,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
                 </div>
                 <div class="card-body">
                   <div class="tag-group">
-                    <div class="tag-group-title">自动标签 <span>由规则计算，重算不命中自动移除（T-10：不允许手动移除）</span></div>
+                    <div class="tag-group-title">自动标签 <span>由规则计算，重算不命中自动移除（T-10 已确认：不可人工移除，只能调规则）</span></div>
                     <div class="tag-list">
                       <div class="tag-item">
                         <div class="tag-item-main">
@@ -697,7 +697,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
                     </div>
                   </div>
                 </div>
-                <div class="card-foot">打标 / 移除写 09 操作日志（module=tag）与只追加成员日志；无 <span class="mono">tag:assign</span> 时「添加标签 / 移除」不可用；自动标签不可手动打标或移除（T-10 建议）。</div>
+                <div class="card-foot">打标 / 移除写 09 操作日志（module=tag）与只追加成员日志；无 <span class="mono">tag:assign</span> 时「添加标签 / 移除」不可用；自动标签不可手动打标或移除，只能调规则（T-10 已确认）。</div>
               </div>
 
               <div style="display:flex;flex-direction:column;gap:16px">
@@ -732,7 +732,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
           <section class="page" data-page="coupon" id="coupon">
             <div class="card">
               <div class="card-head">
-                <div class="card-title">优惠券 · 定向发放（改后） <span class="pill pill-amber">待拍板 T-06</span></div>
+                <div class="card-title">优惠券 · 定向发放（改后） <span class="pill pill-green">已确认 · 本期做 T-06</span></div>
                 <span class="card-sub">模板：双十二新客券 · 满 100 减 10 · 剩余发放量 500 张</span>
               </div>
               <div class="card-body" style="display:flex;flex-direction:column;gap:14px">
@@ -754,7 +754,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
                 <div class="notice"><svg class="i"><use href="#i-info"/></svg><span>发放记录写入 <span class="mono">coupon_grant</span>（channel=grant，operator=当前账号，备注 <span class="mono">tag:{tag_id}</span>）；标签被发放记录引用后禁止删除 / 合并（409 TAG_IN_USE）。</span></div>
                 <div class="notice red"><svg class="i"><use href="#i-alert"/></svg><span><b>不足拦截示例：</b>若标签成员 200 人（排除禁用后 195 人）而模板剩余仅 100 张 → 整批拦截并提示「剩余发放量不足，需 195 张、剩余 100 张」，不发放、不部分发放（TAG-E-11）。</span></div>
               </div>
-              <div class="card-foot">本期做 / 不做：标签管理、自动规则、手动打标、用户筛选为本期 P0；按标签发券为本期建议（T-06）；人群包、标签维度分析、用户明细导出本期不做。</div>
+              <div class="card-foot">本期做 / 不做：标签管理、自动规则、手动打标（含批量打标）、用户筛选与按标签发券为本期做（T-06 已确认）；人群包、标签维度分析、用户明细导出本期不做。</div>
             </div>
           </section>
 
@@ -777,8 +777,8 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
                     </ul>
                   </div>
                   <div class="rel-card">
-                    <div class="rel-head"><div class="rel-title"><svg class="i"><use href="#i-coupon"/></svg>优惠券</div><span class="pill pill-amber">建议本期做 · T-06</span></div>
-                    <div class="rel-desc">现有定向发放仅支持 <span class="mono">target=users / all</span>；建议扩展 <span class="mono">target=tag</span>，按标签当前成员展开为 user_ids 快照后复用现有发放事务。</div>
+                    <div class="rel-head"><div class="rel-title"><svg class="i"><use href="#i-coupon"/></svg>优惠券</div><span class="pill pill-green">本期做 · 已确认 T-06</span></div>
+                    <div class="rel-desc">现有定向发放仅支持 <span class="mono">target=users / all</span>；扩展 <span class="mono">target=tag</span>，按标签当前成员展开为 user_ids 快照后复用现有发放事务。</div>
                     <ul class="rel-list">
                       <li>排除禁用用户（status=0）；人数 &gt; 剩余发放量时整批拦截，不部分发放。</li>
                       <li>发放时快照成员，后续标签变化不影响已发券；幂等沿用现有发放幂等。</li>
@@ -808,35 +808,35 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
             </div>
           </section>
 
-          <!-- ================= #decisions 拍板清单 ================= -->
+          <!-- ================= #decisions 确认清单 ================= -->
           <section class="page" data-page="decisions" id="decisions">
             <div class="card">
               <div class="card-head">
-                <div class="card-title">需负责人拍板清单（T-01..T-14） <span class="card-sub">T-01 已确认 · 其余 13 项待拍板</span></div>
-                <span class="pill pill-amber">13 项待拍板</span>
+                <div class="card-title">负责人确认清单（T-01..T-14） <span class="card-sub">负责人 2026-12-28 已确认标签方案与布局 · 状态：已确认，待开发</span></div>
+                <span class="pill pill-green">14 项已确认</span>
               </div>
               <div class="tbl-wrap">
                 <table class="dec-tbl">
-                  <thead><tr><th style="width:64px">编号</th><th style="width:150px">待拍板事项</th><th>选项 A（建议）</th><th>选项 B</th><th style="width:210px">影响 / 未拍板后果</th><th style="width:78px">状态</th></tr></thead>
+                  <thead><tr><th style="width:64px">编号</th><th style="width:150px">事项</th><th>已确认结论</th><th style="width:230px">说明 / 影响</th><th style="width:78px">状态</th></tr></thead>
                   <tbody>
-                    <tr><td class="no">T-01</td><td>后台入口归属</td><td class="rec">已确认：用户 → 用户列表 / 用户标签页签（左栏「用户」；页签按 tag:read 过滤，无权限只见用户列表）</td><td>营销 → 用户标签（未采用）</td><td>已确认；用户标签排在用户列表之后，单页签仍保留 44px 页签行</td><td><span class="pill pill-green">已确认</span></td></tr>
-                    <tr><td class="no">T-02</td><td>累计实付是否扣退款 / 含运费</td><td class="rec">净实付 = 已支付实付 − 已退款；含运费（当前运费恒 0）</td><td>累计支付实付（不扣退款）；或仅商品实付</td><td>直接影响「高价值 / 累计消费」类标签命中与取消；未定则交易层核心口径与断言无法定稿</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-03</td><td>已支付订单数口径</td><td class="rec">已支付且未全额退款的订单数</td><td>所有已支付订单数（含已全额退款）</td><td>影响「下单 ≥ N 单」类标签；未定则订单数断言不确定</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-04</td><td>标签上限</td><td class="rec">标签总数 100 / 单用户 20</td><td>其他数值（如 50 / 10）或不设上限</td><td>影响上限拦截与治理；未定则上限断言无法定稿</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-05</td><td>同名范围</td><td class="rec">全局唯一（不区分层）</td><td>同层唯一（交易层与手工层可同名）</td><td>影响唯一索引与运营认知；未定则唯一索引无法定稿</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-06</td><td>优惠券按标签发放是否本期做</td><td class="rec">本期做（复用现有定向发放，成员快照，排除禁用用户）</td><td>本期不做，仅做标签管理与用户筛选</td><td>做则多 1 个改后页面与 2 条断言；不做则本期范围更小</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-07</td><td>注册渠道</td><td class="rec">本期不采集、不作为条件（设计稿标注暂不可用）</td><td>本期新增 register_channel 采集（scene / 分享参数 / 导入）</td><td>选 B 需新增字段、采集口径与验证；未定则来源层少一个条件</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-08</td><td>批量打标</td><td class="rec">本期不做（仅单用户详情打标 / 移除）</td><td>本期做用户列表勾选批量打标</td><td>选 B 需批量接口、进度与上限；未定则用户列表是否加勾选列不确定</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-09</td><td>小程序是否展示标签</td><td class="rec">本期不展示（仅内部运营可见）</td><td>会员中心 / 我的展示指定手工标签</td><td>选 B 需定义可见范围与 C 端接口；未定则小程序是否改动不确定</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-10</td><td>自动标签能否人工打标 / 移除</td><td class="rec">不允许（自动标签只读，人工干预建手工标签）</td><td>允许手动打标 / 临时排除（手动优先）</td><td>影响成员来源与取消逻辑复杂度；未定则用户详情按钮是否可点不确定</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-11</td><td>用户列表标签筛选</td><td class="rec">单选标签</td><td>多选（AND / OR 组合）</td><td>多选接近人群包；未定则筛选器形态不确定</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-12</td><td>合并范围与可撤销性</td><td class="rec">仅同层合并、不可撤销、源标签只读</td><td>允许跨层合并；或提供撤销</td><td>影响数据迁移与审计；未定则合并弹层交互不确定</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-13</td><td>重算时效</td><td class="rec">事件异步 ≤5 分钟 + 每日 03:00 全量 + 保存后重算</td><td>仅每日 03:00 全量一次</td><td>影响打标时效与系统复杂度；未定则时效断言无法定稿</td><td><span class="pill pill-amber">待拍板</span></td></tr>
-                    <tr><td class="no">T-14</td><td>自动标签人工排除</td><td class="rec">本期不做</td><td>做排除名单（用户 × 标签，重算时跳过）</td><td>选 B 需新增表与界面；未定则本期无排除能力</td><td><span class="pill pill-amber">待拍板</span></td></tr>
+                    <tr><td class="no">T-01</td><td>后台入口归属</td><td class="rec">用户 → 用户列表 / 用户标签页签（左栏「用户」；页签按 tag:read 过滤，无权限只见用户列表）</td><td>用户标签排在用户列表之后，单页签仍保留 44px 页签行</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-02</td><td>累计实付是否扣退款 / 含运费</td><td class="rec">累计实付扣退款、不含运费：净实付 = 已支付实付 − 已退款；不含运费（当前运费恒 0）</td><td>直接影响「高价值 / 累计消费」类标签命中与取消；退款后重算</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-03</td><td>已支付订单数口径</td><td class="rec">订单数按已支付订单数，取消与退款单不计</td><td>影响「下单 ≥ N 单」类标签；取消 / 退款单不计数</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-04</td><td>标签上限</td><td class="rec">标签总数 100 / 单用户 20</td><td>影响上限拦截与治理；TAG_LIMIT_EXCEEDED / USER_TAG_LIMIT_EXCEEDED</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-05</td><td>同名范围</td><td class="rec">同名全局唯一（trim 后，不区分层）</td><td>唯一索引 uk_user_tag_name 定稿；重名 409 TAG_NAME_DUPLICATE</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-06</td><td>优惠券按标签发放是否本期做</td><td class="rec">本期做（复用现有定向发放，成员快照，排除禁用用户）</td><td>含 1 个改后页面与 TAG-N-08 / TAG-E-11 断言</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-07</td><td>注册渠道</td><td class="rec">本期不做：库中无该字段，不采集、不作为条件（设计稿标注暂不可用）</td><td>来源层少一个条件；"user" 表不新增字段</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-08</td><td>批量打标</td><td class="rec">本期做：用户列表勾选批量打标（仅手工标签，逐用户校验单用户上限 20，写操作日志与成员日志）</td><td>用户列表增加勾选与批量打标入口，复用现有成员与日志表</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-09</td><td>小程序是否展示标签</td><td class="rec">本期不展示（标签仅内部运营可见）</td><td>小程序无改动，标签不进入 C 端接口</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-10</td><td>自动标签能否人工打标 / 移除</td><td class="rec">不允许：自动标签不可人工打标 / 移除，只能调规则；人工标签可增删</td><td>自动成员只读，直调接口 400 TAG_AUTO_READONLY</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-11</td><td>用户列表标签筛选</td><td class="rec">用户列表标签多选展示（标签筛选支持多选）</td><td>用户列表标签筛选与 tag_ids 参数按多选对齐</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-12</td><td>合并范围与可撤销性</td><td class="rec">合并仅限同层、不可撤销；被优惠券引用的标签禁止删除与合并</td><td>源标签置「已合并」只读，引用时 409 TAG_IN_USE</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-13</td><td>重算时效</td><td class="rec">规则保存即时重算 + 每日 03:00 全量（事件驱动重算沿用 §5.2）</td><td>保存规则后即时触发该标签重算，每日全量兜底</td><td><span class="pill pill-green">已确认</span></td></tr>
+                    <tr><td class="no">T-14</td><td>自动标签人工排除</td><td class="rec">本期不做</td><td>本期无排除能力</td><td><span class="pill pill-green">已确认</span></td></tr>
                   </tbody>
                 </table>
               </div>
-              <div class="card-foot">未拍板项均不视为通过；本页与 product-12-tags-requirements.md §10 保持同步。T-01 入口归属已按负责人 2026-12-28 指示确认；其余 T-02..T-14 待拍板。</div>
+              <div class="card-foot">T-01..T-14 共 14 项已按负责人 2026-12-28 结论全部确认（13 条待拍板项已落为已确认）；本页与 product-12-tags-requirements.md §10 保持同步；状态：已确认，待开发。</div>
             </div>
           </section>
 
@@ -876,10 +876,10 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
               <div class="card-body">
                 <div class="state-wall">
                   <div class="state-card"><div class="state-kicker">TAG_NAME_DUPLICATE</div><div class="state-title">同名冲突</div><div class="state-desc">已存在「高价值」，再建「 高价值 」（trim 后同名）→ 409，表单字段提示重名，不落库。</div></div>
-                  <div class="state-card"><div class="state-kicker">TAG_LIMIT_EXCEEDED</div><div class="state-title">标签总数超限</div><div class="state-desc">已有 100 个标签再新建第 101 个 → 409，提示先删除不用的标签（上限为建议 T-04）。</div></div>
+                  <div class="state-card"><div class="state-kicker">TAG_LIMIT_EXCEEDED</div><div class="state-title">标签总数超限</div><div class="state-desc">已有 100 个标签再新建第 101 个 → 409，提示先删除不用的标签（上限 100，已确认 T-04）。</div></div>
                   <div class="state-card"><div class="state-kicker">USER_TAG_LIMIT_EXCEEDED</div><div class="state-title">单用户标签超限</div><div class="state-desc">用户已有 20 个标签，再打第 21 个 → 409，弹层提示已达上限并禁用保存。</div></div>
                   <div class="state-card"><div class="state-kicker">TAG_IN_USE</div><div class="state-title">引用拦截</div><div class="state-desc">标签被「双十二新客券」按标签发放引用 → 删除 / 合并被拦截（#delete 弹层），列出引用模板。</div></div>
-                  <div class="state-card"><div class="state-kicker">TAG_AUTO_READONLY</div><div class="state-title">自动标签只读</div><div class="state-desc">自动成员无移除按钮；直调接口 400 <span class="mono">TAG_AUTO_READONLY</span>（T-10 建议）。</div></div>
+                  <div class="state-card"><div class="state-kicker">TAG_AUTO_READONLY</div><div class="state-title">自动标签只读</div><div class="state-desc">自动成员无移除按钮，只能调规则；直调接口 400 <span class="mono">TAG_AUTO_READONLY</span>（T-10 已确认）。</div></div>
                   <div class="state-card"><div class="state-kicker">403 FORBIDDEN</div><div class="state-title">无权限</div><div class="state-desc">缺 <span class="mono">tag:manage</span> 不能保存 / 删除 / 合并；缺 <span class="mono">tag:assign</span> 不能打标；均写失败日志。</div></div>
                   <div class="state-card"><div class="state-kicker">RECALC_RUNNING</div><div class="state-title">重算中</div><div class="state-desc">保存规则后行内显示「重算中」与禁用重复触发；完成后回写人数与最近重算时间。</div></div>
                   <div class="state-card"><div class="state-kicker">RECALC_FAILED</div><div class="state-title">重算失败</div><div class="state-desc">重试 3 次仍失败 → 行内标红「重算失败」，展示原因与「重新重算」按钮，成员保持上次结果。</div></div>
@@ -900,7 +900,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
     <span>文件：docs/product/product-12-tags-design.html</span>
     <span>需求：docs/product/product-12-tags-requirements.md</span>
     <span>入口：#tags / #tag-edit / #members / #merge / #delete / #users / #user-detail / #assign / #coupon / #relations / #decisions / #states / #perm-tabs</span>
-    <span>范围：仅 PC 后台 1440 布局稿；沿用现行框架 main 3567359（左栏一级菜单 + 顶部 44px 页签行 + 面包屑右侧操作 + 「?」业务口径）；功能策划、权限码与断言编号不变；待负责人复核与拍板</span>
+    <span>范围：仅 PC 后台 1440 布局稿；沿用现行框架 main 3567359（左栏一级菜单 + 顶部 44px 页签行 + 面包屑右侧操作 + 「?」业务口径）；功能策划、权限码与断言编号不变；已确认，待开发</span>
   </div>
 </main>
 
@@ -909,12 +909,12 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
   <span id="tag-edit" style="display:none"></span>
   <div class="dialog wide">
     <div class="dialog-head">
-      <div><div class="dialog-title">新建标签 <span class="pill pill-blue">自动规则</span></div><div class="dialog-sub">交易 / 行为 / 来源层按规则自动打标；保存后异步重算成员。层选择「手工」时隐藏规则区，仅人工打标。</div></div>
+      <div><div class="dialog-title">新建标签 <span class="pill pill-blue">自动规则</span></div><div class="dialog-sub">交易 / 行为 / 来源层按规则自动打标；保存后即时触发重算成员。层选择「手工」时隐藏规则区，仅人工打标。</div></div>
       <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body">
       <div class="form-grid">
-        <div class="field"><label>标签名称 <span class="req">*</span></label><input class="input" value="高意向客户" maxlength="16"><div class="field-hint">1–16 字；trim 后全局唯一（T-05 建议），重名 409 TAG_NAME_DUPLICATE。</div></div>
+        <div class="field"><label>标签名称 <span class="req">*</span></label><input class="input" value="高意向客户" maxlength="16"><div class="field-hint">1–16 字；trim 后全局唯一（T-05 已确认），重名 409 TAG_NAME_DUPLICATE。</div></div>
         <div class="field"><label>标签层 <span class="req">*</span></label><select class="select"><option>交易 trade</option><option>行为 behavior</option><option>来源 source</option><option>手工 manual（无规则）</option></select><div class="field-hint">层决定可配置的条件字段范围。</div></div>
       </div>
       <div class="field"><label>描述</label><input class="input" value="累计实付达标且近期下单的客户" maxlength="200"></div>
@@ -950,11 +950,11 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
           </div>
           <div style="margin-top:11px;display:flex;align-items:center;justify-content:space-between;gap:10px">
             <button class="btn btn-secondary btn-sm" data-toast="已添加条件行（最多 5 条）"><svg class="i"><use href="#i-plus"/></svg>添加条件</button>
-            <span class="hint">字段白名单见需求 §5.1；<b>注册渠道</b>本期暂不可用（T-07）；无浏览 / 搜索 / 收藏 / 分享埋点。</span>
+            <span class="hint">字段白名单见需求 §5.1；<b>注册渠道</b>本期不可用（T-07 已确认，库中无该字段）；无浏览 / 搜索 / 收藏 / 分享埋点。</span>
           </div>
         </div>
       </div>
-      <div class="notice"><svg class="i"><use href="#i-info"/></svg><span>保存后将<b>异步重算</b>该标签成员，不实时预估人数；重算失败自动重试 3 次并告警。规则口径：净实付扣退款、订单数不含全额退款单、会员等级读 growth_account（均为建议，待 T-02 / T-03 拍板）。</span></div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><span>保存后将<b>即时触发重算</b>该标签成员，不实时预估人数；重算失败自动重试 3 次并告警。规则口径（已确认）：净实付扣退款、不含运费；订单数按已支付订单数、取消与退款单不计；会员等级读 growth_account。</span></div>
     </div>
     <div class="dialog-foot"><button class="btn btn-secondary" data-close>取消</button><button class="btn btn-primary" data-close data-toast="已保存：高意向客户，开始异步重算（设计稿）">保存并重算</button></div>
   </div>
@@ -997,7 +997,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
   <span id="merge" style="display:none"></span>
   <div class="dialog">
     <div class="dialog-head">
-      <div><div class="dialog-title">合并标签</div><div class="dialog-sub">仅同层可合并；源标签合并后置「已合并」只读；合并不可撤销（T-12 建议）。</div></div>
+      <div><div class="dialog-title">合并标签</div><div class="dialog-sub">仅同层可合并；源标签合并后置「已合并」只读；合并不可撤销（T-12 已确认）。</div></div>
       <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body">
@@ -1030,7 +1030,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
         <div class="ref-row"><span><b>双十二新客券</b> <span class="hint">满 100 减 10 · 已按本标签发放 195 人</span></span><span class="pill pill-green">进行中</span></div>
         <div class="ref-row"><span><b>会员回馈券</b> <span class="hint">无门槛 5 元 · 已按本标签发放 80 人</span></span><span class="pill pill-gray">已停用</span></div>
       </div>
-      <div class="notice"><svg class="i"><use href="#i-info"/></svg><span>未被引用时展示普通软删确认：删除后不可用于筛选与发券，成员关系与日志保留用于审计；软删后名称可复用（建议，T-05）。自动标签删除同时停用规则。</span></div>
+      <div class="notice"><svg class="i"><use href="#i-info"/></svg><span>未被引用时展示普通软删确认：删除后不可用于筛选与发券，成员关系与日志保留用于审计；软删后名称可复用（T-05 已确认）。自动标签删除同时停用规则。</span></div>
     </div>
     <div class="dialog-foot"><button class="btn btn-secondary" data-close>知道了</button><button class="btn btn-primary" data-close data-toast="跳转发放记录并定位引用模板（设计稿）">查看引用模板</button></div>
   </div>
@@ -1041,7 +1041,7 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
   <span id="assign" style="display:none"></span>
   <div class="dialog">
     <div class="dialog-head">
-      <div><div class="dialog-title">添加手工标签 · 林小满 <span class="num" style="font-size:12px;color:var(--text-3);font-weight:400">U100428</span></div><div class="dialog-sub">仅手工层且启用的标签可选；自动规则标签只读（T-10 建议）；当前 5 / 20（上限为建议 T-04）。</div></div>
+      <div><div class="dialog-title">添加手工标签 · 林小满 <span class="num" style="font-size:12px;color:var(--text-3);font-weight:400">U100428</span></div><div class="dialog-sub">仅手工层且启用的标签可选；自动规则标签只读（T-10 已确认）；当前 5 / 20（上限 20，已确认 T-04）。</div></div>
       <button class="dialog-close" data-close aria-label="关闭"><svg class="i"><use href="#i-close"/></svg></button>
     </div>
     <div class="dialog-body">
@@ -1088,10 +1088,10 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
     tags:{
       mod:'user',parent:'用户',crumb:'用户标签',tabSet:'user',activeTab:'tag',rulesTitle:'用户标签 · 业务口径',
       rules:[
-        '四层标签：交易 / 行为 / 来源按自动规则计算，重算不命中自动移除；手工层仅人工打标。',
-        '标签用于用户筛选与（待拍板 T-06）按标签发券；停用后不参与筛选与发券。',
-        '上限 100 / 单用户 20 / 名称全局唯一均为建议值，待拍板 T-04、T-05；被优惠券按标签发放引用的标签禁止删除与合并（409 TAG_IN_USE）。',
-        '规则条件只允许需求 §5.1 白名单字段；注册渠道（T-07）暂不可用；无浏览 / 搜索 / 收藏 / 分享埋点。',
+        '四层标签：交易 / 行为 / 来源按自动规则计算，重算不命中自动移除；手工层仅人工打标，可增删。',
+        '标签用于用户筛选与按标签发券（已确认 T-06 本期做）；停用后不参与筛选与发券。',
+        '上限 100 / 单用户 20 / 名称全局唯一已确认（T-04、T-05）；被优惠券按标签发放引用的标签禁止删除与合并（409 TAG_IN_USE）。',
+        '规则条件只允许需求 §5.1 白名单字段；注册渠道（T-07 已确认本期不做，库中无该字段）不可用；无浏览 / 搜索 / 收藏 / 分享埋点。',
         '用户标签页签排在用户列表之后，按 tag:read 过滤；当前仓库无标签表与接口，本页为方案稿。'
       ]
     },
@@ -1100,15 +1100,15 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
       rules:[
         '一个手机号只对应一个主账号；同号换微信需显式换绑。禁用立即失效登录态，可随时启用，资产与流水保留。',
         '手机号默认脱敏展示；未同步头像、空 URL 或加载失败统一使用灰底人像占位。',
-        '新增「标签」列与按标签筛选（建议单选，待拍板 T-11）；原有等级 / 状态 / 关键词筛选与手机号脱敏规则不变。',
-        '标签列最多展示 2 个 + 「+N」；无 tag:read 不展示标签列；禁用用户仍可展示标签，但按标签发券时默认排除。'
+        '新增「标签」列与按标签多选筛选展示（已确认 T-11）；原有等级 / 状态 / 关键词筛选与手机号脱敏规则不变。',
+        '标签列最多展示 2 个 + 「+N」；批量打标本期做（已确认 T-08）；无 tag:read 不展示标签列；禁用用户仍可展示标签，但按标签发券时默认排除。'
       ]
     },
     'user-detail':{
       mod:'user',parent:'用户',crumb:'用户详情',tabSet:'user',activeTab:'list',rulesTitle:'用户详情 · 业务口径',
       rules:[
         '手机号默认脱敏；查看完整手机号需 user:phone:read，禁用 / 启用需 user:write；未同步或加载失败头像显示统一灰底人像占位。',
-        '自动标签只读并显示规则摘要；手工标签可移除（需 tag:assign）；自动标签不可手动打标或移除（T-10 建议）。',
+        '自动标签只读并显示规则摘要，只能调规则；手工标签可增删（需 tag:assign）；自动标签不可手动打标或移除（T-10 已确认）。',
         '打标 / 移除写 09 操作日志（module=tag）与只追加成员日志；无 tag:assign 时「添加标签 / 移除」不可用。',
         '用户详情归属「用户列表」页签，页签行仍高亮用户列表。'
       ]
@@ -1116,25 +1116,25 @@ svg.i{width:16px;height:16px;flex:0 0 auto;fill:none;stroke:currentColor;stroke-
     coupon:{
       mod:'marketing',parent:'营销',crumb:'优惠券',tabSet:'marketing',activeTab:'coupon',rulesTitle:'优惠券 · 业务口径',
       rules:[
-        '在现有「指定用户 / 全部用户」基础上新增「按标签」：服务端把标签当前成员展开为 user_ids 快照后复用现有发放链路；本期做不做由负责人拍板（T-06）。',
+        '在现有「指定用户 / 全部用户」基础上新增「按标签」：服务端把标签当前成员展开为 user_ids 快照后复用现有发放链路；已确认本期做（T-06）。',
         '仅启用标签可选；停用 / 已合并 / 已删除标签不出现在下拉中；直调接口 400 TAG_DISABLED。',
         '排除禁用用户；人数 > 剩余发放量时整批拦截，不部分发放（TAG-E-11）。',
-        '本期做 / 不做：标签管理、自动规则、手动打标、用户筛选为本期 P0；按标签发券为本期建议（T-06）；人群包、标签维度分析、用户明细导出本期不做。'
+        '本期做 / 不做：标签管理、自动规则、手动打标（含批量打标）、用户筛选与按标签发券为本期做（T-06 已确认）；人群包、标签维度分析、用户明细导出本期不做。'
       ]
     },
     relations:{
       mod:'user',parent:'用户',crumb:'用户标签',tabSet:'user',activeTab:'tag',rulesTitle:'用户标签 · 业务口径（评审附录）',
       rules:[
         '评审附录：明确本期做哪些、不做哪些；避免把标签体系扩成人群平台。',
-        '建议本期做优惠券按标签发放（T-06）；人群包、导出、数据分析本期不接入标签。'
+        '优惠券按标签发放本期做（已确认 T-06）；人群包、导出、数据分析本期不接入标签。'
       ]
     },
     decisions:{
       mod:'user',parent:'用户',crumb:'用户标签',tabSet:'user',activeTab:'tag',rulesTitle:'用户标签 · 业务口径（评审附录）',
       rules:[
-        'T-01 入口归属已按负责人 2026-12-28 指示确认：用户 → 用户列表 / 用户标签页签；其余 T-02..T-14 仍为待拍板。',
-        '未拍板前不进入开发、不建表、不派工；可直接回复编号 + 选项（如「T-02 选 A，其余按建议」）。',
-        '功能策划已获负责人认可；本次仅调整页面布局与结构章节，权限码与断言编号保持不变。'
+        '负责人已确认标签方案与布局（2026-12-28）：T-01..T-14 共 14 项全部已确认，状态「已确认，待开发」。',
+        '已确认口径：累计实付扣退款、不含运费；订单数按已支付订单数，取消与退款单不计；上限 100 / 单用户 20、同名全局唯一；注册渠道本期不做；批量打标本期做、小程序端不展示；自动标签不可人工移除、只能调规则，人工标签可增删；用户列表标签多选展示；合并仅限同层、不可撤销，被优惠券引用的标签禁止删除与合并；规则保存即时重算 + 每日 03:00 全量。',
+        '四层标签、自动规则、权限码（tag:read / tag:manage / tag:assign）与既有断言编号保持不变；仅文档与设计稿，不写代码、不建表、不派工。'
       ]
     },
     states:{
