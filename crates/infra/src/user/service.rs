@@ -131,6 +131,7 @@ impl AdminUserListRow {
             disabled_reason: self.disabled_reason,
             registered_at: self.registered_at,
             last_login_at: self.last_login_at,
+            tags: Vec::new(),
         }
     }
 }
@@ -1268,6 +1269,44 @@ impl UserService {
         .fetch_all(&self.pool)
         .await
         .map_err(db_error)?;
+        let mut tag_ids: Vec<i64> = query
+            .tag_ids
+            .iter()
+            .copied()
+            .filter(|id| *id > 0)
+            .collect::<std::collections::HashSet<_>>()
+            .into_iter()
+            .collect();
+        tag_ids.sort_unstable();
+        let tag_filter_users: Option<std::collections::HashSet<i64>> = if tag_ids.is_empty() {
+            None
+        } else {
+            let want_all = query.tag_match.as_deref() == Some("all");
+            let ids: Vec<i64> = if want_all {
+                sqlx::query_scalar(
+                    "SELECT m.user_id FROM user_tag_member m \
+                     JOIN user_tag t ON t.id = m.tag_id \
+                     WHERE m.tag_id = ANY($1) AND t.status = 'enabled' AND t.deleted_at IS NULL \
+                     GROUP BY m.user_id HAVING COUNT(DISTINCT m.tag_id) = $2",
+                )
+                .bind(&tag_ids)
+                .bind(tag_ids.len() as i64)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db_error)?
+            } else {
+                sqlx::query_scalar(
+                    "SELECT DISTINCT m.user_id FROM user_tag_member m \
+                     JOIN user_tag t ON t.id = m.tag_id \
+                     WHERE m.tag_id = ANY($1) AND t.status = 'enabled' AND t.deleted_at IS NULL",
+                )
+                .bind(&tag_ids)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(db_error)?
+            };
+            Some(ids.into_iter().collect())
+        };
         let keyword = query.keyword.as_deref().map(str::trim).unwrap_or_default();
         let phone_search = !keyword.is_empty()
             && keyword.bytes().all(|byte| byte.is_ascii_digit())
@@ -1275,6 +1314,11 @@ impl UserService {
         let keyword_lower = keyword.to_lowercase();
         let mut filtered = Vec::new();
         for row in rows {
+            if let Some(allowed) = &tag_filter_users {
+                if !allowed.contains(&row.id) {
+                    continue;
+                }
+            }
             let matched = if keyword.is_empty() {
                 true
             } else {
@@ -1295,11 +1339,20 @@ impl UserService {
         }
         let total = filtered.len() as i64;
         let offset = ((page - 1) as usize).saturating_mul(page_size as usize);
-        let items: Vec<AdminUserItem> = filtered
+        let mut items: Vec<AdminUserItem> = filtered
             .into_iter()
             .skip(offset)
             .take(page_size as usize)
             .collect();
+        let page_user_ids: Vec<i64> = items.iter().map(|item| item.id).collect();
+        if !page_user_ids.is_empty() {
+            let mut tag_map = crate::tag::load_user_tag_briefs(&self.pool, &page_user_ids)
+                .await
+                .map_err(db_error)?;
+            for item in &mut items {
+                item.tags = tag_map.remove(&item.id).unwrap_or_default();
+            }
+        }
         Ok(AdminUserListResponse {
             items,
             total,
@@ -1420,7 +1473,7 @@ impl UserService {
             .map(StatusLogRow::into_view)
             .collect();
         let latest_status_log = status_views.first().cloned();
-        let item = AdminUserItem {
+        let mut item = AdminUserItem {
             id: row.id,
             user_no: row.user_no,
             nickname: row.nickname.clone(),
@@ -1437,7 +1490,12 @@ impl UserService {
             disabled_reason: row.disabled_reason,
             registered_at: row.registered_at,
             last_login_at: row.last_login_at,
+            tags: Vec::new(),
         };
+        let item_tags = crate::tag::load_user_tag_briefs(&self.pool, &[item.id])
+            .await
+            .map_err(db_error)?;
+        item.tags = item_tags.get(&item.id).cloned().unwrap_or_default();
         Ok(AdminUserDetail {
             profile_completed: profile_completed(&row.nickname, &row.avatar_url),
             user: item,
