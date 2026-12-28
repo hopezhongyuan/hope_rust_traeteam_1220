@@ -3,13 +3,24 @@ import { computed, onMounted, reactive, ref, watch } from 'vue';
 import Icon from '../components/Icon.vue';
 import ConfirmDialog from '../components/ConfirmDialog.vue';
 import ScheduleDialog, { type ScheduleTarget } from '../components/ScheduleDialog.vue';
+import BatchResultDialog from '../components/BatchResultDialog.vue';
+import BatchScheduleDialog from '../components/BatchScheduleDialog.vue';
+import BatchCancelScheduleDialog from '../components/BatchCancelScheduleDialog.vue';
 import { api } from '../api/endpoints';
 import { ApiClientError } from '../api/client';
-import type { CategoryAdminItem, ProductAdminListItem, ScheduleState } from '../api/types';
+import type { BatchOperationResponse, CategoryAdminItem, ProductAdminListItem, ScheduleState } from '../api/types';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { dayEndIso, dayStartIso, formatCents, formatFullTime, formatPriceRange, formatShortTime } from '../utils/format';
+import {
+  buildBatchResultView,
+  checkBatchSelection,
+  formatBatchRequestError,
+  scheduleStatusLabel,
+  visibleBatchActions,
+  type BatchResultView,
+} from '../utils/productBatch';
 
 function formatFullTimeLabel(iso: string | null): string {
   return formatFullTime(iso);
@@ -26,6 +37,22 @@ const actionError = ref('');
 const actionErrorId = ref<number | null>(null);
 const rowPending = ref<Set<number>>(new Set());
 const selected = ref<Set<number>>(new Set());
+const selectedNames = ref<Map<number, string>>(new Map());
+const selectedIdList = computed(() => Array.from(selected.value));
+const batchPermission = computed(() => ({
+  canWrite: Boolean(session.canWrite),
+  canSchedule: Boolean(session.canSchedule),
+}));
+const canBatchWrite = computed(() => visibleBatchActions(batchPermission.value).includes('publish'));
+const canBatchSchedule = computed(() => visibleBatchActions(batchPermission.value).includes('schedule'));
+const batchPending = ref(false);
+const batchError = ref('');
+const batchResultOpen = ref(false);
+const batchResult = ref<BatchResultView | null>(null);
+const batchScheduleOpen = ref(false);
+const batchCancelOpen = ref(false);
+const batchCancelLoading = ref(false);
+const batchCancelError = ref('');
 
 const filter = reactive({
   keyword: '',
@@ -100,7 +127,6 @@ async function load(): Promise<void> {
     total.value = res.total;
     page.value = res.page;
     pageSize.value = res.page_size;
-    selected.value = new Set();
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
     loadError.value = err instanceof Error ? err.message : '加载失败';
@@ -111,6 +137,7 @@ async function load(): Promise<void> {
 
 async function applyFilters(pushUrl = true): Promise<void> {
   page.value = 1;
+  clearSelection();
   if (pushUrl) {
     navigate('list', buildRouteQuery(1), { replace: true });
   }
@@ -149,16 +176,21 @@ function statusLabel(status: string): string {
 }
 
 function scheduleText(item: ProductAdminListItem): string {
-  if (!item.scheduled_action || !item.scheduled_at) return '';
-  const verb = item.scheduled_action === 'on_sale' ? '定时上架' : '定时下架';
-  return `${verb} ${formatShortTime(item.scheduled_at)}`;
+  return scheduleStatusLabel(item);
 }
 
-function toggleSelect(id: number): void {
+function toggleSelect(id: number, name?: string): void {
   const next = new Set(selected.value);
-  if (next.has(id)) next.delete(id);
-  else next.add(id);
+  const nextNames = new Map(selectedNames.value);
+  if (next.has(id)) {
+    next.delete(id);
+    nextNames.delete(id);
+  } else {
+    next.add(id);
+    if (name) nextNames.set(id, name);
+  }
   selected.value = next;
+  selectedNames.value = nextNames;
 }
 
 function allPageSelected(): boolean {
@@ -166,8 +198,104 @@ function allPageSelected(): boolean {
 }
 
 function toggleSelectAll(): void {
-  if (allPageSelected()) selected.value = new Set();
-  else selected.value = new Set(items.value.map((i) => i.id));
+  const next = new Set(selected.value);
+  const nextNames = new Map(selectedNames.value);
+  if (allPageSelected()) {
+    for (const item of items.value) {
+      next.delete(item.id);
+      nextNames.delete(item.id);
+    }
+  } else {
+    for (const item of items.value) {
+      next.add(item.id);
+      nextNames.set(item.id, item.name);
+    }
+  }
+  selected.value = next;
+  selectedNames.value = nextNames;
+}
+
+function clearSelection(): void {
+  selected.value = new Set();
+  selectedNames.value = new Map();
+  batchError.value = '';
+}
+
+function validateSelectionOrShow(): number[] | null {
+  const check = checkBatchSelection(selectedIdList.value);
+  if (!check.ok) {
+    batchError.value = check.error;
+    return null;
+  }
+  batchError.value = '';
+  return check.ids;
+}
+
+async function runBatch(action: 'publish' | 'off_sale'): Promise<void> {
+  if (batchPending.value) return;
+  const ids = validateSelectionOrShow();
+  if (!ids) return;
+  const names = new Map(selectedNames.value);
+  batchPending.value = true;
+  try {
+    const response = action === 'publish'
+      ? await api.batchPublishProducts(ids)
+      : await api.batchOffSaleProducts(ids);
+    batchResult.value = buildBatchResultView(response, names);
+    batchResultOpen.value = true;
+    clearSelection();
+    await load();
+  } catch (err) {
+    batchError.value = formatBatchRequestError(err, 'product:write');
+  } finally {
+    batchPending.value = false;
+  }
+}
+
+function openBatchSchedule(): void {
+  const ids = validateSelectionOrShow();
+  if (!ids) return;
+  batchScheduleOpen.value = true;
+}
+
+function onBatchScheduleDone(response: BatchOperationResponse, scheduledAt: string): void {
+  const names = new Map(selectedNames.value);
+  batchScheduleOpen.value = false;
+  batchResult.value = buildBatchResultView(response, names, scheduledAt);
+  batchResultOpen.value = true;
+  clearSelection();
+  void load();
+}
+
+function openBatchCancel(): void {
+  const ids = validateSelectionOrShow();
+  if (!ids) return;
+  batchCancelError.value = '';
+  batchCancelOpen.value = true;
+}
+
+async function confirmBatchCancel(): Promise<void> {
+  if (batchCancelLoading.value) return;
+  const check = checkBatchSelection(selectedIdList.value);
+  if (!check.ok) {
+    batchCancelError.value = check.error;
+    return;
+  }
+  const names = new Map(selectedNames.value);
+  batchCancelLoading.value = true;
+  batchCancelError.value = '';
+  try {
+    const response = await api.batchCancelScheduleProducts(check.ids);
+    batchCancelOpen.value = false;
+    batchResult.value = buildBatchResultView(response, names);
+    batchResultOpen.value = true;
+    clearSelection();
+    await load();
+  } catch (err) {
+    batchCancelError.value = formatBatchRequestError(err, 'product:schedule');
+  } finally {
+    batchCancelLoading.value = false;
+  }
 }
 
 function markRowPending(id: number, pending: boolean): void {
@@ -325,6 +453,7 @@ watch(
 watch(
   () => session.roleKey,
   () => {
+    clearSelection();
     void load();
   },
 );
@@ -397,6 +526,63 @@ watch(
         </div>
       </div>
 
+      <div v-if="selected.size > 0" class="batch-bar" data-testid="batch-action-bar">
+        <div class="batch-bar-info">
+          已选 <b class="num">{{ selected.size }}</b> 件商品
+          <span v-if="selected.size > 100" class="chip chip-red" style="margin-left:6px">超出单批 100 上限</span>
+        </div>
+        <div class="batch-bar-actions">
+          <button
+            v-if="canBatchWrite"
+            class="btn btn-secondary btn-sm"
+            type="button"
+            :disabled="batchPending"
+            data-testid="batch-publish-btn"
+            @click="runBatch('publish')"
+          >
+            {{ batchPending ? '处理中…' : '批量上架' }}
+          </button>
+          <button
+            v-if="canBatchWrite"
+            class="btn btn-secondary btn-sm"
+            type="button"
+            :disabled="batchPending"
+            data-testid="batch-off-sale-btn"
+            @click="runBatch('off_sale')"
+          >
+            {{ batchPending ? '处理中…' : '批量下架' }}
+          </button>
+          <button
+            v-if="canBatchSchedule"
+            class="btn btn-secondary btn-sm"
+            type="button"
+            :disabled="batchPending"
+            data-testid="batch-schedule-btn"
+            @click="openBatchSchedule"
+          >
+            批量定时
+          </button>
+          <button
+            v-if="canBatchSchedule"
+            class="btn btn-secondary btn-sm"
+            type="button"
+            :disabled="batchPending"
+            data-testid="batch-cancel-schedule-btn"
+            @click="openBatchCancel"
+          >
+            取消定时
+          </button>
+          <span v-if="!canBatchWrite && !canBatchSchedule" class="hint">当前角色无批量操作权限</span>
+          <button class="btn-link" type="button" data-testid="batch-clear-selection" @click="clearSelection">取消选择</button>
+        </div>
+      </div>
+
+      <div v-if="batchError" class="alert-banner" data-testid="batch-error">
+        <Icon name="alert" :size="14" />
+        <div style="flex:1">{{ batchError }}</div>
+        <button class="dialog-close" style="width:22px;height:22px" aria-label="关闭提示" @click="batchError = ''"><Icon name="close" :size="10" /></button>
+      </div>
+
       <div v-if="actionError" class="alert-banner" data-testid="row-action-error">
         <Icon name="alert" :size="14" />
         <div style="flex:1">
@@ -418,15 +604,21 @@ watch(
         <table class="tbl product-table" data-testid="product-table">
           <thead>
             <tr>
-              <th style="width:34px"><input type="checkbox" class="checkbox" :checked="allPageSelected()" aria-label="全选" @change="toggleSelectAll" /></th>
-              <th style="width:236px">商品</th>
-              <th style="width:152px">分类</th>
-              <th style="width:128px">价格</th>
-              <th style="width:96px">SKU / 库存</th>
-              <th style="width:96px">每人限购</th>
-              <th style="width:172px">状态</th>
-              <th style="width:94px">更新时间</th>
-              <th style="width:186px" class="th-right">操作</th>
+              <th style="width:86px">
+                <label class="select-all-label">
+                  <input type="checkbox" class="checkbox" :checked="allPageSelected()" :disabled="!items.length" aria-label="全选本页" data-testid="select-all-page" @change="toggleSelectAll" />
+                  <span>全选本页</span>
+                </label>
+              </th>
+              <th style="width:220px">商品</th>
+              <th style="width:128px">分类</th>
+              <th style="width:118px">价格</th>
+              <th style="width:88px">SKU / 库存</th>
+              <th style="width:88px">每人限购</th>
+              <th style="width:132px">状态</th>
+              <th style="width:146px">定时状态</th>
+              <th style="width:86px">更新时间</th>
+              <th style="width:170px" class="th-right">操作</th>
             </tr>
           </thead>
           <tbody v-if="loading">
@@ -438,13 +630,14 @@ watch(
               <td><div class="skeleton" style="width:56px;height:14px"></div></td>
               <td><div class="skeleton" style="width:44px;height:14px"></div></td>
               <td><div class="skeleton" style="width:70px;height:22px;border-radius:7px"></div></td>
+              <td><div class="skeleton" style="width:96px;height:22px;border-radius:7px"></div></td>
               <td><div class="skeleton" style="width:72px;height:14px"></div></td>
               <td><div class="skeleton" style="width:130px;height:14px;margin-left:auto"></div></td>
             </tr>
           </tbody>
           <tbody v-else-if="items.length">
             <tr v-for="item in items" :key="item.id" :data-product-id="item.id">
-              <td><input type="checkbox" class="checkbox" :checked="selected.has(item.id)" aria-label="选择商品" @change="toggleSelect(item.id)" /></td>
+              <td><input type="checkbox" class="checkbox" :checked="selected.has(item.id)" :aria-label="`选择商品 ${item.name}`" :data-testid="'product-select-' + item.id" @change="toggleSelect(item.id, item.name)" /></td>
               <td>
                 <div class="prod-cell">
                   <div class="thumb lg">
@@ -480,11 +673,16 @@ watch(
                     </span>
                     <span v-if="item.sold_out === true && item.inventory_connected" class="chip chip-gray">全部售罄</span>
                   </div>
-                  <span v-if="scheduleText(item)" class="chip chip-blue" :title="formatFullTimeLabel(item.scheduled_at)">
+                </div>
+              </td>
+              <td :data-testid="'schedule-status-cell-' + item.id">
+                <div class="status-cell">
+                  <span v-if="scheduleText(item)" class="chip chip-blue" :title="formatFullTimeLabel(item.scheduled_at)" data-testid="schedule-status-chip">
                     <Icon name="clock" :size="10" />{{ scheduleText(item) }}
                   </span>
+                  <span v-else class="muted" style="font-size:12px" data-testid="schedule-status-empty">未设置</span>
                   <span v-if="item.schedule_failed" class="chip chip-red" :title="item.schedule_fail_reason || ''">定时失败</span>
-                  <div v-if="item.schedule_failed && item.schedule_fail_reason" class="price-sub" style="color:var(--red);max-width:186px;overflow:hidden;text-overflow:ellipsis" :title="item.schedule_fail_reason">
+                  <div v-if="item.schedule_failed && item.schedule_fail_reason" class="price-sub" style="color:var(--red);max-width:140px;overflow:hidden;text-overflow:ellipsis" :title="item.schedule_fail_reason">
                     {{ item.schedule_fail_reason }}
                   </div>
                 </div>
@@ -533,6 +731,24 @@ watch(
 
     <ScheduleDialog :open="scheduleOpen" :product="scheduleTarget" @close="scheduleOpen = false" @saved="onScheduleChanged" @cancelled="onScheduleChanged" />
 
+    <BatchScheduleDialog
+      :open="batchScheduleOpen"
+      :product-ids="selectedIdList"
+      @close="batchScheduleOpen = false"
+      @done="onBatchScheduleDone"
+    />
+
+    <BatchCancelScheduleDialog
+      :open="batchCancelOpen"
+      :count="selected.size"
+      :loading="batchCancelLoading"
+      :server-error="batchCancelError"
+      @close="batchCancelOpen = false"
+      @confirm="confirmBatchCancel"
+    />
+
+    <BatchResultDialog :open="batchResultOpen" :result="batchResult" @close="batchResultOpen = false" />
+
     <ConfirmDialog
       :open="deleteOpen"
       :title="`删除商品「${deletingProduct?.name || ''}」？`"
@@ -555,4 +771,16 @@ watch(
 }
 .product-table { min-width: 0; table-layout: fixed; }
 .product-table .cell-name { max-width: 100%; }
+.select-all-label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.batch-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 10px 20px;
+  border-bottom: 1px solid var(--line);
+  background: var(--blue-soft);
+}
+.batch-bar-info { font-size: 12px; color: var(--text); }
+.batch-bar-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 </style>

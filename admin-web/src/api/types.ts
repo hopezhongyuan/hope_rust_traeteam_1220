@@ -184,6 +184,28 @@ export interface ScheduleState {
   schedule_fail_reason: string | null;
 }
 
+export interface BatchOperationItem {
+  product_id: number;
+  success: boolean;
+  code?: string | null;
+  message?: string | null;
+}
+
+export interface BatchOperationResponse {
+  action: string;
+  total: number;
+  success_count: number;
+  failure_count: number;
+  scheduled_at?: string | null;
+  items: BatchOperationItem[];
+}
+
+export interface BatchScheduleRequest {
+  product_ids: number[];
+  action: 'on_sale' | 'off_sale';
+  scheduled_at: string;
+}
+
 export interface ApiErrorPayload {
   code: string;
   message: string;

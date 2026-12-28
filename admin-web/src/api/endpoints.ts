@@ -7,6 +7,8 @@ import type {
   GenerateSkuCodesResponse,
   ProductAdminDetail,
   ProductAdminListItem,
+  BatchOperationResponse,
+  BatchScheduleRequest,
   ProductAdminListResponse,
   ProductCreateRequest,
   ProductUpdateRequest,
@@ -75,6 +77,32 @@ export const api = {
     apiRequest<ScheduleState>(`/admin/products/${id}/schedule`, opts('POST', body)),
   cancelSchedule: (id: number) =>
     apiRequest<ScheduleState>(`/admin/products/${id}/schedule`, opts('DELETE')),
+
+  // 25 商品批量上下架与批量定时（请求级 403/400 由调用方展示明确提示，不跳转 403 页）
+  batchPublishProducts: (productIds: number[]) =>
+    apiRequest<BatchOperationResponse>('/admin/products/batch/publish', {
+      ...opts('POST', { product_ids: productIds }),
+      requiredPermission: 'product:write',
+      skipForbiddenRedirect: true,
+    }),
+  batchOffSaleProducts: (productIds: number[]) =>
+    apiRequest<BatchOperationResponse>('/admin/products/batch/off-sale', {
+      ...opts('POST', { product_ids: productIds }),
+      requiredPermission: 'product:write',
+      skipForbiddenRedirect: true,
+    }),
+  batchScheduleProducts: (body: BatchScheduleRequest) =>
+    apiRequest<BatchOperationResponse>('/admin/products/batch/schedule', {
+      ...opts('POST', body),
+      requiredPermission: 'product:schedule',
+      skipForbiddenRedirect: true,
+    }),
+  batchCancelScheduleProducts: (productIds: number[]) =>
+    apiRequest<BatchOperationResponse>('/admin/products/batch/schedule', {
+      ...opts('DELETE', { product_ids: productIds }),
+      requiredPermission: 'product:schedule',
+      skipForbiddenRedirect: true,
+    }),
 
   // 08 库存后台：读接口 inventory:read，写接口按 in / out / stocktake 区分
   inventoryBalances: (query: Record<string, string | number | undefined>) =>

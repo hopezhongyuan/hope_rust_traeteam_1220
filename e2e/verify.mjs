@@ -24,6 +24,7 @@ import { runQuickFixE2e } from './quickfix-verify.mjs';
 import { runCustomerServiceE2e } from './customer-service-verify.mjs';
 import { runFixedTabBarE2e } from './tabbar-fixed-verify.mjs';
 import { runTags12E2e } from './tags12-verify.mjs';
+import { runProductBatchE2e } from './product-batch-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -1401,6 +1402,24 @@ async function main() {
   });
 
   await runTags12E2e({
+    browser,
+    API,
+    ADMIN,
+    pass,
+    assert,
+    apiFetch,
+    apiJson,
+    rawLogin,
+    refreshAdminToken,
+    createReadyAccount,
+    uniquePhone,
+    auditVisual,
+    shootAdmin,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
+
+  await runProductBatchE2e({
     browser,
     API,
     ADMIN,
