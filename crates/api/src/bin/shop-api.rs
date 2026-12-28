@@ -215,6 +215,32 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    // 12 用户标签：每日北京时间 03:00 全量重算所有启用自动标签（进程内调度，单标签事务与锁保证幂等）。
+    let tag_schedule = state.tags.clone();
+    tokio::spawn(async move {
+        loop {
+            let now = chrono::Utc::now();
+            let next = shop_domain::tag::next_shanghai_0300(now);
+            let wait = (next - now)
+                .to_std()
+                .unwrap_or_else(|_| Duration::from_secs(60));
+            tokio::time::sleep(wait).await;
+            match tag_schedule.run_daily_recalc().await {
+                Ok(report) => {
+                    tracing::info!(
+                        tags_total = report.tags_total,
+                        succeeded = report.succeeded,
+                        failed = report.failed,
+                        "tag daily full recalculation finished"
+                    );
+                }
+                Err(err) => {
+                    tracing::error!(error = %err, "tag daily full recalculation failed");
+                }
+            }
+        }
+    });
+
     // 07 导出任务异步 worker：每 500ms 处理排队任务、清理过期文件；每 6 小时归档 3 年外日汇总。
     let analytics_exports = state.analytics.clone();
     tokio::spawn(async move {

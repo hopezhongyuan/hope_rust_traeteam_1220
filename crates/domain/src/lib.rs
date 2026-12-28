@@ -11,4 +11,5 @@ pub mod order;
 pub mod platform;
 pub mod product;
 pub mod settings;
+pub mod tag;
 pub mod user;

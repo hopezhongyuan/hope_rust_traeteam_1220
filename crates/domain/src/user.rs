@@ -490,6 +490,10 @@ pub struct AdminUserListQuery {
     pub status: Option<i16>,
     pub page: Option<u32>,
     pub page_size: Option<u32>,
+    #[serde(skip)]
+    pub tag_ids: Vec<i64>,
+    #[serde(default)]
+    pub tag_match: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -510,6 +514,7 @@ pub struct AdminUserItem {
     pub disabled_reason: Option<String>,
     pub registered_at: DateTime<Utc>,
     pub last_login_at: Option<DateTime<Utc>>,
+    pub tags: Vec<crate::tag::UserTagBrief>,
 }
 
 #[derive(Debug, Clone, Serialize)]
