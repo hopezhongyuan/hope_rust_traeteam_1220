@@ -52,8 +52,6 @@
 .detail-banner-close { font-size: 11px; color: #6e6e73; flex: 0 0 auto; }
 
 /* 弹层 */
-.msheet-mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(0, 0, 0, 0.34); z-index: 20; }
-.msheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 21; background: #fff; border-radius: 20px 20px 0 0; max-height: 86%; display: flex; flex-direction: column; box-shadow: 0 -20px 50px -20px rgba(0, 0, 0, 0.3); }
 .msheet-head { position: relative; padding: 15px 16px 0; display: flex; gap: 12px; align-items: flex-start; flex: 0 0 auto; }
 .msheet-img { width: 82px; height: 82px; flex: 0 0 82px; border-radius: 12px; overflow: hidden; background: #f0f0f5; }
 .msheet-price { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; margin-top: 3px; line-height: 1.2; }

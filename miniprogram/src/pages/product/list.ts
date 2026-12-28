@@ -265,6 +265,7 @@ Page({
   },
 
   onTabTap(e: WechatMiniprogram.CustomEvent<{ navType?: string; navTarget?: string | number }>) {
+    if (this.data.addSheetVisible) return;
     handleSharedTabBarTap(e);
   },
 

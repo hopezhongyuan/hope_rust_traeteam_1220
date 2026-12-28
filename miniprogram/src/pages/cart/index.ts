@@ -657,6 +657,7 @@ Page({
   },
 
   onTabTap(e: WechatMiniprogram.CustomEvent<{ navType?: string; navTarget?: string | number }>) {
+    if (this.data.clearConfirmVisible) return;
     handleSharedTabBarTap(e);
   },
 });
