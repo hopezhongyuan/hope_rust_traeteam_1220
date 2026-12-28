@@ -69,10 +69,14 @@ describe('PC 后台一级导航与页签配置', () => {
     expect(onlyOrder).toBe('/admin/product');
   });
 
-  it('单页签模块保留 1 个页签配置；子路由归属对应页签与模块', () => {
+  it('用户模块按 tag:read 过滤单页签仍保留 1 个页签；子路由归属对应页签与模块', () => {
     const userMod = NAV_MODULES.find((m) => m.key === 'user')!;
-    expect(userMod.tabs).toHaveLength(1);
+    expect(userMod.tabs.map((t) => t.label)).toEqual(['用户列表', '用户标签']);
+    expect(visibleTabsForModule(userMod, checker(['user:read'])).map((t) => t.label)).toEqual(['用户列表']);
+    expect(visibleTabsForModule(userMod, checker(['user:read', 'tag:read'])).map((t) => t.label)).toEqual(['用户列表', '用户标签']);
     expect(tabMatchesPath(userMod.tabs[0], '/admin/user/detail')).toBe(true);
+    expect(tabMatchesPath(userMod.tabs[1], '/admin/user/tags')).toBe(true);
+    expect(moduleForPath('/admin/user/tags')?.key).toBe('user');
     expect(moduleForPath('/admin/marketing/community/detail')?.key).toBe('marketing');
     expect(moduleForPath('/admin/decoration/edit')?.key).toBe('decoration');
     expect(moduleForPath('/admin/assets/upload')?.key).toBe('product');

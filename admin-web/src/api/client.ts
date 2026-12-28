@@ -72,6 +72,12 @@ export function inferRequiredPermission(method: string, path: string): string | 
     if (path.includes('upload') || path.includes('ticket')) return 'asset:upload';
     return 'asset:manage';
   }
+  if (path.startsWith('/admin/tags')) {
+    if (m === 'GET') return 'tag:read';
+    if (path.includes('/members/')) return 'tag:assign';
+    return 'tag:manage';
+  }
+  if (path === '/admin/users/tags/batch' || /^\/admin\/users\/\d+\/tags$/.test(path)) return 'tag:assign';
   if (path.startsWith('/admin/users')) return m === 'GET' ? 'user:read' : 'user:write';
   if (path.startsWith('/admin/after-sales/')) {
     if (m === 'GET') return 'order:read';
@@ -123,7 +129,8 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   for (const [key, value] of Object.entries(options.query || {})) {
     if (value !== undefined && value !== null && value !== '') params.set(key, String(value));
   }
-  const qs = params.toString();
+  // tag_ids 逗号分隔参数需保留字面逗号（后端 parse_tag_ids_param 按原始 raw_query 逗号切分，不做二次解码）
+  const qs = params.toString().replace(/%2C/gi, ',');
   const url = `${path}${qs ? `?${qs}` : ''}`;
   const headers: Record<string, string> = { ...authHeaders(), 'x-request-id': requestId() };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';

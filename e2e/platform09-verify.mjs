@@ -203,14 +203,14 @@ print(json.dumps(out))
     await shootAdmin(page, '09-platform-overview.png');
     pass('09 平台参数：菜单与路由可用，3 组 9 字段与来源徽标展示正确，自检区分通过/失败/未验证且无联通字样（PLT-N-01/02/16）');
 
-    // 2. 权限树 42 节点与 platform:read 勾选授权链路（前端修复 isMenuNode / buildPermissionPayload）
+    // 2. 权限树 45 节点与 platform:read 勾选授权链路（前端修复 isMenuNode / buildPermissionPayload）
     const customRole = await createApiRole(`平台只读${runTag}`, []);
     createdRoles.push(customRole.id);
     await page.goto(`${ADMIN}/#role`, { waitUntil: 'networkidle' });
     await page.waitForSelector(`.role-item[data-role-id="${customRole.id}"]`);
     await page.click(`.role-item[data-role-id="${customRole.id}"]`);
     await page.waitForSelector('.role-item.is-active[data-role-id="' + customRole.id + '"]');
-    assert(await page.locator('.perm-menu-row').count() === 10 && await page.locator('.perm-child-row').count() === 32, '角色权限树应为 10 菜单 + 32 子节点');
+    assert(await page.locator('.perm-menu-row').count() === 10 && await page.locator('.perm-child-row').count() === 35, '角色权限树应为 10 菜单 + 35 子节点');
     await page.click('.tree-check[data-code="platform:read"]');
     assert(await page.getAttribute('.tree-check[data-code="platform:read"]', 'data-state') === 'checked', 'platform:read 子节点应可勾选');
     await page.click('[data-testid="role-save-permissions"]');
@@ -221,7 +221,7 @@ print(json.dumps(out))
       await new Promise((r) => setTimeout(r, 200));
     }
     assert(roleAfterSave.permission_codes.includes('platform:read') && !roleAfterSave.permission_codes.includes('platform:menu'), `platform:read 授权保存异常：${JSON.stringify(roleAfterSave.permission_codes)}`);
-    pass('09 平台参数：权限树保持 10 菜单 + 32 子节点（42 项），platform:read 可勾选、保存并参与角色鉴权');
+    pass('09 平台参数：权限树保持 10 菜单 + 35 子节点（45 项），platform:read 可勾选、保存并参与角色鉴权');
 
     // 3. 超管保存状态机：本地校验拦截（不发请求）、保存中禁用防重、保存成功、结果待确认与核对、高危二次确认
     await openPlatform(page);

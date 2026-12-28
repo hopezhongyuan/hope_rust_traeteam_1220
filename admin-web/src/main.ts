@@ -6,6 +6,7 @@ import './styles/inventory.css';
 import './styles/asset.css';
 import './styles/settings.css';
 import './styles/user.css';
+import './styles/tag.css';
 import './styles/order.css';
 import './styles/distribution.css';
 import './styles/decoration.css';

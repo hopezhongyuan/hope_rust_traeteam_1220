@@ -3,7 +3,10 @@ import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import UserDisableDialog from '../components/user/UserDisableDialog.vue';
 import UserEnableDialog from '../components/user/UserEnableDialog.vue';
+import TagAssignModal from '../components/tag/TagAssignModal.vue';
+import TagRemoveReasonModal from '../components/tag/TagRemoveReasonModal.vue';
 import { ApiClientError } from '../api/client';
+import { revokeUserTags, type TagBatchAssignResponse, type UserTagBrief, type UserTagMutationResponse } from '../api/tags';
 import {
   disableAdminUser,
   enableAdminUser,
@@ -29,6 +32,13 @@ import {
   registeredDaysText,
   statusActionLabel,
 } from '../utils/user';
+import {
+  USER_TAG_LIMIT,
+  formatTagError,
+  tagLayerClass,
+  tagLayerLabel,
+  tagMemberSourceLabel,
+} from '../utils/tag';
 
 const userId = Number(route.query.id || 0);
 
@@ -59,6 +69,47 @@ const actionServerError = ref('');
 const avatarLoadFailed = ref(false);
 
 const canWrite = computed(() => session.hasPermission('user:write'));
+const canAssignTag = computed(() => session.hasPermission('tag:assign'));
+
+const userTags = computed<UserTagBrief[]>(() => detail.value?.tags || []);
+const autoTags = computed(() => userTags.value.filter((t) => t.layer !== 'manual'));
+const manualTags = computed(() => userTags.value.filter((t) => t.layer === 'manual'));
+const tagAssignOpen = ref(false);
+const tagNotice = ref('');
+const tagRemoveTarget = ref<UserTagBrief | null>(null);
+const tagRemoveLoading = ref(false);
+const tagRemoveError = ref('');
+
+async function onUserTagsAssigned(res: UserTagMutationResponse | TagBatchAssignResponse): Promise<void> {
+  tagAssignOpen.value = false;
+  const added = 'added_count' in res ? res.added_count : 0;
+  tagNotice.value = `已为用户添加 ${added} 个手工标签并写入操作审计。`;
+  showToast('手工标签已添加并写审计');
+  await loadDetail(showFullPhone.value);
+}
+
+function openRemoveTag(tag: UserTagBrief): void {
+  if (!canAssignTag.value || tag.layer !== 'manual') return;
+  tagRemoveError.value = '';
+  tagRemoveTarget.value = tag;
+}
+
+async function confirmRemoveTag(reason: string): Promise<void> {
+  if (!detail.value || !tagRemoveTarget.value || tagRemoveLoading.value) return;
+  tagRemoveLoading.value = true;
+  tagRemoveError.value = '';
+  try {
+    const res = await revokeUserTags(detail.value.id, [tagRemoveTarget.value.id], reason);
+    tagNotice.value = `已移除手工标签「${tagRemoveTarget.value.name}」并记录原因，用户当前共 ${res.tag_count} 个生效标签。`;
+    detail.value.tags = res.tags;
+    tagRemoveTarget.value = null;
+    showToast('已移除手工标签并写审计');
+  } catch (err) {
+    tagRemoveError.value = formatTagError(err, '移除标签失败');
+  } finally {
+    tagRemoveLoading.value = false;
+  }
+}
 const activeIdentity = computed(() => detail.value?.identities.find((i) => i.active) || null);
 const displayPhone = computed(() => detail.value ? formatDisplayPhone(showFullPhone.value ? detail.value.phone_full : null, detail.value.phone_masked) : '—');
 
@@ -394,6 +445,74 @@ async function confirmEnable(): Promise<void> {
         </div>
       </div>
 
+      <!-- 用户标签卡片 -->
+      <div class="card" style="margin-top:16px" data-testid="user-tags-card">
+        <div class="card-head">
+          <div class="card-title">用户标签 <span class="hint" style="margin-left:8px;font-weight:400">自动标签只读 · 手工标签可增删</span></div>
+          <div style="display:flex;align-items:center;gap:12px">
+            <span class="hint" data-testid="user-tag-count">当前 {{ userTags.length }} / {{ USER_TAG_LIMIT }}</span>
+            <button
+              v-if="canAssignTag"
+              type="button"
+              class="btn btn-primary btn-sm"
+              data-testid="user-add-tag-btn"
+              @click="tagAssignOpen = true"
+            >
+              <Icon name="plus" :size="13" />添加标签
+            </button>
+          </div>
+        </div>
+        <div class="card-body">
+          <div v-if="tagNotice" class="tg-save-banner is-blue" style="margin:0 0 14px" data-testid="user-tag-notice" role="status">
+            <Icon name="check" :size="14" /><span>{{ tagNotice }}</span>
+          </div>
+          <div class="tg-utag-groups">
+            <div class="tg-utag-group" data-testid="user-auto-tags">
+              <div class="tg-utag-title">自动标签 <span>由规则计算，重算不命中自动移除；不可人工增删（T-10）</span></div>
+              <div v-if="!autoTags.length" class="tg-utag-empty">暂无自动标签</div>
+              <div v-else class="tg-utag-list">
+                <div v-for="t in autoTags" :key="t.id" class="tg-utag-item" :data-tag-id="t.id" data-testid="user-auto-tag-item">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <b style="font-size:13px">{{ t.name }}</b>
+                      <span class="tg-layer-chip" :class="tagLayerClass(t.layer)">{{ tagLayerLabel(t.layer) }}</span>
+                      <span v-if="t.status === 'disabled'" class="chip chip-gray">已停用冻结</span>
+                    </div>
+                    <div class="cell-sub">来源：{{ tagMemberSourceLabel(t.source) }} · 命中时间 {{ formatFullTime(t.matched_at) }} · 只读</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="tg-utag-group" data-testid="user-manual-tags">
+              <div class="tg-utag-title">手工标签 <span>{{ canAssignTag ? '可增删，移除须填原因' : '当前账号无 tag:assign 权限，只读展示' }}</span></div>
+              <div v-if="!manualTags.length" class="tg-utag-empty">暂无手工标签</div>
+              <div v-else class="tg-utag-list">
+                <div v-for="t in manualTags" :key="t.id" class="tg-utag-item" :data-tag-id="t.id" data-testid="user-manual-tag-item">
+                  <div>
+                    <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap">
+                      <b style="font-size:13px">{{ t.name }}</b>
+                      <span class="tg-layer-chip" :class="tagLayerClass(t.layer)">{{ tagLayerLabel(t.layer) }}</span>
+                      <span v-if="t.status === 'disabled'" class="chip chip-gray">已停用冻结</span>
+                    </div>
+                    <div class="cell-sub">命中时间 {{ formatFullTime(t.matched_at) }}<span v-if="t.source"> · 来源 {{ tagMemberSourceLabel(t.source) }}</span></div>
+                  </div>
+                  <button
+                    v-if="canAssignTag"
+                    type="button"
+                    class="btn-link danger"
+                    :data-testid="`user-remove-tag-${t.id}`"
+                    @click="openRemoveTag(t)"
+                  >
+                    移除
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="u-card-foot">打标与移除需 tag:assign 权限；自动标签只读，手工标签移除必须填写原因，均写操作日志与只追加成员日志。</div>
+      </div>
+
       <!-- 流水卡片 -->
       <div class="card" style="margin-top:16px" data-testid="user-ledger-card">
         <div class="u-tabs">
@@ -515,6 +634,22 @@ async function confirmEnable(): Promise<void> {
         :server-error="actionServerError"
         @close="!actionLoading && (enableOpen = false)"
         @confirm="confirmEnable"
+      />
+      <TagAssignModal
+        :open="tagAssignOpen"
+        :user-ids="[detail.id]"
+        :exclude-tag-ids="userTags.map((t) => t.id)"
+        :subtitle="`${detail.nickname}（${detail.user_no}）· 当前 ${userTags.length} / ${USER_TAG_LIMIT}，仅可添加启用的手工标签`"
+        @close="tagAssignOpen = false"
+        @done="onUserTagsAssigned"
+      />
+      <TagRemoveReasonModal
+        :open="Boolean(tagRemoveTarget)"
+        :target-label="tagRemoveTarget ? `从 ${detail.nickname}（${detail.user_no}）移除手工标签「${tagRemoveTarget.name}」` : ''"
+        :loading="tagRemoveLoading"
+        :server-error="tagRemoveError"
+        @close="!tagRemoveLoading && (tagRemoveTarget = null)"
+        @submit="confirmRemoveTag"
       />
     </template>
   </section>

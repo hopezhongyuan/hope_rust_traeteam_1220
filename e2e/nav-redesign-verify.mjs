@@ -8,7 +8,8 @@ const TAB_PAGES = [
   { path: '/admin/assets/upload', label: '上传队列', tabCount: 4 },
   { path: '/admin/order', label: '订单列表', tabCount: 2, actionTestid: 'order-refresh-btn' },
   { path: '/admin/after-sale', label: '售后管理', tabCount: 2, actionTestid: 'as-refresh-btn' },
-  { path: '/admin/user', label: '用户列表', tabCount: 1, actionTestid: 'user-refresh-btn' },
+  { path: '/admin/user', label: '用户列表', tabCount: 2, actionTestid: 'user-refresh-btn' },
+  { path: '/admin/user/tags', label: '用户标签', tabCount: 2, actionTestid: 'tag-refresh-btn' },
   { path: '/admin/inventory', label: '库存台账', tabCount: 6 },
   { path: '/admin/inventory/in', label: '入库单', tabCount: 6, actionTestid: 'new-stock-in-btn' },
   { path: '/admin/inventory/out', label: '出库单', tabCount: 6, actionTestid: 'new-stock-out-btn' },
@@ -449,7 +450,7 @@ export async function runNavRedesignE2e(ctx) {
     assert(avatarAudit.bState === 'default' && avatarAudit.bImgs === 0 && avatarAudit.bSvgs === 1 && avatarAudit.bText === '' && Math.round(avatarAudit.bW) === 36, '默认头像 URL（avatar_is_default=true）必须显示灰底 SVG 人像而非图片或首字');
     assert(avatarAudit.bBg.length > 3 && !avatarAudit.bBg.includes('rgba(0, 0, 0, 0)'), '默认头像必须为灰底');
     assert(avatarAudit.cState === 'default' && avatarAudit.cImgs === 0 && avatarAudit.cSvgs === 1 && avatarAudit.cText === '', '头像加载失败必须回落同一灰底 SVG 人像占位');
-    assert(await page.locator('[data-testid="page-tabs"] .tab').count() === 1, '用户模块单页签行必须保留');
+    assert(await page.locator('[data-testid="page-tabs"] .tab').count() === 2, '超管用户模块应展示「用户列表 | 用户标签」双页签且保留页签行');
     await auditVisual(page, 'nav-redesign-user-avatars');
     await shootAdmin(page, 'nav-redesign-user-avatars.png');
     pass('用户列表头像：已同步 36×36 cover 原图、默认头像/空 URL/坏链统一灰底人像 SVG 占位且不显示首字');

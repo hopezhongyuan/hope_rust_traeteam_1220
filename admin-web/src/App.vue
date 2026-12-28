@@ -24,6 +24,7 @@ import PlatformSettingsView from './views/PlatformSettingsView.vue';
 import SettingsSelfResetView from './views/SettingsSelfResetView.vue';
 import UserListView from './views/UserListView.vue';
 import UserDetailView from './views/UserDetailView.vue';
+import UserTagListView from './views/UserTagListView.vue';
 import OrderListView from './views/OrderListView.vue';
 import OrderDetailView from './views/OrderDetailView.vue';
 import AfterSaleListView from './views/AfterSaleListView.vue';
@@ -146,6 +147,7 @@ const viewKey = computed(() => {
 });
 
 function requiredUserPermission(path: string): string | null {
+  if (path === '/admin/user/tags' || path === '/admin/tags') return 'tag:read';
   if (path === '/admin/user' || path.startsWith('/admin/user/')) return 'user:read';
   return null;
 }
@@ -241,8 +243,10 @@ watch(
     if (denied && route.path !== '/admin/403') {
       navigate('/admin/403', {
         perm: denied,
-        message: route.path.startsWith('/admin/user')
-          ? `当前角色缺少 ${denied} 权限，无法访问用户管理页面。`
+        message: denied === 'tag:read'
+          ? `当前角色缺少 tag:read 权限，无法访问用户标签页面。`
+          : route.path.startsWith('/admin/user')
+            ? `当前角色缺少 ${denied} 权限，无法访问用户管理页面。`
           : route.path.startsWith('/admin/order') || route.path.startsWith('/admin/after-sale')
             ? `当前角色缺少 ${denied} 权限，无法访问订单与售后页面。`
             : route.path.startsWith('/admin/distribution')
@@ -335,6 +339,7 @@ const activeView = computed(() => {
   if (route.path === '/admin/settings/log') return SettingsLogView;
   if (route.path === '/admin/settings/platform') return PlatformSettingsView;
   if (route.path === '/admin/settings/self-reset') return SettingsSelfResetView;
+  if (route.path === '/admin/user/tags' || route.path === '/admin/tags') return UserTagListView;
   if (route.path === '/admin/user') return UserListView;
   if (route.path === '/admin/user/detail') return UserDetailView;
   if (route.path === '/admin/order') return OrderListView;
