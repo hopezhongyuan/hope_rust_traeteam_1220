@@ -8,7 +8,7 @@
 | 关联设计稿 | [product-10-design.html](product-10-design.html) · [product-10-coupon-design.html](product-10-coupon-design.html) · [product-10-community-design.html](product-10-community-design.html) |
 | 上游依赖 | 01 商品与分类；02 用户、积分与余额；03 订单与金额；05 素材 |
 | 下游依赖 | 04 佣金（按折后实付）；广告曝光/点击统计不在本期（07 不承接） |
-| 状态 | 第二轮修订完成（2026-12-19）：补社区 asset_ids、统一 05 存储表述、paid 返回 points_awarded；本轮不接仓库、不写代码、不派工 |
+| 状态 | 第二轮修订完成（2026-12-19）：补社区 asset_ids、统一 05 存储表述、paid 返回 points_awarded；本轮不接仓库、不写代码、不派工。2026-12-28 增补 §13 会员成长值规则表（按当前 main 代码核实现状 + 待负责人确认选项，不改写 §1–§12 已确认口径） |
 
 ---
 
@@ -519,3 +519,99 @@ audit_log
 - 本说明 v0.5：需求 ID、规则、字段、状态、页面、16 正常 / 23 异常断言；§10 八项已确认并写入结论；一致性修订 r2。
 - 变更记录 v0.5（2026-12-27）：按负责人 2026-12-27 决策回写：广告频次统一为「每天最多展示 1 次，展示即占名额，关闭只补记关闭时间」，不再以关闭作为计次口径；§5.5 字段清单补 `per_user_limit`（默认 1，每人限领）。依据：负责人 2026-12-27 决策。
 - 停在等待负责人确认；未批准前不派工、不建表、不写接口。
+
+---
+
+## 13. 会员成长值规则表（现状核实 · 2026-12-28）
+
+> 本节为负责人审核用补充：先核实当前线上实现，再给规则表与待确认选项。**「现状」均以当前 main 分支代码为准**（列出文件与函数），「建议」与「待确认」不视为已定；不改写 §1–§12 已确认口径，也不构成开发派工。
+
+### 13.1 核实范围与依据
+
+| 类别 | 文件 / 位置 | 核实内容 |
+| --- | --- | --- |
+| 计算函数 | `crates/domain/src/marketing.rs`：`growth_for_pay_amount`、`refund_growth_target`、`compute_member_discount`、`validate_member_level_*`、`validate_discount_rate` | 成长值获得 / 退款扣回取整、折扣计算、等级字段校验 |
+| 写入链路 | `crates/infra/src/marketing/contract.rs`：`internal_paid`、`internal_refund`、`change_growth`、`pick_level`、`member_discount_rate_on` | 支付入账、退款扣回、等级重算与降级、折扣读取 |
+| 后台接口 | `crates/infra/src/marketing/levels.rs`：`admin_list_levels`、`admin_create_level`、`admin_update_level` | 等级配置项、约束与操作日志 |
+| 订单触发 | `crates/infra/src/order/payment.rs`：`execute_side_effect_task`（`marketing_paid`）、`process_refund`（`marketing.refund`） | 何时调用 paid / refund、幂等键与重试 |
+| 表结构 | `migrations/20261225200000_create_marketing_module.up.sql` | `member_level`、`growth_account`、`growth_ledger`、`marketing_order`、`marketing_refund` |
+| 后台页面 | `admin-web/src/views/MarketingLevelsView.vue`、`UserListView.vue`、`UserDetailView.vue` | 等级配置页、用户列表 / 详情的等级展示 |
+| 小程序页面 | `miniprogram/src/pages/member/center.wxml`、`growth.wxml`、`mine/index.wxml`、`product/detail.wxml`、`order/confirm.wxml`、`order/detail.wxml` | 成长值与等级展示位置 |
+| 接口路由 | `crates/api/src/routes.rs`、`crates/api/src/marketing/{admin,mp}.rs` | 后台仅有等级与积分规则接口；小程序有会员中心与成长值流水 |
+
+### 13.2 规则表现状
+
+| 项目 | 线上现状（代码核实） | 依据 |
+| --- | --- | --- |
+| 获取口径 | 按订单**实付金额**（`orders.pay_amount`，单位分）计算：`growth_for_pay_amount = floor(pay_amount / 100)`，即 **1 元 = 1 成长值，不足 1 元舍去**；比例硬编码，后台不可配 | `crates/domain/src/marketing.rs` `growth_for_pay_amount`；`contract.rs` `internal_paid` 第 4 步 |
+| 实付构成 | `pay_amount = item_amount − member_discount_amount − coupon_discount_amount + shipping_fee`；下单写死 `shipping_fee = 0`（全场包邮）；券后实付最低 1 分 | `migrations/20261225150000_create_order_module.up.sql` CHECK；`crates/infra/src/order/service.rs` INSERT `shipping_fee` 为 0 |
+| 入账时机 | 支付成功回调落库后，由 03 订单副作用任务 `marketing_paid` 调 `POST /internal/marketing/paid`；幂等键 `paid:{order_no}`，成长值流水幂等键 `growth:{order_no}`；同一订单只入账一次；失败重试并告警（`order_side_effect_task`） | `crates/infra/src/order/payment.rs` `execute_side_effect_task`；`contract.rs` `internal_paid` |
+| 未支付 / 取消 | 未支付、超时关闭、取消的未支付订单不产生成长值（`paid` 只在支付成功后调用） | `crates/infra/src/order/payment.rs`；`contract.rs` |
+| 退款扣回 | 已支付订单退款成功（售后退款，含后台取消已支付订单触发的退款）后调 `POST /internal/marketing/refund`，幂等键 `refund:{refund_no}`；按**累计退款金额**（分）计算应扣目标：`min(floor(累计退款额 / 100), 原奖励成长值)`，与已扣值求差后扣减；成长值流水幂等键 `growth_refund:{refund_no}` | `crates/domain/src/marketing.rs` `refund_growth_target`；`contract.rs` `internal_refund` 第 1 步 |
+| 扣回下限 | 成长值账户余额不低于 0（`CHECK (balance >= 0)`，代码按 0 夹取）；余额不足时流水只记实际扣减值；但 `marketing_refund.growth_reversed` 与 `marketing_order.growth_reversed` 记录的是**应扣目标差额**（可能大于实际扣减） | `migrations/...marketing_module.up.sql`；`contract.rs` `change_growth` 与 `internal_refund` |
+| 等级门槛配置 | 后台「营销 → 会员等级」`/admin/marketing/levels`；预置 4 级：普通会员 0 / 无折扣（10000）、银卡会员 500 / 9.5 折（9500）、金卡会员 2000 / 9 折（9000）、钻石会员 8000 / 8.5 折（8500） | `migrations/20261225200000_create_marketing_module.up.sql` 种子数据；`admin-web/src/views/MarketingLevelsView.vue` |
+| 等级字段与校验 | 名称 1–20 字且唯一（`uk_level_name`）；阈值 0–2,000,000,000 的非负整数且全局唯一（`uk_level_threshold`）；折扣率 0–100%（万分比 0–10000）；状态 enabled / disabled；可新增、编辑、启停，**不提供删除**；无等级数量上限校验 | `crates/infra/src/marketing/levels.rs`；`crates/domain/src/marketing.rs` 校验函数 |
+| 等级重算与降级 | 每次成长值变动（支付 / 退款）同事务调用 `pick_level`：取「启用等级中阈值 ≤ 当前累计成长值的最高等级」，无匹配回退最低启用等级；**退款扣减后允许降级**；升级 / 降级都写成长值流水 `level_before` / `level_after` 并同步 `"user".level_value / level_name` 快照（`level_value` 按阈值升序序号并夹取 1–4，名称截断 20 字） | `crates/infra/src/marketing/contract.rs` `change_growth`、`pick_level`、`level_rank` |
+| 等级配置修改的影响 | 修改等级阈值 / 折扣 / 启停只更新 `member_level`，**不会批量重算存量用户的 `growth_account.level_id`**；存量用户等级在下次成长值变动时才重算。已支付订单使用下单时折扣快照，改折扣只影响新订单 | `crates/infra/src/marketing/levels.rs` `admin_update_level`；`contract.rs` `member_discount_rate_on` |
+| 等级停用 | 停用等级不参与重算；若用户当前等级被停用，下单折扣回退到最低启用等级折扣；等级人数 `member_count` 按 `growth_account.level_id` 统计（无成长账户的用户计入最低阈值等级） | `contract.rs` `member_discount_rate_on`、`pick_level`；`levels.rs` `load_level_item` |
+| 折扣使用 | 下单 quote 读 `growth_account.level_id → member_level.discount_rate`；仅对未标记 `exclude_member_discount` 的商品参与；折扣额 = 参与商品金额 × (1 − 折扣率)，向下取整到分 | `contract.rs` `internal_quote_on`、`member_discount_rate_on`；`compute_member_discount` |
+| 手动调整 | 表结构允许 `growth_ledger.source = 'manual'`，但**无后台人工调整接口 / 入口**（`change_growth` 仅被 paid / refund 调用） | `migrations/...marketing_module.up.sql`；`contract.rs` 调用点 |
+| 后台流水查询 | 后台**无成长值流水查询 / 导出接口**；会员等级页注明「仅本人可在小程序会员中心查看；后台当前无成长值流水查询接口」 | `crates/api/src/routes.rs`；`MarketingLevelsView.vue` 页内说明 |
+| 展示位置 | 见 §13.4 | 见 §13.4 |
+
+### 13.3 关键例子（按现状代码复核）
+
+| 场景 | 计算 | 结果 |
+| --- | --- | --- |
+| 普通下单 | 原价 100.00、金卡 9 折 → 会员折扣 10.00、券 0 → 实付 90.00 → `floor(9000/100)` | +90 成长值 |
+| 折扣 + 券 | 原价 100.00、金卡 9 折（90.00）、满 100 减 10 券（门槛按原价判定）→ 实付 80.00 | +80 成长值（券按实付扣减后计入基数） |
+| 小数舍去 | 实付 198.60 元（19860 分） | +198 成长值（0.60 元不累计） |
+| 券后最低 1 分 | 折后 5.00、10 元券 → 实付 0.01 | +0 成长值（不足 1 元舍去） |
+| 全额退款 | 订单实付 80.00 → +80；退款 80.00 → 累计退款 80 元 → 应扣 80 | −80 成长值，累计值回到退款前 |
+| 部分退款两次 | 实付 80.00 → +80；先退 30.00 → 累计 30 元 → 扣 30；再退 50.00 → 累计 80 元 → 应扣 80，已扣 30 → 再扣 50 | −30、−50 |
+| 小额分次退款 | 实付 80.00 → +80；退 0.60 → 累计 0.60 元 → 应扣 0 → 不扣；再退 0.60 → 累计 1.20 元 → 应扣 1 → 扣 1 | 第 1 次 0，第 2 次 −1（累计口径） |
+| 退款降级 | 成长值 2,000（金卡）→ 退款 200.00 → 应扣 200 → 1,800 | 重算为银卡（阈值 500），流水记录 `金卡会员 → 银卡会员`；同步 `"user".level_name` |
+| 取消未支付订单 | 下单未支付 → 30 分钟自动取消 | 不产生成长值，无扣回 |
+| 取消已支付订单 | 后台取消已支付订单 → 触发退款流程 → 调 `marketing.refund` | 按退款金额扣回成长值并重算等级 |
+| 成长值不足时退款 | 用户累计 50，订单退款应扣 80 | 余额扣至 0（实际 −50）；`marketing_refund.growth_reversed` 仍记 80 |
+
+### 13.4 展示位置现状
+
+| 位置 | 展示内容 | 依据 |
+| --- | --- | --- |
+| 小程序「我的」 | 等级名徽标；「会员中心 · 等级与成长值」入口 | `miniprogram/src/pages/mine/index.wxml` |
+| 小程序会员中心 | 等级名、折扣文案、当前成长值、升级进度条、「再获得 N 成长值可升级 X · 折扣」、「累计实付 1 元 = 1 成长值」、近 5 条成长值记录、规则说明「退款会按规则扣回成长值并重新计算等级（可能降级）」 | `miniprogram/src/pages/member/center.wxml`、`center.ts` |
+| 小程序成长值明细 | 分页 20 条：来源（消费成长 / 退款扣回 / 人工调整）、订单号、变动值、累计值、等级变化（如「金卡会员 → 银卡会员」） | `miniprogram/src/pages/member/growth.wxml`、`growth.ts` |
+| 小程序商品详情 | 价格区标注「可参与会员折扣 / 不参与会员折扣」 | `miniprogram/src/pages/product/detail.wxml`、`utils/spec.ts` |
+| 小程序确认订单 | 会员折扣行显示「提交后由 10 quote 计算」；提示「预估金额不含会员折扣，实际门槛、会员折扣与实付以提交后服务端 10 quote 快照为准」 | `miniprogram/src/pages/order/confirm.wxml` |
+| 小程序订单详情 | 展示会员折扣金额 | `miniprogram/src/pages/order/detail.wxml`、`detail.ts` |
+| 后台会员等级页 | 等级列表（阈值、折扣率、折扣文案、会员数、状态、更新时间）、新增 / 编辑弹层、说明「后台无成长值流水查询接口」 | `admin-web/src/views/MarketingLevelsView.vue` |
+| 后台用户列表 / 详情 | 等级名只读展示；列表可按等级筛选（1–4）；详情显示「由 10 营销维护」 | `admin-web/src/views/UserListView.vue`、`UserDetailView.vue` |
+| 未展示 / 未提供 | 后台成长值流水查询 / 导出、后台人工调整成长值、升级 / 降级消息通知、小程序等级权益独立页 | 代码核实 |
+
+### 13.5 需要负责人确认的选项（checklist，不替负责人决定）
+
+> 现状与 §4.1 / §10 Q-01 已有口径处标注「现状如此」；下列选项仍请负责人逐项确认或按建议通过，未确认前不视为变更已批准。
+
+| 编号 | 待确认事项 | 选项 A（建议） | 选项 B | 影响 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| G-01 | 1 元 = 1 成长值是否含运费 | **含运费**：按 `pay_amount`（当前运费恒 0，全场包邮），与 07 GMV 口径一致 | 不含运费：仅商品折后券后实付 | 当前无差异；未来若开运费，含运费会使运费也累计成长值 | 待确认 |
+| G-02 | 折扣 / 券后实付是否作为基数 | **按折后券后实付**（现状如此，与积分、佣金基数一致） | 按商品原价累计 | 选 B 会显著抬高成长值获取速度与等级门槛意义 | 待确认 |
+| G-03 | 退款是否回退等级 | **回退并允许降级**（现状如此，与 §10 Q-01 一致） | 只扣成长值不降级；或等级只升不降 | 影响退款后的折扣权益与流水等级记录 | 待确认（与 Q-01 一致） |
+| G-04 | 部分退款的扣回取整口径 | **累计退款元向下取整 − 已扣**（现状如此，多次小额退款可累计扣回） | 按单笔退款元向下取整（多次 0.60 元可能永不扣回） | 影响分次退款的公平性；选 B 需改 `refund_growth_target` | 待确认 |
+| G-05 | 1 元 = 1 成长值是否可配置 | **本期固定 1:1，不新增配置**（现状硬编码） | 后台可配倍率（如 1 元 = N 点）或按商品 / 分类多倍 | 选 B 需新增配置表、规则与回归测试，扩大本期范围 | 待确认 |
+| G-06 | 等级数量上限与删除 | **保持现状：不设数量上限、不可删除、可停用** | 增加等级上限（如 10 级）与未引用可删除 | 选 B 需新增校验与引用检查；另注意 `"user".level_value` 仅 1–4，超过 4 级时快照序号会夹取到 4 | 待确认 |
+| G-07 | 修改等级阈值 / 启停后是否重算存量用户等级 | **保存后重算存量用户等级**（现状：不批量重算，存量 `growth_account.level_id` 要等下次成长值变动才更新） | 保持现状：只影响之后发生成长值变动的用户 | 这是现状与「阈值即等级」直觉的差异：调高银卡门槛后，原银卡用户在下次变动前仍享银卡折扣。选 A 需评估用户量并新增重算任务 | 待确认（现状缺口） |
+| G-08 | 成长值余额不足扣回时的账实一致 | **保持现状并明确口径**：流水按实际扣减记，`marketing_refund.growth_reversed` 记应扣值，差额仅在退款记录体现 | 改为 `growth_reversed` 记实际扣减值（需改表语义与历史数据口径） | 影响对账口径与退款审计；建议先在文档明确，暂不改代码 | 待确认（现状差异） |
+| G-09 | 是否新增后台成长值流水查询 / 人工调整 | **本期不做**（保持现状：仅小程序本人可查；无人工调整入口） | 新增只读流水查询；或新增人工调整（`source=manual`，需权限 + 审计 + 幂等） | 选 B 需新增接口、权限码与页面；人工调整还会引入对账与滥用风险 | 待确认 |
+
+### 13.6 现状与建议差异摘要
+
+| 项 | 现状（代码） | 建议 / 待确认 |
+| --- | --- | --- |
+| 成长值基数 | `pay_amount`（含运费，当前运费恒 0；折后券后实付；最低 1 分） | G-01 / G-02 待确认；建议保持 |
+| 取整 | 支付按 `floor(实付分 / 100)`；退款按累计退款元向下取整 | G-04 待确认；建议保持 |
+| 退款与降级 | 已实现：扣回 + 按当前累计值重算 + 允许降级 + 流水记录前后等级 | G-03 待确认（与 Q-01 一致） |
+| 等级配置 | 名称 / 阈值 / 折扣率 / 状态；不删；无数量上限；修改不重算存量 | G-06 / G-07 待确认 |
+| 可配置性 | 1 元 = 1 点硬编码 | G-05 待确认；建议本期固定 |
+| 展示 | 小程序会员中心 / 成长值明细 / 我的 / 商品详情 / 确认订单 / 订单详情；后台等级页与用户列表详情只读 | 无待确认；后台流水查询见 G-09 |
