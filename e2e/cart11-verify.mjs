@@ -498,17 +498,26 @@ export async function runCart11E2e(ctx) {
       assert(lmInfo.mtabZ === 40 && Math.abs(lmInfo.mtabHeight - (62 + SAFE_INSET)) < 0.5, `列表底栏应保持 z40 且高度随安全区变 96px，实测 z=${lmInfo.mtabZ} h=${lmInfo.mtabHeight}`);
       await shootPhone(mp, '11-d17-01-list-sheet-safe34.png');
 
-      const tabHit = await mp.evaluate(() => {
-        const tab = document.querySelector('.mtab-item[data-nav-type="cart"]');
-        const r = tab.getBoundingClientRect();
-        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
-        const hit = document.elementFromPoint(cx, cy);
-        return {
-          inTab: Boolean(hit && hit.closest('.mtab-item')),
-          inOverlay: Boolean(hit && hit.closest('.msheet, .msheet-mask')),
-        };
+      // 底栏项不限定 nav 类型：安全区只关心弹层打开时底栏整体被弹层/遮罩拦截，
+      // 不依赖前序套件发布的 /api/nav 是否含 cart（已发布四项无 cart 时同样成立）
+      const tabHits = await mp.evaluate(() => {
+        const bar = document.querySelector('.mtab');
+        const tabs = bar ? [...bar.querySelectorAll('.mtab-item')] : [];
+        return tabs.map((tab) => {
+          const r = tab.getBoundingClientRect();
+          const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+          const hit = document.elementFromPoint(cx, cy);
+          return {
+            navType: tab.getAttribute('data-nav-type') || '',
+            inTab: Boolean(hit && hit.closest('.mtab-item')),
+            inOverlay: Boolean(hit && hit.closest('.msheet, .msheet-mask')),
+          };
+        });
       });
-      assert(!tabHit.inTab && tabHit.inOverlay, `弹层打开时底栏位置须被弹层/遮罩覆盖而非命中底栏项：${JSON.stringify(tabHit)}`);
+      assert(tabHits.length > 0, '列表页底栏未渲染任何 .mtab-item，无法核对弹层打开时底栏不可点');
+      for (const th of tabHits) {
+        assert(!th.inTab && th.inOverlay, `弹层打开时底栏位置须被弹层/遮罩覆盖而非命中底栏项：${JSON.stringify(th)}`);
+      }
       assert(mp.url().includes('pages/product/list') && await mp.locator('[data-testid="list-spec-sheet"]').count() === 1, '弹层打开时路由与弹层状态应保持不变');
 
       await mp.mouse.click(lmInfo.items[0].cx, lmInfo.items[0].cy);
@@ -519,7 +528,7 @@ export async function runCart11E2e(ctx) {
       const safeQtyTotal = cartAfterList.items.filter((i) => safeSkuIds.includes(i.sku_id)).reduce((sum, i) => sum + i.qty, 0);
       assert(safeQtyTotal === 2, `安全区下列表弹层点击加购后该商品服务端购物车累计应为 2 件：${JSON.stringify(cartAfterList.items)}`);
 
-      safeMetricsSummary = `inset=${SAFE_INSET}，mbar底距=${barInfo.items.map((b) => b.gap).join('/')}，详情加购底距=${dcInfo.items.map((b) => b.gap).join('/')}，选规格确认底距=${dsInfo.items[0].gap}，列表加购底距=${lmInfo.items.map((b) => b.gap).join('/')}，均已坐标点击命中生效，z=40/100/101 与拦截不变，选中=${chosenText}`;
+      safeMetricsSummary = `inset=${SAFE_INSET}，mbar底距=${barInfo.items.map((b) => b.gap).join('/')}，详情加购底距=${dcInfo.items.map((b) => b.gap).join('/')}，选规格确认底距=${dsInfo.items[0].gap}，列表加购底距=${lmInfo.items.map((b) => b.gap).join('/')}，均已坐标点击命中生效，z=40/100/101 与拦截不变，底栏 ${tabHits.length} 项（${tabHits.map((t) => t.navType).join('/')}）中心点均被弹层/遮罩覆盖，选中=${chosenText}`;
     } finally {
       await setBottomInset(0);
     }
