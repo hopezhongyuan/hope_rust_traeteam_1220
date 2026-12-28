@@ -22,6 +22,7 @@ import { runNavRedesignE2e } from './nav-redesign-verify.mjs';
 import { runSelfResetE2e } from './self-reset-verify.mjs';
 import { runQuickFixE2e } from './quickfix-verify.mjs';
 import { runCustomerServiceE2e } from './customer-service-verify.mjs';
+import { runFixedTabBarE2e } from './tabbar-fixed-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -1378,6 +1379,22 @@ async function main() {
     auditVisual,
     shootAdmin,
     shootPhone,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
+
+  await runFixedTabBarE2e({
+    browser,
+    API,
+    ADMIN,
+    MP_PREVIEW,
+    pass,
+    assert,
+    auditVisual,
+    shootAdmin,
+    shootPhone,
+    uiLoginOnCurrentPage,
+    createStockedPublishedProduct,
     ADMIN_PHONE,
     ADMIN_PASSWORD,
   });

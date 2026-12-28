@@ -502,3 +502,61 @@ export function pageStatusLabel(status: string): string {
 export function pageStatusChipClass(status: string): string {
   return status === 'published' ? 'chip-green' : status === 'offline' ? 'chip-gray' : 'chip-amber';
 }
+
+export interface PreviewTabItemView {
+  key: string;
+  text: string;
+  iconUrl: string;
+  iconName: string;
+  navType: string;
+  navTarget: string | number | '';
+  active: boolean;
+}
+
+const PREVIEW_DEFAULT_TABS: Array<Record<string, any>> = [
+  { text: '首页', link: { type: 'page', target_id: null } },
+  { text: '分类', link: { type: 'category', target_id: null } },
+  { text: '购物车', link: { type: 'cart', target_id: null } },
+  { text: '我的', link: { type: 'mine', target_id: null } },
+];
+
+const PREVIEW_ICON_NAMES: Record<string, string> = {
+  page: 'home',
+  category: 'grid',
+  cart: 'bag',
+  mine: 'user',
+  product: 'bag',
+  community: 'tag',
+};
+
+/** 后台 375 画布底栏视图模型：与小程序 buildSharedTabBar 同一数据源口径与默认四项回退。 */
+export function buildPreviewTabItems(
+  nav: { items?: Record<string, any>[]; fallback?: boolean } | null | undefined,
+  pageId?: number | null,
+  isHome = true,
+): PreviewTabItemView[] {
+  const published = Array.isArray(nav?.items) && nav.fallback !== true && nav.items.length >= 2 ? nav.items : null;
+  const source = published || PREVIEW_DEFAULT_TABS;
+  let assigned = false;
+  return source.map((it, idx) => {
+    const link = it?.link && typeof it.link === 'object' ? it.link : {};
+    const navType = String(link.type || it.link_type || '');
+    const navTarget = link.target_id === undefined || link.target_id === null ? '' : link.target_id;
+    const hasTarget = navTarget !== '' && navTarget !== null && navTarget !== undefined;
+    const hasPageId = pageId !== undefined && pageId !== null && Number(pageId) > 0;
+    const isActive = navType === 'page' && (hasPageId
+      ? (hasTarget ? Number(navTarget) === Number(pageId) : isHome)
+      : !hasTarget);
+    const active = !assigned && isActive;
+    if (active) assigned = true;
+    return {
+      key: `nav_${idx}_${navType}`,
+      text: String(it.text || '').slice(0, 6),
+      iconUrl: it.icon_url ? String(it.icon_url) : '',
+      iconName: PREVIEW_ICON_NAMES[navType] || 'grid',
+      navType,
+      navTarget,
+      active,
+    };
+  });
+}
