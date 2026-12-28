@@ -423,6 +423,145 @@ async fn dec_n_06_publish_nav_four_tabs() {
 }
 
 #[tokio::test]
+async fn dec_nav_cart_fixed_tab_legacy_types_and_coupon_unchanged() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let home_id = publish_home(&env).await;
+    let category_id = create_leaf_category(&env, "购物车分类", "女装").await;
+    let (product_id, _) = create_publishable_product(
+        &env,
+        "导航商品",
+        "SPU-NAV-CART",
+        category_id,
+        "SKU-NAV-CART",
+        19900,
+    )
+    .await;
+    let icon = make_asset(&env, "nav-cart.png").await;
+
+    // 含 {type:"cart",target_id:null} 的草稿保存成功并归一化
+    let with_cart = json!([
+        { "text": "首页", "icon_asset_id": icon, "link": { "type": "page", "target_id": home_id } },
+        { "text": "商品", "icon_asset_id": icon, "link": { "type": "product", "target_id": product_id } },
+        { "text": "分类", "icon_asset_id": icon, "link": { "type": "category", "target_id": category_id } },
+        { "text": "社区", "icon_asset_id": icon, "link": { "type": "community" } },
+        { "text": "购物车", "icon_asset_id": icon, "link": { "type": "cart", "target_id": null } }
+    ]);
+    let (status, saved) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": with_cart })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        saved["items"][4]["link"],
+        json!({ "type": "cart", "target_id": null })
+    );
+    // 发布成功
+    let (status, published) = admin(&env, Method::POST, "/admin/nav/publish", None).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["status"], "published");
+    // /api/nav 返回含购物车项且 hidden_count=0
+    let (status, nav) = api(&env, Method::GET, "/api/nav", None).await;
+    assert_eq!(status, StatusCode::OK, "{nav}");
+    assert_eq!(nav["fallback"], false);
+    assert_eq!(nav["hidden_count"], 0);
+    let got = nav["items"].as_array().unwrap();
+    assert_eq!(got.len(), 5);
+    let cart = got.iter().find(|i| i["text"] == "购物车").unwrap();
+    assert_eq!(cart["link"], json!({ "type": "cart", "target_id": null }));
+
+    // 传入非空 target_id 按现有规则保留
+    let cart_with_id = json!([
+        { "text": "社区", "icon_asset_id": icon, "link": { "type": "community" } },
+        { "text": "我的", "icon_asset_id": icon, "link": { "type": "mine" } },
+        { "text": "购物车", "icon_asset_id": icon, "link": { "type": "cart", "target_id": 123 } }
+    ]);
+    let (status, saved) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": cart_with_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        saved["items"][2]["link"],
+        json!({ "type": "cart", "target_id": 123 })
+    );
+    let (status, published) = admin(&env, Method::POST, "/admin/nav/publish", None).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    let (_, nav) = api(&env, Method::GET, "/api/nav", None).await;
+    assert_eq!(nav["fallback"], false);
+    assert_eq!(nav["hidden_count"], 0);
+    assert_eq!(nav["items"][2]["link"]["target_id"], 123);
+
+    // 原有 5 种类型（page/product/category/community/mine）保存发布与展示不变
+    let legacy = json!([
+        { "text": "首页", "icon_asset_id": icon, "link": { "type": "page", "target_id": home_id } },
+        { "text": "商品", "icon_asset_id": icon, "link": { "type": "product", "target_id": product_id } },
+        { "text": "分类", "icon_asset_id": icon, "link": { "type": "category", "target_id": category_id } },
+        { "text": "社区", "icon_asset_id": icon, "link": { "type": "community" } },
+        { "text": "我的", "icon_asset_id": icon, "link": { "type": "mine" } }
+    ]);
+    let (status, saved) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": legacy })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, published) = admin(&env, Method::POST, "/admin/nav/publish", None).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    let (_, nav) = api(&env, Method::GET, "/api/nav", None).await;
+    assert_eq!(nav["fallback"], false);
+    assert_eq!(nav["hidden_count"], 0);
+    let texts: Vec<&str> = nav["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| i["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts, vec!["首页", "商品", "分类", "社区", "我的"]);
+
+    // coupon 行为不变：导航仍不接受 coupon；公告区块 coupon 仍允许，且未加入 cart
+    let (status, body) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": [
+            { "text": "社区", "link": { "type": "community" } },
+            { "text": "领券", "link": { "type": "coupon", "target_id": 1 } }
+        ] })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "LINK_INVALID");
+    let page_id = create_page(&env, "公告链接页").await;
+    let (status, saved) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "notice", "props": { "text": "领券", "link": { "type": "coupon", "target_id": 1 } } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, body) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "type": "notice", "props": { "text": "购物车", "link": { "type": "cart" } } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "LINK_INVALID");
+    env.cleanup().await;
+}
+
+#[tokio::test]
 async fn dec_n_07_theme_save_derives_light_dark_and_mp_theme() {
     if !require_env() {
         return;

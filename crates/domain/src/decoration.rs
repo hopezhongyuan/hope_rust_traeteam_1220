@@ -1396,7 +1396,7 @@ pub fn normalize_nav_items(
         }
         let link = normalize_link(
             &link_value,
-            &["page", "product", "category", "community", "mine"],
+            &["page", "product", "category", "community", "mine", "cart"],
         )?;
         if link.is_null() {
             return Err(AppError::bad_request(
@@ -1933,4 +1933,38 @@ pub struct InternalTermsStatusResponse {
 
 pub fn error_code_for_forbidden() -> AppError {
     AppError::new(ErrorKind::Forbidden, "FORBIDDEN", "无权限执行该操作")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn normalize_link_cart_keeps_null_or_existing_target_id() {
+        let allowed = ["page", "product", "category", "community", "mine", "cart"];
+        let link = normalize_link(&json!({ "type": "cart", "target_id": null }), &allowed).unwrap();
+        assert_eq!(link, json!({ "type": "cart", "target_id": null }));
+        let link = normalize_link(&json!({ "type": "cart", "target_id": 7 }), &allowed).unwrap();
+        assert_eq!(link, json!({ "type": "cart", "target_id": 7 }));
+        let err = normalize_link(
+            &json!({ "type": "cart" }),
+            &["page", "product", "category", "community", "mine"],
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "LINK_INVALID");
+    }
+
+    #[test]
+    fn normalize_nav_items_accepts_cart_and_normalizes_fixed_target() {
+        let items = json!([
+            { "text": "社区", "link": { "type": "community" } },
+            { "text": "购物车", "link": { "type": "cart", "target_id": null } }
+        ]);
+        let nav = normalize_nav_items(items.as_array().unwrap(), ValidationStage::Draft).unwrap();
+        assert_eq!(nav.items.len(), 2);
+        assert_eq!(
+            nav.items[1]["link"],
+            json!({ "type": "cart", "target_id": null })
+        );
+    }
 }

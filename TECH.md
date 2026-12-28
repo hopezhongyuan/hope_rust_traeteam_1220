@@ -901,7 +901,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/page/{id}` | 仅返回已发布版本（`{id}` 支持数字 ID 与 `home`）；草稿/下线 404 `PAGE_NOT_PUBLISHED`；不存在/已删 404 `PAGE_NOT_FOUND`；按区块类型解析 01 商品/分类、过滤下架商品、优惠券经 `CouponGateway` 过滤、富文本再清洗；无可见区块返回 200 `blocks=[]/empty=true/degraded=true` |
-| GET | `/api/nav` | 返回已发布导航；目标失效的 tab 自动隐藏，剩余不足 2 个回退默认导航（首页/分类/社区/我的，`fallback=true`）；未发布时同样回退默认 |
+| GET | `/api/nav` | 返回已发布导航；目标失效的 tab 自动隐藏，剩余不足 2 个回退默认导航（首页/分类/社区/我的，`fallback=true`）；未发布时同样回退默认；无目标固定类型 `cart`（购物车）始终视为有效，不隐藏、不计入 `hidden_count` |
 | GET | `/api/theme` | 返回已生效主色与派生色（缓存 + DB 回源） |
 | GET | `/api/shop` | 返回已生效店铺信息（缓存 + DB 回源） |
 | GET | `/api/terms/current` | 返回协议与隐私各自当前版本；携带有效 C 端 Bearer 时附带各文档 `accepted`、`pending`、`terms_required` |
@@ -920,7 +920,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - **发布校验**：区块 ≤20（保存即 400 `BLOCK_LIMIT`）；轮播 1–10 张且发布时 ≥1、间隔 2–8 秒；图片发布时 ≥1；商品手动/按分类发布时至少 1 个上架商品、最多 30；分类导航 2–10 个且发布时每项必须有图标与分类；优惠券 ≤6；公告发布时非空；富文本入库清洗（移除 script/style/iframe 等、事件属性、`javascript:` 链接）。失败引用不阻断发布：商品下架渲染跳过、分类停用渲染隐藏、优惠券停用整块隐藏。
 - **发布幂等与并发**：每次发布/回滚在事务内取 `pg_try_advisory_xact_lock(hashtext('deco:publish:{page_id}:' || current_schema()))`，并发冲突立即 409 `PUBLISH_CONFLICT`；同时校验预读版本号/可选 `base_version`（当前已发布版本号，未发布为 0）与 `micro_page.version` 乐观锁，版本号另有 `uk_version_no` 唯一约束兜底。无未发布修改且已发布时重复发布返回当前版本（`idempotent=true`，不生成新版本）；请求带 `idempotency_key` 时通过 `page_version.op_key` 返回首次生成的版本（回滚同理）。每次发布/回滚清理超出最近 5 个的最旧版本。
 - **回滚**：仅发布版本可回滚；目标版本快照的 `blocks` 写回草稿与 `page_block` 并立即发布为新版本；回滚到当前线上版本 400 `VERSION_IS_CURRENT`；不存在或已超保留期 404 `VERSION_NOT_FOUND`；发布与回滚均写 `operation_log`（操作人、前后版本/区块数）。
-- **导航**：保存草稿不改变小程序已发布导航；发布时校验后原子替换 `published_items`；跳转目标仅允许 `page/product/category/community/mine` 且需为站内已发布/上架/启用对象，缺图标 400 `ICON_REQUIRED`；渲染时目标失效隐藏 tab，剩余 <2 个回退默认导航。
+- **导航**：保存草稿不改变小程序已发布导航；发布时校验后原子替换 `published_items`；跳转目标仅允许 `page/product/category/community/mine/cart` 且需为站内已发布/上架/启用对象（`cart` 为无目标固定站内类型，行为同 `mine`，归一化为 `{"type":"cart","target_id":null}`，传入非空 `target_id` 按现有规则保留），缺图标 400 `ICON_REQUIRED`；渲染时目标失效隐藏 tab，剩余 <2 个回退默认导航。
 - **条款与同意**：每份文档各自 `vN` 递增，同一时刻仅一个 `current`；旧版本保留为 `history` 只读；内容发布后数据库触发器拒绝修改；同意按 `(user_id, version_id)` 唯一幂等、永久保留且数据库层拒绝改删；`POST /api/terms/consent` 三次重复仅 1 条。
 - **登录与下单门禁**：02 `POST /mp/auth/login` 未勾选协议/隐私统一返回 403 `TERMS_NOT_ACCEPTED` 且不建会话/不落用户（已按 02 U-AUTH-08「以 06 条款模块为准」更新原 `user_tests` 断言）。首次登录（无任何历史同意）且勾选时，按当前版本写入同意记录（`source=login`，IP 取请求头）；已有历史同意但当前版本变化时不自动写入，登录成功并在响应附加 `terms_required/pending_terms`，用户显式同意（可来自 `version_update`）后清除待同意；03 下单前调用 `ensure_terms_accepted`，存在未同意当前文档返回 403 `TERMS_NOT_ACCEPTED`（无当前条款时不限制，浏览不受限）。
 - **素材与 01/10 引用**：页面区块/导航图标/店铺 Logo 均保存 05 `asset_id` 与原图 URL，保存前调用 05 `resolve` 校验存在且未软删（缺失 404 `ASSET_NOT_FOUND`、已删 409 `ASSET_DELETED`）并回填权威 URL；页面引用按「草稿 ∪ 线上快照」同步，避免草稿删除仍被线上使用的素材被误删；发布/回滚/删除页面/移除区块/更换 Logo 时同步解除，主事务提交失败时反向补偿；05 删除被引用素材返回 409 `ASSET_IN_USE`。商品与分类引用直接校验 01 的 `product/category`（存在、未删；发布商品需上架、导航商品需上架/分类需启用）；优惠券引用经 `CouponGateway.active_coupon_ids` 过滤。
@@ -936,7 +936,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 5. **登录未勾选错误码**：按 06 `DEC-E-09` 统一为 403 `TERMS_NOT_ACCEPTED`（不再返回 02 旧 400 `AGREEMENT_REQUIRED`），并同步更新 `user_tests.rs` 对应断言；02 U-AUTH-08 已写明「版本与同意校验以 06 条款模块为准」。
 6. **首次同意与版本更新弹窗**：首次登录（无历史同意）且勾选时自动写入当前版本同意记录（来源 `login`，满足 DEC-N-13）；已有历史同意但当前版本变化时不自动写入，登录成功返回 `terms_required=true` + `pending_terms`，需显式 `POST /api/terms/consent`（来源可传 `version_update`，记录 IP/时间），满足 DEC-N-09/N-17；未同意前下单返回 403 `TERMS_NOT_ACCEPTED`，浏览与登录态保留（Q-05）。同意接口仅允许当前版本，旧版本号返回 400 `TERMS_VERSION_INVALID`。
 7. **导航校验与降级**：保存草稿即校验跳转目标必须为站内已发布/上架/启用对象（Q-06），保存允许缺图标，发布时缺图标 400 `ICON_REQUIRED`；文字超 6 字截断并返回 `warnings`；运行时目标失效隐藏 tab，剩余 <2 个回退默认导航并返回 `fallback=true`。页面发布/下线/删除同时失效导航缓存；01 商品/分类状态变化不做跨模块主动失效，依赖缓存 TTL。
-8. **链接合法性**：仅允许站内对象（page/product/category/coupon/community/mine）或站内路径（`/`、`pages/` 开头，且拒绝 `http(s)://` 外链、`javascript:`、`data:`、`vbscript:`、`//`）；区块链接允许 `path`，导航目标不允许 `path`；区块微页面链接在发布时要求目标已发布（指向自身页面除外）；商品/分类区块链接校验存在未删，导航更严格（商品上架、分类启用）；优惠券 ID 在 10 未实现时只在渲染过滤，10 实现后仍按 06 `CouponGateway` 渲染过滤（模板启用态见 §16），不在 06 保存期强校验存在性。
+8. **链接合法性**：仅允许站内对象（page/product/category/coupon/community/mine，导航额外允许无目标固定类型 `cart`，行为同 `mine`；公告区块白名单仍为 page/product/category/coupon/community/mine，不含 `cart`）或站内路径（`/`、`pages/` 开头，且拒绝 `http(s)://` 外链、`javascript:`、`data:`、`vbscript:`、`//`）；区块链接允许 `path`，导航目标不允许 `path`；区块微页面链接在发布时要求目标已发布（指向自身页面除外）；商品/分类区块链接校验存在未删，导航更严格（商品上架、分类启用）；优惠券 ID 在 10 未实现时只在渲染过滤，10 实现后仍按 06 `CouponGateway` 渲染过滤（模板启用态见 §16），不在 06 保存期强校验存在性。
 9. **区块尺寸/上限补充**：文档未明确图片区块最多张数与公告字数，实现图片区块 ≤10（`IMAGE_LIMIT`）、公告文字 ≤200 字（`NOTICE_EMPTY`/校验）、轮播高度 80–600（默认 172）；分类导航保存允许 0–10 便于草稿占位、发布强制 2–10 且图标必填；商品按分类渲染包含该分类及二级子分类，最多 30 个上架商品；富文本采用白名单标签清洗（允许 p/h1-h6/strong/b/em/i/u/s/ul/ol/li/blockquote/a/img/span/div/pre/br/hr）并过滤事件属性与危险协议。
 10. **页面删除与版本**：文档仅规定首页不可删除；实现允许删除非首页（软删 `deleted_at/deleted_by`，解除素材引用，保留历史版本数据但不参与列表/小程序），不提供恢复入口；未删除页面的版本超 5 个自动清理最旧。
 11. **素材引用字段编码**：`asset_reference.module='decoration'`；页面 `target_type='page'`、`field=b{block}.img{item}/b{block}.icon{item}/b{block}.rich{item}`（≤24 字符）；导航 `target_type='nav'`、`field=t{index}`；店铺 `target_type='shop'`、`field='logo'`；`target_no` 取页面名/店铺名（截断 32）/固定标签。草稿与线上引用取并集，页面删除/区块移除/Logo 更换时核减。
@@ -1800,3 +1800,9 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
 - 工作区测试：`cargo test --workspace --no-fail-fast` **574 项通过、0 失败**（既有 556 项零回退，新增 18 项）。
 - 未完成/未验证：真实微信登录/支付、真实 Redis 共享限流、真实小程序端合并与勾选联调、压测（并发/吞吐/P95/P99）均未在本轮执行，不标为通过；需 QA 独立复核与负责人确认 §23.3 勾选态差异。
+
+### 23.5 2026-12-28 增补：底部导航 `cart` 固定站内类型
+
+- 范围：仅装修底部导航新增无目标固定站内类型 `cart`（行为对齐 `mine`），无数据库迁移，公告区块白名单未改。
+- 改动：`crates/domain/src/decoration.rs` `normalize_nav_items` 白名单加入 `cart`（`normalize_link` 归一化为 `{"type":"cart","target_id":null}`，非空 `target_id` 按现有规则保留）；`crates/infra/src/decoration/service.rs` `validate_link_target_on` 无目标白名单与 `nav_item_target_valid` 同步识别 `cart`。
+- 测试：新增 `crates/api/tests/decoration_tests.rs` 集成 1 项（`dec_nav_cart_fixed_tab_legacy_types_and_coupon_unchanged`，覆盖草稿保存/发布、`/api/nav` 含购物车项且 `hidden_count=0`、非空 `target_id` 保留、原有 5 种类型与公告 `coupon` 行为不变）及 `shop-domain` 单元 2 项；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings` 通过；隔离 PostgreSQL 17 下 `cargo test --workspace` **577 项通过、0 失败**（既有 574 项零回退 + 新增 3 项）。
