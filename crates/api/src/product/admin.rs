@@ -232,3 +232,59 @@ pub async fn cancel_schedule(
             .await?,
     ))
 }
+
+pub async fn batch_publish_products(
+    State(state): State<AppState>,
+    principal: Principal,
+    Json(req): Json<BatchProductIdsRequest>,
+) -> Result<Json<BatchOperationResponse>, ApiError> {
+    principal.require(PERM_PRODUCT_WRITE)?;
+    Ok(Json(
+        state
+            .service
+            .batch_publish_products(principal.operator_id, &req.product_ids)
+            .await?,
+    ))
+}
+
+pub async fn batch_off_sale_products(
+    State(state): State<AppState>,
+    principal: Principal,
+    Json(req): Json<BatchProductIdsRequest>,
+) -> Result<Json<BatchOperationResponse>, ApiError> {
+    principal.require(PERM_PRODUCT_WRITE)?;
+    Ok(Json(
+        state
+            .service
+            .batch_off_sale_products(principal.operator_id, &req.product_ids)
+            .await?,
+    ))
+}
+
+pub async fn batch_set_schedule(
+    State(state): State<AppState>,
+    principal: Principal,
+    Json(req): Json<BatchScheduleRequest>,
+) -> Result<Json<BatchOperationResponse>, ApiError> {
+    principal.require(PERM_PRODUCT_SCHEDULE)?;
+    Ok(Json(
+        state
+            .service
+            .batch_set_schedule(principal.operator_id, req)
+            .await?,
+    ))
+}
+
+pub async fn batch_cancel_schedule(
+    State(state): State<AppState>,
+    principal: Principal,
+    Json(req): Json<BatchProductIdsRequest>,
+) -> Result<Json<BatchOperationResponse>, ApiError> {
+    principal.require(PERM_PRODUCT_SCHEDULE)?;
+    Ok(Json(
+        state
+            .service
+            .batch_cancel_schedule(principal.operator_id, &req.product_ids)
+            .await?,
+    ))
+}

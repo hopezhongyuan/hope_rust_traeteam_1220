@@ -123,6 +123,18 @@ pub fn build_router(state: AppState) -> Router {
             post(admin::set_schedule).delete(admin::cancel_schedule),
         )
         .route(
+            "/admin/products/batch/publish",
+            post(admin::batch_publish_products),
+        )
+        .route(
+            "/admin/products/batch/off-sale",
+            post(admin::batch_off_sale_products),
+        )
+        .route(
+            "/admin/products/batch/schedule",
+            post(admin::batch_set_schedule).delete(admin::batch_cancel_schedule),
+        )
+        .route(
             "/admin/products/{id}/purchase-limit",
             get(admin::get_purchase_limit)
                 .put(admin::update_purchase_limit)

@@ -90,6 +90,10 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 | POST | `/admin/products/{id}/off-sale` | `product:write` | 下架即时生效 |
 | POST | `/admin/products/{id}/schedule` | `product:schedule` | 设置/覆盖定时上下架（时间须晚于当前 5 分钟以上） |
 | DELETE | `/admin/products/{id}/schedule` | `product:schedule` | 取消定时任务 |
+| POST | `/admin/products/batch/publish` | `product:write` | 批量上架：`product_ids`（别名 `ids`）1–100 个，超限 400 `BATCH_LIMIT`；逐条返回 `success/code/message`，允许部分成功；写 1 条 `product.batch_publish` 审计 |
+| POST | `/admin/products/batch/off-sale` | `product:write` | 批量下架：同上，逐条校验当前已上架；写 1 条 `product.batch_off_sale` 审计 |
+| POST | `/admin/products/batch/schedule` | `product:schedule` | 批量设置同一定时动作/生效时间；逐条按当前状态校验，非法项返回原因而非整批失败；写 1 条 `product.batch_schedule.{on_sale\|off_sale}` 审计 |
+| DELETE | `/admin/products/batch/schedule` | `product:schedule` | 批量取消定时任务（请求体 `product_ids`）；已存在商品幂等成功；写 1 条 `product.batch_schedule.cancel` 审计 |
 | POST | `/admin/products/{id}/skus/generate-codes` | `product:write` | 为缺失编码的 SKU 批量生成 `SKU-YYYYMMDD-NNN` |
 
 小程序（公开只读，无缓存直读库）：
@@ -112,7 +116,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 | `OperationLogGateway` | 操作日志（操作人、动作、前后值） | `TracingOperationLogGateway` | 仅写 `tracing::info!`；持久化操作日志归 09，未实现 |
 | `Clock` | 当前时间 | `SystemClock` | 测试注入固定时钟 `2026-12-19T02:00:00Z`（北京时间 10:00） |
 
-定时任务：`shop-api` 启动后每 30s 调用 `execute_due_schedules(Utc::now())`；执行使用 `FOR UPDATE SKIP LOCKED` + 清空任务保证同商品同动作只生效一次；上架校验失败保持原状态、清空任务、写 `schedule_failed_at/reason` 并向创建人与管理员发通知。
+定时任务：`shop-api` 启动后每 30s 调用 `execute_due_schedules(Utc::now())`；执行使用 `FOR UPDATE SKIP LOCKED` + 清空任务保证同商品同动作只生效一次；并发执行时被跳过的行由持锁执行者完成，若持锁事务回滚则该行保留 `scheduled_action/scheduled_at` 由下一轮补偿，不重复执行也不丢执行；上架校验失败保持原状态、清空任务、写 `schedule_failed_at/reason` 并向创建人与管理员发通知。
 
 ### 3.4 实现口径与文档偏差（已确认（2026-12-24））
 
@@ -1842,3 +1846,53 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
 - 全量测试：`cargo test --workspace` **583 项通过、0 失败**（既有 577 项零回退 + 新增 6 项）。
 - 未做：真实 PC 前端联调（本轮仅后端契约）、真实生产 OSS/微信联调；按角色权限与接口契约由 QA 独立复验。
+
+## 25. 01 商品批量上下架与批量定时（2026-12-28）
+
+> 范围仅 `crates/` 与 `TECH.md`；无新增数据库迁移（复用 `product` 既有 `status`、`scheduled_action`、`scheduled_at`、`schedule_failed_at`、`schedule_fail_reason` 列，未改动既有迁移脚本，因此无需新增回退迁移）。
+
+### 25.1 接口契约
+
+批量即时上下架（权限沿用单商品写权限 `product:write`）：
+
+| 方法 | 路径 | 请求 | 响应与逐条规则 |
+| --- | --- | --- | --- |
+| POST | `/admin/products/batch/publish` | `{"product_ids":[1,2]}`（兼容别名 `ids`） | 1–100 个；空数组 400 `VALIDATION_ERROR`（field `product_ids`）；提交数组长度 >100 整批 400 `BATCH_LIMIT`（`details: {limit:100, count:N}`），不处理任何商品；重复 ID 按首次出现顺序去重。逐商品独立事务处理，200 返回 `{action:"publish", total, success_count, failure_count, items:[{product_id, success, code?, message?}]}`；失败项 `code/message` 复用单商品语义：`PRODUCT_NOT_FOUND`、`PRODUCT_ALREADY_ON_SALE`、`PUBLISH_VALIDATION_FAILED`。上架成功清空挂起定时与失败标记（同单商品上架） |
+| POST | `/admin/products/batch/off-sale` | 同上 | 逐商品校验当前 `on_sale`；未上架返回 `PRODUCT_NOT_ON_SALE`，不存在/已删除返回 `PRODUCT_NOT_FOUND`；成功置 `off_sale`、写 `off_shelf_at` 并清空挂起定时（同单商品下架）；响应 `action:"off_sale"` |
+
+- 允许部分成功：整批返回 200，`items` 顺序与去重后的提交顺序一致；前端可仅提取 `success=false` 的 `product_id` 重试失败项。
+
+批量定时上下架（权限沿用单商品定时权限 `product:schedule`）：
+
+| 方法 | 路径 | 请求 | 响应与逐条规则 |
+| --- | --- | --- | --- |
+| POST | `/admin/products/batch/schedule` | `{"product_ids":[...], "action":"on_sale"\|"off_sale", "scheduled_at":"RFC3339"}`（`ids` 别名） | `product_ids` 1–100 校验同批量上下架；`action` 非枚举 400 `VALIDATION_ERROR`（field `action`）；`scheduled_at` 须晚于当前时间 5 分钟以上，否则 400 `SCHEDULE_TIME_TOO_SOON`。逐商品按当前状态校验：`on_sale` 仅 `draft`/`off_sale` 合法（已上架返回 409 语义 `SCHEDULE_ACTION_NOT_ALLOWED`「当前已上架，不能设置定时上架」）；`off_sale` 仅 `on_sale` 合法（未上架返回 `SCHEDULE_ACTION_NOT_ALLOWED`「当前未上架，不能设置定时下架」）；不存在/已删除返回 `PRODUCT_NOT_FOUND`。合法项写入同一 `scheduled_at` 与 `scheduled_action`、清空失败标记、`version+1`；非法项不改动并在 `items[]` 返回具体 `code/message`，不整批失败。200 返回 `{action:"on_sale"\|"off_sale", total, success_count, failure_count, scheduled_at, items}` |
+| DELETE | `/admin/products/batch/schedule` | `{"product_ids":[...]}`（`ids` 别名） | 批量取消挂起定时：已存在商品清空 `scheduled_action/scheduled_at`、`version+1`，商品状态不变；无挂起任务时幂等成功（不写库）；不存在/已删除逐条返回 `PRODUCT_NOT_FOUND`；200 返回 `{action:"cancel", total, success_count, failure_count, items}`（无 `scheduled_at`） |
+
+批量定时规则：
+
+1. **重复提交**：同一商品在状态仍合法时重复提交相同动作/时间，覆盖同一行 `scheduled_action/scheduled_at`，不产生多条挂起任务；到点执行只生效一次。每次请求各记 1 条批量审计。
+2. **到点前改时间**：再次提交合法商品并传入新的 `scheduled_at`（仍须 > 当前时间 5 分钟）覆盖旧时间；旧时间到点不执行，仅新时间到点执行一次；若期间商品状态已变为不合法（如已上架再设定时上架），该商品返回 `SCHEDULE_ACTION_NOT_ALLOWED`。
+3. **到点前取消**：`DELETE /admin/products/batch/schedule` 清空挂起任务后到点不执行，商品保持原状态；取消对已存在商品幂等（重复取消仍成功）；不存在/已删除商品逐条返回 `PRODUCT_NOT_FOUND`。
+4. **只对当前状态合法商品生效**：批量定时设置逐条校验，不合法项返回具体原因，合法项正常写入；不合法项不改变商品任何字段。
+
+### 25.2 权限、审计与并发幂等
+
+- **权限未放宽**：批量上架/下架要求 `product:write`；批量定时设置/取消要求 `product:schedule`；未新增权限码。无权限请求在鉴权阶段返回 403 `FORBIDDEN`，不修改商品、不写审计。
+- **批量审计单条**：每个批量请求（含全部失败）仅写 1 条 `OperationLogEntry`（`module="product"`、`target_type="spu_batch"`、`target_id=0`），不逐商品写 `product.publish` / `product.off_sale` / `product.schedule.*` 日志；请求级 400 校验失败不写审计。`action` 与 `after_json` 如下：
+
+| 操作 | 日志 `action` | `after_json` |
+| --- | --- | --- |
+| 批量上架 | `product.batch_publish` | `{"action":"publish","product_count":N,"success_count":X,"failure_count":Y}` |
+| 批量下架 | `product.batch_off_sale` | `{"action":"off_sale","product_count":N,"success_count":X,"failure_count":Y}` |
+| 批量定时上架/下架 | `product.batch_schedule.on_sale` / `product.batch_schedule.off_sale` | `{"action":"on_sale"\|"off_sale","product_count":N,"success_count":X,"failure_count":Y,"scheduled_at":"..."}` |
+| 批量取消定时 | `product.batch_schedule.cancel` | `{"action":"cancel","product_count":N,"success_count":X,"failure_count":Y}` |
+
+- **并发与幂等**：批量逐商品使用独立事务并对 `product` 行 `FOR UPDATE`，与单商品操作及重叠批量串行化、每次仅锁一行不产生交叉锁死；任一商品失败仅回滚该商品事务，不影响同批其他商品。定时到点执行沿用 `execute_due_schedules`：`FOR UPDATE SKIP LOCKED` 取行并在同一事务内更新状态与清空 `scheduled_action/scheduled_at`；多实例并发时同一商品只会被一个执行者处理并生效一次，被跳过行由持锁执行者完成，持锁事务若回滚则该行保留挂起任务并由下一轮补偿，保证不重复执行、不丢执行。
+
+### 25.3 测试与自检结果（本地隔离 PostgreSQL 17）
+
+- 新增测试 **7 项**：`shop-domain` 单元 1 项（`batch_product_ids_limit_and_dedup`：空数组/100 上限/101 超限 `BATCH_LIMIT`/重复 ID 去重）；`crates/api/tests/product_batch_tests.rs` 集成 6 项：100 上限与 101 超限整批拒绝（含批量定时/取消超限、空数组、非法动作、时间过近与全失败单条审计）、批量上下架部分成功与逐条原因及单条审计（含仅重试失败项、重复 ID 去重、无逐条日志）、批量定时规则（非法状态逐条失败、到点执行、到点前改时间旧时间不触发、重复提交到点只执行一次）、到点前取消与取消幂等及审计、权限边界（`product:write` 不能定时、`product:schedule` 不能上下架、越权不改状态不写审计）、并发到点执行幂等（两路 `execute_due_schedules` 并发处理 6 个商品，总计恰好成功 6 次、无重复无遗漏、再次执行为 0）。
+- 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过。
+- 全量测试：`cargo test --workspace` **590 项通过、0 失败**（既有 583 项零回退 + 新增 7 项）。
+- 未做：真实前端联调、真实生产环境部署与压测；按角色权限与接口契约由 QA 独立复验。
