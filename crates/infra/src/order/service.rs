@@ -49,6 +49,8 @@ pub struct OrderService {
     pub(crate) commission: Arc<dyn CommissionGateway>,
     pub(crate) distributor: Arc<dyn DistributorResolver>,
     pub(crate) alert: Arc<dyn OrderAlertGateway>,
+    pub(crate) payment_query_timeout: std::time::Duration,
+    pub(crate) payment_query_limiter: std::sync::Mutex<super::payment::PaymentQueryRateLimiter>,
 }
 
 impl OrderService {
@@ -64,7 +66,30 @@ impl OrderService {
             commission: deps.commission,
             distributor: deps.distributor,
             alert: deps.alert,
+            payment_query_timeout: super::payment::default_payment_query_timeout(),
+            payment_query_limiter: std::sync::Mutex::new(
+                super::payment::PaymentQueryRateLimiter::from_env(),
+            ),
         }
+    }
+
+    /// 覆盖主动查单整体超时（测试与特定部署调优用）。
+    pub fn with_payment_query_timeout(mut self, timeout: std::time::Duration) -> Self {
+        self.payment_query_timeout = timeout;
+        self
+    }
+
+    /// 覆盖主动查单频率限制（每窗口每用户 / 每订单最大请求数与窗口长度）。
+    pub fn with_payment_query_rate_limit(
+        mut self,
+        max_per_user: usize,
+        max_per_order: usize,
+        window: std::time::Duration,
+    ) -> Self {
+        self.payment_query_limiter = std::sync::Mutex::new(
+            super::payment::PaymentQueryRateLimiter::new(max_per_user, max_per_order, window),
+        );
+        self
     }
 
     /// 注入进程内 10 营销服务：下单报价复用订单事务连接，禁止持事务再取连接。

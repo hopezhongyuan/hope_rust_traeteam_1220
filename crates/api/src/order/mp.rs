@@ -118,6 +118,57 @@ pub async fn pay_order(
     Ok(Json(state.order.mp_prepay(user.user_id, &reference).await?))
 }
 
+/// 主动查询微信支付状态并幂等改单：POST /mp/orders/{order_id}/query-payment（登录用户，仅本人订单）。
+pub async fn query_payment(
+    State(state): State<AppState>,
+    user: MpUser,
+    Path(order_id): Path<String>,
+) -> axum::response::Response {
+    use axum::http::{header, HeaderValue, StatusCode};
+    use axum::response::IntoResponse;
+
+    match state.order.mp_query_payment(user.user_id, &order_id).await {
+        Ok(resp) => Json(resp).into_response(),
+        Err(err) if err.code == "PAYMENT_QUERY_TIMEOUT" => (
+            StatusCode::GATEWAY_TIMEOUT,
+            Json(json!({
+                "code": err.code,
+                "result": "timeout",
+                "message": err.message,
+                "paid": false,
+            })),
+        )
+            .into_response(),
+        Err(err) if err.code == "PAYMENT_AMOUNT_MISMATCH" => (
+            StatusCode::BAD_REQUEST,
+            Json(json!({
+                "code": err.code,
+                "result": "amount_mismatch",
+                "message": err.message,
+                "paid": false,
+            })),
+        )
+            .into_response(),
+        Err(err) if err.code == "PAYMENT_QUERY_RATE_LIMITED" => {
+            let mut response = ApiError(err).into_response();
+            response
+                .headers_mut()
+                .insert(header::RETRY_AFTER, HeaderValue::from_static("60"));
+            response
+        }
+        Err(err) if err.kind == shop_domain::product::ErrorKind::Internal => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            Json(json!({
+                "code": err.code,
+                "message": "支付状态查询暂时不可用，请稍后重试",
+                "paid": false,
+            })),
+        )
+            .into_response(),
+        Err(err) => ApiError(err).into_response(),
+    }
+}
+
 // ---------------- 售后 ----------------
 
 pub async fn create_after_sale(

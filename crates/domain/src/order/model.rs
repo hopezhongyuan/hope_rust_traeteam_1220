@@ -394,6 +394,30 @@ pub struct PaymentNotifyResponse {
     pub anomaly: Option<String>,
 }
 
+/// 微信主动查单结果（经支付网关验签后）：交易对象或微信侧订单不存在。
+#[derive(Debug, Clone)]
+pub enum PaymentQueryOutcome {
+    Transaction(PaymentNotifyEvent),
+    OrderNotFound,
+}
+
+/// 小程序主动查单 / 运维补单统一结果视图。
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PaymentQueryResponse {
+    pub code: String,
+    pub result: String,
+    pub message: String,
+    pub paid: bool,
+    pub order_id: i64,
+    pub order_no: String,
+    pub order_status: String,
+    pub pay_amount: i32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transaction_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trade_state: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct PrepayCommand {
     pub order_no: String,

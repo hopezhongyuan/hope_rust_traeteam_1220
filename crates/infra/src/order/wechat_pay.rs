@@ -8,6 +8,7 @@
 //! - 回调解密：`resource.ciphertext` 以 APIv3 密钥做 AEAD_AES_256_GCM 解密，AAD 为 `associated_data`；
 //! - 调起支付参数签名：`appId\ntimeStamp\nnonceStr\npackage\n` 使用商户 API 私钥签名。
 
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -20,9 +21,9 @@ use chrono::{Duration as ChronoDuration, Utc};
 use rand::rngs::OsRng;
 use rand::RngCore;
 use rsa::pkcs1v15::{Signature, SigningKey, VerifyingKey};
-use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
+use rsa::pkcs8::DecodePrivateKey;
 use rsa::signature::{SignatureEncoding, Signer, Verifier};
-use rsa::{RsaPrivateKey, RsaPublicKey};
+use rsa::RsaPrivateKey;
 use serde_json::{json, Value};
 use sha2::Sha256;
 
@@ -128,13 +129,20 @@ fn sign_sha256_rsa(private_key_pem: &str, message: &str) -> Result<Vec<u8>, AppE
     Ok(signature.to_bytes().to_vec())
 }
 
+/// 内部统一按 SPKI RSA 公钥验签；输入兼容 SPKI PEM、PKCS#1 PEM 与 X.509 证书 PEM。
 fn verify_sha256_rsa(
     public_key_pem: &str,
     message: &str,
     signature_bytes: &[u8],
 ) -> Result<bool, AppError> {
-    let key = RsaPublicKey::from_public_key_pem(public_key_pem.trim())
-        .map_err(|err| AppError::internal(format!("平台公钥解析失败：{err}")))?;
+    let key = crate::platform::cert::parse_platform_rsa_public_key(public_key_pem, true).map_err(
+        |err| {
+            AppError::service_unavailable(
+                "WECHAT_PLATFORM_KEY_INVALID",
+                format!("平台公钥解析失败：{}", err.message),
+            )
+        },
+    )?;
     let verifying_key = VerifyingKey::<Sha256>::new(key);
     let signature = match Signature::try_from(signature_bytes) {
         Ok(sig) => sig,
@@ -210,11 +218,11 @@ struct NotifyConfig<'a> {
     expected_app_id: &'a str,
 }
 
-fn verify_and_parse_notify(
-    config: NotifyConfig<'_>,
+fn verify_platform_signature(
+    platform_public_key: &str,
     headers: &PaymentNotifyHeaders,
     raw_body: &str,
-) -> Result<PaymentNotifyEvent, AppError> {
+) -> Result<(), AppError> {
     let timestamp = headers
         .timestamp
         .as_deref()
@@ -251,9 +259,18 @@ fn verify_and_parse_notify(
         .decode(signature)
         .map_err(|_| signature_invalid("签名 base64 解码失败"))?;
     let message = format!("{timestamp}\n{nonce}\n{raw_body}\n");
-    if !verify_sha256_rsa(config.platform_public_key, &message, &signature_bytes)? {
+    if !verify_sha256_rsa(platform_public_key, &message, &signature_bytes)? {
         return Err(signature_invalid("签名不匹配"));
     }
+    Ok(())
+}
+
+fn verify_and_parse_notify(
+    config: NotifyConfig<'_>,
+    headers: &PaymentNotifyHeaders,
+    raw_body: &str,
+) -> Result<PaymentNotifyEvent, AppError> {
+    verify_platform_signature(config.platform_public_key, headers, raw_body)?;
 
     let body: Value = serde_json::from_str(raw_body)
         .map_err(|_| AppError::bad_request("PAYMENT_NOTIFY_INVALID", "回调报文不是合法 JSON"))?;
@@ -348,6 +365,8 @@ pub struct RealWechatPayGateway {
     platform_public_key_pem: Option<String>,
     notify_url: String,
     api_base: String,
+    /// 主动查单单次请求总超时（连接 + 读取响应体），默认 10 秒。
+    query_timeout: Duration,
     /// 平台参数运行时提供者（库 > env，热生效）；为空时回退构造期 env 快照（兼容旧装配）。
     provider: Option<crate::platform::PlatformConfigProvider>,
 }
@@ -443,6 +462,11 @@ impl RealWechatPayGateway {
             .timeout(Duration::from_secs(timeout_secs))
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
+        let query_timeout_ms = std::env::var("WECHAT_PAY_QUERY_TIMEOUT_MS")
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .filter(|value| *value > 0)
+            .unwrap_or(10_000);
         Self {
             http,
             mch_id,
@@ -453,6 +477,7 @@ impl RealWechatPayGateway {
             platform_public_key_pem,
             notify_url,
             api_base: api_base.trim_end_matches('/').to_string(),
+            query_timeout: Duration::from_millis(query_timeout_ms),
             provider,
         }
     }
@@ -697,6 +722,192 @@ impl PaymentGateway for RealWechatPayGateway {
             status: value["status"].as_str().unwrap_or("PROCESSING").to_string(),
         })
     }
+
+    /// 按商户订单号主动查单：GET /v3/pay/transactions/out-trade-no/{out_trade_no}?mchid={mchid}。
+    /// 仅当 HTTP 2xx 且平台公钥响应验签通过、商户号/订单号核对一致时才返回交易对象；
+    /// 超时返回 `PAYMENT_QUERY_TIMEOUT`，微信侧无此单（HTTP 404）返回 `OrderNotFound`。
+    async fn query_transaction(&self, order_no: &str) -> Result<PaymentQueryOutcome, AppError> {
+        let config = self.load_runtime()?;
+        config.ensure_configured()?;
+        let path_query = format!(
+            "/v3/pay/transactions/out-trade-no/{}?mchid={}",
+            encode_path_segment(order_no),
+            config.mch_id
+        );
+        let authorization = self.authorization_header(&config, "GET", &path_query, "")?;
+        let request = self
+            .http
+            .get(format!("{}{}", self.api_base, path_query))
+            .header("Authorization", authorization)
+            .header("Accept", "application/json");
+
+        let exchange = tokio::time::timeout(self.query_timeout, async {
+            let response = request
+                .send()
+                .await
+                .map_err(|err| (err.is_timeout(), err.to_string()))?;
+            let status = response.status();
+            let headers = response.headers().clone();
+            let text = response
+                .text()
+                .await
+                .map_err(|err| (err.is_timeout(), err.to_string()))?;
+            Ok::<_, (bool, String)>((status, headers, text))
+        })
+        .await;
+
+        let (status, headers, text) = match exchange {
+            Err(_elapsed) => {
+                tracing::warn!(
+                    order_no = %order_no,
+                    timeout_ms = self.query_timeout.as_millis() as u64,
+                    "wechat query transaction timed out"
+                );
+                return Err(AppError::service_unavailable(
+                    "PAYMENT_QUERY_TIMEOUT",
+                    "微信查单请求超时",
+                ));
+            }
+            Ok(Err((is_timeout, err_text))) => {
+                if is_timeout {
+                    return Err(AppError::service_unavailable(
+                        "PAYMENT_QUERY_TIMEOUT",
+                        "微信查单请求超时",
+                    ));
+                }
+                tracing::warn!(order_no = %order_no, error = %err_text.chars().take(200).collect::<String>(), "wechat query transaction network error");
+                return Err(AppError::service_unavailable(
+                    "PAYMENT_UPSTREAM_ERROR",
+                    "微信查单网络请求失败，请稍后重试",
+                ));
+            }
+            Ok(Ok(ok)) => ok,
+        };
+
+        if status.as_u16() == 404 {
+            return Ok(PaymentQueryOutcome::OrderNotFound);
+        }
+        if !status.is_success() {
+            tracing::warn!(
+                order_no = %order_no,
+                status = status.as_u16(),
+                body = %text.chars().take(200).collect::<String>(),
+                "wechat query transaction returned non-success status"
+            );
+            return Err(AppError::service_unavailable(
+                "PAYMENT_UPSTREAM_ERROR",
+                format!("微信查单返回 HTTP {}，请稍后重试", status.as_u16()),
+            ));
+        }
+
+        let header_text = |name: &str| {
+            headers
+                .get(name)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_string)
+        };
+        let platform_key = config
+            .platform_public_key_pem
+            .as_deref()
+            .ok_or_else(payment_not_configured)?;
+        verify_platform_signature(
+            platform_key,
+            &PaymentNotifyHeaders {
+                timestamp: header_text("wechatpay-timestamp"),
+                nonce: header_text("wechatpay-nonce"),
+                signature: header_text("wechatpay-signature"),
+                serial: header_text("wechatpay-serial"),
+            },
+            &text,
+        )?;
+
+        let value: Value = serde_json::from_str(&text).map_err(|_| {
+            AppError::service_unavailable("PAYMENT_UPSTREAM_ERROR", "微信查单响应不是合法 JSON")
+        })?;
+        if value["out_trade_no"].as_str() != Some(order_no) {
+            return Err(AppError::bad_request(
+                "PAYMENT_QUERY_MISMATCH",
+                "查单结果商户订单号与查询订单不一致",
+            ));
+        }
+        if !config.mch_id.is_empty() && value["mchid"].as_str() != Some(config.mch_id.as_str()) {
+            return Err(AppError::bad_request(
+                "PAYMENT_QUERY_MISMATCH",
+                "查单结果商户号与配置不一致",
+            ));
+        }
+        if let Some(app_id) = value["appid"].as_str() {
+            if !config.app_id.is_empty() && app_id != config.app_id {
+                return Err(AppError::bad_request(
+                    "PAYMENT_QUERY_MISMATCH",
+                    "查单结果 AppID 与配置不一致",
+                ));
+            }
+        }
+
+        let trade_state = value["trade_state"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if trade_state.is_empty() {
+            return Err(AppError::service_unavailable(
+                "PAYMENT_UPSTREAM_ERROR",
+                "微信查单响应缺少 trade_state",
+            ));
+        }
+        let transaction_id = value["transaction_id"]
+            .as_str()
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if trade_state == "SUCCESS" && transaction_id.is_empty() {
+            return Err(AppError::service_unavailable(
+                "PAYMENT_UPSTREAM_ERROR",
+                "微信查单成功结果缺少 transaction_id",
+            ));
+        }
+        let raw_amount = value["amount"]["total"]
+            .as_i64()
+            .or_else(|| value["amount"]["payer_total"].as_i64());
+        let amount_cents = if trade_state == "SUCCESS" {
+            match raw_amount {
+                Some(amount) if amount > 0 && amount <= i32::MAX as i64 => amount as i32,
+                _ => {
+                    return Err(AppError::bad_request(
+                        "PAYMENT_QUERY_INVALID",
+                        "微信查单成功结果金额无效",
+                    ));
+                }
+            }
+        } else {
+            raw_amount
+                .filter(|amount| *amount >= 0 && *amount <= i32::MAX as i64)
+                .unwrap_or(0) as i32
+        };
+
+        Ok(PaymentQueryOutcome::Transaction(PaymentNotifyEvent {
+            transaction_id,
+            out_trade_no: order_no.to_string(),
+            amount_cents,
+            trade_state,
+            success_time: value["success_time"].as_str().map(str::to_string),
+            app_id: value["appid"].as_str().map(str::to_string),
+            mch_id: value["mchid"].as_str().map(str::to_string),
+        }))
+    }
+}
+
+fn encode_path_segment(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for byte in value.as_bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(*byte, b'-' | b'.' | b'_' | b'~') {
+            out.push(*byte as char);
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
 }
 
 // ---------------- 模拟实现（官方协议签名验签 + 本地密钥；仅非生产/测试） ----------------
@@ -706,6 +917,9 @@ pub struct MockWechatPayGateway {
     refund_calls: AtomicUsize,
     verified_callbacks: AtomicUsize,
     refund_failure: Mutex<Option<String>>,
+    query_results: Mutex<HashMap<String, PaymentNotifyEvent>>,
+    query_timeouts: Mutex<HashSet<String>>,
+    query_call_log: Mutex<Vec<String>>,
 }
 
 impl Default for MockWechatPayGateway {
@@ -721,7 +935,37 @@ impl MockWechatPayGateway {
             refund_calls: AtomicUsize::new(0),
             verified_callbacks: AtomicUsize::new(0),
             refund_failure: Mutex::new(None),
+            query_results: Mutex::new(HashMap::new()),
+            query_timeouts: Mutex::new(HashSet::new()),
+            query_call_log: Mutex::new(Vec::new()),
         }
+    }
+
+    /// 预设指定商户订单号的主动查单返回结果（用于联调与测试）。
+    pub fn set_query_result(&self, order_no: &str, event: PaymentNotifyEvent) {
+        self.query_results
+            .lock()
+            .unwrap()
+            .insert(order_no.to_string(), event);
+        self.query_timeouts.lock().unwrap().remove(order_no);
+    }
+
+    /// 预设指定商户订单号查单超时（模拟上游挂起，由超时控制截断）。
+    pub fn set_query_timeout(&self, order_no: &str, enabled: bool) {
+        let mut guard = self.query_timeouts.lock().unwrap();
+        if enabled {
+            guard.insert(order_no.to_string());
+        } else {
+            guard.remove(order_no);
+        }
+    }
+
+    pub fn query_call_count(&self) -> usize {
+        self.query_call_log.lock().unwrap().len()
+    }
+
+    pub fn query_calls(&self) -> Vec<String> {
+        self.query_call_log.lock().unwrap().clone()
     }
 
     pub fn prepay_call_count(&self) -> usize {
@@ -821,6 +1065,12 @@ impl MockWechatPayGateway {
         base64::engine::general_purpose::STANDARD
             .encode(sign_sha256_rsa(MOCK_MERCHANT_PRIVATE_KEY, message).expect("sign"))
     }
+
+    /// 使用测试平台私钥签名（用于本地模拟微信侧查单响应签名）。
+    pub fn sign_platform_message(&self, message: &str) -> String {
+        base64::engine::general_purpose::STANDARD
+            .encode(sign_sha256_rsa(MOCK_PLATFORM_PRIVATE_KEY, message).expect("sign platform"))
+    }
 }
 
 #[async_trait]
@@ -892,6 +1142,32 @@ impl PaymentGateway for MockWechatPayGateway {
             refund_id: Some(format!("mock_refund_{}", command.refund_no)),
             status: "SUCCESS".to_string(),
         })
+    }
+
+    async fn query_transaction(&self, order_no: &str) -> Result<PaymentQueryOutcome, AppError> {
+        self.query_call_log
+            .lock()
+            .unwrap()
+            .push(order_no.to_string());
+        if self.query_timeouts.lock().unwrap().contains(order_no) {
+            tokio::time::sleep(Duration::from_secs(60)).await;
+            return Err(AppError::service_unavailable(
+                "PAYMENT_QUERY_TIMEOUT",
+                "微信查单请求超时",
+            ));
+        }
+        if let Some(event) = self.query_results.lock().unwrap().get(order_no).cloned() {
+            return Ok(PaymentQueryOutcome::Transaction(event));
+        }
+        Ok(PaymentQueryOutcome::Transaction(PaymentNotifyEvent {
+            transaction_id: String::new(),
+            out_trade_no: order_no.to_string(),
+            amount_cents: 0,
+            trade_state: "NOTPAY".to_string(),
+            success_time: None,
+            app_id: Some(MOCK_APP_ID.to_string()),
+            mch_id: Some(MOCK_MCH_ID.to_string()),
+        }))
     }
 }
 
@@ -1054,5 +1330,371 @@ mod tests {
             .await
             .unwrap_err();
         assert_eq!(err.code, "PAYMENT_REFUND_FAILED");
+    }
+
+    use rsa::pkcs1::EncodeRsaPublicKey;
+    use rsa::pkcs8::{DecodePublicKey, EncodePublicKey, LineEnding};
+    use rsa::RsaPublicKey;
+    use std::collections::VecDeque;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+    fn mock_runtime_gateway(platform_key: &str) -> RealWechatPayGateway {
+        RealWechatPayGateway::build(
+            MOCK_APP_ID.to_string(),
+            MOCK_MCH_ID.to_string(),
+            "1A2B3C4D5E6F7081".to_string(),
+            Some(MOCK_MERCHANT_PRIVATE_KEY.to_string()),
+            Some(MOCK_API_V3_KEY.to_string()),
+            Some(platform_key.to_string()),
+            "https://shop.example.com/mp/payments/wechat/notify".to_string(),
+            None,
+        )
+    }
+
+    #[tokio::test]
+    async fn platform_key_three_formats_verify_notify_and_bad_key_not_internal() {
+        let pkcs1_pem = RsaPublicKey::from_public_key_pem(MOCK_PLATFORM_PUBLIC_KEY)
+            .unwrap()
+            .to_pkcs1_pem(LineEnding::LF)
+            .unwrap();
+        let spki = MOCK_PLATFORM_PUBLIC_KEY.to_string();
+        let cert = crate::platform::cert::MOCK_MATCH_CERT.to_string();
+        let escaped_spki = spki.replace('\n', "\\n");
+        let event = PaymentNotifyEvent {
+            transaction_id: "4200000000000000000000000881".to_string(),
+            out_trade_no: "HP202612280000002".to_string(),
+            amount_cents: 2,
+            trade_state: "SUCCESS".to_string(),
+            success_time: None,
+            app_id: None,
+            mch_id: None,
+        };
+
+        for key_input in [spki, pkcs1_pem, cert, escaped_spki] {
+            let gateway = mock_runtime_gateway(&key_input);
+            assert!(gateway.is_configured());
+            let mock = MockWechatPayGateway::new();
+            let (headers, body) = mock.notification_request(&event);
+            let header_map = |name: &str| {
+                headers
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                    .map(|(_, value)| value.clone())
+            };
+            let parsed = gateway
+                .verify_notify(
+                    &PaymentNotifyHeaders {
+                        timestamp: header_map("Wechatpay-Timestamp"),
+                        nonce: header_map("Wechatpay-Nonce"),
+                        signature: header_map("Wechatpay-Signature"),
+                        serial: header_map("Wechatpay-Serial"),
+                    },
+                    &body,
+                )
+                .await
+                .expect("all three platform key formats must verify notify signature");
+            assert_eq!(parsed.transaction_id, event.transaction_id);
+            assert_eq!(parsed.out_trade_no, "HP202612280000002");
+            assert_eq!(parsed.amount_cents, 2);
+        }
+
+        for bad in [
+            "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----".to_string(),
+            "not-a-key".to_string(),
+        ] {
+            let gateway = mock_runtime_gateway(&bad);
+            let mock = MockWechatPayGateway::new();
+            let (headers, body) = mock.notification_request(&event);
+            let header_map = |name: &str| {
+                headers
+                    .iter()
+                    .find(|(key, _)| key.eq_ignore_ascii_case(name))
+                    .map(|(_, value)| value.clone())
+            };
+            let err = gateway
+                .verify_notify(
+                    &PaymentNotifyHeaders {
+                        timestamp: header_map("Wechatpay-Timestamp"),
+                        nonce: header_map("Wechatpay-Nonce"),
+                        signature: header_map("Wechatpay-Signature"),
+                        serial: header_map("Wechatpay-Serial"),
+                    },
+                    &body,
+                )
+                .await
+                .unwrap_err();
+            assert_ne!(err.kind, ErrorKind::Internal, "{err:?}");
+            assert_eq!(err.code, "WECHAT_PLATFORM_KEY_INVALID", "{err:?}");
+            assert!(!err.message.contains("AAAA") || err.message.contains("PEM"));
+            assert!(!err.message.contains("expecting"), "{err}");
+        }
+    }
+
+    #[derive(Clone)]
+    struct QueryScript {
+        status: u16,
+        body: String,
+        sign: bool,
+        delay_ms: u64,
+    }
+
+    async fn start_query_server(
+        scripts: Vec<QueryScript>,
+    ) -> (String, Arc<AtomicUsize>, Arc<AtomicUsize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("bind local mock server");
+        let addr = listener.local_addr().unwrap();
+        let scripts = Arc::new(Mutex::new(VecDeque::from(scripts)));
+        let received = Arc::new(AtomicUsize::new(0));
+        let valid_req_sig = Arc::new(AtomicUsize::new(0));
+        let merchant_pub = RsaPrivateKey::from_pkcs8_pem(MOCK_MERCHANT_PRIVATE_KEY)
+            .unwrap()
+            .to_public_key()
+            .to_public_key_pem(LineEnding::LF)
+            .unwrap();
+
+        let srv_received = received.clone();
+        let srv_sig_ok = valid_req_sig.clone();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let script = scripts.lock().unwrap().pop_front();
+                let Some(script) = script else {
+                    break;
+                };
+                let merchant_pub = merchant_pub.clone();
+                let received_c = srv_received.clone();
+                let sig_ok_c = srv_sig_ok.clone();
+                tokio::spawn(async move {
+                    let mut buf = vec![0u8; 16384];
+                    let mut read_len = 0;
+                    loop {
+                        if read_len >= buf.len() {
+                            break;
+                        }
+                        match stream.read(&mut buf[read_len..]).await {
+                            Ok(0) | Err(_) => break,
+                            Ok(n) => {
+                                read_len += n;
+                                if buf[..read_len].windows(4).any(|w| w == b"\r\n\r\n") {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    let raw_req = String::from_utf8_lossy(&buf[..read_len]).to_string();
+                    let mut lines = raw_req.split("\r\n");
+                    let req_line = lines.next().unwrap_or_default().to_string();
+                    let path = req_line
+                        .split_whitespace()
+                        .nth(1)
+                        .unwrap_or_default()
+                        .to_string();
+                    let mut auth_header = String::new();
+                    for line in lines {
+                        if line.is_empty() {
+                            break;
+                        }
+                        if let Some((k, v)) = line.split_once(':') {
+                            if k.eq_ignore_ascii_case("authorization") {
+                                auth_header = v.trim().to_string();
+                            }
+                        }
+                    }
+                    received_c.fetch_add(1, Ordering::SeqCst);
+                    // 校验商户请求签名：GET\n<path+query>\n<ts>\n<nonce>\n\n
+                    if let Some(fields) = parse_auth_fields(&auth_header) {
+                        let (mchid, nonce_str, sig_b64, ts) = fields;
+                        let msg = format!("GET\n{path}\n{ts}\n{nonce_str}\n\n");
+                        if let Ok(sig_bytes) =
+                            base64::engine::general_purpose::STANDARD.decode(sig_b64)
+                        {
+                            if mchid == MOCK_MCH_ID
+                                && verify_sha256_rsa(&merchant_pub, &msg, &sig_bytes)
+                                    .unwrap_or(false)
+                            {
+                                sig_ok_c.fetch_add(1, Ordering::SeqCst);
+                            }
+                        }
+                    }
+
+                    if script.delay_ms > 0 {
+                        tokio::time::sleep(Duration::from_millis(script.delay_ms)).await;
+                    }
+                    let body = script.body;
+                    let mut headers = String::new();
+                    if script.sign {
+                        let ts = Utc::now().timestamp().to_string();
+                        let nonce = random_nonce(16);
+                        let message = format!("{ts}\n{nonce}\n{body}\n");
+                        let sig = base64::engine::general_purpose::STANDARD
+                            .encode(sign_sha256_rsa(MOCK_PLATFORM_PRIVATE_KEY, &message).unwrap());
+                        headers.push_str(&format!(
+                            "Wechatpay-Timestamp: {ts}\r\nWechatpay-Nonce: {nonce}\r\nWechatpay-Signature: {sig}\r\nWechatpay-Serial: {MOCK_PLATFORM_SERIAL}\r\n"
+                        ));
+                    }
+                    let reason = match script.status {
+                        200 => "OK",
+                        404 => "Not Found",
+                        _ => "Error",
+                    };
+                    let resp = format!(
+                        "HTTP/1.1 {} {}\r\nContent-Type: application/json\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n{}",
+                        script.status,
+                        reason,
+                        headers,
+                        body.len(),
+                        body
+                    );
+                    let _ = stream.write_all(resp.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                });
+            }
+        });
+
+        (format!("http://{addr}"), received, valid_req_sig)
+    }
+
+    fn parse_auth_fields(header: &str) -> Option<(String, String, String, String)> {
+        let rest = header.strip_prefix("WECHATPAY2-SHA256-RSA2048 ")?;
+        let mut mchid = None;
+        let mut nonce_str = None;
+        let mut signature = None;
+        let mut timestamp = None;
+        for part in rest.split(',') {
+            let (k, v) = part.trim().split_once('=')?;
+            let val = v.trim_matches('"').to_string();
+            match k {
+                "mchid" => mchid = Some(val),
+                "nonce_str" => nonce_str = Some(val),
+                "signature" => signature = Some(val),
+                "timestamp" => timestamp = Some(val),
+                _ => {}
+            }
+        }
+        Some((mchid?, nonce_str?, signature?, timestamp?))
+    }
+
+    #[tokio::test]
+    async fn query_transaction_real_http_verifies_signature_and_maps_outcomes() {
+        let success_txn = |order_no: &str, amount: i64, state: &str| {
+            let mut v = json!({
+                "mchid": MOCK_MCH_ID,
+                "appid": MOCK_APP_ID,
+                "out_trade_no": order_no,
+                "trade_state": state,
+                "amount": { "total": amount, "payer_total": amount, "currency": "CNY" }
+            });
+            if state == "SUCCESS" {
+                v["transaction_id"] = json!("4200000000000000000000000999");
+                v["success_time"] = json!("2026-12-28T08:00:00+08:00");
+            }
+            serde_json::to_string(&v).unwrap()
+        };
+
+        let scripts = vec![
+            QueryScript {
+                status: 200,
+                body: success_txn("HP202612280000002", 2, "SUCCESS"),
+                sign: true,
+                delay_ms: 0,
+            },
+            QueryScript {
+                status: 200,
+                body: success_txn("HP202612280000003", 100, "NOTPAY"),
+                sign: true,
+                delay_ms: 0,
+            },
+            QueryScript {
+                status: 404,
+                body: json!({"code":"ORDERNOTEXIST","message":"订单不存在"}).to_string(),
+                sign: false,
+                delay_ms: 0,
+            },
+            QueryScript {
+                status: 200,
+                body: success_txn("HP202612280000004", 2, "SUCCESS"),
+                sign: false,
+                delay_ms: 0,
+            },
+            QueryScript {
+                status: 200,
+                body: success_txn("HP_OTHER_ORDER", 2, "SUCCESS"),
+                sign: true,
+                delay_ms: 0,
+            },
+            QueryScript {
+                status: 200,
+                body: success_txn("HP202612280000005", 2, "SUCCESS"),
+                sign: true,
+                delay_ms: 500,
+            },
+        ];
+        let (base_url, received, sig_ok) = start_query_server(scripts).await;
+        let mut gateway = mock_runtime_gateway(MOCK_PLATFORM_PUBLIC_KEY);
+        gateway.api_base = base_url;
+        gateway.query_timeout = Duration::from_millis(120);
+
+        let paid = gateway
+            .query_transaction("HP202612280000002")
+            .await
+            .unwrap();
+        match paid {
+            PaymentQueryOutcome::Transaction(ev) => {
+                assert_eq!(ev.trade_state, "SUCCESS");
+                assert_eq!(ev.amount_cents, 2);
+                assert_eq!(ev.transaction_id, "4200000000000000000000000999");
+            }
+            other => panic!("expected transaction outcome, got {other:?}"),
+        }
+
+        let unpaid = gateway
+            .query_transaction("HP202612280000003")
+            .await
+            .unwrap();
+        match unpaid {
+            PaymentQueryOutcome::Transaction(ev) => {
+                assert_eq!(ev.trade_state, "NOTPAY");
+                assert!(ev.transaction_id.is_empty());
+            }
+            other => panic!("expected NOTPAY transaction, got {other:?}"),
+        }
+
+        let missing = gateway
+            .query_transaction("HP202612280000099")
+            .await
+            .unwrap();
+        assert!(matches!(missing, PaymentQueryOutcome::OrderNotFound));
+
+        let forged_err = gateway
+            .query_transaction("HP202612280000004")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            forged_err.code, "PAYMENT_SIGNATURE_INVALID",
+            "{forged_err:?}"
+        );
+
+        let mismatch_err = gateway
+            .query_transaction("HP202612280000002")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            mismatch_err.code, "PAYMENT_QUERY_MISMATCH",
+            "{mismatch_err:?}"
+        );
+
+        let timeout_err = gateway
+            .query_transaction("HP202612280000005")
+            .await
+            .unwrap_err();
+        assert_eq!(timeout_err.code, "PAYMENT_QUERY_TIMEOUT", "{timeout_err:?}");
+
+        assert_eq!(received.load(Ordering::SeqCst), 6);
+        assert_eq!(
+            sig_ok.load(Ordering::SeqCst),
+            6,
+            "all GET requests must be signed over path+query"
+        );
     }
 }
