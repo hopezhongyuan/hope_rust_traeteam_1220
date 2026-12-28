@@ -3,6 +3,7 @@ import { addProductSkuToCart, getCartBadgeText } from '../../api/cart';
 import type { MpProductDetail, MpSkuDto, MpSort } from '../../types';
 import { mergeProductPages, nextSort, type CardViewModel } from '../../utils/format';
 import { cartMaxQtyReason, cartRowMaxQty } from '../../utils/cart';
+import { buildSharedTabBar, handleSharedTabBarTap, loadSharedTabBar } from '../../utils/tabBar';
 import {
   alignSelectionToGroups,
   buildGroupViews,
@@ -47,6 +48,7 @@ Page({
     retryTargetMode: 'more' as 'more' | 'refresh',
     showSalesNote: false,
     cartBadgeText: '',
+    navItems: buildSharedTabBar(null, { page: 'product-list' }),
     addSheetVisible: false,
     addSheetProduct: null as MpProductDetail | null,
     addGroupViews: [] as ReturnType<typeof buildGroupViews>,
@@ -79,6 +81,12 @@ Page({
 
   onShow() {
     void getCartBadgeText().then((cartBadgeText) => this.setData({ cartBadgeText })).catch(() => {});
+    void this.loadTabBar();
+  },
+
+  async loadTabBar() {
+    const navItems = await loadSharedTabBar({ page: 'product-list', categoryId: this.data.categoryId });
+    this.setData({ navItems });
   },
 
   onUnload() {
@@ -221,6 +229,7 @@ Page({
     const catId = e.currentTarget.dataset.catId || '';
     if (catId === this.data.categoryId) return;
     this.setData({ categoryId: catId });
+    void this.loadTabBar();
     void this.loadPage(1, this.data.items.length ? 'refresh' : 'initial');
   },
 
@@ -255,17 +264,8 @@ Page({
     wx.navigateTo({ url: `/pages/product/detail?id=${id}` });
   },
 
-  onTabTap(e: WechatMiniprogram.CustomEvent<{ tab: string }>) {
-    const tab = e.currentTarget.dataset.tab;
-    if (tab === 'category') {
-      wx.redirectTo({ url: '/pages/category/index' });
-      return;
-    }
-    if (tab === 'cart') {
-      wx.reLaunch({ url: '/pages/cart/index' });
-      return;
-    }
-    wx.showToast({ title: '该入口属未立项模块，本期仅开放分类与商品', icon: 'none' });
+  onTabTap(e: WechatMiniprogram.CustomEvent<{ navType?: string; navTarget?: string | number }>) {
+    handleSharedTabBarTap(e);
   },
 
   listDetailCache: {} as Record<number, MpProductDetail>,

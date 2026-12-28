@@ -132,11 +132,11 @@
     </scroll-view>
   </view>
 
-  <view class="mtab">
-    <view class="mtab-item" data-tab="home" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/home.svg" mode="aspectFit" /><text>首页</text></view>
-    <view class="mtab-item is-active" data-tab="category" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/grid.svg" mode="aspectFit" /><text>分类</text></view>
-    <view class="mtab-item" data-tab="cart" bindtap="onTabTap"><view class="mtab-ico-wrap"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text wx:if="{{cartBadgeText}}" class="cart-tab-badge" data-testid="list-cart-badge">{{cartBadgeText}}</text></view><text>购物车</text></view>
-    <view class="mtab-item" data-tab="mine" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/user.svg" mode="aspectFit" /><text>我的</text></view>
+  <view class="mtab" data-testid="shared-tabbar">
+    <view wx:for="{{navItems}}" wx:for-item="n" wx:key="key" class="mtab-item {{n.active ? 'is-active' : ''}}" data-tab="{{n.navType}}" data-nav-type="{{n.navType}}" data-nav-target="{{n.navTarget}}" data-active="{{n.active}}" bindtap="onTabTap" data-testid="tabbar-item">
+      <view class="mtab-ico-wrap" data-testid="{{n.navType === 'cart' ? 'list-cart-badge' : 'tabbar-icon-wrap'}}"><image class="mtab-icon" src="{{n.iconUrl}}" mode="aspectFit" /><text wx:if="{{n.navType === 'cart' && cartBadgeText}}" class="cart-tab-badge" data-testid="cart-tab-badge">{{cartBadgeText}}</text></view>
+      <text>{{n.text}}</text>
+    </view>
   </view>
 
   <!-- M8 多规格商品列表加购弹层 -->

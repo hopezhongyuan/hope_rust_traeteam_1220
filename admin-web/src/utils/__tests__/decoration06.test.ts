@@ -1,17 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import { ApiClientError } from '../../api/client';
-import type { DecoBlock } from '../../api/decoration';
+import type { DecoBlock, DecorationLink } from '../../api/decoration';
 import {
+  NAV_TARGET_LABELS,
   buildPublishChecks,
   contrastRatioWithWhite,
   createDefaultBlock,
   deriveThemeColors,
   describeDecorationError,
+  describeLink,
   insertBlockAtEnd,
   isValidHex6,
   makeIdempotencyKey,
   moveItemInArray,
   nextTermsVersionLabel,
+  normalizeBlockLink,
   removeAtIndex,
   sanitizeRichHtml,
   validateNavClient,
@@ -78,6 +81,23 @@ describe('06 装修后台纯逻辑', () => {
     expect(validateNavClient(four.map((it, i) => (i === 0 ? { ...it, icon_asset_id: undefined } : it)), 'draft').ok).toBe(true);
     const six = [...four, ...four.slice(0, 2)];
     expect(validateNavClient(six, 'draft').code).toBe('NAV_COUNT_INVALID');
+  });
+
+  it('底部导航支持购物车类型且不要求目标 ID（B 方案）', () => {
+    const link: DecorationLink = { type: 'cart', target_id: null };
+    expect(NAV_TARGET_LABELS.cart).toBe('购物车');
+    expect(normalizeBlockLink('cart')).toEqual(link);
+    expect(describeLink(link)).toBe('购物车');
+    const items = [
+      { text: '首页', icon_asset_id: 11, link: { type: 'page', target_id: 1 } },
+      { text: '分类', icon_asset_id: 12, link: { type: 'category', target_id: 2 } },
+      { text: '购物车', icon_asset_id: 13, link: link as unknown as Record<string, unknown> },
+      { text: '我的', icon_asset_id: 14, link: { type: 'mine', target_id: null } },
+    ];
+    expect(validateNavClient(items, 'draft')).toEqual({ ok: true });
+    expect(validateNavClient(items, 'publish')).toEqual({ ok: true });
+    const badLink = items.map((it, i) => (i === 2 ? { ...it, link: { type: 'unknown', target_id: null } } : it));
+    expect(validateNavClient(badLink, 'publish').code).toBe('LINK_INVALID');
   });
 
   it('店铺电话与营业时间校验（DEC-SHOP-03）', () => {

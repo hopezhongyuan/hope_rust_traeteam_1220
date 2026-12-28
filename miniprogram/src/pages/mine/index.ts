@@ -1,7 +1,9 @@
 import { fetchMpMe, mpLogout, refreshSessionToken } from '../../api/user';
+import { getCartBadgeText } from '../../api/cart';
 import { MpApiError } from '../../api/request';
 import { clearSession, getAccessToken, updateCachedUser } from '../../utils/session';
 import { formatCount, getStatusBarHeight, mpUserErrorMessage } from '../../utils/userFormat';
+import { buildSharedTabBar, handleSharedTabBarTap, loadSharedTabBar } from '../../utils/tabBar';
 import type { MpUserProfile } from '../../types';
 
 Page({
@@ -23,6 +25,8 @@ Page({
     settingsOpen: false,
     refreshingToken: false,
     loggingOut: false,
+    cartBadgeText: '',
+    navItems: buildSharedTabBar(null, { page: 'mine' }),
   },
 
   loadedOnce: false,
@@ -34,6 +38,13 @@ Page({
 
   onShow() {
     if (this.loadedOnce) void this.loadMe(true);
+    void getCartBadgeText().then((cartBadgeText) => this.setData({ cartBadgeText })).catch(() => {});
+    void this.loadTabBar();
+  },
+
+  async loadTabBar() {
+    const navItems = await loadSharedTabBar({ page: 'mine' });
+    this.setData({ navItems });
   },
 
   applyUser(me: MpUserProfile) {
@@ -175,6 +186,10 @@ Page({
   },
 
   onTabCart() {
-    wx.showToast({ title: '购物车属 03 模块，本期未开放', icon: 'none' });
+    wx.reLaunch({ url: '/pages/cart/index' });
+  },
+
+  onTabTap(e: WechatMiniprogram.CustomEvent<{ navType?: string; navTarget?: string | number }>) {
+    handleSharedTabBarTap(e);
   },
 });

@@ -206,10 +206,11 @@ export function buildBlockViewModels(blocks: MpDecoBlock[], _primaryColor?: stri
   return out;
 }
 
-const NAV_DEFAULT_ICONS: Record<string, string> = {
+export const NAV_DEFAULT_ICONS: Record<string, string> = {
   page: '/assets/icons/home.svg',
   product: '/assets/icons/bag.svg',
   category: '/assets/icons/grid.svg',
+  cart: '/assets/icons/bag.svg',
   community: '/assets/icons/chat.svg',
   mine: '/assets/icons/user.svg',
 };
@@ -268,6 +269,8 @@ export function resolveLinkAction(linkType: string, linkTarget: string | number 
         : { kind: 'navigateTo', url: '/pages/category/index' };
     case 'mine':
       return { kind: 'reLaunch', url: '/pages/mine/index' };
+    case 'cart':
+      return { kind: 'reLaunch', url: '/pages/cart/index' };
     case 'community':
       return { kind: 'navigateTo', url: '/pages/community/index' };
     case 'coupon':

@@ -181,15 +181,12 @@
     <button wx:else class="m-pay dark" bindtap="onCheckout" data-testid="cart-guest-checkout-btn">登录后结算</button>
   </view>
 
-  <!-- 底部 Tab -->
-  <view class="mtab cart-tab">
-    <view class="mtab-item" data-tab="home" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/home.svg" mode="aspectFit" /><text>首页</text></view>
-    <view class="mtab-item" data-tab="category" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/grid.svg" mode="aspectFit" /><text>分类</text></view>
-    <view class="mtab-item is-active" data-tab="cart" bindtap="onTabTap">
-      <view class="mtab-ico"><image class="mtab-icon" src="/assets/icons/bag.svg" mode="aspectFit" /><text wx:if="{{cartBadgeText}}" class="cart-badge" data-testid="cart-tab-badge">{{cartBadgeText}}</text></view>
-      <text>购物车</text>
+  <!-- 底部 Tab：共享已发布导航与 .mtab 样式 -->
+  <view class="mtab cart-tab" data-testid="shared-tabbar">
+    <view wx:for="{{navItems}}" wx:for-item="n" wx:key="key" class="mtab-item {{n.active ? 'is-active' : ''}}" data-tab="{{n.navType}}" data-nav-type="{{n.navType}}" data-nav-target="{{n.navTarget}}" data-active="{{n.active}}" bindtap="onTabTap" data-testid="tabbar-item">
+      <view class="mtab-ico-wrap" data-testid="{{n.navType === 'cart' ? 'list-cart-badge' : 'tabbar-icon-wrap'}}"><image class="mtab-icon" src="{{n.iconUrl}}" mode="aspectFit" /><text wx:if="{{n.navType === 'cart' && cartBadgeText}}" class="cart-tab-badge" data-testid="cart-tab-badge">{{cartBadgeText}}</text></view>
+      <text>{{n.text}}</text>
     </view>
-    <view class="mtab-item" data-tab="mine" bindtap="onTabTap"><image class="mtab-icon" src="/assets/icons/user.svg" mode="aspectFit" /><text>我的</text></view>
   </view>
 
   <!-- M5 一键清理二次确认弹层 -->
