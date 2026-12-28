@@ -2416,3 +2416,82 @@ python3 /home/trae/05-exchange-20261228/probes/probe_exchange.py
 TEST_DATABASE_URL="postgres://qa05exch_test:qa05exch_test_pw@127.0.0.1:$QPG_PORT/qa05exch_test" \
   CARGO_TARGET_DIR=$TARGET cargo test --workspace --locked
 ```
+
+## 17 全量 e2e 收口与 `1b47d2d` 两处修复定向复核（2026-12-28，main `1b47d2d`；独立克隆/独立 PG17/独立 npm ci/独立构建/自写探针）
+
+- **结论（先写）**：
+  1. **全量 e2e：通过，无失败用例。** 未修改任何测试断言与业务代码，在独立克隆（HEAD=`1b47d2df97394198699008ac278aa69455983fca`）、独立 PG17.12 实例、独立 `npm ci`、从当前源码编译的 `shop-api` 上完整执行 `npm run test:e2e`：**277/277 通过，`failed=0`，`fontViolations=0`**，退出码 0，104 张截图；`consoleErrors=6` 全部为负向用例预期的 4xx（409×4、403×1、404×1），无 pageerror。此前 §15 记录的权限树「10+32=42」过时断言在 `1b47d2d` 已更新为「10+35=45」并实测通过；本轮无断言过时或产品缺陷导致的失败。
+  2. **定向复核一（小程序弹层层级）：层级/拦截/恢复通过；安全区子项未通过（D-17-01，中）。** 列表多规格弹层、购物车清理确认、详情选规格弹层的遮罩/面板 z-index 均为 100/101，高于共享底栏 `.mtab`（40）与详情底栏 `.mbar`（5）；弹层打开时底栏/底栏按钮捕获到的点击事件均为 0、路由不变；关闭后底栏恢复可点并跳转首页；独立探针 **11/14 通过**，3 项失败均为同一安全区缺陷：bottom 安全区 34px 时列表多规格/详情加购按钮底距屏底仅 20px（进入安全区 14px），详情选规格确认按钮仅 24px（进入安全区 10px），`.cart-sheet-foot`/`.msheet-foot` 固定 `padding-bottom` 未叠加 `env(safe-area-inset-bottom)`；购物车清理确认弹层居中不受影响。
+  3. **定向复核二（后台兑换商品 SKU 绑定）：主流程通过；售罄+列表未刷新边界存在 1 项缺陷（D-17-02，低）。** 独立探针 **23/24 通过**：新建必须选具体 SKU（未选被前端拦截且 0 POST）、`product_id` 随最终选择带出且与 `sku_id` 一致、名称留空自动「商品名 规格名」、启用态同 SKU 重复建 409 中文提示、列表库存列取 SKU 可售库存（忽略旧自管库存 999）、编辑展示绑定规格与实时可售库存（可售>0 时 7→5 实时刷新）、legacy 行展示/显式绑定/保留自管库存、六个错误码中文提示均通过。唯一失败：绑定 SKU 实时可售变 0 且列表未刷新时直接打开编辑，弹层仍显示列表缓存「SKU 实时可售库存：5 件」而接口实际为 0（先刷新列表再打开则正确显示 0）。另有低危观察 O-17-01（编辑切换商品未选规格保存时静默保留原绑定）。
+  - 全量 e2e 收口通过，不构成发布阻断；两条定向复核各遗留 1 项未完全满足验收口径的缺陷（D-17-01、D-17-02）与观察项，建议修复后定向复核。本轮未改业务代码、未放宽断言，仅本文件追加本节。
+- **基线与范围**：独立克隆 `/home/trae/05-e2e-gate-20261228/repo`（分支 `main`，`git status` 在追加本节前为空）；`1b47d2d` 为 `d172090`（§16 文档）与 `d0427d1`（`fix(frontend): 修复底栏遮挡规格弹层并为积分兑换商品接入 SKU 绑定`，11 文件：`miniprogram/src/{app.wxss,pages/cart/index.ts,pages/cart/index.wxss,pages/product/detail.wxss,pages/product/list.ts}`、`miniprogram/src/utils/__tests__/overlayLayering.test.ts`、`admin-web/src/{api/marketing.ts,utils/marketing.ts,utils/__tests__/marketing.test.ts,views/MarketingExchangeGoodsView.vue}`、`e2e/marketing10-verify.mjs`）的合并提交。本轮未改业务代码/测试文件。
+- **独立环境（不复用 §15/§16 的克隆、库、构建或服务）**：独立 PG17.12 实例（端口 55571，数据目录 `/tmp/qa05gate-pgdata`，迁移/应用角色 `qa05gate_mig`/`qa05gate_app` 分离，库 `qa05gate_e2e`）；独立 `npm ci`（204 packages，EXIT=0）；独立 `CARGO_TARGET_DIR=/home/trae/05-e2e-gate-20261228/target`，`cargo build --locked --bin shop-api --bin migrate`（2m43s，EXIT=0）；独立 `shop-api` 监听 `127.0.0.1:28090`（`APP_ENV=development`，`WECHAT_ADAPTER=mock`、`WECHAT_PAY_ADAPTER=mock`、`MARKETING_ADAPTER=internal`、`COMMISSION_ADAPTER=mock`、`DISTRIBUTION_WECHAT_ADAPTER=mock`，本地 OSS 替身 19051），独立 admin-web（25183）与小程序 375 预览（25184）；经真实接口写入 8 张 800×800 素材与 31 个演示商品后执行 `npm run test:e2e`。**全量 e2e 结果以 `/home/trae/05-e2e-gate-20261228/data/e2e-results.json` 为准（`passed=277, failed=0, fontViolations=[], results 277 项全 ok`，`generatedAt=2026-12-28T13:03:51.213Z`）。**
+
+### 17.1 定向复核一：小程序弹层层级与安全区（独立探针 11/14）
+
+环境：独立探针库 `qa05gate_probe` + 独立 `shop-api`（28091）+ 独立 admin-web（25185）+ 独立小程序预览（25186）；自写 Playwright 探针 `scripts/probe_mp_overlay.mjs` 在 375×812 预览壳内实测 computed style、命中测试、捕获点击计数与 CDP `Emulation.setSafeAreaInsetsOverride`。
+
+| 核对点 | 结果 | 独立证据（实测） |
+| --- | --- | --- |
+| 三个浮层遮罩/面板均高于共享底栏 | **通过** | 列表多规格：`.mtab=40`、`.msheet-mask=100`、`.msheet=101`，遮罩与面板覆盖底栏区域；购物车清理确认：`.mtab=40`、`.cart-alert-mask=100`、`.cart-alert=101`，遮罩全屏覆盖；详情选规格：`.mbar=5`、`.msheet-mask=100`、`.msheet=101` |
+| 弹层打开时底栏点击无效 | **通过** | 列表：底栏坐标命中 `.cart-sheet-foot`/遮罩（非 `.mtab-item`），点击后 `.mtab-item` 捕获点击计数 0、路由不变且弹层仍在；购物车清理：底栏坐标命中 `.cart-alert-mask`，捕获点击计数 0、路由不变且弹层仍在；详情：点「立即购买」原位置命中弹层按钮/遮罩，`buy-now-btn` 捕获点击 0、不跳转确认订单 |
+| 关闭后底栏恢复可点 | **通过** | 列表/购物车：点遮罩关闭后底栏坐标命中 `.mtab-item`（图标）、点击捕获计数 1、路由变为 `#/pages/index/index`；详情：关闭后「立即购买」位置重新命中 `buy-now-btn`。页面级守卫 `miniprogram/src/pages/product/list.ts:268`（`addSheetVisible`）、`miniprogram/src/pages/cart/index.ts:660`（`clearConfirmVisible`）与层级双重生效 |
+| 不同机型安全区下按钮不被遮挡 | **未通过（D-17-01）** | CDP 注入 bottom=34px：`.mtab` 高度由 62→96px、`padding-bottom=34px`（证明 `env()` 生效），但列表多规格/详情加购弹层 `.cart-sheet-foot` 按钮底距屏底仍 20px（进入安全区 14px）；详情选规格 `.msheet-foot` 确认按钮 24px（进入 10px）；bottom=21px 时列表按钮仍为 20px（进入 1px）；购物车清理确认弹层按钮底距 315px、面板 top/bottom 均在屏内且高于安全线（通过）。根因：`miniprogram/src/app.wxss:576` `.cart-sheet-foot { padding: 12px 16px 20px }` 与 `miniprogram/src/pages/product/detail.wxss:80` `.msheet-foot { padding: 10px 16px 24px }` 未叠加 `env(safe-area-inset-bottom, 0px)`；详情页 `.mbar`（`detail.wxss:35`）历史同样无安全区留白（O-17-03） |
+| 前端单测（`overlayLayering.test.ts`） | **通过（但不覆盖安全区）** | `vitest run` 2/2 通过：仅静态断言 `.msheet-mask/.msheet`/`.cart-alert-mask/.cart-alert` z-index 关系与两个 `onTabTap` 守卫，未断言安全区留白（故全量 e2e 未暴露 D-17-01） |
+
+### 17.2 定向复核二：后台兑换商品 SKU 绑定（独立探针 23/24）
+
+环境：同上独立探针库/服务，`scripts/probe_admin_exchange.mjs` 走真实 admin-web UI + 真实 HTTP 接口；库存变化、legacy 行、SKU 软删使用隔离探针库 SQL 夹具（业务创建/编辑/列表读取均走真实接口）。
+
+| 核对点 | 结果 | 独立证据（实测） |
+| --- | --- | --- |
+| 新建必须选到具体 SKU、`product_id` 随选择带出且一致 | **通过** | 仅选商品未选规格点保存：弹层内提示「请选择绑定商品与可售规格（均为必选）」、0 POST；选 P1/S1 新建 POST 体 `{type:"goods",points:120,product_id:38,sku_id:85,status:"enabled"}`（无 `name`/`stock`）；先选商品 B 再改选商品 A 最终 POST `product_id=38(A)`、`sku_id=86(A 曜石黑)`，与最终选择一致 |
+| 名称为空自动「商品名 规格名」 | **通过** | 名称留空时提示预览「探针绑定款A162584 云白」；保存后后端返回 `name="探针绑定款A162584 云白"`、`spec_text="云白"`、`legacy=false`；名称空白不传 `name` 由后端拼接（前端 `defaultExchangeGoodsName` 与后端 `default_exchange_goods_name` 截断 60 字一致） |
+| 同 SKU 不能重复建 | **通过** | 启用态同 SKU 再次新建：保存返回弹层错误「该 SKU 已被其他启用中的兑换商品绑定，请更换规格或先停用原绑定项（409 EXCHANGE_SKU_DUPLICATE）。」，弹层保留、库内该 SKU `enabled` 行仍 1。按 TECH §28.2 同 SKU 允许保留 `disabled` 历史项（API 建 disabled 重复项 200，O-17-02，非缺陷） |
+| 编辑显示绑定规格与实时可售库存 | **部分未通过（D-17-02）** | 绑定项编辑弹层显示「当前绑定：探针绑定款A162584 / 云白（SKU 编码：…）」与「SKU 实时可售库存：7 件」；SQL 将可售 7→5 后刷新列表显示 5、再开编辑显示 5（通过）。**失败项**：列表缓存为 5 时外部把该 SKU 可售清零（API 返回 `stock=0`），不刷新列表直接点编辑，弹层仍显示「SKU 实时可售库存：5 件」且 SKU 下拉「当前可售 5」；先刷新列表（显示 `0 SKU 可售`）再编辑则显示 0 件（补充探针 `72-probe-admin-soldout-refreshed.log`）。根因：`MarketingExchangeGoodsView.vue:239` `openEdit` 以列表缓存初始化 `editSkuStock`，`loadSkus`（:193-202）仅对返回的可售>0 SKU 覆盖，售罄绑定 SKU 不在接口列表（后端按 TECH §28.1 故意只返回可售>0）导致保留陈旧值 |
+| 列表库存列为 SKU 可售库存 | **通过** | 绑定 S3（可售 2）时传旧 `stock:999` 创建成功，列表库存列显示「2 SKU 可售」（无 999），API `stock=2`、`sku_available_stock=2`；绑定列展示「商品名 / 规格 + SKU 编码」；legacy 行显示「3 自管库存」 |
+| `legacy` 行可显式绑定 | **通过** | 探针库直插 legacy 行：列表显示「早期兑换商品」+「3 自管库存」；编辑显示未绑定提示、自管库存输入 3、未选商品时不渲染 SKU 下拉；显式选择 P1+S4 保存，PATCH 体 `{name,points,status,product_id:38,sku_id:88}`（无 `stock`），保存后 `legacy=false`、`product_id/sku_id` 一致、库存取 SKU 可售 5；另一 legacy 行不改绑定改名/库存保存仍 `legacy=true`、`stock=6` 且不传 `product_id/sku_id` |
+| 六个错误码中文提示 | **通过** | `PRODUCT_NOT_ON_SALE`（选中后商品下架，真实 409）→「绑定商品未上架或已下架…（409 PRODUCT_NOT_ON_SALE）」；`EXCHANGE_STOCK_INSUFFICIENT`（选中后库存清零，真实 409）→「SKU 可售库存不足…」；`SKU_NOT_FOUND`（选中后 SKU 软删，真实 404）→「所选 SKU 不存在或已删除…」；`SKU_PRODUCT_MISMATCH`（路由改写 `product_id` 跨商品，真实 409）→「所选规格不属于当前绑定商品…」；`EXCHANGE_SKU_DUPLICATE`（真实 409，见上）→「该 SKU 已被其他启用中的兑换商品绑定…」；`EXCHANGE_GOODS_UNAVAILABLE`（后台接口不返回该码，以拦截 409 响应验证）→「兑换商品已下架、绑定商品不可售或规格已失效…」且不泄露英文原文。`admin-web/src/utils/marketing.ts:180-197` 六码齐备，定向 `vitest` `marketing.test.ts` 8/8 通过 |
+| 编辑切换商品未选规格 | **通过（有观察 O-17-01）** | 已绑定项编辑中改选商品 P2 但未选 SKU 直接保存：PATCH 体仅 `{name,points,status}`，原绑定 P1/S1 保持不变（未误改数据），但 UI 已显示 P2、保存成功无提示，属选择被静默忽略的低危 UX 问题 |
+| 浏览器运行异常 | **通过** | 后台兑换商品全流程 pageerror=0 |
+
+### 17.3 缺陷、观察与风险分级
+
+- **阻断 / 高危：无（0 条）。**
+- **D-17-01（中，定向复核一验收项未达，产品缺陷）**：列表多规格弹层与详情加购/选规格弹层底部按钮未叠加底部安全区留白——`.cart-sheet-foot`（`miniprogram/src/app.wxss:576`）固定 `padding-bottom: 20px`、`.msheet-foot`（`miniprogram/src/pages/product/detail.wxss:80`）固定 `24px`；在 34px 底部安全区机型上按钮分别进入安全区 14px/10px（21px 时列表进入 1px）。不影响本机 e2e（预览壳 `env=0`），但未满足「不同机型安全区下按钮不被遮挡」。建议改为 `calc(20px + env(safe-area-inset-bottom, 0px))` / `calc(24px + env(safe-area-inset-bottom, 0px))` 后在真机/安全区模拟下复验。
+- **D-17-02（低，定向复核二验收边界未达，产品缺陷）**：`MarketingExchangeGoodsView.vue` 编辑弹层在绑定 SKU 已售罄且列表未刷新时展示陈旧的「SKU 实时可售库存」缓存值（实测显示 5，接口实际 0；刷新列表后显示 0）。仅影响展示口径、不写错数据；建议 `openEdit` 后由服务端返回当前绑定 SKU 实时库存（含 0）强制覆盖 `editSkuStock`，或对当前绑定 SKU 单独实时查询。
+- **O-17-01（低，观察）**：已绑定项编辑时改选另一商品但未选规格直接保存，静默保留原绑定并提示成功（`save()` 编辑分支仅在新 `skuId` 存在且不同于原绑定时提交 `product_id/sku_id`）；建议选商品后要求重新选择规格或阻止保存。
+- **O-17-02（低，口径说明，非缺陷）**：`uk_exchange_goods_active_sku` 只约束启用项，同 SKU 允许保留 `disabled` 历史项（TECH §28.2）；若业务口径要求任何状态均不得重复需另行调整后端契约。
+- **O-17-03（低，历史既有）**：详情页底部操作条 `.mbar`（`detail.wxss:35`，padding-bottom 10px）本身也未叠加安全区留白，34px 下「立即购买」底距 21px；非本次修复引入，建议与 D-17-01 一并处理。
+- **R-17-01（中，验证覆盖风险）**：全量 e2e 与弹层探针均运行在 375 浏览器预览壳（mock 微信/支付适配器、本地 OSS 替身），未在微信开发者工具/真机验证；安全区结论来自 Chrome CDP `setSafeAreaInsetsOverride(bottom=34/21)` 模拟，非 iOS 真机安全区/系统手势/字体缩放实测。
+- **R-17-02（低，回归缺口）**：`e2e/marketing10-verify.mjs` 仅覆盖「UI 新建绑定 SKU/自动命名/列表库存/兑换扣减」，未覆盖编辑弹层、legacy 绑定、重复建与六个错误码提示；`overlayLayering.test.ts` 仅静态 z-index 与守卫，均无法捕获 D-17-01/D-17-02。建议将本次独立探针中的安全区与售罄编辑场景补入回归（需单独授权改动测试）。
+
+### 17.4 未覆盖场景（不记为通过）
+
+- **全量 e2e 边界**：非真实微信登录/支付、非真实 OSS、非真实 Redis 多实例共享限流/缓存、非生产 `miniprogram/dist/` 构建与 `MINIPROGRAM_API_BASE_URL` 注入；未跑真实微信开发者工具/真机；未做并发/长稳/压测。
+- **定向安全区**：仅测 bottom 34px/21px（竖屏 375×812），未测 top（刘海/灵动岛）、横屏、Android 手势导航、系统字体缩放、微信 WebView 真机；未测弹层内容超长滚动时按钮与安全区交互；购物车清理列表超过 `max-height:168px` 截断（既有样式）未单独验证。
+- **定向 SKU 绑定**：库存变化/legacy 行/SKU 软删使用隔离探针库 SQL 夹具；`SKU_PRODUCT_MISMATCH` 由路由改写请求体触发真实后端 409；`EXCHANGE_GOODS_UNAVAILABLE` 仅由拦截 409 响应验证前端中文映射（后台创建/编辑接口不返回该码；C 端兑换返回该码，后端契约已在 §16 验证，本轮未重跑 C 端兑换 UI）；未在 UI 复测同 SKU 并发新建竞争（后端 5 路并发见 §16）；未测编辑时有他端并发改绑/改库存。
+- **本轮未重跑**：完整 `npm test`、`npm run typecheck`、`npm run lint`、`cargo test --workspace`（仅定向 `vitest` 2 文件 10/10；`1b47d2d` 相对 `d172090` 仅前端改动，但上述全量工程检查不在本轮范围内，不写作通过）。
+
+### 17.5 证据路径与复现命令
+
+- **证据根目录**：`/home/trae/05-e2e-gate-20261228/`（`repo/` 独立克隆 main `1b47d2d`；`target/` 独立构建；`scripts/env.sh`；探针 `scripts/probe_admin_exchange.mjs`、`scripts/probe_mp_overlay.mjs`、`scripts/probe_admin_soldout_refreshed.mjs`；PG 数据目录 `/tmp/qa05gate-pgdata` 端口 55571）。
+- **交付**：本节在 workspace `main` 本地提交（未推送远端）；当前环境 `git push origin main` 因无 GitHub 凭据（`could not read Username`）未推送远端 main，已按约定输出补丁 `/home/trae/05-e2e-gate-20261228/0001-docs-quality-1b47d2d-e2e-277-277.patch`（在 `1b47d2d` 上 `git apply --check` 通过）。
+- **关键日志与数据**：`logs/42-e2e.log`（`ALL E2E PASSED: 277 checks`，`E2E_EXIT=0`）、`data/e2e-results.json`（`passed=277, failed=0, fontViolations=[]`）、`artifacts/screenshots/`（104 张）、`logs/00-clone.log`、`logs/01-npm-ci.log`、`logs/02-cargo-build.log`、`logs/06-migrate-qa05gate_e2e.log`、`logs/08-seed-admin-qa05gate_e2e.log`、`logs/16-seed-assets.log`、`logs/15-seed-demo.log`、`logs/70-probe-admin.log` + `data/probe-admin-results.json`（23/24，2 观察）、`logs/71-probe-mp.log` + `data/probe-mp-results.json`（11/14）、`logs/72-probe-admin-soldout-refreshed.log` + `data/probe-admin-soldout-refreshed.json`、`logs/73-vitest-targeted.log`（2 文件 10/10）。
+
+```bash
+# 1) 独立全量 e2e（独立克隆/npm ci/PG17 55571/独立构建/种子/服务）
+source /home/trae/05-e2e-gate-20261228/scripts/env.sh
+/home/trae/05-e2e-gate-20261228/scripts/init_pg.sh
+/home/trae/05-e2e-gate-20261228/scripts/setup_dbs.sh      # migrate + grant + 种子超管
+/home/trae/05-e2e-gate-20261228/scripts/start_services.sh # OSS 替身 + shop-api(28090) + admin(25183) + mp(25184)
+/home/trae/05-e2e-gate-20261228/scripts/run_e2e.sh        # 种子 8 素材 + 演示商品 + npm run test:e2e
+# 2) 两处修复定向探针（独立库 qa05gate_probe / API 28091 / admin 25185 / mp 25186）
+/home/trae/05-e2e-gate-20261228/scripts/start_probe_services.sh
+cd /home/trae/05-e2e-gate-20261228/repo && API_BASE_URL=http://127.0.0.1:28091 WEB_ORIGIN=http://127.0.0.1:25185 node e2e/seed-demo.mjs
+node /home/trae/05-e2e-gate-20261228/scripts/probe_admin_exchange.mjs
+node /home/trae/05-e2e-gate-20261228/scripts/probe_mp_overlay.mjs
+node /home/trae/05-e2e-gate-20261228/scripts/probe_admin_soldout_refreshed.mjs
+# 3) 定向单测
+cd /home/trae/05-e2e-gate-20261228/repo && npx vitest run miniprogram/src/utils/__tests__/overlayLayering.test.ts admin-web/src/utils/__tests__/marketing.test.ts
+```
