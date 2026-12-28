@@ -274,8 +274,8 @@ export async function runNavRedesignE2e(ctx) {
     assert(JSON.stringify(prodTabs) === JSON.stringify(['商品列表', '分类管理']), `无素材权限账号商品页签过滤异常：${JSON.stringify(prodTabs)}`);
     await auditVisual(mktPage, 'nav-redesign-readonly-product-tabs');
 
-    await mktPage.goto(`${ADMIN}/#ov`, { waitUntil: 'networkidle' });
-    await mktPage.waitForFunction(() => window.location.hash !== '#ov' && document.querySelector('[data-page="list"]'), { timeout: 15000 });
+    await mktPage.goto(`${ADMIN}/#/admin/overview`, { waitUntil: 'networkidle' });
+    await mktPage.waitForFunction(() => !window.location.hash.includes('/admin/overview') && document.querySelector('[data-page="list"]'), { timeout: 15000 });
     assert((await mktPage.locator('[data-testid="overview-page"]').count()) === 0, '无概览权限直达概览路由必须回退首个可访问菜单而非渲染概览');
     assert(!mktPage.url().includes('403'), '无概览权限回退不应进入 403 页');
 

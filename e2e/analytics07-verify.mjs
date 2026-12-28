@@ -7,8 +7,20 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import net from 'node:net';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.once('error', reject);
+    srv.listen(0, '127.0.0.1', () => {
+      const port = srv.address().port;
+      srv.close(() => resolve(port));
+    });
+  });
+}
 
 const D0 = '2026-05-20';
 const D1 = '2026-05-21';
@@ -900,6 +912,10 @@ export async function runAnalytics07E2e(ctx) {
     const viteJs = path.join(ROOT, 'node_modules/vite/bin/vite.js');
     assert(shopBin && fs.existsSync(viteJs), `07 未找到超时降级测试所需的 shop-api 或 vite：${shopBin}`);
     const dbUrlForApi = process.env.DATABASE_URL || process.env.E2E_DATABASE_URL || process.env.MIGRATION_DATABASE_URL || 'postgres://postgres:postgres@127.0.0.1:5432/hope_dev';
+    const timeoutApiPort = await getFreePort();
+    const timeoutWebPort = await getFreePort();
+    const timeoutApiBase = `http://127.0.0.1:${timeoutApiPort}`;
+    const timeoutWebBase = `http://127.0.0.1:${timeoutWebPort}`;
     spawnedTimeoutApi = spawn(shopBin, [], {
       cwd: ROOT,
       detached: true,
@@ -908,7 +924,7 @@ export async function runAnalytics07E2e(ctx) {
         ...process.env,
         DATABASE_URL: dbUrlForApi,
         APP_ENV: 'development',
-        APP_BIND_ADDR: '127.0.0.1:18087',
+        APP_BIND_ADDR: `127.0.0.1:${timeoutApiPort}`,
         // from_env 会过滤 0 并回退 8000ms，因此用真实 1ms 阈值触发 tokio timeout 降级分支
         ANALYTICS_QUERY_TIMEOUT_MS: '1',
         WECHAT_ADAPTER: process.env.WECHAT_ADAPTER || 'mock',
@@ -918,11 +934,11 @@ export async function runAnalytics07E2e(ctx) {
         MARKETING_ADAPTER: process.env.MARKETING_ADAPTER || 'internal',
       },
     });
-    spawnedTimeoutVite = spawn(process.execPath, [viteJs, 'admin-web', '--host', '127.0.0.1', '--port', '15173', '--strictPort'], {
+    spawnedTimeoutVite = spawn(process.execPath, [viteJs, 'admin-web', '--host', '127.0.0.1', '--port', String(timeoutWebPort), '--strictPort'], {
       cwd: ROOT,
       detached: true,
       stdio: 'ignore',
-      env: { ...process.env, API_PROXY_TARGET: 'http://127.0.0.1:18087' },
+      env: { ...process.env, API_PROXY_TARGET: timeoutApiBase },
     });
 
     async function waitHttp(url, tries = 80) {
@@ -935,19 +951,19 @@ export async function runAnalytics07E2e(ctx) {
       }
       return false;
     }
-    assert(await waitHttp('http://127.0.0.1:18087/healthz') && await waitHttp('http://127.0.0.1:15173/'), '超时降级后端或代理前端启动超时');
-    const timeoutUrl = `http://127.0.0.1:18087/admin/analytics/overview?start=${usersStart}&end=${todayStr}`;
+    assert(await waitHttp(`${timeoutApiBase}/healthz`) && await waitHttp(`${timeoutWebBase}/`), '超时降级后端或代理前端启动超时');
+    const timeoutUrl = `${timeoutApiBase}/admin/analytics/overview?start=${usersStart}&end=${todayStr}`;
     const timeoutRes = await fetch(timeoutUrl, { headers: { authorization: `Bearer ${superToken}` } });
     const timeoutBody = await timeoutRes.json();
     assert(timeoutRes.status === 200 && timeoutBody.degraded === true && timeoutBody.metrics.gmv === null, `超时接口未返回200简化结果：${timeoutRes.status}`);
     for (const ep of ['goods', 'category', 'distributors', 'users']) {
-      const r = await fetch(`http://127.0.0.1:18087/admin/analytics/${ep}?start=${usersStart}&end=${todayStr}`, { headers: { authorization: `Bearer ${superToken}` } });
+      const r = await fetch(`${timeoutApiBase}/admin/analytics/${ep}?start=${usersStart}&end=${todayStr}`, { headers: { authorization: `Bearer ${superToken}` } });
       const j = await r.json();
       assert(r.status === 200 && j.degraded === true, `超时降级 ${ep} 未返回 degraded=true`);
     }
 
     const timeoutPage = await newPageFor({ ...superProfile, token: superToken });
-    await gotoAdmin(timeoutPage, `#/admin/analytics/overview?start=${usersStart}&end=${todayStr}&preset=30d`, '[data-testid="an-degraded-banner"]', 'http://127.0.0.1:15173');
+    await gotoAdmin(timeoutPage, `#/admin/analytics/overview?start=${usersStart}&end=${todayStr}&preset=30d`, '[data-testid="an-degraded-banner"]', timeoutWebBase);
     const degText = await timeoutPage.locator('[data-testid="an-degraded-banner"]').innerText();
     assert(degText.includes('收窄'), `降级提示未包含收窄文案：${degText}`);
     await auditVisual(timeoutPage, '07-timeout-degraded');

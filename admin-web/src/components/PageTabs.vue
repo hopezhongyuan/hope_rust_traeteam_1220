@@ -121,6 +121,7 @@ onMounted(() => {
   if (typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => scheduleMeasure());
     if (stageRef.value) resizeObserver.observe(stageRef.value);
+    if (railRef.value) resizeObserver.observe(railRef.value);
     if (viewportRef.value) resizeObserver.observe(viewportRef.value);
     if (trackRef.value) resizeObserver.observe(trackRef.value);
   }

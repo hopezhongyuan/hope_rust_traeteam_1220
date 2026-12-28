@@ -104,7 +104,6 @@ const HASH_ALIASES: Record<string, string> = {
 };
 
 const PATH_TO_SHORT: Record<string, string> = {
-  '/admin/overview': 'ov',
   '/admin/category': 'cat',
   '/admin/product': 'list',
   '/admin/product/edit': 'edit',
