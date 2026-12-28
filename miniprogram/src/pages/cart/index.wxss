@@ -110,8 +110,8 @@
 .cart-skel-l2 { width: 50%; height: 11px; margin-top: 9px; }
 .cart-skel-l3 { width: 65%; height: 15px; margin-top: 12px; }
 
-.cart-alert-mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(20, 20, 22, 0.32); backdrop-filter: blur(6px); z-index: 30; }
-.cart-alert { position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%); width: 300px; border-radius: 22px; background: rgba(255, 255, 255, 0.97); backdrop-filter: blur(24px); box-shadow: 0 34px 80px -28px rgba(0, 0, 0, 0.45); padding: 22px 20px 0; text-align: center; z-index: 31; overflow: hidden; }
+.cart-alert-mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(20, 20, 22, 0.32); backdrop-filter: blur(6px); z-index: 100; }
+.cart-alert { position: fixed; left: 50%; top: 46%; transform: translate(-50%, -50%); width: 300px; border-radius: 22px; background: rgba(255, 255, 255, 0.97); backdrop-filter: blur(24px); box-shadow: 0 34px 80px -28px rgba(0, 0, 0, 0.45); padding: 22px 20px 0; text-align: center; z-index: 101; overflow: hidden; }
 .cart-alert-ico { width: 46px; height: 46px; border-radius: 15px; background: #fff0f2; display: flex; align-items: center; justify-content: center; margin: 0 auto; }
 .cart-alert-ico-img { width: 22px; height: 22px; }
 .cart-alert-t { font-size: 17px; font-weight: 600; color: #1d1d1f; margin-top: 12px; }

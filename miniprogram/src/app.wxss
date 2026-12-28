@@ -98,6 +98,10 @@ button::after { border: none; }
 .u-error-box { background: #ffecec; color: #8f1d2c; border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.5; margin-top: 12px; }
 .u-warn-box { background: #fff5e6; color: #7a4a00; border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.5; margin-top: 12px; }
 
+/* 浮层层级规范：共享底栏 .mtab 固定 z-index:40；所有模态遮罩 z-index:100、对应浮层本体 z-index:101，确保高于底栏并拦截底栏点击 */
+.msheet-mask { position: fixed; left: 0; right: 0; top: 0; bottom: 0; background: rgba(0, 0, 0, 0.34); z-index: 100; }
+.msheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 101; background: #fff; border-radius: 20px 20px 0 0; max-height: 86%; display: flex; flex-direction: column; box-shadow: 0 -20px 50px -20px rgba(0, 0, 0, 0.3); }
+
 .u-mask { position: fixed; inset: 0; background: rgba(20,20,22,.36); z-index: 50; display: flex; align-items: flex-end; }
 .u-sheet { width: 100%; background: #fff; border-radius: 20px 20px 0 0; padding: 22px 20px 30px; box-sizing: border-box; }
 .u-sheet-title { font-size: 17px; font-weight: 600; color: #1d1d1f; }

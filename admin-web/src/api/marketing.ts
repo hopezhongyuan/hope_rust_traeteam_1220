@@ -36,10 +36,32 @@ export interface ExchangeGoodsItem {
   stock: number;
   coupon_template_id: number | null;
   coupon_template_name: string | null;
+  product_id: number | null;
+  sku_id: number | null;
+  product_name: string | null;
+  spec_text: string | null;
+  sku_code: string | null;
+  sku_available_stock: number | null;
+  legacy: boolean;
   status: string;
   exchangeable: boolean;
   created_at: string;
   updated_at: string;
+}
+
+export interface ExchangeProductOption {
+  product_id: number;
+  name: string;
+  spu_code: string | null;
+  main_image_url: string | null;
+}
+
+export interface ExchangeSkuOption {
+  sku_id: number;
+  product_id: number;
+  spec_text: string;
+  sku_code: string;
+  available_stock: number;
 }
 
 export interface PageResult<T> {
@@ -85,6 +107,8 @@ export interface ExchangeGoodsPayload {
   points?: number;
   stock?: number;
   coupon_template_id?: number | null;
+  product_id?: number | null;
+  sku_id?: number | null;
   status?: string;
 }
 
@@ -270,6 +294,8 @@ export const marketingApi = {
   exchangeGoods: (query: Query) => apiRequest<PageResult<ExchangeGoodsItem>>('/admin/marketing/exchange-goods', { query }),
   createExchangeGoods: (body: ExchangeGoodsPayload) => apiRequest<ExchangeGoodsItem>('/admin/marketing/exchange-goods', { method: 'POST', body }),
   updateExchangeGoods: (id: number, body: ExchangeGoodsPayload) => apiRequest<ExchangeGoodsItem>(`/admin/marketing/exchange-goods/${id}`, { method: 'PATCH', body }),
+  exchangeGoodsProducts: (query: Query) => apiRequest<PageResult<ExchangeProductOption>>('/admin/marketing/exchange-goods/products', { query }),
+  exchangeGoodsSkus: (productId: number) => apiRequest<{ items: ExchangeSkuOption[]; total: number }>(`/admin/marketing/exchange-goods/products/${productId}/skus`),
   exchanges: (query: Query) => apiRequest<PageResult<ExchangeOrderItem>>('/admin/marketing/exchanges', { query }),
 
   coupons: (query: Query) => apiRequest<PageResult<CouponTemplateItem>>('/admin/marketing/coupons', { query }),
