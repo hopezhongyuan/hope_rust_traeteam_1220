@@ -799,7 +799,7 @@ body { margin:0; background:#ececef; color:#1d1d1f; font-family:-apple-system,Bl
 .badge.ok { background:#e8f7ee; color:#1a7f45; }
 .badge.warn { background:#fff5e6; color:#a05a00; }
 .preview-phone { width:375px; height:812px; position:relative; overflow:hidden; background:#fff; border-radius:44px; box-shadow:0 0 0 10px #1c1c1e, 0 0 0 11px #3d3d40, 0 30px 60px -20px rgba(0,0,0,.4); }
-#mp-screen { position:absolute; inset:0; overflow:hidden; }
+#mp-screen { position:absolute; inset:0; overflow:hidden; transform:translateZ(0); }
 #mp-screen > .page-root { height:100%; }
 #mp-screen .msheet, #mp-screen .msheet-mask, #mp-screen .dec-terms-mask, #mp-screen .cart-alert-mask, #mp-screen .cart-alert { position:absolute; }
 #mp-screen input { border:none; outline:none; background:transparent; font-family:inherit; padding:0; }

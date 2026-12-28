@@ -78,6 +78,7 @@ export async function runNavCartE2e(ctx) {
         screenBottom: screen?.bottom || 0,
         itemFontSize: item ? getComputedStyle(item).fontSize : '',
         overflowX: bar ? bar.scrollWidth > bar.clientWidth + 1 : true,
+        position: cs?.position || '',
       };
     });
   }
@@ -168,10 +169,10 @@ export async function runNavCartE2e(ctx) {
     const categoryTarget = categoryNavItem?.link?.target_id ?? categoryNavItem?.target_id ?? '';
 
     await openMp('#/pages/index/index', token);
-    await mp.waitForSelector('[data-testid="mp-tabbar"]');
-    await mp.waitForFunction(() => document.querySelectorAll('[data-testid="mp-tab-item"]').length >= 2);
-    const homeBar = await mp.locator('[data-testid="mp-tab-item"]').evaluateAll((els) => els.map((el) => ({
-      text: (el.querySelector('span')?.textContent || '').trim(),
+    await mp.waitForSelector('[data-testid="shared-tabbar"]');
+    await mp.waitForFunction(() => document.querySelectorAll('[data-testid="tabbar-item"]').length >= 2);
+    const homeBar = await mp.locator('[data-testid="tabbar-item"]').evaluateAll((els) => els.map((el) => ({
+      text: (el.lastElementChild?.textContent || '').trim(),
       type: el.getAttribute('data-nav-type'),
       icon: el.querySelector('img')?.getAttribute('src') || '',
     })));
@@ -199,7 +200,7 @@ export async function runNavCartE2e(ctx) {
         assert(activeTypes.length === 0, `${check.key} 不应高亮：${JSON.stringify(activeTypes)}`);
       }
       const layout = await readFourBarLayout();
-      assert(layout.screenWidth === 375 && layout.cssHeight === '62px' && layout.paddingTop === '7px' && layout.itemFontSize === '9.5px' && !layout.overflowX && layout.barBottom <= layout.screenBottom + 0.5, `${check.key} 375 底栏尺寸异常：${JSON.stringify(layout)}`);
+      assert(layout.screenWidth === 375 && layout.cssHeight === '62px' && layout.paddingTop === '7px' && layout.itemFontSize === '9.5px' && layout.position === 'fixed' && !layout.overflowX && layout.barBottom <= layout.screenBottom + 0.5, `${check.key} 375 底栏尺寸异常：${JSON.stringify(layout)}`);
       await auditVisual(mp, `mp-nav-cart-${check.key}`, '#mp-screen');
       if (check.key === 'cart') await shootPhone(mp, 'mp-nav-cart-published.png');
     }
@@ -208,8 +209,8 @@ export async function runNavCartE2e(ctx) {
     for (const source of ['home', 'category', 'list', 'mine']) {
       if (source === 'home') {
         await openMp('#/pages/index/index', token);
-        await mp.waitForSelector('[data-testid="mp-tab-item"][data-nav-type="cart"]');
-        await mp.click('[data-testid="mp-tab-item"][data-nav-type="cart"]');
+        await mp.waitForSelector('[data-testid="tabbar-item"][data-nav-type="cart"]');
+        await mp.click('[data-testid="tabbar-item"][data-nav-type="cart"]');
       } else {
         const hash = pageChecks.find((p) => p.key === source)?.hash || '#/pages/category/index';
         await openMp(hash, token);

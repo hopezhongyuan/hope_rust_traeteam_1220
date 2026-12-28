@@ -291,11 +291,11 @@ onMounted(() => {
               <div class="skeleton" style="height:80px"></div>
               <div class="hint" style="text-align:center;margin-top:12px">草稿实时预览</div>
             </div>
-            <div class="dec-canvas-foot" style="height:52px">
+            <div class="dec-canvas-foot" style="height:62px;flex:0 0 62px">
               <div class="dec-phone-nav" data-testid="nav-draft-preview-bar">
-                <div v-for="(it, idx) in items" :key="idx" class="dec-phone-nav-item" :class="{ 'is-active': idx === 0 }" :style="idx === 0 ? { color: themePrimary } : {}" data-testid="nav-preview-tab">
+                <div v-for="(it, idx) in items" :key="idx" class="dec-phone-nav-item" :class="{ 'is-active': idx === 0 }" data-testid="nav-preview-tab">
                   <img v-if="it.icon_url" :src="it.icon_url" alt="" />
-                  <Icon v-else name="grid" :size="16" />
+                  <Icon v-else name="grid" :size="21" />
                   <span>{{ it.text || '—' }}</span>
                 </div>
               </div>
@@ -306,12 +306,12 @@ onMounted(() => {
             <div style="font-size:12px;font-weight:600;margin-bottom:8px">小程序当前已生效导航（线上 published_items）</div>
             <div style="border:1px solid var(--line);border-radius:12px;padding:8px;background:#fff" data-testid="nav-published-preview-bar">
               <div v-if="publishedItems.length" class="dec-phone-nav" style="padding:4px 0">
-                <div v-for="(it, idx) in publishedItems" :key="idx" class="dec-phone-nav-item" :class="{ 'is-active': idx === 0 }" :style="idx === 0 ? { color: themePrimary } : {}">
+                <div v-for="(it, idx) in publishedItems" :key="idx" class="dec-phone-nav-item" :class="{ 'is-active': idx === 0 }">
                   <img v-if="it.icon_url" :src="it.icon_url" alt="" />
                   <span>{{ it.text }}</span>
                 </div>
               </div>
-              <div v-else class="hint" style="text-align:center;padding:6px">未发布自定义导航 · 小程序当前展示默认导航（首页 / 分类 / 社区 / 我的，fallback=true）</div>
+              <div v-else class="hint" style="text-align:center;padding:6px">未发布自定义导航 · 小程序当前回落本地默认四项（首页 / 分类 / 购物车 / 我的）</div>
             </div>
             <div class="hint" style="margin-top:8px">文字 ≤6 字，超出截断并提示；图标来自 05 素材。目标失效时运行时隐藏该 tab，剩余不足 2 个回退默认导航。</div>
           </div>

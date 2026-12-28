@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import BlockPreviewCard from '../components/decoration/BlockPreviewCard.vue';
+import MpTabBarPreview from '../components/decoration/MpTabBarPreview.vue';
 import PublishPageDialog from '../components/decoration/PublishPageDialog.vue';
 import VersionsDialog from '../components/decoration/VersionsDialog.vue';
 import {
@@ -23,7 +24,7 @@ const pageId = computed(() => Number(route.query.id));
 const detail = ref<PageDetail | null>(null);
 const preview = ref<PagePreviewResponse | null>(null);
 const theme = ref<ThemeView | null>(null);
-const navPublishedItems = ref<Array<Record<string, any>>>([]);
+const onlineNav = ref<{ items: Record<string, any>[]; fallback?: boolean } | null>(null);
 const navCount = ref<number>(4);
 const loading = ref(true);
 const loadError = ref('');
@@ -52,12 +53,10 @@ async function loadAll(): Promise<void> {
     const [d, p] = await Promise.all([decorationApi.getPage(pageId.value), decorationApi.previewPage(pageId.value)]);
     detail.value = d;
     preview.value = p;
-    const [t, n] = await Promise.all([decorationApi.getTheme().catch(() => null), decorationApi.getNav().catch(() => null)]);
+    const [t, n] = await Promise.all([decorationApi.getTheme().catch(() => null), decorationApi.getOnlineNav().catch(() => null)]);
     theme.value = t;
-    if (n) {
-      navPublishedItems.value = n.published_items || [];
-      navCount.value = n.published_items?.length || n.items?.length || 4;
-    }
+    onlineNav.value = n;
+    navCount.value = n ? (n.fallback ? 4 : (n.items?.length || 4)) : 4;
   } catch (err) {
     loadError.value = err instanceof Error ? err.message : '预览加载失败';
   } finally {
@@ -190,7 +189,7 @@ onMounted(() => { void loadAll(); });
 
         <div class="dec-canvas-wrap">
           <div class="dec-canvas-label">375 × 812 {{ mode === 'draft' ? '草稿预览' : '线上快照预览' }}</div>
-          <div class="dec-canvas-phone">
+          <div class="dec-canvas-phone has-preview-mtab">
             <div class="dec-canvas-head">{{ preview.name }}</div>
             <div class="dec-canvas-scroll" data-testid="preview-canvas">
               <template v-if="mode === 'draft'">
@@ -204,14 +203,7 @@ onMounted(() => { void loadAll(); });
                 </template>
               </template>
             </div>
-            <div class="dec-canvas-foot">
-              <div class="dec-phone-nav">
-                <div v-for="(n, i) in (navPublishedItems.length >= 2 ? navPublishedItems : [{ text: '首页' }, { text: '分类' }, { text: '社区' }, { text: '我的' }])" :key="i" class="dec-phone-nav-item" :class="{ 'is-active': i === 0 }" :style="i === 0 ? { color: theme?.primary_color || '#0071E3' } : {}">
-                  <img v-if="n.icon_url" :src="n.icon_url" alt="" />
-                  <span>{{ n.text }}</span>
-                </div>
-              </div>
-            </div>
+            <MpTabBarPreview :nav="onlineNav" :page-id="detail.id" :is-home="detail.is_home" />
           </div>
         </div>
       </div>

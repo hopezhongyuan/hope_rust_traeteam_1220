@@ -7,10 +7,11 @@ import {
 } from './decoration';
 
 export interface SharedTabBarContext {
-  /** 当前页短名（category / product-list / cart / mine / community）或页面路由。 */
+  /** 当前页短名（home / category / product-list / cart / mine / shop）或页面路由。 */
   page: string;
   categoryId?: string | number | null;
   pageId?: string | number | null;
+  isHome?: boolean;
 }
 
 const FALLBACK_ITEMS: Array<Record<string, any>> = [
@@ -21,12 +22,13 @@ const FALLBACK_ITEMS: Array<Record<string, any>> = [
 ];
 
 function pageKind(page: string): string {
-  if (page.endsWith('/pages/cart/index') || page === '/pages/cart/index' || page === 'cart') return 'cart';
-  if (page.endsWith('/pages/mine/index') || page === '/pages/mine/index' || page === 'mine') return 'mine';
-  if (page.endsWith('/pages/community/index') || page === '/pages/community/index' || page === 'community') return 'community';
-  if (page.endsWith('/pages/category/index') || page === '/pages/category/index' || page === 'category') return 'category';
-  if (page.endsWith('/pages/product/list') || page === '/pages/product/list' || page === 'product-list') return 'product-list';
-  if (page.endsWith('/pages/index/index') || page === '/pages/index/index' || page === 'home') return 'home';
+  if (page === 'cart' || page.endsWith('/pages/cart/index')) return 'cart';
+  if (page === 'mine' || page.endsWith('/pages/mine/index')) return 'mine';
+  if (page === 'community' || page.endsWith('/pages/community/index')) return 'community';
+  if (page === 'category' || page.endsWith('/pages/category/index')) return 'category';
+  if (page === 'product-list' || page.endsWith('/pages/product/list')) return 'product-list';
+  if (page === 'shop' || page.endsWith('/pages/shop/index')) return 'shop';
+  if (page === 'home' || page.endsWith('/pages/index/index')) return 'home';
   return page;
 }
 
@@ -46,19 +48,36 @@ function isSharedTabActive(navType: string, navTarget: string | number | '', con
       && String(navTarget) === String(context.categoryId);
   }
   if (kind === 'home') {
-    return navType === 'page'
-      && (hasTarget(navTarget) && context.pageId !== undefined && context.pageId !== null
+    if (navType !== 'page') return false;
+    const hasPageId = context.pageId !== undefined && context.pageId !== null && Number(context.pageId) > 0;
+    if (hasPageId) {
+      return hasTarget(navTarget)
         ? Number(navTarget) === Number(context.pageId)
-        : false);
+        : context.isHome !== false;
+    }
+    return !hasTarget(navTarget);
+  }
+  if (kind === 'shop') {
+    return navType === 'shop' || (navType === 'path' && String(navTarget) === '/pages/shop/index');
   }
   return false;
 }
 
-/** 共享底部导航：仅使用已发布自定义项；未发布、服务端 fallback 或请求失败回退四项。 */
+/** 按当前页上下文计算唯一高亮项，供首次构建与页面数据就绪后复用。 */
+export function refreshSharedTabBarActive(items: NavItemView[], context: SharedTabBarContext): NavItemView[] {
+  let assigned = false;
+  return items.map((item) => {
+    const active = !assigned && isSharedTabActive(item.navType, item.navTarget, context);
+    if (active) assigned = true;
+    return item.active === active ? item : { ...item, active };
+  });
+}
+
+/** 共享底部导航：六主页面统一使用已发布导航；未发布、服务端 fallback 或请求失败回退本地四项。 */
 export function buildSharedTabBar(nav: MpNavData | null | undefined, context: SharedTabBarContext): NavItemView[] {
   const raw = Array.isArray(nav?.items) && nav.fallback !== true && nav.items.length >= 2 ? nav.items : null;
   const source = raw || FALLBACK_ITEMS;
-  return source.map((it: Record<string, any>, idx: number) => {
+  const items = source.map((it: Record<string, any>, idx: number) => {
     const link = it?.link && typeof it.link === 'object' ? it.link : {};
     const navType = String(link.type || it.link_type || '');
     const navTarget = link.target_id === undefined || link.target_id === null ? '' : link.target_id;
@@ -69,9 +88,10 @@ export function buildSharedTabBar(nav: MpNavData | null | undefined, context: Sh
       iconUrl,
       navType,
       navTarget,
-      active: isSharedTabActive(navType, navTarget, context),
+      active: false,
     };
   });
+  return refreshSharedTabBarActive(items, context);
 }
 
 export async function loadSharedTabBar(context: SharedTabBarContext): Promise<NavItemView[]> {
@@ -83,7 +103,7 @@ export async function loadSharedTabBar(context: SharedTabBarContext): Promise<Na
   }
 }
 
-/** 底部导航不是原生 tabBar：所有有效目标统一 reLaunch，禁止 switchTab。 */
+/** 底部导航不是原生 tabBar：沿用共享底栏跳转方式，所有有效目标统一 reLaunch，禁止 switchTab。 */
 export function handleSharedTabBarTap(e: { currentTarget?: { dataset?: Record<string, any> } }): void {
   const ds = e?.currentTarget?.dataset || {};
   const action = resolveLinkAction(String(ds.navType || ds.tab || ''), ds.navTarget as string | number);
