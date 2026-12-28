@@ -570,6 +570,14 @@ pub fn build_router(state: AppState) -> Router {
             get(mkt_admin::list_exchange_goods).post(mkt_admin::create_exchange_goods),
         )
         .route(
+            "/admin/marketing/exchange-goods/products",
+            get(mkt_admin::list_exchange_product_options),
+        )
+        .route(
+            "/admin/marketing/exchange-goods/products/{product_id}/skus",
+            get(mkt_admin::list_exchange_sku_options),
+        )
+        .route(
             "/admin/marketing/exchange-goods/{id}",
             patch(mkt_admin::update_exchange_goods),
         )

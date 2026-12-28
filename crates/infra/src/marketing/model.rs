@@ -14,7 +14,22 @@ pub const TEMPLATE_COLUMNS: &str = "id, name, \"type\" AS kind, amount, threshol
     created_by, updated_by, created_at, updated_at";
 
 pub const EXCHANGE_GOODS_COLUMNS: &str = "id, name, \"type\" AS kind, points, stock, \
-    coupon_template_id, status, created_by, updated_by, created_at, updated_at";
+    coupon_template_id, status, product_id, sku_id, created_by, updated_by, created_at, updated_at";
+
+pub const EXCHANGE_GOODS_JOINED_SELECT: &str =
+    "SELECT g.id, g.name, g.\"type\" AS kind, g.points, g.stock, g.coupon_template_id, \
+     ct.name AS coupon_template_name, g.status, g.product_id, g.sku_id, \
+     p.name AS product_name, s.spec_text, s.code AS sku_code, \
+     CASE WHEN g.sku_id IS NULL THEN NULL \
+          ELSE GREATEST(COALESCE(b.on_hand, 0) - COALESCE(b.locked, 0), 0) END AS sku_available_stock, \
+     CASE WHEN g.sku_id IS NULL THEN NULL \
+          ELSE (p.status = 'on_sale' AND p.deleted_at IS NULL AND s.deleted_at IS NULL) END AS sku_on_sale, \
+     g.created_at, g.updated_at \
+     FROM exchange_goods g \
+     LEFT JOIN coupon_template ct ON ct.id = g.coupon_template_id \
+     LEFT JOIN product p ON p.id = g.product_id \
+     LEFT JOIN sku s ON s.id = g.sku_id \
+     LEFT JOIN inventory_balance b ON b.sku_id = g.sku_id";
 
 pub const AD_COLUMNS: &str = "id, title, image_url, asset_id, jump_type, jump_target, \
     start_at, end_at, priority, status, created_by, updated_by, created_at, updated_at";
@@ -104,6 +119,8 @@ pub struct ExchangeGoodsRow {
     pub stock: i32,
     pub coupon_template_id: Option<i64>,
     pub status: String,
+    pub product_id: Option<i64>,
+    pub sku_id: Option<i64>,
     pub created_by: Option<i64>,
     pub updated_by: Option<i64>,
     pub created_at: DateTime<Utc>,
@@ -119,6 +136,13 @@ pub struct ExchangeGoodsJoinedRow {
     pub stock: i32,
     pub coupon_template_id: Option<i64>,
     pub coupon_template_name: Option<String>,
+    pub product_id: Option<i64>,
+    pub sku_id: Option<i64>,
+    pub product_name: Option<String>,
+    pub spec_text: Option<String>,
+    pub sku_code: Option<String>,
+    pub sku_available_stock: Option<i32>,
+    pub sku_on_sale: Option<bool>,
     pub status: String,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -126,15 +150,32 @@ pub struct ExchangeGoodsJoinedRow {
 
 impl ExchangeGoodsJoinedRow {
     pub fn into_item(self) -> ExchangeGoodsItem {
-        let exchangeable = self.status == STATUS_ENABLED && self.stock > 0;
+        let legacy = self.sku_id.is_none();
+        let sku_available_stock = self.sku_available_stock;
+        let stock = if legacy {
+            self.stock
+        } else {
+            sku_available_stock.unwrap_or(0)
+        };
+        let sku_sellable =
+            self.sku_on_sale.unwrap_or(false) && sku_available_stock.unwrap_or(0) > 0;
+        let exchangeable =
+            self.status == STATUS_ENABLED && if legacy { self.stock > 0 } else { sku_sellable };
         ExchangeGoodsItem {
             id: self.id,
             name: self.name,
             kind: self.kind,
             points: self.points,
-            stock: self.stock,
+            stock,
             coupon_template_id: self.coupon_template_id,
             coupon_template_name: self.coupon_template_name,
+            product_id: self.product_id,
+            sku_id: self.sku_id,
+            product_name: self.product_name,
+            spec_text: self.spec_text,
+            sku_code: self.sku_code,
+            sku_available_stock,
+            legacy,
             status: self.status,
             exchangeable,
             created_at: self.created_at,
@@ -151,6 +192,8 @@ pub struct ExchangeOrderRow {
     pub goods_id: i64,
     pub goods_name: String,
     pub goods_type: String,
+    pub product_id: Option<i64>,
+    pub sku_id: Option<i64>,
     pub points: i32,
     pub status: String,
     pub idempotency_key: String,
@@ -168,6 +211,8 @@ pub struct ExchangeOrderJoinedRow {
     pub goods_id: i64,
     pub goods_name: String,
     pub goods_type: String,
+    pub product_id: Option<i64>,
+    pub sku_id: Option<i64>,
     pub points: i32,
     pub status: String,
     pub idempotency_key: String,
@@ -228,6 +273,9 @@ impl ExchangeOrderJoinedRow {
             goods_id: self.goods_id,
             goods_name: self.goods_name,
             goods_type: self.goods_type,
+            product_id: self.product_id,
+            sku_id: self.sku_id,
+            legacy: self.sku_id.is_none(),
             points: self.points,
             status: self.status,
             idempotency_key: self.idempotency_key,

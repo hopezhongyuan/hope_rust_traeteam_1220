@@ -383,6 +383,13 @@ pub struct ExchangeGoodsItem {
     pub stock: i32,
     pub coupon_template_id: Option<i64>,
     pub coupon_template_name: Option<String>,
+    pub product_id: Option<i64>,
+    pub sku_id: Option<i64>,
+    pub product_name: Option<String>,
+    pub spec_text: Option<String>,
+    pub sku_code: Option<String>,
+    pub sku_available_stock: Option<i32>,
+    pub legacy: bool,
     pub status: String,
     pub exchangeable: bool,
     pub created_at: DateTime<Utc>,
@@ -408,13 +415,23 @@ pub struct ExchangeGoodsQuery {
     pub page_size: Option<u32>,
 }
 
+fn default_exchange_kind() -> String {
+    EXCHANGE_TYPE_GOODS.to_string()
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct CreateExchangeGoodsRequest {
-    pub name: String,
-    #[serde(rename = "type")]
+    #[serde(default)]
+    pub name: Option<String>,
+    #[serde(default = "default_exchange_kind", rename = "type")]
     pub kind: String,
     pub points: i32,
-    pub stock: i32,
+    #[serde(default)]
+    pub stock: Option<i32>,
+    #[serde(default)]
+    pub product_id: Option<i64>,
+    #[serde(default)]
+    pub sku_id: Option<i64>,
     #[serde(default)]
     pub coupon_template_id: Option<i64>,
     #[serde(default)]
@@ -427,6 +444,49 @@ pub struct UpdateExchangeGoodsRequest {
     pub points: Option<i32>,
     pub stock: Option<i32>,
     pub status: Option<String>,
+    #[serde(default)]
+    pub product_id: Option<i64>,
+    #[serde(default)]
+    pub sku_id: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct ExchangeProductOptionQuery {
+    pub keyword: Option<String>,
+    pub page: Option<u32>,
+    pub page_size: Option<u32>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExchangeProductOption {
+    pub product_id: i64,
+    pub name: String,
+    pub spu_code: Option<String>,
+    pub main_image_url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExchangeProductOptionListResponse {
+    pub items: Vec<ExchangeProductOption>,
+    pub total: i64,
+    pub page: u32,
+    pub page_size: u32,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExchangeSkuOption {
+    pub sku_id: i64,
+    pub product_id: i64,
+    pub spec_text: String,
+    pub sku_code: Option<String>,
+    pub available_stock: i32,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ExchangeSkuOptionListResponse {
+    pub items: Vec<ExchangeSkuOption>,
+    pub total: i64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -459,6 +519,9 @@ pub struct ExchangeOrderItem {
     pub goods_id: i64,
     pub goods_name: String,
     pub goods_type: String,
+    pub product_id: Option<i64>,
+    pub sku_id: Option<i64>,
+    pub legacy: bool,
     pub points: i32,
     pub status: String,
     pub idempotency_key: String,

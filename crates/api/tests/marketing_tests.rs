@@ -282,21 +282,48 @@ async fn seed_growth(
     .unwrap();
 }
 
-async fn add_exchange_goods(env: &TestEnv, body: Value) -> Value {
-    let (status, response) = mkt_req(
-        env,
-        Method::POST,
-        "/admin/marketing/exchange-goods",
-        MKT_CONFIG,
-        Some(body),
+async fn seed_legacy_exchange_goods(env: &TestEnv, body: Value) -> Value {
+    let coupon_template_id = body["coupon_template_id"].as_i64();
+    let id: i64 = sqlx::query_scalar(
+        "INSERT INTO exchange_goods (name, \"type\", points, stock, coupon_template_id, status) \
+         VALUES ($1, $2, $3, $4, $5, 'enabled') RETURNING id",
     )
-    .await;
-    assert_eq!(
-        status,
-        StatusCode::OK,
-        "create exchange goods failed: {response}"
-    );
-    response
+    .bind(body["name"].as_str().unwrap())
+    .bind(body["type"].as_str().unwrap_or("goods"))
+    .bind(body["points"].as_i64().unwrap())
+    .bind(body["stock"].as_i64().unwrap())
+    .bind(coupon_template_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    json!({ "id": id })
+}
+
+async fn seed_exchange_test_sku(env: &TestEnv) -> (i64, i64) {
+    let suffix = uniq("EXSKU");
+    let product_id: i64 = sqlx::query_scalar(
+        "INSERT INTO product (spu_code, name, status, created_by, updated_by) \
+         VALUES ($1, '兑换校验测试商品', 'on_sale', 1, 1) RETURNING id",
+    )
+    .bind(format!("SPU-{suffix}"))
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let sku_id: i64 = sqlx::query_scalar(
+        "INSERT INTO sku (product_id, code, price_cents, spec_text, created_by, updated_by) \
+         VALUES ($1, $2, 1000, '默认', 1, 1) RETURNING id",
+    )
+    .bind(product_id)
+    .bind(format!("C-{suffix}"))
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO inventory_balance (sku_id, on_hand) VALUES ($1, 10)")
+        .bind(sku_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    (product_id, sku_id)
 }
 
 async fn exchange(
@@ -1511,7 +1538,7 @@ async fn mkt_exchange_n03_n04_n14_e04_e23() {
     let env = setup_env().await.unwrap();
     let template = create_coupon_ok(&env, fixed_coupon_body("10元券", 1000, 0, 100)).await;
     let template_id = template["id"].as_i64().unwrap();
-    let coupon_goods = add_exchange_goods(
+    let coupon_goods = seed_legacy_exchange_goods(
         &env,
         json!({
             "name": "10 元无门槛券",
@@ -1522,37 +1549,49 @@ async fn mkt_exchange_n03_n04_n14_e04_e23() {
         }),
     )
     .await;
-    let goods = add_exchange_goods(
+    let goods = seed_legacy_exchange_goods(
         &env,
         json!({ "name": "定制帆布袋", "type": "goods", "points": 200, "stock": 5 }),
     )
     .await;
-    let cheap = add_exchange_goods(
+    let cheap = seed_legacy_exchange_goods(
         &env,
         json!({ "name": "积分小礼品", "type": "goods", "points": 100, "stock": 5 }),
     )
     .await;
-    let expensive = add_exchange_goods(
+    let expensive = seed_legacy_exchange_goods(
         &env,
         json!({ "name": "高分商品", "type": "goods", "points": 200, "stock": 5 }),
     )
     .await;
-    // 非法创建：券类缺模板 400；券模板不存在 404；名称空 400；库存负 400
+    // 非法创建：未绑 SKU 400；券类缺模板 400；券模板不存在 404；库存负 400
+    let (_product_id, valid_sku_id) = seed_exchange_test_sku(&env).await;
+    let (status, unbound) = mkt_req(
+        &env,
+        Method::POST,
+        "/admin/marketing/exchange-goods",
+        MKT_CONFIG,
+        Some(json!({ "name": "未绑定新品", "type": "goods", "points": 10, "stock": 1 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{unbound}");
+    assert_eq!(unbound["field"], "sku_id");
     let (status, bad) = mkt_req(
         &env,
         Method::POST,
         "/admin/marketing/exchange-goods",
         MKT_CONFIG,
-        Some(json!({ "name": "缺模板", "type": "coupon", "points": 10, "stock": 1 })),
+        Some(json!({ "name": "缺模板", "type": "coupon", "sku_id": valid_sku_id, "points": 10, "stock": 1 })),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    assert_eq!(bad["field"], "coupon_template_id", "{bad}");
     let (status, bad) = mkt_req(
         &env,
         Method::POST,
         "/admin/marketing/exchange-goods",
         MKT_CONFIG,
-        Some(json!({ "name": "不存在模板", "type": "coupon", "points": 10, "stock": 1, "coupon_template_id": 999999 })),
+        Some(json!({ "name": "不存在模板", "type": "coupon", "sku_id": valid_sku_id, "points": 10, "stock": 1, "coupon_template_id": 999999 })),
     )
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{bad}");
@@ -1561,10 +1600,11 @@ async fn mkt_exchange_n03_n04_n14_e04_e23() {
         Method::POST,
         "/admin/marketing/exchange-goods",
         MKT_CONFIG,
-        Some(json!({ "name": "负库存", "type": "goods", "points": 10, "stock": -1 })),
+        Some(json!({ "name": "负库存", "type": "goods", "sku_id": valid_sku_id, "points": 10, "stock": -1 })),
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
+    assert_eq!(bad["field"], "stock", "{bad}");
     // 编辑上下架
     let (status, disabled) = mkt_req(
         &env,
@@ -1880,7 +1920,7 @@ async fn mkt_exchange_concurrency_e05_e06() {
         return;
     }
     let env = setup_env().await.unwrap();
-    let goods = add_exchange_goods(
+    let goods = seed_legacy_exchange_goods(
         &env,
         json!({ "name": "限量商品", "type": "goods", "points": 200, "stock": 1 }),
     )
@@ -1928,7 +1968,7 @@ async fn mkt_exchange_concurrency_e05_e06() {
     assert_eq!(stock, 0);
 
     // E-06：积分 300，并发两次兑换 300 → 仅 1 次成功，积分不为负
-    let goods2 = add_exchange_goods(
+    let goods2 = seed_legacy_exchange_goods(
         &env,
         json!({ "name": "并发积分商品", "type": "goods", "points": 300, "stock": 5 }),
     )
@@ -3773,7 +3813,21 @@ async fn mkt_decoration_gateway_auth_and_migration_reversible() {
             "../../migrations/20261225210000_relax_coupon_instance_expired_used_check.up.sql",
         ))
         .unwrap();
-    // 先回退 D-10-01 约束放宽，再回退 10 建表迁移
+    let down_sku_binding = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../migrations/20261228180000_exchange_goods_sku_binding.down.sql"),
+    )
+    .unwrap();
+    let up_sku_binding = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../migrations/20261228180000_exchange_goods_sku_binding.up.sql"),
+    )
+    .unwrap();
+    // 逆序回退：SKU 绑定迁移 → D-10-01 约束放宽 → 10 建表迁移；再正序恢复。
+    sqlx::raw_sql(&down_sku_binding)
+        .execute(&env.pool)
+        .await
+        .expect("apply exchange sku binding down migration");
     sqlx::raw_sql(&down_d1001)
         .execute(&env.pool)
         .await
@@ -3811,6 +3865,10 @@ async fn mkt_decoration_gateway_auth_and_migration_reversible() {
         .execute(&env.pool)
         .await
         .expect("re-apply D-10-01 up migration");
+    sqlx::raw_sql(&up_sku_binding)
+        .execute(&env.pool)
+        .await
+        .expect("re-apply exchange sku binding up migration");
     let levels: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM member_level")
         .fetch_one(&env.pool)
         .await

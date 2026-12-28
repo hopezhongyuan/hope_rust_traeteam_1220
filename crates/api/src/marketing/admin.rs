@@ -148,6 +148,38 @@ pub async fn update_exchange_goods(
     ))
 }
 
+pub async fn list_exchange_product_options(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Query(query): Query<ExchangeProductOptionQuery>,
+) -> Result<Json<ExchangeProductOptionListResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_search_exchange_products(&actor, &meta, query)
+            .await?,
+    ))
+}
+
+pub async fn list_exchange_sku_options(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(product_id): Path<i64>,
+) -> Result<Json<ExchangeSkuOptionListResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_list_exchange_sku_options(&actor, &meta, product_id)
+            .await?,
+    ))
+}
+
 pub async fn list_exchanges(
     State(state): State<AppState>,
     principal: Principal,
