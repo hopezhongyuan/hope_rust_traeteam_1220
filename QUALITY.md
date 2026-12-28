@@ -2359,3 +2359,60 @@ bash /home/trae/05-regress-20261228/scripts/run_e2e.sh          # 未修改全�
 bash /home/trae/05-regress-20261228/scripts/run_e2e_patched2.sh # main worktree 仅改两处 42→45 断言
 cd /home/trae/05-regress-20261228/src && npm run typecheck && npm run lint && npm test
 ```
+
+## 16 积分兑换商品绑定 SKU 独立复核（2026-12-28，后端提交 `8e58361`，已并入 main `92aef97`；独立克隆/独立 PG17/独立构建/自写探针）
+
+- **结论：通过。** 7 个核对点全部通过，未发现阻断/高/中危代码缺陷；低危观察 3 条（O-16-01~03），发布回退与迁移锁操作风险 2 条（R-16-01~02，需按 TECH §28.5 执行）。独立探针 **178/178 通过**：创建校验 **33/33**、同 SKU 唯一 **13/13**、轻量查询与权限 **32/32**、兑换事务与并发 **29/29**、幂等 **18/18**、存量 legacy **22/22**、迁移 up/down/re-up **20/20**、补充（绑定券回滚/关键字转义）**8/8**、日志脱敏 **3/3**。独立回归 `cargo test --workspace --locked` **639 passed / 0 failed / 0 ignored**（33 个测试结果段含 3 个 0 用例 doc-test，独立测试库 `qa05exch_test`，`skip integration test` 出现 0 次；其中 `exchange_sku_tests` 9/9、`marketing_tests` 16/16）。未改业务代码，仅本文件追加本节。
+- **基线与范围**：独立克隆 `/home/trae/05-exchange-20261228/repo` 检出 `92aef97`（分支 `verify/92aef97`）；`git merge-base --is-ancestor 8e58361 92aef97` 退出 0（经合并 `e6aa874`）。`8e58361` 改动 10 文件（`crates/domain/src/marketing.rs`、`crates/infra/src/marketing/{exchange,model}.rs`、`crates/api/src/marketing/admin.rs`、`crates/api/src/routes.rs`、迁移 `20261228180000_exchange_goods_sku_binding.{up,down}.sql`、`crates/api/tests/{exchange_sku_tests,marketing_tests}.rs`、`TECH.md`），未改 `admin-web/`、`miniprogram/`。`92aef97` 相对 `8e58361` 另含底栏前端 `44c8c23` 与 `crates/infra/src/tag/mod.rs` +4 行（与本批无关）；本批后端/迁移代码与 `8e58361` 一致。
+- **独立环境（不复用 03 结论/服务/库）**：独立 PG17.12 实例（端口 55561，数据目录 `/tmp/qa05exch-pgdata`，迁移/应用角色 `qa05exch_mig`/`qa05exch_app` 分离，独立库 `qa05exch`/`qa05exch_test`）；独立构建 `/home/trae/05-exchange-20261228/target`（Rust 1.101.0，`cargo build --locked --bin shop-api --bin migrate`）；独立 `shop-api` 监听 `127.0.0.1:28161`（`APP_ENV=development`，mock 微信登录/支付）；后台角色独立创建：`qa_ex_read` 仅 `marketing:read`（实测 `/admin/auth/me` 权限集仅 `["marketing:read"]`）、`qa_ex_config`（`marketing:read,marketing:config`）、`qa_ex_noperm`（无权限），C 端用户经真实 `/mp/auth/login` mock 登录创建；自写探针 `probes/probe_exchange.py`（Python 标准库 HTTP + psql 直查，不复用实现自带测试断言）。
+
+### 16.1 逐项核对结果
+
+| 核对点 | 结果 | 独立证据（实测关键输出） |
+| --- | --- | --- |
+| 1. 新建兑换商品必传 `sku_id`；`product_id` 可省略推导、传了必须一致；`name` 默认拼接；`points>0`；伪造 `legacy` 被拒 | **通过** | 缺 `sku_id` / 仅传 `legacy:true` / `sku_id:null` / `sku_id=0` / `sku_id=-9` / 券类未绑定 6 类均 400 `VALIDATION_ERROR` `field=sku_id`；`points=0/-10` 400 `field=points`、`stock=-1` 400 `field=stock`，失败请求后 `exchange_goods` 行数不变；仅传 `sku_id` 创建 200，`product_id` 由 SKU 推导、`legacy=false`、`type` 默认 `goods`、`stock`/`sku_available_stock` 展示 `8-3=5`、默认名恰为「商品名 规格名」（空规格只取商品名、空白 `name` 回落默认、超长截断 60 字）；显式匹配 `product_id`+自定义名 200；`product_id` 与 SKU 不一致 409 `SKU_PRODUCT_MISMATCH`；不存在/软删 SKU 及其商品软删 404 `SKU_NOT_FOUND`；草稿/下架商品 409 `PRODUCT_NOT_ON_SALE`；可售 0 的 SKU 409 `EXCHANGE_STOCK_INSUFFICIENT` 且 `details={sku_id,available_stock:0}`；带合法 `sku_id` 伪造 `legacy:true` 被忽略按绑定项创建；仅 `marketing:read` 调创建/编辑 403 |
+| 2. 同一 SKU 不能建第二个有效兑换项（并发 5 路仅 1 成功），部分唯一索引生效 | **通过** | **5 路并发新建同 SKU**：恰 1 个 200、4 个 409 `EXCHANGE_SKU_DUPLICATE`，库内该 SKU `enabled` 行=1、总行=1；`pg_indexes` 确认 `uk_exchange_goods_active_sku` 为 `UNIQUE (sku_id) WHERE sku_id IS NOT NULL AND status='enabled'`；数据库直插：首个 `enabled` 成功、第二个 `enabled` 报 `uk_exchange_goods_active_sku` 唯一冲突、`disabled` 重复可插、把 `disabled` 改 `enabled` 再次冲突；API 建 `disabled` 重复项 200，改 `enabled` 409，原启用项停用后另一项启用 200，同项带同 `sku_id` 改名/改积分不误判自冲突 |
+| 3. 两个轻量查询：只返回已上架且有可售库存的商品；SKU 列表只返回可售 > 0 且未删；`marketing:read` 够用，缺 `product:read` 不报 403 | **通过** | 只读角色权限集实测仅 `["marketing:read"]`（`permission` 表中无 `product:read` 权限码），两个接口均 200；商品检索仅返回 `on_sale` 未删且至少 1 个未删 SKU `on_hand-locked>0` 的商品，排除零库存/仅删 SKU/草稿/下架/已删商品/库存全锁定；关键词按名称、SPU、未删 SKU 编码、中文匹配，已删 SKU 编码不命中，`%`、`_`、`\`、`' OR 1=1 --` 均按字面匹配返回 0；分页 `page_size=2` 时 `total=3/has_more=true`，第 2 页 1 条 `has_more=false`，`page_size=1000` 夹到 100；SKU 列表只含可售 >0 且未删 SKU（实测仅返回可售 5 与 2 两条，升序，`available_stock` 精确，字段齐全），草稿/下架/已删商品/零库存/不存在商品均 200 空列表，`product_id=0` 400 `field=product_id`；无 `marketing:read` 两接口 403 且 `operation_log` 新增 `result=0` 记录，无令牌 401，后台令牌访问 C 端兑换 401 |
+| 4. 兑换下单：扣积分与扣库存同事务，写 `inventory_ledger`（`doc_type='exchange'`）与兑换单快照；并发抢最后一件恰 1 单；库存不足 409 回滚积分；停用/下架/删除 SKU 返回不可用 | **通过** | 绑定项兑换 200：积分 100→70、库存 `(on_hand,locked)` `(3,1)→(2,1)`；`point_ledger` 1 行 `-30/balance_after=70/biz_type=exchange/biz_id=exchange_no/idempotency_key=exchange:<no>`；`inventory_ledger` 1 行 `biz_type=out,change_qty=-1,on_hand_before=3,on_hand_after=2,locked_before=1,locked_after=1,doc_type=exchange,doc_no=exchange_no,idempotency_key=exchange:<no>:<sku>,operator_id=NULL,operator_name=points_exchange`；`exchange_order` 快照 `product_id/sku_id/goods_name/goods_type=goods/points=30/status=completed`，单号 `EX+YYYYMMDD+6位`，`exchange_goods.stock=999` 未被扣减；积分不足 409 `POINTS_INSUFFICIENT` 后余额/库存/订单/流水均不变；可售 0 时 409 `EXCHANGE_STOCK_INSUFFICIENT` 积分与库存不变；**5 用户并发抢最后 1 件**：恰 1 个 200、4 个 409 `EXCHANGE_STOCK_INSUFFICIENT`，终态库存 `(0,0)`、`exchange_order=1`、`inventory_ledger(exchange)=1`、`point_ledger=1`、5 用户余额合计 `5×50-10=240`；兑换商品停用/商品下架/SKU 软删/商品软删/SKU 物理删除均 409 `EXCHANGE_GOODS_UNAVAILABLE` 且不扣库存积分不落单；不存在兑换商品 404 `EXCHANGE_GOODS_NOT_FOUND` |
+| 5. 幂等：同用户同商品同键重放返回原单不重复扣；跨用户或改投其他 `goods_id` 返回 `IDEMPOTENCY_CONFLICT` | **通过** | 首次兑换后连续重放 3 次均 200 且返回同一 `order.id/exchange_no`，余额 80、库存 `(4,0)` 不变，DB 仅 1 单/1 条积分流水/1 条库存流水；商品转 `off_sale` 后重放仍 200 返回原单；库存被全部锁定（`locked=on_hand`）后重放仍 200 返回原单；跨用户同键 409 `IDEMPOTENCY_CONFLICT`，该用户余额 100 与库存不变；同用户同键改投另一 `goods_id` 409 `IDEMPOTENCY_CONFLICT`，余额 80、另一 SKU 库存 `(5,0)` 不变；不同键同用户同商品正常新建第 2 单并再次扣减；**10 路并发同用户同键**全部 200 且同一 `order.id`，余额 75、库存 `(9,0)`、仅 1 单 |
+| 6. 存量未绑定项 `legacy=true` 仍能兑换、启停正常，且可显式绑定合法 SKU | **通过** | 直插存量未绑定 goods 行（stock=2）：后台列表与 C 端列表均 `legacy=true, product_id=null, sku_id=null, stock=2, exchangeable=true`；兑换 2 次分别扣自管库存 2→1→0、积分 100→60→20，订单 `legacy=true`，写 `point_ledger` 但 `inventory_ledger=0`；售罄 409 `EXCHANGE_STOCK_INSUFFICIENT` 且积分不变；PATCH 停用后兑换 409 `EXCHANGE_GOODS_UNAVAILABLE`，重新启用并设 `stock=2` 后兑换恢复 200；绑定下架 SKU 409 `PRODUCT_NOT_ON_SALE`、不存在 SKU 404、可售 0 SKU 409、仅传 `product_id` 400 `field=sku_id`，失败后 DB 仍 `sku_id/product_id=NULL`；显式绑定合法 SKU 200 转 `legacy=false`、`product_id` 推导、`stock=4`，随后兑换按 SKU 扣减 `(4,0)→(3,0)` 并写 `inventory_ledger(doc_type=exchange)`，原自管 stock 不变；PATCH `sku_id:null` 不会解绑；绑定到已有启用项的 SKU 409 `EXCHANGE_SKU_DUPLICATE` 且保持未绑定；存量未绑定券类仍可兑换并 `legacy=true` 正常发券、扣自管库存 |
+| 7. 迁移 up/down/re-up 可逆，存量行数据保留 | **通过** | 全新独立库 `migrate` CLI 退出 0，`_sqlx_migrations` 共 18 条且 `20261228180000 success=true`；另建独立库按序执行本迁移前 17 个 up，插入存量未绑定 goods/coupon 行、存量 `exchange_order` 行及商品/SKU/库存行后：up 后 4 个可空 `bigint` 列、2 个 `CHECK` 均 `convalidated=true`、3 个索引定义符合预期，存量行原列逐字段一致且新列 NULL（未猜测回填）；CHECK 拒绝 goods/order 两表半绑定；部分唯一索引允许 1 个 enabled+disabled 重复、拒绝第 2 个 enabled；down 后 4 列/3 索引/2 约束全部移除，存量 exchange 行逐字段保留，商品/SKU/库存/台账表计数不变；re-up 后结构恢复、存量行保留、CHECK 再次生效 |
+| 补充：绑定 SKU 的券类兑换与失败回滚、日志脱敏/审计 | **通过** | `type=coupon` 绑定 SKU 创建 200，兑换同时扣 SKU 库存 3→2、扣积分 100→75、发券并写 `coupon_grant(channel=exchange)`、`inventory_ledger(doc_type=exchange)` 与 `point_ledger`；每人限领 1 第二次 409 `COUPON_LIMIT_EXCEEDED`、模板停用 409 `COUPON_TEMPLATE_UNAVAILABLE`，两种失败均回滚 SKU 库存 `(2,0)` 与积分、不落单不落流水；`operation_log` 记录 create/update 成功（`after_json` 含 `product_id/sku_id/legacy`）及 403 拒绝；扫描 `shop-api.log` 无后台会话令牌、无完整手机号、无 `Bearer` 头 |
+| 回归：`cargo test --workspace --locked` | **通过** | 独立 PG17 测试库 `qa05exch_test`（清空后无并行探针负载重跑）：33 个测试结果段 **639 passed / 0 failed / 0 ignored**，退出码 0，`skip integration test` 0 次；其中本批 `exchange_sku_tests` **9/9**、`marketing_tests` **16/16** |
+
+### 16.2 缺陷与风险分级
+
+- **阻断/高危/中危代码缺陷：无（0 条）。**
+- **O-16-01（低，编辑接口 `sku_id<=0` 校验口径不一致）**：`PATCH /admin/marketing/exchange-goods/{id}` 传 `sku_id:0` 或 `-1` 时按「不存在的 SKU」返回 404 `SKU_NOT_FOUND`（新建同值返回 400 `VALIDATION_ERROR` `field=sku_id`）；不写库、不产生数据不一致，建议统一为 400 校验错误。
+- **O-16-02（低，SKU 选项接口上限 500 且 `total` 为返回条数）**：`GET /admin/marketing/exchange-goods/products/{product_id}/skus` 固定 `LIMIT 500` 且 `total = items.len()`，单商品可售 SKU 超过 500 时会静默截断且 `total` 非真实总数（TECH §28.1 已注明上限 500）；常规商品 SKU 数远低于上限，暂无实际影响。
+- **O-16-03（低，绑定项 `exchange_goods.stock` 列保留旧值不再维护）**：绑定 SKU 后履约与展示均以 `inventory_balance(on_hand-locked)` 为准，`exchange_goods.stock` 仍保存创建时值（实测传 999 后多次兑换仍为 999）；已 grep 确认无其他模块读取该列，但直接查库或后续报表若误用该列会产生误导，建议文档注明或后续清理。
+- **R-16-01（中，发布回退操作风险，非代码缺陷）**：`down.sql` 按设计删除 `exchange_goods`/`exchange_order` 的 `product_id/sku_id` 列（存量行保留，但绑定映射与兑换单 SKU 快照丢失）；若未按 TECH §28.5 先停用全部绑定启用项并导出映射就回退旧二进制，旧代码会把绑定项当作 legacy 按 `exchange_goods.stock`（可能是创建时传入的旧值如 999）履约。本轮验证了 SQL 结构可逆与存量行保留，**未做旧二进制回退演练**；发布/回退必须按 §28.5 步骤执行并另行审批。
+- **R-16-02（低/中，迁移锁操作风险）**：`up.sql` 以非 `CONCURRENTLY` 方式创建 `uk_exchange_goods_active_sku` 等索引，构建期间对 `exchange_goods` 持 `SHARE` 锁阻塞写入；`ALTER TABLE`/`DROP COLUMN` 需短暂 `ACCESS EXCLUSIVE`。`exchange_goods` 为运营配置小表，本轮隔离库实测瞬间完成；生产建议按 TECH §28.5 在低峰执行并设置有限 `lock_timeout`。
+
+### 16.3 未覆盖场景（不记为通过）
+
+- **前端与真机未验证**：提交未改 `admin-web/`、`miniprogram/`，本轮仅验证后端接口契约与数据库一致性；后台兑换商品表单/商品选择器、小程序积分商城与兑换记录页对新字段的展示与交互未联调，未做真机/微信开发者工具验证。
+- **生产迁移与回退演练未验证**：仅在隔离小表库执行 up/down/re-up 与全新库 `migrate` CLI；未在真实并发写入下测迁移锁等待/`lock_timeout` 重试，未执行「旧二进制 + down + 回填映射 + 重新 up」完整发布回退演练（见 R-16-01/R-16-02）。
+- **券类绑定 SKU 的其余失败分支未逐一构造**：已验证成功发券、每人限领超限、模板停用及对应库存/积分回滚；未单独构造固定有效期过期 `COUPON_EXPIRED`、模板发放量耗尽 `COUPON_SOLD_OUT` 与券类绑定项的并发兑换竞争（共用既有发券逻辑）。
+- **性能与长稳未测**：未做吞吐、P95/P99、资源与长稳压测；并发仅覆盖 5 路并发新建同 SKU、5 路抢最后一件、10 路同键重放（本地 debug 构建、独立单实例 PG17），不能外推生产容量。
+- **其他未测**：多实例部署与真实 Redis 限流/缓存、真实微信登录与支付、跨模块商品/SKU 物理删除与兑换并发竞争（仅验证删除后兑换拒绝）、`92aef97` 一并合入的底栏前端 `44c8c23`（不在本批范围，见 §15）。全量回归首次与探针并行执行时既有订单测试 `ord_e_29` 曾因负载时序挂起（非本批代码路径）；清空测试库、无并行负载重跑 639 全绿，结论以该次为准。
+
+### 16.4 证据路径与复现命令
+
+- **证据根目录**：`/home/trae/05-exchange-20261228/`（`repo/` 独立克隆 `92aef97`，分支 `verify/92aef97`，`git status` 干净；`target/` 独立构建；PG 数据目录 `/tmp/qa05exch-pgdata`，端口 55561；探针 `probes/probe_exchange.py`；环境变量 `env.sh`）。
+- **日志与数据**：`logs/probe-run4.log`（最终 **178/178**）、`data/probe_results.json`（逐项结果）、`logs/migrate-main.log`、`logs/shop-api.log`、`logs/cargo-test-exchange.log`（exchange_sku_tests 9/9 + marketing_tests 16/16）、`logs/cargo-test-workspace2.log`（639/639，`rc=0`）。
+- **关键只读核对**：`git merge-base --is-ancestor 8e58361 92aef97`（退出 0）；`SELECT version, success FROM _sqlx_migrations WHERE version=20261228180000` → `20261228180000|t`；`/admin/auth/me` 只读角色权限 `["marketing:read"]`。
+
+```bash
+# 1) 独立环境：PG17(55561) + 角色/库/迁移 + 独立构建 + 启动独立 shop-api(28161)
+source /home/trae/05-exchange-20261228/env.sh
+"$PGBIN/initdb" -D /tmp/qa05exch-pgdata -U postgres --auth=trust --encoding=UTF8 --locale=C.UTF-8
+"$PGBIN/pg_ctl" -D /tmp/qa05exch-pgdata -o "-p $QPG_PORT -k /tmp/qa05exch-pgdata -h 127.0.0.1 -c max_connections=300" -l "$EV/logs/pg.log" start
+MIGRATION_DATABASE_URL="postgres://$DB_MIG:$DB_MIG_PW@127.0.0.1:$QPG_PORT/$DB_NAME" "$TARGET/debug/migrate"
+# 启动 shop-api 见 logs/shop-api.log 与 env.sh（APP_ENV=development，mock 微信适配器，28161）
+# 2) 自写探针（178 项）
+python3 /home/trae/05-exchange-20261228/probes/probe_exchange.py
+# 3) 独立回归（先清空 qa05exch_test，避免与探针并行负载）
+TEST_DATABASE_URL="postgres://qa05exch_test:qa05exch_test_pw@127.0.0.1:$QPG_PORT/qa05exch_test" \
+  CARGO_TARGET_DIR=$TARGET cargo test --workspace --locked
+```
