@@ -14,6 +14,8 @@ import type {
   PermissionTreeResponse,
   ResetPasswordResponse,
   RoleDetail,
+  SelfResetRequest,
+  SelfResetResponse,
   RoleListResponse,
 } from './types';
 
@@ -46,6 +48,14 @@ export function apiChangePassword(oldPassword: string, newPassword: string): Pro
     method: 'POST',
     body: { old_password: oldPassword, new_password: newPassword },
     skipAuthRedirect: true,
+    skipForbiddenRedirect: true,
+  });
+}
+
+export function apiSelfReset(body: SelfResetRequest): Promise<SelfResetResponse> {
+  return apiRequest<SelfResetResponse>('/admin/auth/self-reset', {
+    method: 'POST',
+    body,
     skipForbiddenRedirect: true,
   });
 }

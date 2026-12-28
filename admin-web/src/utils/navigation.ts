@@ -129,7 +129,7 @@ export const NAV_MODULES: NavModule[] = [
     label: '设置',
     icon: 'sliders',
     tabs: [
-      { key: 'settings-account', label: '子账号', path: '/admin/settings/account', matchPaths: ['/admin/settings/account'], testid: 'tab-settings-account' },
+      { key: 'settings-account', label: '子账号', path: '/admin/settings/account', matchPaths: ['/admin/settings/account', '/admin/settings/self-reset'], testid: 'tab-settings-account' },
       { key: 'settings-role', label: '角色与权限', path: '/admin/settings/role', matchPaths: ['/admin/settings/role'], testid: 'tab-settings-role' },
       { key: 'settings-log', label: '操作日志', path: '/admin/settings/log', matchPaths: ['/admin/settings/log'], testid: 'tab-settings-log' },
       { key: 'settings-platform', label: '平台参数', path: '/admin/settings/platform', permission: 'platform:read', matchPaths: ['/admin/settings/platform'], testid: 'tab-settings-platform' },

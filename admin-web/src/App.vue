@@ -21,6 +21,7 @@ import SettingsAccountView from './views/SettingsAccountView.vue';
 import SettingsRoleView from './views/SettingsRoleView.vue';
 import SettingsLogView from './views/SettingsLogView.vue';
 import PlatformSettingsView from './views/PlatformSettingsView.vue';
+import SettingsSelfResetView from './views/SettingsSelfResetView.vue';
 import UserListView from './views/UserListView.vue';
 import UserDetailView from './views/UserDetailView.vue';
 import OrderListView from './views/OrderListView.vue';
@@ -211,6 +212,7 @@ const crumb = computed(() => {
   const mod = activeModule.value;
   const p = route.path;
   if (p === '/admin/product/edit') return '商品编辑';
+  if (p === '/admin/settings/self-reset') return '自助重置';
   if (p === '/admin/user/detail') return '用户详情';
   if (p === '/admin/order/detail') return '订单详情';
   if (p === '/admin/after-sale/detail') return '售后详情';
@@ -332,6 +334,7 @@ const activeView = computed(() => {
   if (route.path === '/admin/settings/role') return SettingsRoleView;
   if (route.path === '/admin/settings/log') return SettingsLogView;
   if (route.path === '/admin/settings/platform') return PlatformSettingsView;
+  if (route.path === '/admin/settings/self-reset') return SettingsSelfResetView;
   if (route.path === '/admin/user') return UserListView;
   if (route.path === '/admin/user/detail') return UserDetailView;
   if (route.path === '/admin/order') return OrderListView;

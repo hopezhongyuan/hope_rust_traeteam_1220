@@ -246,6 +246,18 @@ export interface ChangePasswordResponse {
   changed: boolean;
 }
 
+export interface SelfResetRequest {
+  current_password: string;
+  new_phone?: string;
+  new_password?: string;
+}
+
+export interface SelfResetResponse {
+  account_id: number;
+  changed_fields: string[];
+  other_sessions_revoked: number;
+}
+
 export interface LogoutResponse {
   logged_out: boolean;
 }
