@@ -573,7 +573,7 @@ button::after { border: none; }
 .cart-qty-box { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 16px 10px; padding-top: 12px; border-top: 1px solid #f0f0f4; }
 .cart-qty-title { font-size: 13px; font-weight: 500; color: #1d1d1f; }
 .cart-qty-sub { font-size: 11px; color: #8e8e93; margin-top: 2px; }
-.cart-sheet-foot { display: flex; gap: 10px; padding: 12px 16px 20px; border-top: 1px solid #f0f0f4; background: #fff; flex: 0 0 auto; }
+.cart-sheet-foot { display: flex; gap: 10px; padding: 12px 16px calc(20px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid #f0f0f4; background: #fff; flex: 0 0 auto; }
 .cart-sheet-btn-add { flex: 1; height: 44px; border-radius: 999px; background: #eaf1fd; color: #0062c4; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; }
 .cart-sheet-btn-add:disabled { background: #f0f0f3; color: #b0b0b8; }
 .cart-sheet-btn-buy { flex: 1; height: 44px; border-radius: 999px; background: #0071e3; color: #fff; font-size: 15px; font-weight: 600; display: flex; align-items: center; justify-content: center; }

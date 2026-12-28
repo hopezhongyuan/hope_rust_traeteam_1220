@@ -14,7 +14,7 @@ import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatShortTime } from '../utils/format';
-import { defaultExchangeGoodsName, formatPoints, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, parseNonNegativeInt, parsePositiveInt } from '../utils/marketing';
+import { defaultExchangeGoodsName, fetchBoundSkuStock, formatPoints, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, parseNonNegativeInt, parsePositiveInt } from '../utils/marketing';
 
 const PRODUCT_PAGE_SIZE = 8;
 
@@ -53,8 +53,11 @@ const skuError = ref('');
 const selectedSkuId = ref('');
 const initialBoundSkuId = ref<number | null>(null);
 const editSkuStock = ref<number | null>(null);
+const editStockLoading = ref(false);
+const editStockError = ref('');
 let productReqSeq = 0;
 let skuReqSeq = 0;
+let editStockReqSeq = 0;
 
 const hasFilters = computed(() => Boolean(filters.keyword.trim() || filters.type || filters.status));
 const tableMode = computed<'loading' | 'error' | 'empty' | 'success'>(() => {
@@ -73,9 +76,10 @@ const skuSelectOptions = computed(() => {
   }));
   const current = editItem.value;
   if (current && !isLegacyItem(current) && current.sku_id !== null && !opts.some((o) => o.sku_id === current.sku_id)) {
+    const stockLabel = editStockLoading.value || editSkuStock.value === null ? '库存查询中' : `当前可售 ${editSkuStock.value}`;
     opts.unshift({
       sku_id: current.sku_id,
-      label: `${current.spec_text || '当前规格'}（SKU：${current.sku_code || current.sku_id}，当前可售 ${currentBoundStock.value}）`,
+      label: `${current.spec_text || '当前规格'}（SKU：${current.sku_code || current.sku_id}，${stockLabel}）`,
     });
   }
   return opts;
@@ -90,7 +94,10 @@ const selectedSkuStock = computed<number | null>(() => {
   return null;
 });
 
-const currentBoundStock = computed(() => editSkuStock.value ?? editItem.value?.sku_available_stock ?? editItem.value?.stock ?? 0);
+const boundStockText = computed(() => {
+  if (editStockLoading.value) return '加载中…';
+  return editSkuStock.value === null ? '—' : `${editSkuStock.value} 件`;
+});
 
 const selectedSkuCode = computed(() => {
   const id = Number(selectedSkuId.value);
@@ -164,7 +171,10 @@ function resetPicker() {
   skuError.value = '';
   selectedSkuId.value = '';
   initialBoundSkuId.value = null;
+  editStockReqSeq += 1;
   editSkuStock.value = null;
+  editStockLoading.value = false;
+  editStockError.value = '';
 }
 
 async function loadProducts(p: number) {
@@ -198,8 +208,6 @@ async function loadSkus(productId: number) {
     const res = await marketingApi.exchangeGoodsSkus(productId);
     if (seq !== skuReqSeq) return;
     skuOptions.value = res.items || [];
-    const cur = skuOptions.value.find((s) => s.sku_id === Number(selectedSkuId.value));
-    if (cur) editSkuStock.value = cur.available_stock;
   } catch (err) {
     if (seq !== skuReqSeq) return;
     skuOptions.value = [];
@@ -213,8 +221,26 @@ async function selectProduct(p: ExchangeProductOption) {
   selectedProduct.value = p;
   selectedProductId.value = p.product_id;
   selectedSkuId.value = '';
-  editSkuStock.value = null;
   await loadSkus(p.product_id);
+}
+
+async function loadBoundSkuStock(item: ExchangeGoodsItem) {
+  const seq = ++editStockReqSeq;
+  editStockLoading.value = true;
+  editStockError.value = '';
+  editSkuStock.value = null;
+  try {
+    const stock = await fetchBoundSkuStock((query) => marketingApi.exchangeGoods(query), item);
+    if (seq !== editStockReqSeq || !editOpen.value || editItem.value?.id !== item.id) return;
+    editSkuStock.value = stock;
+    if (stock === null) editStockError.value = '未查询到当前绑定规格的实时库存，请刷新列表后重试';
+  } catch (err) {
+    if (seq !== editStockReqSeq || !editOpen.value || editItem.value?.id !== item.id) return;
+    editSkuStock.value = null;
+    editStockError.value = marketingErrorMessage(err, 'SKU 实时库存查询失败，请稍后重试');
+  } finally {
+    if (seq === editStockReqSeq) editStockLoading.value = false;
+  }
 }
 
 function openCreate() {
@@ -236,11 +262,11 @@ function openEdit(item: ExchangeGoodsItem) {
     selectedProduct.value = { product_id: item.product_id, name: item.product_name || '', spu_code: null, main_image_url: null };
     selectedSkuId.value = String(item.sku_id);
     initialBoundSkuId.value = item.sku_id;
-    editSkuStock.value = item.sku_available_stock ?? item.stock;
   }
   editOpen.value = true;
   void loadProducts(1);
   if (selectedProductId.value) void loadSkus(selectedProductId.value);
+  if (item.sku_id !== null) void loadBoundSkuStock(item);
 }
 
 async function save() {
@@ -352,8 +378,10 @@ async function save() {
         <div class="dialog-body">
           <div v-if="editItem && !isLegacyItem(editItem)" class="mkt-note-bar" style="margin-top:0" data-testid="goods-bound-summary">
             <div>当前绑定：{{ editItem.product_name || '—' }} / {{ editItem.spec_text || '默认规格' }}（SKU 编码：{{ editItem.sku_code || editItem.sku_id }}）</div>
-            <div>SKU 实时可售库存：{{ currentBoundStock }} 件</div>
+            <div>SKU 实时可售库存：{{ boundStockText }}</div>
           </div>
+          <div v-if="selectedSkuStock === 0" class="mkt-warn-box" data-testid="goods-sku-soldout-tip">该规格已售罄，兑换将不可用</div>
+          <div v-if="editStockError" class="field-error" data-testid="goods-bound-stock-error">{{ editStockError }}</div>
           <div v-if="editItem && isLegacyItem(editItem)" class="mkt-warn-box" style="margin:0" data-testid="goods-legacy-tip">
             早期兑换商品：当前未绑定 SKU，继续使用自管库存；也可在下方显式选择商品与可售规格完成绑定。
           </div>

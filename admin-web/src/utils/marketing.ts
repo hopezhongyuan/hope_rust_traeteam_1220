@@ -128,6 +128,43 @@ export function defaultExchangeGoodsName(productName: string, specText: string):
   return Array.from(raw).slice(0, 60).join('');
 }
 
+export interface BoundSkuStockTarget {
+  id: number;
+  sku_id: number | null;
+  sku_code?: string | null;
+  name?: string | null;
+}
+
+export interface BoundSkuStockRow {
+  id: number;
+  sku_id: number | null;
+  sku_available_stock: number | null;
+  stock: number;
+}
+
+export type BoundSkuStockPageFetcher = (query: { keyword: string; page: number; page_size: number }) => Promise<{
+  items: BoundSkuStockRow[];
+  has_more: boolean;
+}>;
+
+export async function fetchBoundSkuStock(fetchPage: BoundSkuStockPageFetcher, target: BoundSkuStockTarget): Promise<number | null> {
+  if (target.sku_id === null || target.sku_id === undefined) return null;
+  const keyword = String(target.sku_code || target.name || '').trim();
+  for (let page = 1; page <= 50; page += 1) {
+    const res = await fetchPage({ keyword, page, page_size: 100 });
+    const items = Array.isArray(res.items) ? res.items : [];
+    const found = items.find((g) => g.id === target.id);
+    if (found) {
+      if (found.sku_id !== target.sku_id) return null;
+      const raw = found.sku_available_stock ?? found.stock ?? 0;
+      const n = Number(raw);
+      return Number.isFinite(n) ? Math.max(0, Math.trunc(n)) : 0;
+    }
+    if (!res.has_more || !items.length) return null;
+  }
+  return null;
+}
+
 export function nonNegativeYuanToCents(raw: string): number | null {
   const value = String(raw).trim();
   if (value === '0' || value === '0.0' || value === '0.00') return 0;

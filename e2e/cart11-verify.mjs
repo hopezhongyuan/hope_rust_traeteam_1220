@@ -381,6 +381,150 @@ export async function runCart11E2e(ctx) {
     mp.off('request', onM8Post);
     pass('11 D-11-FINAL-01 加购弹层限购上限收紧：限购 2 库存 50 时 M7/M8 弹层最多到 2、加号置灰、提交数量与购物车也停在 2');
 
+    // D-17-01 / O-17-03 回归：注入 34px 底部安全区后，三个底部吸附弹层确认按钮与详情底栏按钮均不压入安全区且可坐标点击命中
+    const safeProd = await createProduct({
+      name: '11安全区弹层回归款',
+      skus: [{ price_cents: 9900, stock: 30 }, { price_cents: 10900, stock: 30 }],
+      specValues: ['云白', '曜石黑'],
+    });
+    const uSafe = await makeMpUser('safearea');
+    const cdp = await mpCtx.newCDPSession(mp);
+    const SAFE_INSET = 34;
+    const setBottomInset = async (px) => {
+      await cdp.send('Emulation.setSafeAreaInsetsOverride', { insets: { top: 0, left: 0, right: 0, bottom: px } });
+      await mp.waitForTimeout(150);
+    };
+    const measureSafeArea = async (testIds) => mp.evaluate((ids) => {
+      const screenEl = document.querySelector('#mp-screen');
+      const screen = screenEl.getBoundingClientRect();
+      const mtabEl = document.querySelector('.mtab');
+      const mbarEl = document.querySelector('.mbar');
+      const maskEl = document.querySelector('.msheet-mask');
+      const panelEl = document.querySelector('[data-testid="spec-sheet"], [data-testid="list-spec-sheet"]');
+      return {
+        screenBottom: Number(screen.bottom.toFixed(2)),
+        mtabHeight: mtabEl ? Number(mtabEl.getBoundingClientRect().height.toFixed(2)) : null,
+        mtabZ: mtabEl ? Number(getComputedStyle(mtabEl).zIndex) : null,
+        mbarZ: mbarEl ? Number(getComputedStyle(mbarEl).zIndex) : null,
+        mbarPadBottom: mbarEl ? parseFloat(getComputedStyle(mbarEl).paddingBottom) : null,
+        maskZ: maskEl ? Number(getComputedStyle(maskEl).zIndex) : null,
+        panelZ: panelEl ? Number(getComputedStyle(panelEl).zIndex) : null,
+        items: ids.map((testid) => {
+          const el = document.querySelector(`[data-testid="${testid}"]`);
+          if (!el) return { testid, missing: true };
+          const r = el.getBoundingClientRect();
+          const cx = r.left + r.width / 2;
+          const cy = r.top + r.height / 2;
+          const hit = document.elementFromPoint(cx, cy);
+          return {
+            testid,
+            gap: Number((screen.bottom - r.bottom).toFixed(2)),
+            height: Number(r.height.toFixed(2)),
+            cx,
+            cy,
+            hitOk: Boolean(hit && (hit === el || el.contains(hit))),
+            hitDesc: hit ? `${hit.tagName}.${String(hit.className || '').slice(0, 40)}` : 'null',
+          };
+        }),
+      };
+    }, testIds);
+    const measureInView = async (testIds) => {
+      await mp.evaluate(() => document.querySelector('#preview-phone')?.scrollIntoView({ block: 'start' }));
+      await mp.waitForTimeout(80);
+      return measureSafeArea(testIds);
+    };
+    const assertButtonsClear = (m, label) => {
+      for (const b of m.items) {
+        assert(!b.missing && b.height >= 43.5, `${label} 按钮高度异常或被挤压：${JSON.stringify(b)}`);
+        assert(b.gap >= SAFE_INSET, `${label} 按钮 ${b.testid} 底边距屏底 ${b.gap}px 小于安全区 ${SAFE_INSET}px`);
+        assert(b.hitOk, `${label} 按钮 ${b.testid} 中心点未命中按钮本身，实际命中 ${b.hitDesc}`);
+      }
+    };
+    const assertSheetZ = (m, label) => {
+      assert(m.maskZ === 100 && m.panelZ === 101, `${label} 弹层层级须保持 mask=100/panel=101，实测 mask=${m.maskZ} panel=${m.panelZ}`);
+    };
+    let safeMetricsSummary = '';
+    try {
+      await openMp(uSafe.token, `#/pages/product/detail?id=${safeProd.id}`);
+      await mp.waitForSelector('[data-testid="add-cart-btn"]');
+      await setBottomInset(SAFE_INSET);
+
+      // 0) 先记录底栏实测并在安全区下坐标点击「加入购物车」打开详情加购弹层
+      const barInfo = await measureInView(['add-cart-btn', 'buy-now-btn']);
+      const barAdd = barInfo.items[0];
+      assert(barAdd.hitOk, `详情底栏「加入购物车」中心点命中异常：${barAdd.hitDesc}`);
+      await mp.mouse.click(barAdd.cx, barAdd.cy);
+
+      // 1) 详情加购弹层（cart-sheet-foot）
+      await mp.waitForSelector('[data-testid="sheet-add-cart-btn"]');
+      await setBottomInset(SAFE_INSET);
+      const dcInfo = await measureInView(['sheet-add-cart-btn', 'sheet-buy-now-btn']);
+      assertSheetZ(dcInfo, '详情加购弹层');
+      assertButtonsClear(dcInfo, '详情加购弹层');
+      await shootPhone(mp, '11-d17-01-detail-cart-safe34.png');
+      await mp.mouse.click(dcInfo.items[0].cx, dcInfo.items[0].cy);
+      await mp.waitForSelector('[data-testid="detail-add-success"]');
+      await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
+      const cartAfterDetail = await cartState(uSafe.token);
+      assert(cartAfterDetail.items.length === 1 && cartAfterDetail.items[0].qty === 1, `安全区下详情加购点击未真实入车：${JSON.stringify(cartAfterDetail.items)}`);
+
+      // 2) 详情选规格弹层（msheet-foot）
+      await mp.click('[data-testid="open-sheet-btn"]');
+      await mp.waitForSelector('[data-testid="sheet-confirm-btn"]');
+      await setBottomInset(SAFE_INSET);
+      const dsInfo = await measureInView(['sheet-confirm-btn']);
+      assertSheetZ(dsInfo, '详情选规格弹层');
+      assertButtonsClear(dsInfo, '详情选规格弹层');
+      await shootPhone(mp, '11-d17-01-detail-select-safe34.png');
+      await mp.mouse.click(dsInfo.items[0].cx, dsInfo.items[0].cy);
+      await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
+      await mp.waitForFunction(() => (document.querySelector('[data-testid="select-row"] .mrow-value')?.textContent || '').includes('库存'), undefined, { timeout: 5000 });
+      const chosenText = (await mp.textContent('[data-testid="select-row"] .mrow-value')).trim();
+
+      // 3) O-17-03 详情底栏 .mbar（弹层已关闭）：内边距、按钮底距与命中均避开安全区，z-index 仍为 5
+      assert(barInfo.mbarZ === 5, `详情底栏 z-index 应保持 5，实测 ${barInfo.mbarZ}`);
+      assert(barInfo.mbarPadBottom >= SAFE_INSET, `详情底栏 padding-bottom 应叠加安全区 ≥34px，实测 ${barInfo.mbarPadBottom}`);
+      assertButtonsClear(barInfo, 'O-17-03 详情底栏');
+
+      // 4) 列表多规格加购弹层（共享 cart-sheet-foot + mtab 层级/拦截不变）
+      await openMp(uSafe.token, `#/pages/product/list?keyword=${encodeURIComponent(safeProd.name)}`);
+      await mp.waitForSelector(`[data-testid="list-add-cart-${safeProd.id}"]`);
+      await mp.click(`[data-testid="list-add-cart-${safeProd.id}"]`);
+      await mp.waitForSelector('[data-testid="list-spec-sheet"]');
+      await setBottomInset(SAFE_INSET);
+      const lmInfo = await measureInView(['list-sheet-add-cart', 'list-sheet-buy-now']);
+      assertSheetZ(lmInfo, '列表多规格加购弹层');
+      assertButtonsClear(lmInfo, '列表多规格加购弹层');
+      assert(lmInfo.mtabZ === 40 && Math.abs(lmInfo.mtabHeight - (62 + SAFE_INSET)) < 0.5, `列表底栏应保持 z40 且高度随安全区变 96px，实测 z=${lmInfo.mtabZ} h=${lmInfo.mtabHeight}`);
+      await shootPhone(mp, '11-d17-01-list-sheet-safe34.png');
+
+      const tabHit = await mp.evaluate(() => {
+        const tab = document.querySelector('.mtab-item[data-nav-type="cart"]');
+        const r = tab.getBoundingClientRect();
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        const hit = document.elementFromPoint(cx, cy);
+        return {
+          inTab: Boolean(hit && hit.closest('.mtab-item')),
+          inOverlay: Boolean(hit && hit.closest('.msheet, .msheet-mask')),
+        };
+      });
+      assert(!tabHit.inTab && tabHit.inOverlay, `弹层打开时底栏位置须被弹层/遮罩覆盖而非命中底栏项：${JSON.stringify(tabHit)}`);
+      assert(mp.url().includes('pages/product/list') && await mp.locator('[data-testid="list-spec-sheet"]').count() === 1, '弹层打开时路由与弹层状态应保持不变');
+
+      await mp.mouse.click(lmInfo.items[0].cx, lmInfo.items[0].cy);
+      await mp.waitForFunction(() => (document.querySelector('[data-testid="list-add-tip"]')?.textContent || '').includes('已加入购物车'), undefined, { timeout: 8000 });
+      await mp.waitForSelector('[data-testid="list-spec-sheet"]', { state: 'detached' });
+      const cartAfterList = await cartState(uSafe.token);
+      const safeSkuIds = safeProd.mp.skus.map((s) => s.id);
+      const safeQtyTotal = cartAfterList.items.filter((i) => safeSkuIds.includes(i.sku_id)).reduce((sum, i) => sum + i.qty, 0);
+      assert(safeQtyTotal === 2, `安全区下列表弹层点击加购后该商品服务端购物车累计应为 2 件：${JSON.stringify(cartAfterList.items)}`);
+
+      safeMetricsSummary = `inset=${SAFE_INSET}，mbar底距=${barInfo.items.map((b) => b.gap).join('/')}，详情加购底距=${dcInfo.items.map((b) => b.gap).join('/')}，选规格确认底距=${dsInfo.items[0].gap}，列表加购底距=${lmInfo.items.map((b) => b.gap).join('/')}，均已坐标点击命中生效，z=40/100/101 与拦截不变，选中=${chosenText}`;
+    } finally {
+      await setBottomInset(0);
+    }
+    pass('11 D-17-01/O-17-03 底部安全区 34px 下三个底部弹层与详情底栏按钮均完整避开安全区、坐标点击命中且层级/底栏拦截不变', safeMetricsSummary);
+
     // 已登录详情加购不携带分销参数（CART-E-19 / D-03）与累加、库存截断
     const addProd = await createProduct({ name: '11详情累加截断款', skus: [{ price_cents: 8900, stock: 8 }] });
     const addSku = addProd.mp.skus[0];
@@ -541,7 +685,13 @@ export async function runCart11E2e(ctx) {
     await mp.waitForFunction((id) => document.querySelector(`[data-testid="cart-row-${id}"]`)?.getAttribute('style')?.includes('-80px'), s1, { timeout: 5000 });
     await mp.click(`[data-testid="cart-delete-${s1}"]`);
     await mp.waitForSelector(`[data-testid="cart-row-${s1}"]`, { state: 'detached' });
-    assert(!(await cartState(uDel.token)).items.some((i) => i.sku_id === s1), '左滑删除后服务端仍有该项');
+    const delDeadline = Date.now() + 8000;
+    let delCartState = await cartState(uDel.token);
+    while (delCartState.items.some((i) => i.sku_id === s1) && Date.now() < delDeadline) {
+      await new Promise((r) => setTimeout(r, 150));
+      delCartState = await cartState(uDel.token);
+    }
+    assert(!delCartState.items.some((i) => i.sku_id === s1), '左滑删除后服务端仍有该项');
     const reDel = await mpApi(uDel.token, 'POST', '/mp/cart/items/remove', { sku_ids: [s1] });
     assert(reDel.status === 200, '重复删除同一 SKU 应幂等返回 200');
 
