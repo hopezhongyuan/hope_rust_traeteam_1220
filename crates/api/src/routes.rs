@@ -689,6 +689,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/internal/marketing/quote", post(mkt_internal::quote))
         .route("/internal/marketing/paid", post(mkt_internal::paid))
         .route("/internal/marketing/refund", post(mkt_internal::refund))
+        .merge(crate::tag::admin_router())
         .with_state(state)
         .layer(axum::middleware::from_fn(
             crate::auth::request_context_middleware,

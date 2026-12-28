@@ -31,6 +31,7 @@ use shop_infra::marketing::{MarketingService, MarketingServiceDeps};
 use shop_infra::order::{MockWechatPayGateway, OrderService, OrderServiceDeps};
 use shop_infra::product::ProductService;
 use shop_infra::settings::{hash_phone, hash_token, sha256_hex, SqlOperationLogGateway};
+use shop_infra::tag::{TagService, TagServiceDeps};
 use shop_infra::user::{MockWechatGateway, UserService};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use sqlx::PgPool;
@@ -860,6 +861,36 @@ pub struct TestEnv {
     pub pool: PgPool,
     base_pool: PgPool,
     pub schema: String,
+    pub tags: Arc<TagService>,
+    pub tag_clock: Arc<MutableClock>,
+    pub tag_coupon_refs: Arc<FakeCouponTagRefs>,
+}
+
+#[derive(Default)]
+pub struct FakeCouponTagRefs {
+    refs: Mutex<HashMap<i64, Vec<shop_domain::tag::TagCouponReference>>>,
+}
+
+impl FakeCouponTagRefs {
+    pub fn set(&self, tag_id: i64, refs: Vec<shop_domain::tag::TagCouponReference>) {
+        self.refs.lock().unwrap().insert(tag_id, refs);
+    }
+}
+
+#[async_trait]
+impl shop_domain::tag::CouponTagReferenceGateway for FakeCouponTagRefs {
+    async fn referencing_templates(
+        &self,
+        tag_id: i64,
+    ) -> Result<Vec<shop_domain::tag::TagCouponReference>, shop_domain::product::AppError> {
+        Ok(self
+            .refs
+            .lock()
+            .unwrap()
+            .get(&tag_id)
+            .cloned()
+            .unwrap_or_default())
+    }
 }
 
 impl TestEnv {
@@ -1079,6 +1110,13 @@ impl TestEnv {
             query_timeout_ms: QUERY_TIMEOUT_MS,
             export_signing_secret: "test-analytics-export-secret".to_string(),
         }));
+        let tag_clock = Arc::new(MutableClock::new(fixed_now()));
+        let tag_coupon_refs = Arc::new(FakeCouponTagRefs::default());
+        let tags = Arc::new(TagService::new(TagServiceDeps {
+            pool: pool.clone(),
+            clock: tag_clock.clone(),
+            coupon_refs: tag_coupon_refs.clone(),
+        }));
         let router = build_router(
             AppState::new_with_services(
                 service.clone(),
@@ -1091,7 +1129,8 @@ impl TestEnv {
             .with_distribution_service(distribution.clone())
             .with_decoration_service(decoration.clone())
             .with_marketing_service(marketing_service.clone())
-            .with_analytics_service(analytics.clone()),
+            .with_analytics_service(analytics.clone())
+            .with_tag_service(tags.clone()),
         );
         Some(Self {
             router,
@@ -1124,6 +1163,9 @@ impl TestEnv {
             pool,
             base_pool,
             schema,
+            tags,
+            tag_clock,
+            tag_coupon_refs,
         })
     }
 
@@ -1155,7 +1197,8 @@ impl TestEnv {
         .with_distribution_service(self.distribution.clone())
         .with_decoration_service(decoration.clone())
         .with_marketing_service(self.marketing_service.clone())
-        .with_analytics_service(self.analytics.clone());
+        .with_analytics_service(self.analytics.clone())
+        .with_tag_service(self.tags.clone());
         self.decoration = decoration;
         self.router = build_router(state);
     }
@@ -1192,7 +1235,8 @@ impl TestEnv {
         .with_distribution_service(self.distribution.clone())
         .with_decoration_service(self.decoration.clone())
         .with_marketing_service(self.marketing_service.clone())
-        .with_analytics_service(analytics.clone());
+        .with_analytics_service(analytics.clone())
+        .with_tag_service(self.tags.clone());
         self.analytics = analytics;
         self.router = build_router(state);
     }
@@ -1217,7 +1261,8 @@ impl TestEnv {
         .with_distribution_service(self.distribution.clone())
         .with_decoration_service(self.decoration.clone())
         .with_marketing_service(marketing_service.clone())
-        .with_analytics_service(self.analytics.clone());
+        .with_analytics_service(self.analytics.clone())
+        .with_tag_service(self.tags.clone());
         self.marketing_service = marketing_service;
         self.router = build_router(state);
     }

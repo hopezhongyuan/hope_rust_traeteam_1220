@@ -20,6 +20,7 @@ use shop_infra::oss::RealOssGateway;
 use shop_infra::platform::PlatformSettingsService;
 use shop_infra::product::{ProductService, SystemClock};
 use shop_infra::settings::SqlOperationLogGateway;
+use shop_infra::tag::{TagService, TagServiceDeps};
 use shop_infra::user::{wechat_gateway_with_provider, UserService};
 
 #[derive(Clone)]
@@ -35,6 +36,7 @@ pub struct AppState {
     pub decoration: Arc<DecorationService>,
     pub marketing: Arc<MarketingService>,
     pub analytics: Arc<AnalyticsService>,
+    pub tags: Arc<TagService>,
     /// 09 平台参数：密文配置、运行时提供者（库 > env）与本地自检。
     pub platform: Arc<PlatformSettingsService>,
     /// 服务间内部接口静态凭证（环境变量 SERVICE_API_TOKEN 注入），不走后台用户会话。
@@ -148,6 +150,11 @@ impl AppState {
             )
             .with_marketing_internal(marketing_internal),
         );
+        let tags = Arc::new(TagService::new(TagServiceDeps {
+            pool: settings.pool().clone(),
+            clock: Arc::new(SystemClock),
+            coupon_refs: Arc::new(shop_domain::tag::NoopCouponTagReferenceGateway),
+        }));
         Self {
             service,
             inventory,
@@ -160,6 +167,7 @@ impl AppState {
             decoration,
             marketing,
             analytics,
+            tags,
             platform,
             service_token: service_token_from_env(),
         }
@@ -209,6 +217,12 @@ impl AppState {
     /// 测试或显式装配时替换分析服务（注入可控时钟、缓存与告警替身）。
     pub fn with_analytics_service(mut self, analytics: Arc<AnalyticsService>) -> Self {
         self.analytics = analytics;
+        self
+    }
+
+    /// 测试或显式装配时替换标签服务（注入可控时钟与券引用网关替身）。
+    pub fn with_tag_service(mut self, tags: Arc<TagService>) -> Self {
+        self.tags = tags;
         self
     }
 }

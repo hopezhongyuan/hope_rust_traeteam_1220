@@ -16,4 +16,5 @@ pub mod platform;
 pub mod product;
 pub mod request_context;
 pub mod settings;
+pub mod tag;
 pub mod user;

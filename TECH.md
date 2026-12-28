@@ -2012,3 +2012,158 @@ WHERE o.order_no = 'HP202612280000002';
 - 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过。
 - 全量测试：`cargo test --workspace --locked`（真实连接本地隔离 PostgreSQL 17，未跳过集成测试）**605 项通过、0 失败**（既有 590 项零回退 + 新增 15 项）。
 - 未验证边界：真实微信商户平台线上网络联调与生产部署本身由发布窗口执行（本次仅完成本地真实 PG 与模拟微信 HTTP/协议级全链路验证）；前端「主动查单」按钮接入不在本次后端范围内。
+
+## 27. 用户标签模块第一期（product-12-tags，2026-12-28）
+
+权威依据：`docs/product/product-12-tags-requirements.md` v0.3（T-01~T-14 已确认）与 `docs/product/product-12-tags-design.html`。基线说明：实施基线已同步至最新 `origin/main`（`93de572`），其中已包含 v0.3 已确认规格全文；派工提及的 `b18c31e` 提交对象在当前仓库与远端引用列表中均不存在（内容经核对与库内 v0.3 T-01..T-14 已确认版本一致）。因 `93de572` 已占用 `TECH.md` 第 26 节，本节顺延编号为第 27 节。派工范围优先于文档处：T-06 的按标签发券（`target=tag`）券侧逻辑不在本轮；券引用校验仅落地服务端接口抽象（`CouponTagReferenceGateway`），生产默认 `NoopCouponTagReferenceGateway` 返回空引用，测试与后续券模块可注入实现。
+
+### 27.1 本轮范围与边界
+
+- **已实现**：四层标签（`trade`/`behavior`/`source`/`manual`）数据模型与软删除、100 全局上限、单用户 20 上限、trim 后全局唯一同名冲突（`lower(name)` 部分唯一索引）；标签 CRUD、启停、同层不可撤销合并（源被券引用禁止合并与删除）；手动打标/移除、批量手工打标；白名单自动规则校验与真实 SQL 命中/取消判定；规则保存后同步即时全量重算、手动重算入口、每日 03:00（Asia/Shanghai）全量重算进程内调度，以及供后续事件接入调用的 `TagService::recalculate_user_tags` 服务方法（单用户重算同样走单标签锁与幂等差集写入）。
+- **权限与审计**：`tag:read` / `tag:manage` / `tag:assign` 逐接口服务端校验；写操作、打标/移除、重算、合并各写审计；403 写失败操作日志；审计只记字段与数量。
+- **用户域联动**：`GET /admin/users` 支持 `tag_ids` 多选筛选并返回 `items[].tags`；`GET /admin/users/{id}`（含启用/禁用返回的 `AdminUserDetail`）返回 `tags`。分页、既有过滤与手机号脱敏规则不变（`phone_masked`，完整手机号不新增暴露）。
+- **明确不在本轮（未做）**：
+  - 券侧 `target=tag` 发放、券模板标签绑定存储与按标签发券 API（403/501 不做）；券引用校验接口默认返回空引用，故当前真实券模板不会对标签删除/合并产生 `TAG_IN_USE`（已通过注入网关测试验证引用存在时的拦截与提示）。
+  - 小程序/消费端展示与筛选（C 端 `/mp/*` 响应无 `tags` 字段，已有集成测试验证）。
+  - 注册渠道字段（`register_channel` 规则条件一律 400 `TAG_RULE_FIELD_UNSUPPORTED`，提示本期不可用）。
+  - 用户明细导出按标签筛选/导出（`/admin/users/export` 未接入标签条件）。
+  - 支付成功/退款/取消/加购等订单与营销业务事务内的事件钩子未接入（本轮派工第 2 项指定触发时机为规则保存即时重算 + 每日 03:00 全量重算；两时点之间的规则未命中变化由每日 03:00 或手动重算收敛，`recalculate_user_tags` 已就绪供后续单点接入）。
+  - 外部告警 Webhook（重算连续失败告警以 `tracing::error!` 结构化 `ALERT tag recalculation failed after retries` 日志落地）。
+
+### 27.2 数据表、约束、索引与迁移回退
+
+迁移文件：`migrations/20261228120000_create_user_tag_module.up.sql` / `.down.sql`（可逆，已验证 down → up 与全新 schema 下 `sqlx::migrate!`（`bin/migrate` 同一 `run_migrations` 机制）全量执行通过）。迁移与运行账号隔离沿用既有 `migrate` 二进制（`MIGRATION_DATABASE_URL`）与应用 `DATABASE_URL` 分离约定；运行账号仅业务 DML（应用代码不向 `user_tag_member_log` 发 UPDATE/DELETE/TRUNCATE）。
+
+| 表 | 主键与唯一约束 | CHECK 与关键字段 | 索引 | 说明 |
+| --- | --- | --- | --- | --- |
+| `user_tag` | PK `id`；`uk_user_tag_name` 唯一部分索引 `(lower(name)) WHERE deleted_at IS NULL` | `layer IN (trade,behavior,source,manual)`；`status IN (enabled,disabled,merged)`；`ck_user_tag_name_len char_length(name) BETWEEN 1 AND 16`；`ck_user_tag_rule` 手工层 `rule_json IS NULL`、自动层 `rule_json` 非空且为 JSON object；`ck_user_tag_merge (status='merged') = (merged_into IS NOT NULL)`；`member_count >= 0`；`rule_version >= 1` | `idx_user_tag_layer_status (layer,status,id DESC) WHERE deleted_at IS NULL`、`idx_user_tag_auto_status (status,id) WHERE deleted_at IS NULL AND layer<>'manual'` | 存 `description`（≤200 字）、`rule_version`、`member_count`（由服务回写非实时 COUNT 展示）、`last_run_at`、`last_run_status`、`merged_into`（自引用 FK）、`created_by/updated_by`、`deleted_at` |
+| `user_tag_member` | 复合 PK `(user_id, tag_id)`（无硬重复行） | `source IN (auto,manual,merge)`；`tag_id` 引用 `user_tag(id)`（模块内 FK）；`user_id` 逻辑关联 `"user"`（跨模块不建 FK） | `idx_tag_member_tag (tag_id, matched_at DESC, user_id)`、`idx_user_tag_member_user (user_id, tag_id)` | 自动重算只增删 `source='auto'`，`manual`/`merge` 不动（手动优先与合并迁入保护） |
+| `user_tag_member_log` | PK `id`（只追加） | `action IN (add,remove,merge_in)`；`source IN (auto,manual,merge)` | `idx_tag_member_log_user (user_id,id DESC)`、`idx_tag_member_log_tag (tag_id,id DESC)` | 触发器 `trg_user_tag_member_log_append_only`（BEFORE UPDATE OR DELETE）与 `trg_user_tag_member_log_no_truncate`（BEFORE TRUNCATE）执行 `user_tag_member_log_append_only()` 抛 SQLSTATE `55000`（对表属主与迁移账号同样生效） |
+| `user_tag_rule_run` | PK `id` | `"trigger" IN (event,schedule,manual,rule_save)`；`status IN (running,success,failed)`；`scanned/added/removed >= 0`；`tag_id` 模块内 FK | `idx_tag_run_tag (tag_id,id DESC)` | 每次重算在成员事务内写 1 条 `success` 行；每次失败尝试在独立短事务写 1 条 `failed` 行并记 `error`（截断 500 字）；`user_tag.last_run_status`/`last_run_at` 取最近全量重算结果，`last_run_error` 读取最新一条 run 的 `error` |
+
+跨模块关联（`"user"`、订单、等级等）均逻辑关联不建跨模块外键。`down.sql` 按依赖逆序删除 4 表（连带行级/语句级触发器）、删除函数 `user_tag_member_log_append_only()`，并清理 `permission` 中 `tag:read/tag:manage/tag:assign` 三行及对应 `role_permission`（与 `platform_config` 回退约定一致；注意若运行期曾给自建角色分配这三个权限，down 会一并删除这些角色的对应授权行，回滚前须确认）。
+
+权限种子：三码均为 `type='button'`、`parent_code='user:menu'`、`module='user'`、`sort_no` 14/15/16，同时写入 `PERMISSION_CATALOG` 与 `permission` 表（幂等 `ON CONFLICT DO NOTHING`）；预置只读审计角色（`role_id=5`，`audit_readonly`）在迁移中补授 `tag:read`；超管由 `is_super` + `PERMISSION_CATALOG` 自动具备三码。既有 `settings` 权限树总节点断言相应由 42 更新为 45（仅新增 3 个权限行，既有预置角色权限不变）。
+
+### 27.3 状态机、生命周期与计数口径
+
+- **创建**：`name` trim 后 1–16 个 Unicode 字符，落库存 trim 后值；`manual` 层禁止携带 `rule`；自动层必须携带合法白名单 `rule`，初始 `rule_version=1`。`status` 默认 `enabled`（创建时允许 `enabled`/`disabled`）。非手工标签创建且为 `enabled` 时立即执行一次 `trigger='rule_save'` 的全量重算后再返回最新详情。
+- **上限口径**：
+  - 全局 100：统计 `user_tag WHERE deleted_at IS NULL`（**含停用、含已合并源行，不含已软删**）；创建在全局元数据事务锁内先数再插，超出返回 409 `TAG_LIMIT_EXCEEDED`；软删后释放名额。
+  - 单用户 20：统计 `user_tag_member` 中标签 `deleted_at IS NULL AND status <> 'merged'` 的成员数（**含停用冻结成员、含自动成员、含合并来源成员，不含已软删标签**）；手工打标新增时按 `现有数 + 本次净新增数 <= 20` 校验，超限整批回滚并返回 409 `USER_TAG_LIMIT_EXCEEDED`。
+- **唯一同名**：名称 trim 后全局唯一（不区分层，`lower(name)` 大小写不敏感部分唯一索引），冲突返回 409 `TAG_NAME_DUPLICATE`；软删后同名可重新创建（分配新 `id`）。
+- **停用（`PATCH status=disabled`）**：规则与成员保留、成员冻结，不再参与 `tag_ids` 用户筛选与手动打标选择；每日与手动/保存重算均跳过非 `enabled` 标签（返回 `skipped` 不改成员）。重新 `PATCH status=enabled` 立即全量重算一次。
+- **软删除（`DELETE`）**：校验未删除、非 `merged`、未被券引用（网关返回空引用才放行）；置 `deleted_at=now` 并将 `enabled` 置为 `disabled`（自动标签同时停用规则），`member_count` 保留软删时点值，成员行与日志保留但所有列表/详情/筛选/打标/名额计数均因 `deleted_at IS NULL` 条件不再生效。已合并源标签不可软删（409 `TAG_MERGED`）。
+- **合并（同层、不可撤销）**：源与目标必须都存在未软删、同层且 `status='enabled'`；源被券引用（含合并预览）返回 409 `TAG_IN_USE` 并列出引用模板。`confirm != true` 只返回预览不改动数据；`confirm == true` 在单个事务内按 `id` 升序锁源与目标行并复核状态后执行：源中不在目标的成员以 `source='merge'` 写入目标（已存在目标成员保持原来源不重复），新增目标成员写 `merge_in` 成员日志，源成员行删除并为源写 `remove` 日志；目标 `member_count` 重算回写，源置 `status='merged'`、`merged_into=target_id`、`member_count=0`；写 1 条 `tag.merge` 操作日志。合并后源标签只读：不可 `PATCH` 编辑/启停（含改回 `enabled`）、不可再合并、不可删除，系统无反合并接口。因目标成员并入为 `source='merge'`，后续目标自动重算不会将其移除。
+- **手工打标与移除**：仅允许 `layer='manual'` 且 `status='enabled'` 且未软删的标签（自动层标签一律 400 `TAG_AUTO_READONLY`；停用或已合并标签 400 `TAG_DISABLED`；不存在或软删 404 `TAG_NOT_FOUND`）。原因选填、trim 后 ≤100 字。重复打标幂等（`ON CONFLICT (user_id, tag_id) DO NOTHING`，已有该标签不重复写成员与成员日志）。移除手工标签原因必填（空或缺省 400 `VALIDATION_ERROR`，field=`reason`），仅删除 `source <> 'auto'` 的成员行，写 `remove` 成员日志；移除用户未拥有的标签幂等成功（`removed_count=0`）。
+- **批量打标**：`user_ids` 去重后 1–500 个，`tag_ids` 去重后 1–20 个；原子整批语义（单个事务）：先按序锁全部 `user_tag` 再按序锁 `"user"`，逐用户计算净新增与 20 上限，任一用户超限则整批回滚返回 409 `USER_TAG_LIMIT_EXCEEDED`（不写部分成员、不写成功审计）。全部通过时一次性插入并仅为真实插入的成员写成员日志，每个有新增标签的用户写 1 条 `tag.assign` 操作日志（与 TAG-N-11 的 3 用户 3 日志一致）。
+
+### 27.4 自动规则白名单与命中口径
+
+`rule_json` 存储规范结构 `{"match":"all","conditions":[{"field":"...","op":"...","value":...}]}`；请求体字段名兼容 `rule` 或 `rule_json`，值兼容上述对象或纯条件数组 `[...]`；`match` 仅允许 `"all"`（省略默认 `"all"`）；`conditions` 数量 1–5；同一 `field` 不可重复出现；字段必须属于标签对应层（跨层字段 400 `TAG_RULE_FIELD_UNSUPPORTED`）；`rule_version` 仅在 `rule_json` 内容实际变化时递增，保存后若标签为 `enabled` 立即执行 `trigger='rule_save'` 同步重算并返回重算后的详情。摘要字段 `rule_summary` 由条件白名单标签与阈值拼接（如 `累计实付金额 ≥ 100 元`）。
+
+| 层 | 字段 `field` | 运算符 `op` | 值类型与范围 | SQL 口径（所有值参数绑定） |
+| --- | --- | --- | --- | --- |
+| `trade` | `total_paid_amount` | `gte`, `lt` | 整数元 `0–1,000,000,000`（内部 ×100 转分） | `COALESCE(SUM(orders.pay_amount - shipping_fee - refunded_amount),0)` 比较 `value*100`，仅 `paid_at IS NOT NULL` 订单 |
+| `trade` | `paid_order_count` | `gte`, `eq`, `lt` | 整数 `0–1,000,000,000` | `COUNT(*)` 订单 `paid_at IS NOT NULL AND status NOT IN ('cancelled','refunded')` |
+| `trade` | `last_paid_at` | `within_days`, `before_days` | 整数天数 `1–365` | `today_sh = (now AT TIME ZONE 'Asia/Shanghai')::date`，`d = today_sh - (MAX(paid_at) AT TIME ZONE 'Asia/Shanghai')::date`（`paid_at IS NOT NULL`）：`within_days` 要求存在下单且 `d <= N`（第 30 天 23:59 命中，第 31 天自然日重算不再命中）；`before_days` 要求存在下单且 `d > N`（从未下单两者均不命中） |
+| `trade` | `member_level_id` | `in` | 非空正整数数组，长度 1–50 | `COALESCE(growth_account.level_id, 最低启用等级 id)` `= ANY(ids)`；最低启用等级按 `member_level.status='enabled' ORDER BY threshold ASC, id ASC LIMIT 1`，不直接读 `user.level_value` |
+| `behavior` | `cart_item_count` | `gte` | 整数 `1–99` | `COUNT(cart_item)` where `user_id = u.id` |
+| `behavior` | `unused_coupon_count` | `gte` | 整数 `1–99` | `COUNT(coupon_instance)` where `user_id = u.id AND status='unused' AND valid_to >= now`（时钟取服务注入时钟，过期即取消） |
+| `behavior` | `pending_pay_order_count` | `gte` | 整数 `1–99` | `COUNT(orders)` where `user_id = u.id AND status='pending_pay'` |
+| `behavior` | `approved_topic_count` | `gte` | 整数 `1–99` | `COUNT(community_topic)` where `user_id = u.id AND status='approved'` |
+| `behavior` | `exchange_order_count` | `gte` | 整数 `1–99` | `COUNT(exchange_order)` where `user_id = u.id AND status='completed'` |
+| `source` | `has_distributor_relation` | `eq` | 布尔 `true/false` | `EXISTS` / `NOT EXISTS (SELECT 1 FROM distributor_relation WHERE user_id = u.id)` |
+| `source` | `registered_days` | `gte`, `lt` | 整数 `1–3650` | `((now AT TIME ZONE 'Asia/Shanghai')::date - (u.registered_at AT TIME ZONE 'Asia/Shanghai')::date)` 与 `N` 比较 |
+
+SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定 `match` 分支产生，所有数值、日期、数组、时间戳均通过 `push_bind` 参数绑定，不接受前端传入列名或运算符片段。全量重算目标用户集为 `"user"` 表中满足全部条件（AND）的用户；成员新增与取消在同一事务内按集合差集执行：
+
+1. 新增：`INSERT INTO user_tag_member (...) SELECT u.id, ... FROM "user" u WHERE <rule> ON CONFLICT (user_id, tag_id) DO NOTHING RETURNING user_id`，仅为 `RETURNING` 返回的真实新增用户批量写 `user_tag_member_log(action='add', source='auto')`（已有任何来源成员均不插入、不写日志）。
+2. 取消：`WITH del AS (DELETE FROM user_tag_member m WHERE m.tag_id=$1 AND m.source='auto' AND NOT EXISTS (SELECT 1 FROM "user" u WHERE u.id=m.user_id AND (<rule>)) RETURNING m.user_id) SELECT user_id FROM del`，仅为真实删除的用户批量写 `action='remove', source='auto'`。`source='manual'` 与 `source='merge'` 永不触碰。
+3. 同事务回写精确 `COUNT(*)` 到 `user_tag.member_count`、更新 `last_run_at`/`last_run_status='success'` 并插入 `user_tag_rule_run(status='success')`。
+
+### 27.5 并发幂等、锁顺序、重算触发与失败回滚
+
+- **并发幂等与原子性**：所有重算路径（`rule_save`、手动 `/recalculate`、每日 `schedule`、事件服务方法 `recalculate_user_tags`）都在单个数据库事务内先取 `pg_advisory_xact_lock(9_100_000_000_000 + tag_id)` 再 `SELECT ... FROM user_tag WHERE id=$1 FOR UPDATE`；同一标签的并发重算被串行化，后进入者在前者提交后按最新快照计算差集，因此重复/并发触发不重复打标、不重复写成员日志（新增/取消只写真实变化行），且成员、成员日志、`member_count`、运行记录同生共死（不会只打一半）。不同标签的重算锁互不阻塞。
+- **手动打标并发安全与死锁避免**：
+  - 锁顺序约定：手动打标/移除事务内先按 `id` 升序锁 `user_tag`（`FOR UPDATE`），再按 `"user".id` 升序锁 `"user"`（`FOR UPDATE`）；批量插入的 `(user_id, tag_id)` 对排序后执行，标签 `member_count` 统一在写入后按精确 `COUNT(*)` 更新。重算与合并只锁 `user_tag`、不锁 `"user"`，手动打标不取元数据锁，因此锁有向图无环。
+  - 100 上限与改名的元数据锁为 `pg_advisory_xact_lock(9_000_000_000_000)`（创建/更新/软删/合并共用短事务），与重算锁区间（`9.1e12` 起）隔离；外部券引用网关调用在进入数据库事务与获取行锁**之前**执行，不持锁等待外部调用。
+- **触发方式与运行记录**：
+  - 规则保存即时重算：创建自动标签或 `PATCH` 修改规则（`rule_version+1`）/重新启用自动标签时，在标签事务提交后同步执行重算再返回详情；单次重算失败重试 3 次仍失败时不回滚已保存的规则本身，详情返回 `last_run_status='failed'` 与 `last_run_error`，成员保持上次成功结果（TAG-E-09）。
+  - 手动重算：`POST /admin/tags/{id}/recalculate`（`tag:manage`）执行 `trigger='manual'` 重算并写一条 `tag.recalculate` 操作日志，返回最新 `TagDetail`。
+  - 每日 03:00 全量重算：`shop-api` 启动时 `tokio::spawn` 循环，按 `shop_domain::tag::next_shanghai_0300(Utc::now())`（固定 UTC+8 下一 `03:00:00`，恰好 03:00 触发时顺延次日避免同轮重复）睡眠至到点调用 `run_daily_recalc()`；`run_daily_recalc` 逐个处理所有 `enabled`、未软删、非手工标签，单标签失败不影响其余标签继续执行（汇总返回 `{tags_total, succeeded, failed}`）。多实例同时触发或手动与定时并发时由单标签事务锁与差集写入保证幂等。
+  - 重试策略：全量与单用户重算均最多尝试 3 次（首次 + 2 次重试，间隔 20ms）；4xx 领域/参数错误（如标签不存在、手工层标签）不重试；DB/连接类错误（`Internal`/`ServiceUnavailable`）每次失败记录一条 `user_tag_rule_run(status='failed', error=...)`；3 次均失败后置 `user_tag.last_run_status='failed'` 并输出 `ALERT` error 日志，不改 `member_count` 与成员关系。故障解除后再次重算成功即恢复 `success` 并正常收敛成员。
+- **单用户服务方法（供后续事件接入）**：`TagService::recalculate_user_tags(user_id, trigger)`（`trigger` 取 `event`/`schedule`/`manual`/`rule_save`）对所有启用自动标签在该用户粒度做幂等差集更新（同一用户同一标签同样持单标签锁，与全量重算互斥串行，不破坏手动/合并来源，重复调用不重复打标）。用户不存在返回 404 `USER_NOT_FOUND`。
+
+### 27.6 接口契约清单
+
+所有标签接口均经 `Principal` 登录态校验（未登录 401 `UNAUTHORIZED`），并在 `TagService` 内逐接口精确校验权限（超管 `is_super` 放行；不自动做 `manage -> read` 或 `manage -> assign` 的权限推导）。
+
+| 方法 | 路径 | 权限 | 请求要点 | 成功响应（均 200）与规则 |
+| --- | --- | --- | --- | --- |
+| GET | `/admin/tags` | `tag:read` | query：`layer`、`status`（`enabled/disabled/merged`）、`keyword`（名称模糊）、`page`（默认 1）、`page_size`（默认 20，上限 100） | `TagListResponse`：`{items:[TagDetail], total, page, page_size, stats:{total, enabled, auto, manual, covered_users}}`；`stats` 统计未软删全局标签与未软删非合并标签覆盖的去重用户数；`TagDetail` 含 `id, name, layer, description, rule, rule_json, rule_summary, rule_version, status, merged_into, member_count, last_run_at, last_run_status, last_run_error, created_by, updated_by, created_at, updated_at, deleted_at` |
+| POST | `/admin/tags` | `tag:manage` | JSON：`{name, layer, description?, rule? \| rule_json?, status?}` | 返回 `TagDetail`；自动层 `enabled` 已同步完成首次重算 |
+| GET | `/admin/tags/{id}` | `tag:read` | 路径 `id` | 返回 `TagDetail`；不存在或软删 404 `TAG_NOT_FOUND`（合并后的源标签仍可查看详情，`status='merged'`） |
+| PATCH | `/admin/tags/{id}` | `tag:manage` | JSON：`{name?, description?, rule? \| rule_json?, status?}`；`layer` 创建后不可改（传 `layer` 忽略）；`status` 仅 `enabled`/`disabled` | 返回 `TagDetail`；规则变化或重新启用自动标签已同步重算；已合并源返回 409 `TAG_MERGED` |
+| DELETE | `/admin/tags/{id}` | `tag:manage` | 路径 `id` | 软删返回含 `deleted_at` 的 `TagDetail`（自动标签 `status` 同时置 `disabled`）；被券引用 409 `TAG_IN_USE`；已合并 409 `TAG_MERGED` |
+| GET | `/admin/tags/{id}/members` | `tag:read` | query：`page`、`page_size`、`keyword`（`user_no`/`nickname` 模糊）、`source`（`auto/manual/merge`） | `{items:[{user_id, tag_id, user_no, nickname, avatar_url, phone_masked, user_status, source, matched_at, rule_version, operator_id, reason, created_at, updated_at}], total, page, page_size}`；手机号仅脱敏字段；标签已软删 404 |
+| DELETE | `/admin/tags/{id}/members/{user_id}` | `tag:assign` | `reason` 可放 query 或 JSON body `{"reason":"..."}`（必填 ≤100 字） | 同移除接口 `UserTagMutationResponse`；自动标签成员 400 `TAG_AUTO_READONLY` |
+| GET | `/admin/tags/{id}/merge-preview` | `tag:manage` | query：`target_tag_id`（兼容 `target_id`） | `TagMergeResponse`：`{source_tag_id, target_tag_id, source_member_count, target_member_count, overlap_count, expected_new_count, added_count, target_member_count_after, requires_confirmation:true, merged:false}`；同样校验同层、启用与源未被券引用，不改数据 |
+| POST | `/admin/tags/{id}/merge` | `tag:manage` | JSON：`{target_tag_id（兼容 target_id）, confirm:bool}` | `confirm != true`（含省略）：返回上述预览（200，`merged=false`）；`confirm == true`：执行合并并返回同结构（`merged=true, requires_confirmation=false`，`added_count` 为实际并入新增人数） |
+| POST | `/admin/tags/{id}/recalculate` | `tag:manage` | 空 body 或 `{}` | 执行手动全量重算后返回最新 `TagDetail`（若重算失败 `last_run_status='failed'`）；手工标签 400 `TAG_AUTO_READONLY` |
+| POST | `/admin/users/{id}/tags` | `tag:assign` | JSON：`{tag_ids:[...]（兼容单个 tag_id）, reason?}` | `UserTagMutationResponse`：`{tags:[UserTagBrief], added_count, removed_count:0, tag_count}`（`tags` 为该用户全部生效标签；`UserTagBrief` 含 `id, name, layer, source, status, matched_at`） |
+| DELETE | `/admin/users/{id}/tags` | `tag:assign` | JSON `{"tag_ids":[...], "reason":"..."}`（兼容 `tag_id`）或 query `?tag_id=...&tag_ids=...&reason=...` | `UserTagMutationResponse`：`{tags, added_count:0, removed_count, tag_count}` |
+| POST | `/admin/users/tags/batch` | `tag:assign` | JSON：`{user_ids:[...], tag_ids:[...], reason?}` | `{requested_user_count, requested_tag_count, affected_user_count, added_count, skipped_count}`（`added_count` 为新增用户-标签对数；`skipped_count = 去重用户数×标签数 - added_count`） |
+| GET | `/admin/users` | `user:read`（不变） | 新增 query：`tag_ids`（支持重复参数 `tag_ids=1&tag_ids=2`、`tag_ids[]=1` 与逗号分隔 `tag_ids=1,2`）、`tag_match`（`any` 默认并集，`all` 取交集） | `AdminUserListResponse` 不变结构，`items[]` 新增 `tags:[UserTagBrief]`；`tag_ids` 只在 `enabled` 未软删标签成员中匹配（停用/软删标签筛选结果为 0），`total` 与分页按筛选后结果计算 |
+| GET | `/admin/users/{id}` | `user:read`（不变） | 路径 `id` | `AdminUserDetail`（`user` flatten 到顶层），顶层新增 `tags`；`POST /admin/users/{id}/disable` 与 `/enable` 等返回 `AdminUserDetail` 的响应同样携带 `tags` |
+
+说明：`POST /admin/users/{id}/tags` 与 `DELETE` 的响应均返回用户当前全部生效标签 `tags`（`deleted_at IS NULL AND status <> 'merged'`），停用标签会以 `status='disabled'` 出现在 `tags` 中表明成员冻结；`tag_ids` 筛选严格按 `enabled` 过滤。
+
+### 27.7 权限与审计规则
+
+- **403 失败审计**：缺少接口权限时在 `operation_log` 写入 `module='tag'`、`action=<目标接口动作>`、`result=0`、`error_code='FORBIDDEN'`、`object_id`（如有目标标签或用户 ID 则为其字符串，否则 NULL），不改业务数据。审计写库失败会打 `error` 日志但仍向客户端返回 403。未登录由 `Principal` 返回 401 `UNAUTHORIZED`（未进入业务层，与现有后台接口一致）。
+- **成功与业务失败审计**：`module='tag'`，成功 `result=1`、`error_code=NULL`；业务 4xx 失败（如 400 规则/参数错误、409 同名/上限/券引用/已合并冲突）在业务事务回滚后通过独立连接写 `result=0`、`error_code=<业务错误码>` 的失败审计（仅字段与数量），便于追溯拒绝原因。
+- **审计动作映射**：
+  - `POST /admin/tags` → `tag.create`；`PATCH /admin/tags/{id}` 默认 `tag.update`，仅状态改 `disabled` 为 `tag.disable`、改 `enabled` 为 `tag.enable`（字段与状态同改时若 `status` 变化记对应启停动作）；`DELETE /admin/tags/{id}` → `tag.delete`；合并执行（`confirm=true`）→ `tag.merge`；手动重算 → `tag.recalculate`；手工打标/批量打标 → `tag.assign`（`object_type='user'`、`object_id=user_id`，批量按受影响用户逐人写）；手工移除 → `tag.revoke`（`object_type='user'`）。
+  - 读接口 403 的拒绝动作：列表/详情/成员读取为 `tag.read`（合并预览的拒绝动作为 `tag.merge`）。
+- **只记字段与数量，不落敏感值**：`insert_op_log` 对 `before_json`/`after_json` 再做一层键白名单过滤，仅允许以下键：
+  `fields`, `changed_fields`, `layer`, `status`, `rule_version`, `member_count`, `added_count`, `removed_count`, `tag_count`, `tag_ids`, `merged_into`, `target_member_count`, `overlap_count`, `deleted`, `run_status`, `batch`, `limit`, `current_count`, `reason_recorded`。
+  `object_label` 恒为 NULL；不写标签名称正文、描述正文、打标/移除原因正文（只记 `reason_recorded` 布尔）、手机号/昵称/openid 等个人数据，也不写规则阈值内的敏感明细。打标原因按规格保存于 `user_tag_member_log.reason`（成员审计轨迹）与 `user_tag_member.reason`（最近来源说明）。
+
+### 27.8 错误码清单
+
+统一错误响应沿用全局 `{code, message, request_id, field?, details?}`（不含 SQL/堆栈等内部细节）。
+
+| HTTP | `code` | 触发条件 | 附加字段 / `details` |
+| --- | --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | `name` trim 后非 1–16 字、`layer` 非法、`reason` 缺失/超 100 字、`description` 超 200 字、`tag_ids`/`user_ids` 为空或超单批上限、`status` 筛选值非法、`source` 非法、`trigger` 非法 | `field`（如 `name`、`layer`、`reason`、`tag_ids` 等） |
+| 400 | `TAG_RULE_REQUIRED` | 创建自动层标签未提供 `rule` | `field: "rule"` |
+| 400 | `TAG_RULE_NOT_ALLOWED` | 手工层标签创建/更新传 `rule`；对手工标签调用重算逻辑 | `field: "rule"` |
+| 400 | `TAG_RULE_FIELD_UNSUPPORTED` | `register_channel`（提示本期不可用）、白名单外字段、条件字段不属于标签所在层 | `field: "rule"`，`details.field` 为问题字段代码 |
+| 400 | `TAG_RULE_INVALID` | 条件数不在 1–5、`match` 非 `all`、同字段重复、运算符不支持、值非整数/布尔/非空 ID 数组或数值越界 | `field: "rule"`，`details.field` 为字段代码 |
+| 400 | `TAG_AUTO_READONLY` | 对手工打标、手动移除、成员页移除、批量打标传入自动层（非手工）标签；或对手工标签重算 | `field: "tag_ids"` |
+| 400 | `TAG_DISABLED` | 打标/批量/合并源或目标为 `disabled` 或目标为 `merged` 标签 | — |
+| 400 | `TAG_STATUS_INVALID` | 创建或 `PATCH` 传入 `enabled`/`disabled` 以外的状态（如试图置 `merged`） | `field: "status"` |
+| 400 | `TAG_MERGE_SELF` | 合并源与目标 `id` 相同 | — |
+| 400 | `TAG_MERGE_LAYER_MISMATCH` | 跨层合并 | `details: {source_layer, target_layer}` |
+| 401 | `UNAUTHORIZED` | 无 Bearer token、token 无效/过期/用户禁用 | — |
+| 403 | `FORBIDDEN` | 已登录但缺少该接口要求的 `tag:read`/`tag:manage`/`tag:assign` | 写 `operation_log`（`result=0, error_code='FORBIDDEN'`） |
+| 404 | `TAG_NOT_FOUND` | 标签 `id` 不存在或已软删除 | — |
+| 404 | `USER_NOT_FOUND` | 打标/移除/单用户重算目标用户不存在 | — |
+| 409 | `TAG_NAME_DUPLICATE` | 未删除标签中同名（trim 后、大小写不敏感）冲突（创建或改名） | `field: "name"` |
+| 409 | `TAG_LIMIT_EXCEEDED` | 未软删标签总数达到 100（含停用）再创建 | `details: {limit: 100, current_count}` |
+| 409 | `USER_TAG_LIMIT_EXCEEDED` | 手工/批量打标导致某用户生效标签超过 20（批量整批回滚） | `details: {user_id, current_count, limit: 20}` |
+| 409 | `TAG_IN_USE` | 被 `CouponTagReferenceGateway` 返回的非空优惠券模板引用时执行删除、合并或合并预览 | `details: {references: [{template_id, template_name}], reference_count}` |
+| 409 | `TAG_MERGED` | 对 `status='merged'` 源标签执行编辑/启停、删除、再次合并 | — |
+| 500 | `INTERNAL_ERROR` | 存储连接/SQL 异常（重算内部捕获重试，只有直接接口的非重算类存储失败才透出） | 客户端 `message` 为通用文案，DB 详情仅入内部日志与 `user_tag_rule_run.error` |
+
+### 27.9 测试覆盖与自检证据
+
+- **测试环境**：本沙箱隔离 PostgreSQL 17.12（独立实例 `127.0.0.1:55439`，库 `hope_tags_test`，`max_connections=500`），`TEST_DATABASE_URL` 与 `DATABASE_URL` 均指向该隔离实例（`Common::require_env` 检查日志 `skip integration test` 出现 **0** 次，全部数据库集成测试实际执行未跳过）。
+- **新增测试 25 项（全部通过）**：
+  - `shop-domain` 单元 7 项（`crates/domain/src/tag.rs`）：白名单各层合法示例、register_channel 与白名单外字段 400、条件数 0/6/同字段重复/跨层字段/`match` 非 all、运算符与值类型/范围越界、手工层禁配规则与名称/原因/描述边界、对象与数组反序列化及摘要、`next_shanghai_0300` 时区边界（02:59:59→03:00、恰好 03:00 顺延次日、02:00→当天 03:00）。
+  - HTTP + 数据库集成 13 项（`crates/api/tests/tag_tests.rs`）：CRUD/跨层同名与 trim 同名 409 `TAG_NAME_DUPLICATE`/改名冲突/1–16 字/手工禁规则与自动缺规则 400/软删后 404 与同名复用；100 上限含停用计数、超限 409 `TAG_LIMIT_EXCEEDED`、并发 3 路同时创建不超 100、软删释放名额；规则白名单 400 不落库；交易累计实付与订单数（扣退款、不含运费、取消与退款单不计订单数）命中与退款取消、规则修改 `rule_version+1` 即时重算取消；行为 5 字段/会员等级权威 `growth_account.level_id` 与回退/分销绑定/注册天数/`within_days` 时钟前进跨日自动取消与每日重算；手工打标与移除原因必填/幂等/自动标签人工打标与移除 400 `TAG_AUTO_READONLY`/单用户 20 上限 409/停用不可打标；批量打标 TAG-N-11 的 3 用户 3 成员 3 日志、幂等不重复写、含自动标签整批拒绝、逐用户上限整批 409 回滚与审计不落原因正文；逐接口权限分离（含 `tag:manage` 不可打标、`tag:manage` 不可读列表）与 401/403、403 失败审计计数；合并跨层/自合并/停用拒绝、预览人数（源/目标/重叠/预计新增）与 `confirm=false` 不改数据、`confirm=true` 执行与 `merge_in` 日志、已合并不可改回/再合并/删除、合并来源不受自动重算移除、手工层合并后仍可手工移除；用户列表 `tag_ids`（重复参数与逗号格式、any/all）筛选返回 `tags` 与分页总数一致、停用/软删不参与筛选、用户详情 `tags` 区分 `manual`/`auto`、手机号脱敏与 C 端 `/mp/me` 无 `tags`；成员日志 `UPDATE`/`DELETE`/`TRUNCATE` 全被触发器拒绝与 PK 防重复；标签迁移 down→up 可逆（表与权限种子清理重建）及 `sqlx::migrate!` 全新 schema 全量执行通过。
+  - 服务级与并发集成 5 项（`crates/api/tests/tag_service_tests.rs`）：券引用网关拦截删除与合并（返回 409 `TAG_IN_USE` 并列引用模板名）与解除引用后放行、软删自动标签同时停用规则且保留成员；8 路并发规则重算与每日全量幂等（20 人仅 20 条 `add` 日志、无重复无半批）与并发取消（10 人仅 10 条 `remove` 日志）及停用标签不被每日任务重算；注入日志写入失败触发器验证重算整事务回滚（成员保持上次结果、`member_count` 不变、不留部分日志）、3 次尝试失败落 3 条 `failed` run 记录与原因、`last_run_status='failed'`、详情返回最近失败原因，撤除故障后重算恢复正常；`recalculate_user_tags` 重复投递只打一次只写一条日志与手工成员优先保留；20 个并发手工打标竞争满 20 上限恰好成功 10 个拒绝 10 个（`USER_TAG_LIMIT_EXCEEDED`）且全部标签 `member_count` 缓存与真实成员行数零漂移。
+- **静态检查（退出码均为 0）**：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过（0 warning）。
+- **全量测试（退出码 0）**：`TEST_DATABASE_URL=... DATABASE_URL=... cargo test --workspace --locked`：32 个测试套件全部 `ok`，**630 passed / 0 failed / 0 ignored / 0 filtered out**（既有基线 605 项零回退 + 新增 25 项全部通过；既有 `settings_tests` 仅权限树总数断言因新增 3 个权限码从 42 更新为 45）。
+- **未做与未验证**：真实微信支付/退款回调触发标签自动重算（事件钩子未接入订单/营销写入链路，见 §27.1）、真实券模板引用拦截（券侧 `target=tag` 未建，网关默认空引用，拦截逻辑已由注入网关测试验证）、真实生产多实例部署压测、前端联调；由质量岗独立复核与验收。

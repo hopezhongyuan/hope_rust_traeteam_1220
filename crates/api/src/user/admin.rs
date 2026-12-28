@@ -36,11 +36,36 @@ fn actor_from_principal(principal: &Principal) -> AdminActor {
     }
 }
 
+fn parse_tag_ids_param(raw_query: &str) -> Vec<i64> {
+    let mut out = Vec::new();
+    for pair in raw_query.split('&') {
+        let Some((key, value)) = pair.split_once('=') else {
+            continue;
+        };
+        if key != "tag_ids" && key != "tag_ids[]" {
+            continue;
+        }
+        for part in value.split(',') {
+            if let Ok(id) = part.trim().parse::<i64>() {
+                if id > 0 && !out.contains(&id) {
+                    out.push(id);
+                }
+            }
+        }
+    }
+    out
+}
+
 pub async fn list_users(
     State(state): State<AppState>,
     principal: Principal,
-    Query(query): Query<AdminUserListQuery>,
+    axum::extract::RawQuery(raw_query): axum::extract::RawQuery,
+    Query(mut query): Query<AdminUserListQuery>,
 ) -> Result<Json<AdminUserListResponse>, ApiError> {
+    query.tag_ids = raw_query
+        .as_deref()
+        .map(parse_tag_ids_param)
+        .unwrap_or_default();
     let actor = actor_from_principal(&principal);
     Ok(Json(state.users.admin_list_users(&actor, query).await?))
 }
