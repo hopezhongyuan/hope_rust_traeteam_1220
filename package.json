@@ -10,7 +10,7 @@
   "scripts": {
     "dev:admin": "npm run dev --workspace=admin-web",
     "dev:mp-preview": "npm run dev --workspace=miniprogram",
-    "lint": "eslint admin-web/src miniprogram/src miniprogram/preview e2e",
+    "lint": "eslint admin-web/src miniprogram/src miniprogram/preview shared e2e",
     "typecheck": "npm run typecheck --workspace=admin-web && npm run typecheck --workspace=miniprogram",
     "test": "vitest run",
     "build": "npm run build --workspace=admin-web && npm run build --workspace=miniprogram",

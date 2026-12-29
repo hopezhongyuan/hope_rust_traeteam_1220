@@ -113,17 +113,6 @@ function pad2(n: number): string {
   return n < 10 ? `0${n}` : String(n);
 }
 
-export function formatMpTime(iso: string | null | undefined, withYear = false): string {
-  if (!iso) return '—';
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return '—';
-  const d = new Date(ts + 8 * 3600_000);
-  const datePart = withYear
-    ? `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`
-    : `${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
-  return `${datePart} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
-}
-
 export function payExpiresAtIso(createdAt: string, expiresAt?: string | null): string {
   if (expiresAt) return expiresAt;
   const ts = Date.parse(createdAt);

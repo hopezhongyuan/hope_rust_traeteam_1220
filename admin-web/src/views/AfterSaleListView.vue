@@ -6,7 +6,7 @@ import InventoryTableState from '../components/InventoryTableState.vue';
 import { listAdminAfterSales, type AfterSaleListItem } from '../api/orders';
 import { navigate } from '../router';
 import { route } from '../router';
-import { formatCents, formatShortTime } from '../utils/format';
+import { formatCents, formatBeijingDateTime } from '../utils/format';
 import {
   AFTER_SALE_STATUS_OPTIONS,
   afterSaleStatusChip,
@@ -242,7 +242,7 @@ function openOrder(item: AfterSaleListItem): void {
               <td>{{ afterSaleTypeLabel(item.type) }}</td>
               <td class="td-right num o-amount">{{ formatCents(item.amount) }}</td>
               <td><span class="chip" :class="afterSaleStatusChip(item.status)">{{ afterSaleStatusLabel(item.status) }}</span></td>
-              <td class="num" style="font-size:12px;color:var(--text-3)">{{ formatShortTime(item.created_at) }}</td>
+              <td class="num" style="font-size:12px;color:var(--text-3)">{{ formatBeijingDateTime(item.created_at) }}</td>
               <td class="td-right"><button type="button" class="btn-link" @click="openDetail(item)">详情</button></td>
             </tr>
           </tbody>

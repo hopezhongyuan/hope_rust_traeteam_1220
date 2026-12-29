@@ -1,6 +1,7 @@
 import { fetchMyCoupons, type CouponInstanceItem } from '../../api/marketing';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import { couponConditionText, marketingMpErrorText, money, shortBjDate } from '../../utils/marketing';
+import { couponConditionText, marketingMpErrorText, money } from '../../utils/marketing';
+import { formatBeijingDateTime } from '../../utils/time';
 
 interface MyCouponView extends CouponInstanceItem {
   amountText: string;
@@ -17,7 +18,7 @@ function toView(c: CouponInstanceItem): MyCouponView {
     ...c,
     amountText: money(c.amount).replace('.00', ''),
     conditionText: couponConditionText(c.threshold),
-    validText: unused ? `有效期至 ${shortBjDate(c.valid_to)}` : c.status === 'expired' ? `已于 ${shortBjDate(c.valid_to)} 过期` : `至 ${shortBjDate(c.valid_to)}`,
+    validText: unused ? `有效期至 ${formatBeijingDateTime(c.valid_to)}` : c.status === 'expired' ? `已于 ${formatBeijingDateTime(c.valid_to)} 过期` : `至 ${formatBeijingDateTime(c.valid_to)}`,
     statusLabel: unused ? '未使用' : c.status === 'used' ? '已使用' : '已过期',
     statusClass: unused ? 'mk-badge-blue' : 'mk-badge-gray',
     footerText: c.status === 'used' ? `已绑定订单 ${c.used_order_no || '—'}` : c.status === 'expired' ? '已过期不可使用 · 退款亦不退已过期券' : '可与会员折扣叠加 · 一单仅用一张',

@@ -1,7 +1,8 @@
 import { createCommunityComment, fetchCommunityTopic, type CommunityCommentItem, type CommunityTopicDetail } from '../../api/marketing';
 import { getAccessToken } from '../../utils/session';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import { communityStatusText, communityStatusTone, formatBjMinute, marketingMpErrorText } from '../../utils/marketing';
+import { communityStatusText, communityStatusTone, marketingMpErrorText } from '../../utils/marketing';
+import { formatBeijingDateTime } from '../../utils/time';
 
 interface CommentView extends CommunityCommentItem {
   statusLabel: string;
@@ -10,7 +11,7 @@ interface CommentView extends CommunityCommentItem {
 }
 
 function commentView(c: CommunityCommentItem): CommentView {
-  return { ...c, statusLabel: communityStatusText(c.status), statusClass: communityStatusTone(c.status), timeText: formatBjMinute(c.created_at) };
+  return { ...c, statusLabel: communityStatusText(c.status), statusClass: communityStatusTone(c.status), timeText: formatBeijingDateTime(c.created_at) };
 }
 
 Page({
@@ -39,7 +40,7 @@ Page({
       const t = await fetchCommunityTopic(this.data.topicId);
       this.setData({
         loading: false,
-        topic: { ...t, statusLabel: communityStatusText(t.status), statusClass: communityStatusTone(t.status), timeText: formatBjMinute(t.created_at), canComment: t.status === 'approved', hitWordsText: t.hit_words.join('、') },
+        topic: { ...t, statusLabel: communityStatusText(t.status), statusClass: communityStatusTone(t.status), timeText: formatBeijingDateTime(t.created_at), canComment: t.status === 'approved', hitWordsText: t.hit_words.join('、') },
         comments: t.comments.map(commentView),
       });
       if (this.pendingOpenComment && t.status === 'approved') {

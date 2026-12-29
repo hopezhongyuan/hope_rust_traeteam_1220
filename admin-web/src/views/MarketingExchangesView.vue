@@ -4,7 +4,7 @@ import InventoryPager from '../components/InventoryPager.vue';
 import InventoryTableState from '../components/InventoryTableState.vue';
 import { marketingApi, type ExchangeOrderItem } from '../api/marketing';
 import { navigate, route } from '../router';
-import { formatFullTime, formatShortTime } from '../utils/format';
+import { formatFullTime, formatBeijingDateTime } from '../utils/format';
 import { formatMoney, formatPoints, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, parseNonNegativeInt } from '../utils/marketing';
 
 const filters = reactive({
@@ -82,7 +82,7 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
               <td class="num">{{ formatPoints(item.points) }}</td>
               <td><div class="cell-ellipsis" :title="item.coupon ? `${item.coupon.name}（#${item.coupon.instance_id}）` : '—'">{{ item.coupon ? `${item.coupon.name}（#${item.coupon.instance_id}）` : '—' }}</div></td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
-              <td class="num muted">{{ formatShortTime(item.created_at) }}</td>
+              <td class="num muted">{{ formatBeijingDateTime(item.created_at) }}</td>
               <td class="td-right"><button type="button" class="btn-link" :data-testid="`exchange-detail-${item.id}`" @click="detailItem = item">查看详情</button></td>
             </tr>
           </tbody>

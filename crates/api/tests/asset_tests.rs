@@ -260,7 +260,10 @@ async fn asset_n_07_soft_delete_hidden_by_default_visible_in_deleted_filter() {
     .await;
     assert_eq!(status, StatusCode::OK, "{deleted}");
     assert_eq!(deleted["deleted"], true);
-    assert_eq!(deleted["deleted_at"], json!(fixed_now()));
+    assert_eq!(
+        deleted["deleted_at"],
+        json!(shop_domain::time::format_iso8601_beijing(fixed_now()))
+    );
 
     let (_, list) = asset_read(&env, "/admin/assets").await;
     assert_eq!(list["total"], 0);
@@ -621,7 +624,9 @@ async fn asset_n_12_superadmin_can_query_soft_deleted_20_days() {
     );
     assert_eq!(
         detail["deleted_at"],
-        json!(fixed_now() - Duration::days(20))
+        json!(shop_domain::time::format_iso8601_beijing(
+            fixed_now() - Duration::days(20)
+        ))
     );
 
     let (_, list) = asset_read(&env, "/admin/assets").await;

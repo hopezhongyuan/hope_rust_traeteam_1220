@@ -20,7 +20,7 @@ import {
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { navigate, navigateFull, route } from '../router';
-import { formatCents, formatFullTime, formatShortTime } from '../utils/format';
+import { formatCents, formatFullTime, formatBeijingDateTime } from '../utils/format';
 import {
   balanceBizLabel,
   formatDisplayPhone,
@@ -342,7 +342,7 @@ async function confirmEnable(): Promise<void> {
         </div>
         <div class="u-stat">
           <div class="u-stat-label"><Icon name="clock" :size="12" />最近登录</div>
-          <div class="u-stat-value" style="font-size:17px">{{ formatShortTime(detail.last_login_at) }}</div>
+          <div class="u-stat-value" style="font-size:17px">{{ formatBeijingDateTime(detail.last_login_at) }}</div>
           <div class="u-stat-sub">注册于 {{ formatFullTime(detail.registered_at) }}</div>
         </div>
       </div>
@@ -393,8 +393,8 @@ async function confirmEnable(): Promise<void> {
                 <span>微信绑定记录（含换绑历史）</span><span>状态</span>
               </div>
               <div v-for="idn in detail.identities" :key="idn.id" class="u-id-row" :data-identity-id="idn.id" :data-active="idn.active ? '1' : '0'">
-                <span class="num">openid {{ idn.openid_masked }} · 绑定 {{ formatShortTime(idn.bound_at) }}</span>
-                <span :class="idn.active ? 'chip chip-green' : 'chip chip-gray'">{{ idn.active ? '当前绑定' : `已解绑 ${formatShortTime(idn.unbound_at)}` }}</span>
+                <span class="num">openid {{ idn.openid_masked }} · 绑定 {{ formatBeijingDateTime(idn.bound_at) }}</span>
+                <span :class="idn.active ? 'chip chip-green' : 'chip chip-gray'">{{ idn.active ? '当前绑定' : `已解绑 ${formatBeijingDateTime(idn.unbound_at)}` }}</span>
               </div>
             </div>
           </div>
@@ -406,7 +406,7 @@ async function confirmEnable(): Promise<void> {
           <div class="card-body u-status-box">
             <div class="u-status-line"><span class="k">当前状态</span><span :class="detail.status === 1 ? 'chip chip-green' : 'chip chip-red'">{{ detail.status === 1 ? '正常' : '禁用' }}</span></div>
             <div class="u-status-line"><span class="k">登录态</span><b>{{ detail.status === 1 ? '有效 · 7 天' : '已撤销（禁用即刻失效）' }}</b></div>
-            <div class="u-status-line"><span class="k">最近状态变更</span><span>{{ detail.latest_status_log ? `${statusActionLabel(detail.latest_status_log.action)} · ${formatShortTime(detail.latest_status_log.created_at)}` : '无' }}</span></div>
+            <div class="u-status-line"><span class="k">最近状态变更</span><span>{{ detail.latest_status_log ? `${statusActionLabel(detail.latest_status_log.action)} · ${formatBeijingDateTime(detail.latest_status_log.created_at)}` : '无' }}</span></div>
 
             <div v-if="detail.status === 0" class="u-reason-box" data-testid="user-disable-info">
               <div>禁用原因：{{ detail.disabled_reason || '—' }}</div>
@@ -541,7 +541,7 @@ async function confirmEnable(): Promise<void> {
               <thead><tr><th>时间</th><th>类型</th><th>变动</th><th>变动后</th><th>业务单号</th><th class="th-right">来源</th></tr></thead>
               <tbody>
                 <tr v-for="row in pData.items" :key="row.id" :data-ledger-id="row.id">
-                  <td class="muted num">{{ formatShortTime(row.created_at) }}</td>
+                  <td class="muted num">{{ formatBeijingDateTime(row.created_at) }}</td>
                   <td :title="row.biz_type">{{ pointBizLabel(row.biz_type, row.remark) }}</td>
                   <td :class="row.change_amount >= 0 ? 'u-amt-plus' : 'u-amt-minus'">{{ formatSignedPoints(row.change_amount) }}</td>
                   <td class="num">{{ formatPoints(row.balance_after) }}</td>
@@ -581,7 +581,7 @@ async function confirmEnable(): Promise<void> {
               <thead><tr><th>时间</th><th>类型</th><th>变动</th><th>变动后</th><th>来源单号</th><th class="th-right">来源</th></tr></thead>
               <tbody>
                 <tr v-for="row in bData.items" :key="row.id" :data-ledger-id="row.id">
-                  <td class="muted num">{{ formatShortTime(row.created_at) }}</td>
+                  <td class="muted num">{{ formatBeijingDateTime(row.created_at) }}</td>
                   <td>{{ balanceBizLabel(row.biz_type) }}</td>
                   <td :class="row.change_cents >= 0 ? 'u-amt-plus' : 'u-amt-minus'">{{ formatSignedYuan(row.change_cents) }}</td>
                   <td class="num">{{ formatCents(row.balance_after_cents) }}</td>

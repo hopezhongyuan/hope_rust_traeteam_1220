@@ -7,7 +7,7 @@ import { api } from '../api/endpoints';
 import { ApiClientError } from '../api/client';
 import type { InventoryLedgerItem } from '../api/types';
 import { navigate, route } from '../router';
-import { formatShortTime, dayEndIso, dayStartIso } from '../utils/format';
+import { formatFullTime, dayEndIso, dayStartIso } from '../utils/format';
 import { bizTypeMeta, formatQty, formatSignedQty, parseIntegerInput } from '../utils/inventory';
 
 const LIST_PATH = '/admin/inventory/ledger';
@@ -162,7 +162,7 @@ watch(() => route.fullKey, () => {
           <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="没有符合条件的库存流水" @retry="load" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="row in items" :key="row.id" :data-ledger-id="row.id">
-              <td class="num muted ellipsis" :title="row.created_at">{{ formatShortTime(row.created_at) }}</td>
+              <td class="num muted ellipsis" :title="formatFullTime(row.created_at)">{{ formatFullTime(row.created_at) }}</td>
               <td><span class="chip" :class="bizTypeMeta(row.biz_type).chip">{{ bizTypeMeta(row.biz_type).label }}</span></td>
               <td>
                 <div class="ellipsis mono" style="font-size:12px" :title="row.sku_code || ''">{{ row.sku_code || `SKU-${row.sku_id}` }}</div>

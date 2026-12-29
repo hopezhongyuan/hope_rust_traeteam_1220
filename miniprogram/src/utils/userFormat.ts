@@ -30,18 +30,6 @@ export function formatSignedPointsText(n: number): string {
   return '0';
 }
 
-export function formatMinuteBj(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const ms = Date.parse(iso);
-  if (Number.isNaN(ms)) return '—';
-  const d = new Date(ms + 8 * 3600_000);
-  const mm = String(d.getUTCMonth() + 1).padStart(2, '0');
-  const dd = String(d.getUTCDate()).padStart(2, '0');
-  const hh = String(d.getUTCHours()).padStart(2, '0');
-  const mi = String(d.getUTCMinutes()).padStart(2, '0');
-  return `${mm}-${dd} ${hh}:${mi}`;
-}
-
 export interface NicknameValidation {
   valid: boolean;
   value: string;

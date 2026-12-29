@@ -98,7 +98,9 @@ pub struct AddressView {
     pub district: String,
     pub detail: String,
     pub is_default: bool,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -193,6 +195,7 @@ pub struct PaymentView {
     pub pay_amount: i32,
     pub status: String,
     pub idempotency_key: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub paid_at: DateTime<Utc>,
 }
 
@@ -204,8 +207,10 @@ pub struct RefundView {
     pub amount: i32,
     pub status: String,
     pub idempotency_key: String,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub refunded_at: Option<DateTime<Utc>>,
     pub fail_reason: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -217,7 +222,9 @@ pub struct ShipmentView {
     pub original_tracking_no: Option<String>,
     pub tracking_change_count: i16,
     pub shipped_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub shipped_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -231,6 +238,7 @@ pub struct OrderLogView {
     pub operator_id: Option<i64>,
     pub operator_name: String,
     pub detail: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -250,7 +258,9 @@ pub struct AfterSaleSummaryView {
     pub amount: i32,
     pub status: String,
     pub reject_reason: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub completed_at: Option<DateTime<Utc>>,
 }
 
@@ -275,15 +285,26 @@ pub struct OrderListItem {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<AddressSnapshotView>,
     pub has_after_sale: bool,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub paid_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub shipped_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub completed_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub cancelled_at: Option<DateTime<Utc>>,
     pub close_reason: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::time::serde_beijing_opt::serialize"
+    )]
     pub expires_at: Option<DateTime<Utc>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::time::serde_beijing_opt::serialize"
+    )]
     pub after_sale_deadline: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shipment: Option<ShipmentView>,
@@ -329,13 +350,20 @@ pub struct OrderDetail {
     pub shipment: Option<ShipmentView>,
     pub logs: Vec<OrderLogView>,
     pub after_sales: Vec<AfterSaleSummaryView>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub paid_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub shipped_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub completed_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub cancelled_at: Option<DateTime<Utc>>,
     pub close_reason: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub expires_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub after_sale_deadline: Option<DateTime<Utc>>,
     pub after_sale_eligible: bool,
 }
@@ -354,6 +382,7 @@ pub struct PrepayResponse {
     pub pay_sign: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub prepay_id: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub expires_at: DateTime<Utc>,
     pub adapter: String,
 }
@@ -555,6 +584,7 @@ pub struct CommissionReversalRequest {
     pub refund_no: String,
     pub refund_amount: i32,
     pub pay_amount: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub refunded_at: DateTime<Utc>,
 }
 
@@ -692,10 +722,15 @@ pub struct AfterSaleDetail {
     pub order_status: String,
     pub order_pay_amount: i32,
     pub order_refunded_amount: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub after_sale_deadline: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub approved_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub completed_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -713,7 +748,9 @@ pub struct AfterSaleListItem {
     pub status: String,
     pub reject_reason: Option<String>,
     pub item_count: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub completed_at: Option<DateTime<Utc>>,
 }
 

@@ -230,7 +230,7 @@ onMounted(load);
               <div class="an-kv-row"><span>批次状态</span><b data-testid="meta-batch-status">{{ batchStatusLabel(meta.batch_status) }}（{{ meta.batch_status }}）</b></div>
               <div class="an-kv-row"><span>最近成功批次号</span><b class="num" data-testid="meta-batch-no">{{ meta.last_batch_no || '—' }}</b></div>
               <div class="an-kv-row"><span>最近成功批次日期</span><b class="num">{{ meta.last_batch_date || '—' }}</b></div>
-              <div class="an-kv-row"><span>数据更新至</span><b class="num" data-testid="meta-updated-label">{{ meta.data_updated_to_label || formatTimeLabel(meta.data_updated_to) }}</b></div>
+              <div class="an-kv-row"><span>数据更新至</span><b class="num" data-testid="meta-updated-label">{{ formatTimeLabel(meta.data_updated_to || meta.data_updated_to_label) }}</b></div>
               <div class="an-kv-row"><span>重试计数</span><b class="num">{{ meta.retry_count }} / 3</b></div>
               <div v-if="meta.batch_error" class="an-kv-row"><span>批次错误</span><b class="an-down">{{ meta.batch_error }}</b></div>
               <div class="an-kv-row"><span>缓存 TTL / 命中</span><b class="num">{{ meta.cache.ttl_seconds }}s / {{ meta.cache.hit ? '命中' : '未命中' }}</b></div>

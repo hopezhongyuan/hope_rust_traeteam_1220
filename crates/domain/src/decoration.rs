@@ -1657,11 +1657,15 @@ pub struct PageSummary {
     pub published_version_id: Option<i64>,
     pub published_version_no: Option<i32>,
     pub has_unpublished: bool,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub last_published_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub published_at: Option<DateTime<Utc>>,
     pub created_by: i64,
     pub updated_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -1690,6 +1694,7 @@ pub struct PagePublishResponse {
     pub version_no: i32,
     pub block_count: usize,
     pub published_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub published_at: DateTime<Utc>,
     pub status: String,
     pub has_unpublished: bool,
@@ -1704,6 +1709,7 @@ pub struct PageVersionView {
     pub block_count: i32,
     pub published_by: i64,
     pub published_by_name: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub published_at: DateTime<Utc>,
     pub snapshot: Value,
     pub is_current: bool,
@@ -1739,8 +1745,10 @@ pub struct NavAdminResponse {
     pub published_items: Vec<Value>,
     pub status: String,
     pub has_unpublished: bool,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub published_at: Option<DateTime<Utc>>,
     pub updated_by: Option<i64>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
     pub warnings: Vec<String>,
     pub idempotent: bool,
@@ -1757,6 +1765,7 @@ pub struct ThemeView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
     pub updated_by: Option<i64>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -1770,6 +1779,7 @@ pub struct ShopView {
     pub service_phone: String,
     pub business_hours: String,
     pub updated_by: Option<i64>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -1792,7 +1802,9 @@ pub struct TermsVersionView {
     pub status: String,
     pub published_by: Option<i64>,
     pub published_by_name: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub published_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -1824,6 +1836,7 @@ pub struct TermsPublicItem {
     pub version_no: String,
     pub title: String,
     pub content: String,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub published_at: Option<DateTime<Utc>>,
     pub accepted: Option<bool>,
 }
@@ -1847,6 +1860,7 @@ pub struct ConsentItemView {
     pub doc_type: String,
     pub version_id: i64,
     pub version_no: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub agreed_at: DateTime<Utc>,
     pub ip: String,
     pub source: String,
@@ -1869,6 +1883,7 @@ pub struct ConsentResponse {
     pub doc_type: String,
     pub version_id: i64,
     pub version_no: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub agreed_at: DateTime<Utc>,
     pub ip: String,
     pub source: String,
@@ -1880,6 +1895,7 @@ pub struct MpPageResponse {
     pub page_id: i64,
     pub name: String,
     pub version_no: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub published_at: DateTime<Utc>,
     pub is_home: bool,
     pub blocks: Vec<Value>,
@@ -1893,6 +1909,7 @@ pub struct MpNavResponse {
     pub items: Vec<Value>,
     pub fallback: bool,
     pub hidden_count: usize,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub published_at: Option<DateTime<Utc>>,
 }
 
@@ -1905,6 +1922,7 @@ pub struct MpThemeResponse {
     pub contrast_warning: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub warning: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub updated_at: Option<DateTime<Utc>>,
 }
 
@@ -1916,6 +1934,7 @@ pub struct MpShopResponse {
     pub intro: String,
     pub service_phone: String,
     pub business_hours: String,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub updated_at: Option<DateTime<Utc>>,
 }
 
@@ -1927,6 +1946,7 @@ pub struct InternalPageResponse {
     pub status: String,
     pub version_id: i64,
     pub version_no: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub published_at: DateTime<Utc>,
     pub snapshot: Value,
 }

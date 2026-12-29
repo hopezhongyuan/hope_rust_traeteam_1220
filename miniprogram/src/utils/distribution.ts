@@ -1,5 +1,6 @@
 import type { MpCommissionItem, MpShareResponse, MpWithdrawItem } from '../api/distribution';
-import { formatMinuteBj, formatYuanText, getStatusBarHeight } from './userFormat';
+import { formatYuanText, getStatusBarHeight } from './userFormat';
+import { formatBeijingDateTime } from './time';
 
 export { getStatusBarHeight };
 
@@ -135,7 +136,7 @@ export function toCommissionRowView(item: MpCommissionItem): CommissionRowView {
   return {
     id: item.id,
     orderText: `订单 ${item.order_no}`,
-    metaText: `${formatMinuteBj(item.created_at)} · ${item.level === 1 ? '一级' : '二级'} · ${formatRatePercent(item.rate_bps)}`,
+    metaText: `${formatBeijingDateTime(item.created_at)} · ${item.level === 1 ? '一级' : '二级'} · ${formatRatePercent(item.rate_bps)}`,
     amountText: formatSignedCommission(item.amount, item.status),
     statusLabel: commissionStatusLabel(item.status),
     tagClass: commissionStatusChipClass(item.status),
@@ -160,12 +161,12 @@ export function toWithdrawRowView(item: MpWithdrawItem): WithdrawRowView {
   if (item.status === 'pending') hint = '金额已冻结，等待财务审核';
   else if (item.status === 'approved') hint = item.fail_reason ? `打款失败：${item.fail_reason}（待人工重打，不自动重试）` : '审核已通过，待财务人工打款';
   else if (item.status === 'rejected') hint = `已拒绝并解冻${item.reject_reason ? `：${item.reject_reason}` : ''}`;
-  else if (item.status === 'completed') hint = item.paid_at ? `${formatMinuteBj(item.paid_at)} 人工打款完成` : '人工打款完成';
+  else if (item.status === 'completed') hint = item.paid_at ? `${formatBeijingDateTime(item.paid_at)} 人工打款完成` : '人工打款完成';
   return {
     id: item.id,
     withdrawNo: item.withdraw_no,
     amountText: formatYuan(item.amount),
-    timeText: formatMinuteBj(item.created_at),
+    timeText: formatBeijingDateTime(item.created_at),
     statusLabel: withdrawStatusLabel(item.status),
     tagClass: withdrawStatusChipClass(item.status),
     hintText: hint,

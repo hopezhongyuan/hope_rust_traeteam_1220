@@ -15,7 +15,7 @@ import { listTags, type TagDetail, type TagBatchAssignResponse } from '../api/ta
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { navigate, route } from '../router';
-import { formatCents, formatShortTime } from '../utils/format';
+import { formatCents, formatBeijingDateTime } from '../utils/format';
 import { tagLayerClass } from '../utils/tag';
 import {
   USER_LEVEL_OPTIONS,
@@ -499,7 +499,7 @@ async function confirmEnable(): Promise<void> {
                   <div v-if="item.disabled_reason" class="u-sub-cell" :title="item.disabled_reason" :data-testid="`user-reason-${item.id}`">{{ item.disabled_reason }}</div>
                 </template>
               </td>
-              <td class="muted num">{{ formatShortTime(item.registered_at) }}</td>
+              <td class="muted num">{{ formatBeijingDateTime(item.registered_at) }}</td>
               <td class="td-right">
                 <div class="row-actions">
                   <button type="button" class="btn-link" :data-testid="`user-detail-btn-${item.id}`" @click="openDetail(item)">详情</button>

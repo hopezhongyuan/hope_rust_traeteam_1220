@@ -8,7 +8,7 @@ import type { PickerSelected } from '../api/types';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { beijingInputToIso, formatShortTime, isoToBeijingInput } from '../utils/format';
+import { beijingInputToIso, formatBeijingDateTime, isoToBeijingInput } from '../utils/format';
 import { marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, parseNonNegativeInt, validateJumpTarget } from '../utils/marketing';
 
 const filters = reactive({ keyword: String(route.query.keyword || ''), status: String(route.query.status || '') });
@@ -163,7 +163,7 @@ async function toggleStatus(item: AdItem) {
             <tr v-for="item in items" :key="item.id" :data-ad-id="item.id" :data-testid="`ad-row-${item.id}`">
               <td class="sticky-col sticky-edge"><div style="display:flex;align-items:center;gap:10px;min-width:0"><img v-if="item.image_url" :src="item.image_url" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#f5f5f7;flex:0 0 auto" /><div style="min-width:0"><b class="cell-ellipsis" :title="item.title">{{ item.title }}</b><div class="hint num">asset_id {{ item.asset_id }}</div></div></div></td>
               <td><div class="cell-ellipsis" :title="`${jumpTypeLabel[item.jump_type] || item.jump_type} · ${item.jump_target}`">{{ jumpTypeLabel[item.jump_type] || item.jump_type }} · <span class="num">{{ item.jump_target }}</span></div></td>
-              <td class="num" style="font-size:12px">{{ item.start_at ? formatShortTime(item.start_at) : '不限开始' }}<br />至 {{ item.end_at ? formatShortTime(item.end_at) : '不限结束' }}</td>
+              <td class="num" style="font-size:12px">{{ item.start_at ? formatBeijingDateTime(item.start_at) : '不限开始' }}<br />至 {{ item.end_at ? formatBeijingDateTime(item.end_at) : '不限结束' }}</td>
               <td class="num"><b>{{ item.priority }}</b></td>
               <td>1 次 / 天</td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>

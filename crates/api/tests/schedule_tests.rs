@@ -258,7 +258,7 @@ async fn schedule_overwrite_cancel_and_permission_boundary() {
     .await;
     assert_eq!(status, StatusCode::OK, "{overwritten}");
     let scheduled_at = overwritten["scheduled_at"].as_str().unwrap().to_string();
-    assert!(scheduled_at.starts_with("2026-12-19T02:20:00"));
+    assert_eq!(scheduled_at, "2026-12-19T10:20:00+08:00");
 
     let (status, cancelled) = admin_schedule(
         &env,

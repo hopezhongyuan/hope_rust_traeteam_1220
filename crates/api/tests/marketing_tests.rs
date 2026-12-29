@@ -1670,7 +1670,7 @@ async fn mkt_exchange_n03_n04_n14_e04_e23() {
         .starts_with("EX20261219"));
     assert_eq!(order["coupon"]["name"], "10元券");
     assert_eq!(order["coupon"]["status"], "unused");
-    assert_eq!(order["coupon"]["valid_from"], "2026-12-01T00:00:00Z");
+    assert_eq!(order["coupon"]["valid_from"], "2026-12-01T08:00:00+08:00");
     let exchange_no = order["exchange_no"].as_str().unwrap().to_string();
     let (status, mine) = my_coupons(&env, &token_a, "?status=unused").await;
     assert_eq!(status, StatusCode::OK, "{mine}");
@@ -2104,8 +2104,11 @@ async fn mkt_coupon_admin_claim_expire_n08_e02_e11_e20() {
     assert_eq!(status, StatusCode::OK, "{claimed}");
     let relative_coupon = claimed["instance"]["id"].as_i64().unwrap();
     assert_eq!(claimed["instance"]["status"], "unused");
-    assert_eq!(claimed["instance"]["valid_from"], "2026-12-19T02:00:00Z");
-    assert_eq!(claimed["instance"]["valid_to"], "2026-12-26T02:00:00Z");
+    assert_eq!(
+        claimed["instance"]["valid_from"],
+        "2026-12-19T10:00:00+08:00"
+    );
+    assert_eq!(claimed["instance"]["valid_to"], "2026-12-26T10:00:00+08:00");
     assert_eq!(claimed["remaining_qty"], 9);
     // 每人限领 1：再次领取 409 COUPON_LIMIT_EXCEEDED
     let (status, limit) = claim(&env, &token_1, relative_id).await;

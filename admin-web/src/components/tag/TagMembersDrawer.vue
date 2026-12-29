@@ -3,7 +3,7 @@ import { computed, ref, watch } from 'vue';
 import Icon from '../Icon.vue';
 import TagRemoveReasonModal from './TagRemoveReasonModal.vue';
 import { listTagMembers, removeTagMember, type TagDetail, type TagMemberItem } from '../../api/tags';
-import { formatFullTime, formatShortTime } from '../../utils/format';
+import { formatFullTime, formatBeijingDateTime } from '../../utils/format';
 import { formatTagError, tagLayerClass, tagLayerLabel, tagMemberSourceClass, tagMemberSourceLabel } from '../../utils/tag';
 import { session } from '../../stores/session';
 import { showToast } from '../../stores/toast';
@@ -116,7 +116,7 @@ async function confirmRemove(reason: string): Promise<void> {
           <div>
             <div class="dialog-title">标签成员 · {{ tag.name }} <span class="tg-layer-chip" :class="tagLayerClass(tag.layer)">{{ tagLayerLabel(tag.layer) }}</span></div>
             <div class="dialog-sub">
-              当前 {{ total.toLocaleString('en-US') }} 人 · 最近重算 {{ formatShortTime(tag.last_run_at) }}<span v-if="tag.rule_version"> · 规则版本 v{{ tag.rule_version }}</span> · 手机号仅展示脱敏值
+              当前 {{ total.toLocaleString('en-US') }} 人 · 最近重算 {{ formatBeijingDateTime(tag.last_run_at) }}<span v-if="tag.rule_version"> · 规则版本 v{{ tag.rule_version }}</span> · 手机号仅展示脱敏值
             </div>
           </div>
           <button type="button" class="dialog-close" aria-label="关闭成员抽屉" data-testid="tag-members-close" @click="emit('close')">

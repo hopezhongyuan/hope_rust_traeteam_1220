@@ -21,7 +21,7 @@ const emit = defineEmits<{
 
 const updatedLabel = computed(() => {
   if (!props.freshness) return '—';
-  return props.freshness.data_updated_to_label || formatTimeLabel(props.freshness.data_updated_to);
+  return formatTimeLabel(props.freshness.data_updated_to || props.freshness.data_updated_to_label);
 });
 
 const cacheLabel = computed(() => {

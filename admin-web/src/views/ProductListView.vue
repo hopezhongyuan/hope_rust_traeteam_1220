@@ -12,7 +12,7 @@ import type { BatchOperationResponse, CategoryAdminItem, ProductAdminListItem, S
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { dayEndIso, dayStartIso, formatCents, formatFullTime, formatPriceRange, formatShortTime } from '../utils/format';
+import { dayEndIso, dayStartIso, formatCents, formatFullTime, formatPriceRange, formatBeijingDateTime } from '../utils/format';
 import {
   buildBatchResultView,
   checkBatchSelection,
@@ -601,7 +601,7 @@ watch(
       </div>
 
       <div class="tbl-wrap">
-        <table class="tbl product-table tbl-wide" style="min-width:1182px;--freeze-col1-w:86px" data-testid="product-table">
+        <table class="tbl product-table tbl-wide" style="min-width:1216px;--freeze-col1-w:86px" data-testid="product-table">
           <thead>
             <tr>
               <th style="width:86px" class="sticky-col">
@@ -617,7 +617,7 @@ watch(
               <th style="width:78px">每人限购</th>
               <th style="width:112px">状态</th>
               <th style="width:126px">定时状态</th>
-              <th style="width:102px">更新时间</th>
+              <th style="width:136px">更新时间</th>
               <th style="width:154px" class="th-right">操作</th>
             </tr>
           </thead>
@@ -687,7 +687,7 @@ watch(
                   </div>
                 </div>
               </td>
-              <td class="muted num update-cell" style="font-size:12px">{{ formatShortTime(item.updated_at) }}</td>
+              <td class="muted num update-cell" style="font-size:12px">{{ formatBeijingDateTime(item.updated_at) }}</td>
               <td class="td-right">
                 <div class="row-actions">
                   <template v-if="!item.deleted_at">

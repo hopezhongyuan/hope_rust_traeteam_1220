@@ -362,7 +362,9 @@ pub struct MpUserProfile {
     pub profile_completed: bool,
     pub need_profile: bool,
     pub version: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub registered_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub last_login_at: Option<DateTime<Utc>>,
 }
 
@@ -384,7 +386,10 @@ pub struct MpLoginResponse {
     pub status: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub token: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::time::serde_beijing_opt::serialize"
+    )]
     pub expires_at: Option<DateTime<Utc>>,
     pub is_new_user: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -398,6 +403,7 @@ pub struct MpLoginResponse {
 #[derive(Debug, Serialize)]
 pub struct MpRefreshResponse {
     pub token: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub expires_at: DateTime<Utc>,
     pub user: MpUserProfile,
 }
@@ -427,6 +433,7 @@ pub struct AvatarTicketResponse {
     pub object_key: String,
     pub upload_url: String,
     pub headers: BTreeMap<String, String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub expires_at: DateTime<Utc>,
 }
 
@@ -447,6 +454,7 @@ pub struct PointLedgerItem {
     pub biz_id: String,
     pub idempotency_key: String,
     pub remark: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -470,6 +478,7 @@ pub struct BalanceLedgerItem {
     pub biz_id: String,
     pub idempotency_key: String,
     pub remark: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -512,7 +521,9 @@ pub struct AdminUserItem {
     pub balance_yuan: String,
     pub wechat_bound: bool,
     pub disabled_reason: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub registered_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub last_login_at: Option<DateTime<Utc>>,
     pub tags: Vec<crate::tag::UserTagBrief>,
 }
@@ -531,7 +542,9 @@ pub struct UserIdentityView {
     pub provider: String,
     pub openid_masked: String,
     pub unionid_masked: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub bound_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub unbound_at: Option<DateTime<Utc>>,
     pub active: bool,
 }
@@ -546,6 +559,7 @@ pub struct UserStatusLogView {
     pub operator_name: String,
     pub before_status: Option<i16>,
     pub after_status: Option<i16>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -554,11 +568,14 @@ pub struct AdminUserDetail {
     #[serde(flatten)]
     pub user: AdminUserItem,
     pub phone_full: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub disabled_at: Option<DateTime<Utc>>,
     pub disabled_by: Option<i64>,
     pub disabled_by_name: Option<String>,
     pub version: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
     pub profile_completed: bool,
     pub identities: Vec<UserIdentityView>,
@@ -644,6 +661,7 @@ pub struct InternalPartialDebitOutcome {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ArchiveResult {
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub cutoff: DateTime<Utc>,
     pub point_archived: u64,
     pub balance_archived: u64,

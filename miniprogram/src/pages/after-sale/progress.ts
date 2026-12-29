@@ -1,15 +1,7 @@
 import { cancelMpAfterSale, fetchMpAfterSale, type AfterSaleDetail } from '../../api/order';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import {
-  afterSaleStatusLabel,
-  afterSaleTypeLabel,
-  formatMoney,
-  formatMpTime,
-  isAfterSaleWindowOpen,
-  orderActionErrorText,
-  orderStatusLabel,
-  statusToneClass,
-} from '../../utils/order';
+import { afterSaleStatusLabel, afterSaleTypeLabel, formatMoney, isAfterSaleWindowOpen, orderActionErrorText, orderStatusLabel, statusToneClass } from '../../utils/order';
+import { formatBeijingDateTime } from '../../utils/time';
 
 function statusHint(d: AfterSaleDetail): string {
   switch (d.status) {
@@ -34,27 +26,27 @@ function buildSteps(d: AfterSaleDetail) {
     {
       key: 'submit',
       title: '已提交申请',
-      time: formatMpTime(d.created_at, true),
+      time: formatBeijingDateTime(d.created_at),
       desc: `${afterSaleTypeLabel(d.type)} · 申请金额 ${formatMoney(d.amount)}`,
       state: 'done',
     },
   ];
   if (d.status === 'rejected') {
-    steps.push({ key: 'reject', title: '商家已拒绝申请', time: formatMpTime(d.updated_at, true), desc: d.reject_reason || '—', state: 'reject' });
+    steps.push({ key: 'reject', title: '商家已拒绝申请', time: formatBeijingDateTime(d.updated_at), desc: d.reject_reason || '—', state: 'reject' });
   } else if (d.status === 'closed') {
-    steps.push({ key: 'closed', title: '买家已撤销申请', time: formatMpTime(d.updated_at, true), desc: '售后单已关闭，未发生退款', state: 'done' });
+    steps.push({ key: 'closed', title: '买家已撤销申请', time: formatBeijingDateTime(d.updated_at), desc: '售后单已关闭，未发生退款', state: 'done' });
   } else {
     steps.push({
       key: 'review',
       title: d.status === 'pending' ? '商家处理中' : d.type === 'return_refund' ? '商家已同意，等待退货确认' : '商家已同意并发起退款',
-      time: d.approved_at ? formatMpTime(d.approved_at, true) : '',
+      time: d.approved_at ? formatBeijingDateTime(d.approved_at) : '',
       desc: d.status === 'pending' ? '预计 48 小时内完成审核，超时提醒负责人' : d.type === 'return_refund' && !d.refund ? '收到退货后由商家点击确认退货触发退款' : '微信原路退款执行中',
       state: d.status === 'pending' ? 'current' : 'done',
     });
     steps.push({
       key: 'refund',
       title: d.refund ? refundStatusText(d.refund.status) : '退款到账',
-      time: d.refund ? formatMpTime(d.refund.refunded_at || d.refund.created_at, true) : d.completed_at ? formatMpTime(d.completed_at, true) : '',
+      time: d.refund ? formatBeijingDateTime(d.refund.refunded_at || d.refund.created_at) : d.completed_at ? formatBeijingDateTime(d.completed_at) : '',
       desc: d.refund?.fail_reason ? `失败原因：${d.refund.fail_reason}（不自动重试，转人工处理）` : '审核通过后 1–3 个工作日原路退回微信支付',
       state: d.refund?.status === 'success' || d.status === 'completed' ? 'done' : d.status === 'pending' || d.status === 'returning' || d.status === 'approved' ? (d.refund ? 'current' : 'todo') : 'current',
     });
@@ -127,8 +119,8 @@ Page({
         amountText: formatMoney(d.amount),
         reason: d.reason,
         description: d.description || '无补充说明',
-        createdAtText: formatMpTime(d.created_at, true),
-        deadlineText: d.after_sale_deadline ? formatMpTime(d.after_sale_deadline, true) : '—',
+        createdAtText: formatBeijingDateTime(d.created_at),
+        deadlineText: d.after_sale_deadline ? formatBeijingDateTime(d.after_sale_deadline) : '—',
         orderStatusText: orderStatusLabel(d.order_status),
         rejectReason: d.reject_reason || '',
         itemsVm: d.items.map((it) => ({
@@ -145,7 +137,7 @@ Page({
               refundNo: d.refund.refund_no,
               statusText: refundStatusText(d.refund.status),
               amountText: formatMoney(d.refund.amount),
-              timeText: formatMpTime(d.refund.refunded_at || d.refund.created_at, true),
+              timeText: formatBeijingDateTime(d.refund.refunded_at || d.refund.created_at),
               failReason: d.refund.fail_reason || '',
             }
           : null,

@@ -68,8 +68,10 @@ pub struct CategoryAdminItem {
     pub image_asset_id: Option<i64>,
     pub image_placeholder: bool,
     pub product_count: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
     pub created_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
     pub updated_by: i64,
 }
@@ -185,6 +187,7 @@ pub struct PurchaseLimitUpdateRequest {
 pub struct PurchaseLimitView {
     pub product_id: i64,
     pub purchase_limit: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -239,15 +242,21 @@ pub struct ProductAdminListItem {
     pub inventory_connected: bool,
     pub sold_out: Option<bool>,
     pub scheduled_action: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub scheduled_at: Option<DateTime<Utc>>,
     pub schedule_failed: bool,
     pub schedule_fail_reason: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub published_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub off_shelf_at: Option<DateTime<Utc>>,
     pub version: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub deleted_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
     pub created_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
     pub updated_by: i64,
 }
@@ -275,15 +284,21 @@ pub struct ProductAdminDetail {
     pub inventory_connected: bool,
     pub sold_out: Option<bool>,
     pub scheduled_action: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub scheduled_at: Option<DateTime<Utc>>,
     pub schedule_failed: bool,
     pub schedule_fail_reason: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub published_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub off_shelf_at: Option<DateTime<Utc>>,
     pub version: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub deleted_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
     pub created_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
     pub updated_by: i64,
     pub spu_code_readonly: bool,
@@ -304,9 +319,9 @@ pub struct AdminProductQuery {
     pub category_id: Option<i64>,
     #[serde(default)]
     pub status: Option<String>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub updated_from: Option<DateTime<Utc>>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub updated_to: Option<DateTime<Utc>>,
     #[serde(default)]
     pub deleted: Option<bool>,
@@ -353,6 +368,7 @@ pub struct GenerateSpuCodeResponse {
 pub struct ScheduleRequest {
     /// on_sale / off_sale
     pub action: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub scheduled_at: DateTime<Utc>,
 }
 
@@ -360,6 +376,7 @@ pub struct ScheduleRequest {
 pub struct ScheduleState {
     pub product_id: i64,
     pub scheduled_action: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub scheduled_at: Option<DateTime<Utc>>,
     pub schedule_failed: bool,
     pub schedule_fail_reason: Option<String>,
@@ -386,6 +403,7 @@ pub struct BatchScheduleRequest {
     pub product_ids: Vec<i64>,
     /// on_sale / off_sale
     pub action: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub scheduled_at: DateTime<Utc>,
 }
 
@@ -406,7 +424,10 @@ pub struct BatchOperationResponse {
     pub total: u32,
     pub success_count: u32,
     pub failure_count: u32,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::time::serde_beijing_opt::serialize"
+    )]
     pub scheduled_at: Option<DateTime<Utc>>,
     pub items: Vec<BatchItemResult>,
 }
@@ -424,6 +445,7 @@ pub struct MpProductCard {
     pub stock_total: Option<i64>,
     pub inventory_connected: bool,
     pub sold_out: Option<bool>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub published_at: Option<DateTime<Utc>>,
     pub sales_30d: i64,
     pub sales_pending: bool,
@@ -470,6 +492,7 @@ pub struct MpProductDetail {
     pub sold_out: Option<bool>,
     pub all_sold_out: Option<bool>,
     pub purchasable: Option<bool>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub published_at: Option<DateTime<Utc>>,
     pub exclude_member_discount: bool,
     pub purchase_limit: i32,

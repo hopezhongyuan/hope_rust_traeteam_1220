@@ -7,6 +7,7 @@ import type { MpProductDetail, MpSkuDto } from '../../types';
 import { getAccessToken } from '../../utils/session';
 import { getStatusBarHeight } from '../../utils/userFormat';
 import { formatMoney, fullRegionAddress, makeNonce, orderActionErrorText } from '../../utils/order';
+import { formatBeijingDateTime } from '../../utils/time';
 import { runOrderPayFlow } from '../../utils/payFlow';
 import {
   ensureTermsBeforeCoreAction,
@@ -52,7 +53,7 @@ function toCouponOption(c: CouponInstanceItem, itemAmountCents: number): CouponO
     threshold: c.threshold,
     amountText,
     thresholdText: c.threshold > 0 ? formatMoney(c.threshold) : '',
-    validText: `有效期至 ${new Date(Date.parse(c.valid_to) + 8 * 3600_000).toISOString().slice(0, 10)}`,
+    validText: `有效期至 ${formatBeijingDateTime(c.valid_to)}`,
     eligibleNow,
     stateHint: c.threshold > 0 ? (eligibleNow ? `已满 ${formatMoney(c.threshold)}` : `未达 ${formatMoney(c.threshold)} 门槛`) : '无门槛可用',
   };

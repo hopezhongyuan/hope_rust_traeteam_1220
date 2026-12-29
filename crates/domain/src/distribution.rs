@@ -235,6 +235,7 @@ pub struct RuleItem {
     pub configured: bool,
     pub updated_by: Option<i64>,
     pub updated_by_name: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub updated_at: Option<DateTime<Utc>>,
 }
 
@@ -308,8 +309,11 @@ pub struct DistributorListItem {
     pub withdrawn_amount: i32,
     pub frozen_amount: i32,
     pub withdrawable_amount: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub bound_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -342,6 +346,7 @@ pub struct ParentView {
     pub nickname: Option<String>,
     pub dist_code: String,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub bound_at: DateTime<Utc>,
     pub depth: i16,
 }
@@ -352,6 +357,7 @@ pub struct DownlineItem {
     pub distributor_id: Option<i64>,
     pub nickname: Option<String>,
     pub avatar_url: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub bound_at: DateTime<Utc>,
     pub depth: i16,
 }
@@ -365,6 +371,7 @@ pub struct BindLogItem {
     pub source: String,
     pub operator: String,
     pub detail: serde_json::Value,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -378,8 +385,11 @@ pub struct DistributorDetail {
     pub phone_masked: Option<String>,
     pub dist_code: String,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub bound_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
     pub parent: Option<ParentView>,
     pub direct_downlines: Vec<DownlineItem>,
@@ -442,8 +452,11 @@ pub struct AdminCommissionItem {
     pub offset_amount: i32,
     pub credited_amount: i32,
     pub idempotency_key: String,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub settled_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
     pub note: String,
 }
@@ -493,6 +506,7 @@ pub struct SettlementItem {
     pub period: String,
     pub amount: i32,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub settled_at: DateTime<Utc>,
 }
 
@@ -537,11 +551,15 @@ pub struct WithdrawItem {
     pub fail_reason: Option<String>,
     pub reviewed_by: Option<i64>,
     pub reviewer_name: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub reviewed_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub paid_at: Option<DateTime<Utc>>,
     pub payout_ref: Option<String>,
     pub payout_note: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -584,6 +602,7 @@ pub struct ParentBrief {
     pub user_id: i64,
     pub nickname: Option<String>,
     pub dist_code: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub bound_at: DateTime<Utc>,
     pub depth: i16,
 }
@@ -594,6 +613,7 @@ pub struct DistributorBrief {
     pub user_id: i64,
     pub dist_code: String,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub bound_at: DateTime<Utc>,
 }
 
@@ -620,7 +640,9 @@ pub struct MpCommissionItem {
     pub pending_offset: i32,
     pub offset_amount: i32,
     pub credited_amount: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub settled_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
     pub note: String,
 }
@@ -631,6 +653,7 @@ pub struct MpCenterResponse {
     pub distributor_id: Option<i64>,
     pub dist_code: Option<String>,
     pub status: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub bound_at: Option<DateTime<Utc>>,
     pub total_commission: i32,
     pub settled_commission: i32,
@@ -652,6 +675,7 @@ pub struct MpDownlineItem {
     pub distributor_id: Option<i64>,
     pub nickname: Option<String>,
     pub avatar_url: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub bound_at: DateTime<Utc>,
     pub depth: i16,
     pub total_commission: i32,
@@ -711,9 +735,12 @@ pub struct MpWithdrawItem {
     pub status: String,
     pub reject_reason: Option<String>,
     pub fail_reason: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub reviewed_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub paid_at: Option<DateTime<Utc>>,
     pub payout_ref: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 

@@ -6,7 +6,7 @@ import CouponGrantDialog from '../components/marketing/CouponGrantDialog.vue';
 import { marketingApi, type AdminCouponGrantItem, type CouponTemplateItem } from '../api/marketing';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
-import { formatShortTime } from '../utils/format';
+import { formatBeijingDateTime } from '../utils/format';
 import { channelLabel, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, parsePositiveInt } from '../utils/marketing';
 
 const filters = reactive({
@@ -99,8 +99,8 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
               <td><span class="chip chip-blue">{{ channelLabel(item.channel) }}</span></td>
               <td><div class="cell-ellipsis" :title="item.operator">{{ item.operator }}</div></td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
-              <td class="num" style="font-size:12px">{{ formatShortTime(item.valid_from) }}<br />至 {{ formatShortTime(item.valid_to) }}</td>
-              <td class="num muted">{{ formatShortTime(item.created_at) }}</td>
+              <td class="num" style="font-size:12px">{{ formatBeijingDateTime(item.valid_from) }}<br />至 {{ formatBeijingDateTime(item.valid_to) }}</td>
+              <td class="num muted">{{ formatBeijingDateTime(item.created_at) }}</td>
               <td class="num"><div class="cell-ellipsis" :title="item.used_order_no || '—'">{{ item.used_order_no || '—' }}</div></td>
             </tr>
           </tbody>

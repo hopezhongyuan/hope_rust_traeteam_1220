@@ -14,7 +14,7 @@ import { listAdminOrders } from '../api/orders';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatCents, formatShortTime } from '../utils/format';
+import { formatCents, formatBeijingDateTime } from '../utils/format';
 import {
   COMMISSION_STATUS_OPTIONS,
   commissionStatusChip,
@@ -347,7 +347,7 @@ async function openOrder(item: AdminCommissionItem): Promise<void> {
             <tbody v-else>
               <tr v-for="item in items" :key="item.id" :data-ledger-id="item.id" data-testid="commission-row">
                 <td>
-                  <div class="num" style="font-size:12px">{{ formatShortTime(item.created_at) }}</div>
+                  <div class="num" style="font-size:12px">{{ formatBeijingDateTime(item.created_at) }}</div>
                   <div class="cell-sub num">{{ item.order_no }}</div>
                 </td>
                 <td>
@@ -439,7 +439,7 @@ async function openOrder(item: AdminCommissionItem): Promise<void> {
                 <td><button type="button" class="btn-link" @click="openDistributor(s.distributor_id)">{{ s.distributor_name || `分销员 #${s.distributor_id}` }}</button></td>
                 <td class="td-right num" style="font-weight:600">{{ formatCents(s.amount) }}</td>
                 <td><span class="chip chip-green">已结算</span></td>
-                <td class="num" style="font-size:12px">{{ formatShortTime(s.settled_at) }}</td>
+                <td class="num" style="font-size:12px">{{ formatBeijingDateTime(s.settled_at) }}</td>
               </tr>
             </tbody>
           </table>

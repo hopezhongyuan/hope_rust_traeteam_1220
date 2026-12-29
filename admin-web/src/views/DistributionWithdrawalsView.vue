@@ -12,7 +12,7 @@ import {
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatCents, formatShortTime } from '../utils/format';
+import { formatCents, formatBeijingDateTime } from '../utils/format';
 import {
   WITHDRAW_STATUS_OPTIONS,
   distributionErrorMessage,
@@ -328,7 +328,7 @@ function withdraw_noLine(w: WithdrawItem): string {
                 <span class="chip" :class="withdrawStatusChip(item.status)" data-testid="withdraw-status-chip">{{ withdrawStatusLabel(item.status) }}</span>
                 <div v-if="item.status === 'approved' && item.fail_reason" class="cell-error">有打款失败记录</div>
               </td>
-              <td class="num" style="font-size:12px;color:var(--text-2)">{{ formatShortTime(item.created_at) }}</td>
+              <td class="num" style="font-size:12px;color:var(--text-2)">{{ formatBeijingDateTime(item.created_at) }}</td>
               <td style="font-size:12px">{{ item.reviewer_name || '—' }}</td>
               <td style="font-size:11px;color:var(--text-2);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="item.payout_ref || item.reject_reason || item.fail_reason || ''">
                 {{ item.payout_ref ? `凭证：${item.payout_ref}` : item.reject_reason ? `拒绝：${item.reject_reason}` : item.fail_reason ? `失败：${item.fail_reason}` : '—' }}
@@ -394,14 +394,14 @@ function withdraw_noLine(w: WithdrawItem): string {
           <div class="d-kv-grid" style="grid-template-columns:repeat(3,1fr)">
             <div class="d-kv-item"><div class="d-kv-k">提现金额</div><div class="d-kv-v num">{{ formatCents(target.amount) }}</div></div>
             <div class="d-kv-item"><div class="d-kv-k">当前状态</div><div class="d-kv-v" style="font-size:13px">{{ withdrawStatusLabel(target.status) }}</div></div>
-            <div class="d-kv-item"><div class="d-kv-k">申请时间</div><div class="d-kv-v num" style="font-size:12px">{{ formatShortTime(target.created_at) }}</div></div>
+            <div class="d-kv-item"><div class="d-kv-k">申请时间</div><div class="d-kv-v num" style="font-size:12px">{{ formatBeijingDateTime(target.created_at) }}</div></div>
           </div>
 
           <template v-if="modalMode === 'detail'">
             <div class="d-kv-grid" style="grid-template-columns:1fr 1fr">
               <div class="d-kv-item"><div class="d-kv-k">处理人</div><div class="d-kv-v" style="font-size:13px">{{ target.reviewer_name || '—' }}</div></div>
-              <div class="d-kv-item"><div class="d-kv-k">审核时间</div><div class="d-kv-v num" style="font-size:12px">{{ formatShortTime(target.reviewed_at) }}</div></div>
-              <div class="d-kv-item"><div class="d-kv-k">打款时间</div><div class="d-kv-v num" style="font-size:12px">{{ formatShortTime(target.paid_at) }}</div></div>
+              <div class="d-kv-item"><div class="d-kv-k">审核时间</div><div class="d-kv-v num" style="font-size:12px">{{ formatBeijingDateTime(target.reviewed_at) }}</div></div>
+              <div class="d-kv-item"><div class="d-kv-k">打款时间</div><div class="d-kv-v num" style="font-size:12px">{{ formatBeijingDateTime(target.paid_at) }}</div></div>
               <div class="d-kv-item"><div class="d-kv-k">打款凭证号</div><div class="d-kv-v mono">{{ target.payout_ref || '—' }}</div></div>
             </div>
             <div v-if="target.payout_note" class="d-rate-box">打款备注：{{ target.payout_note }}</div>

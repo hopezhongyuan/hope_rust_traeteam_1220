@@ -1,14 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  formatCount,
-  formatMinuteBj,
-  formatSignedPointsText,
-  formatSignedYuanText,
-  formatYuanText,
-  mpUserErrorMessage,
-  validateAvatarMeta,
-  validateNicknameInput,
-} from '../userFormat';
+import { formatCount, formatSignedPointsText, formatSignedYuanText, formatYuanText, mpUserErrorMessage, validateAvatarMeta, validateNicknameInput } from '../userFormat';
 import { fetchPointViewPage } from '../ledgerPage';
 import { MpApiError, setRawRequest } from '../../api/request';
 import { clearSession, getAccessToken, saveSession } from '../session';
@@ -16,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { fetchMpMe, refreshSessionToken, updateMpProfile } from '../../api/user';
 import { PROFILE_VERSION_CONFLICT_MESSAGE } from '../userFormat';
 import type { MpUserProfile, PointLedgerListResponse } from '../../types';
+import { formatBeijingDateTime } from '../time';
 
 function makeProfile(userNo = 'U100001', nickname = '小满'): MpUserProfile {
   return {
@@ -63,7 +55,7 @@ describe('02 小程序校验与格式化', () => {
     expect(formatSignedYuanText(1250)).toBe('+¥12.50');
     expect(formatSignedYuanText(-1250)).toBe('−¥12.50');
     expect(formatSignedPointsText(-40)).toBe('−40');
-    expect(formatMinuteBj('2026-12-18T12:14:00Z')).toBe('12-18 20:14');
+    expect(formatBeijingDateTime('2026-12-18T12:14:00Z')).toBe('2026-12-18 20:14:00');
   });
 
   it('登录与资料错误码映射为可读文案且不暴露内部细节', () => {

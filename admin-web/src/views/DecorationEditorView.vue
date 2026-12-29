@@ -24,7 +24,7 @@ import {
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatShortTime } from '../utils/format';
+import { formatBeijingDateTime } from '../utils/format';
 import {
   BLOCK_TYPE_META,
   MAX_BANNER_IMAGES,
@@ -172,7 +172,7 @@ async function performSave(fromAuto: boolean): Promise<void> {
       scheduleAutosave();
     }
     detail.value = { ...detail.value, name: res.name, status: res.status, has_unpublished: res.has_unpublished, published_version_no: res.published_version_no, updated_at: res.updated_at };
-    lastSavedAt.value = formatShortTime(new Date().toISOString());
+    lastSavedAt.value = formatBeijingDateTime(new Date().toISOString());
     void resolveMissingGoods();
   } catch (err) {
     saveState.value = 'error';
@@ -218,7 +218,7 @@ async function loadDetail(initial = true): Promise<void> {
     saveState.value = 'saved';
     saveError.value = '';
     localDirty.value = false;
-    lastSavedAt.value = formatShortTime(res.updated_at);
+    lastSavedAt.value = formatBeijingDateTime(res.updated_at);
     selectedIndex.value = Math.min(selectedIndex.value, Math.max(0, blocks.value.length - 1));
     recoveredLocal.value = false;
 

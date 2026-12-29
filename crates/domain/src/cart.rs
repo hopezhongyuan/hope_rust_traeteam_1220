@@ -79,7 +79,9 @@ pub struct CartItemView {
     pub invalid_reason: Option<String>,
     pub invalid_label: Option<String>,
     pub line_amount_cents: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 

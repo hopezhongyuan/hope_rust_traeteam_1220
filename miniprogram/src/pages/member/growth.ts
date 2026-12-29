@@ -1,7 +1,8 @@
 import { fetchGrowthLedger } from '../../api/marketing';
 import { getAccessToken } from '../../utils/session';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import { formatBjMinute, formatPoints, formatSigned, marketingMpErrorText, sourceLabel } from '../../utils/marketing';
+import { formatPoints, formatSigned, marketingMpErrorText, sourceLabel } from '../../utils/marketing';
+import { formatBeijingDateTime } from '../../utils/time';
 
 function rowView(r: { id: number; change_value: number; balance_after: number; source: string; order_no: string | null; level_before: string | null; level_after: string | null; created_at: string }) {
   return {
@@ -10,7 +11,7 @@ function rowView(r: { id: number; change_value: number; balance_after: number; s
     changeText: formatSigned(r.change_value),
     isPlus: r.change_value >= 0,
     balanceText: `累计 ${formatPoints(r.balance_after)}`,
-    subText: `${formatBjMinute(r.created_at)}${r.order_no ? ` · 订单 ${r.order_no}` : ''}`,
+    subText: `${formatBeijingDateTime(r.created_at)}${r.order_no ? ` · 订单 ${r.order_no}` : ''}`,
     levelText: r.level_after && r.level_after !== r.level_before ? `${r.level_before || '无'} → ${r.level_after}` : '',
   };
 }

@@ -16,6 +16,7 @@ import type { CategoryAdminItem } from '../api/types';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { exportStatusChipClass, formatInt, formatTimeLabel, readHashQuery, replaceHashQuery, scopeFilterLabel } from '../utils/analytics';
+import { beijingTodayDateStr } from '../utils/time';
 import { loadAllCategories } from '../utils/analytics-categories';
 
 const q = readHashQuery();
@@ -117,7 +118,7 @@ function openCreate(defaults?: Partial<{ data_scope: ExportDataScope; start: str
 }
 
 function defaultToday(): string {
-  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  return beijingTodayDateStr();
 }
 
 function onCreated(task: ExportTaskView) {

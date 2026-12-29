@@ -1,22 +1,8 @@
 import { confirmMpOrderReceipt, fetchMpOrder, type OrderDetail } from '../../api/order';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import {
-  afterSaleStatusLabel,
-  afterSaleTypeLabel,
-  formatMinusMoney,
-  formatMoney,
-  formatMpTime,
-  fullRegionAddress,
-  isAfterSaleWindowOpen,
-  isAnomalyRefunding,
-  orderActionErrorText,
-  orderStatusLabel,
-  orderErrorKind,
-  payExpiresAtIso,
-  payRemainingText,
-  paymentStatusLabel,
-} from '../../utils/order';
+import { afterSaleStatusLabel, afterSaleTypeLabel, formatMinusMoney, formatMoney, fullRegionAddress, isAfterSaleWindowOpen, isAnomalyRefunding, orderActionErrorText, orderStatusLabel, orderErrorKind, payExpiresAtIso, payRemainingText, paymentStatusLabel } from '../../utils/order';
 import { runOrderPayFlow } from '../../utils/payFlow';
+import { formatBeijingDateTime } from '../../utils/time';
 
 function orderStatusDesc(status: string, expiresIso: string, deadlineIso?: string | null): string {
   switch (status) {
@@ -24,7 +10,7 @@ function orderStatusDesc(status: string, expiresIso: string, deadlineIso?: strin
       return `请在 30 分钟内完成支付，超时自动取消并释放库存（${payRemainingText(expiresIso)}）`;
     case 'paid': return '支付成功，商家正在备货发货';
     case 'shipped': return '商家已发货，请查收后确认收货（发货 10 天后自动确认）';
-    case 'completed': return deadlineIso ? `已完成，售后申请截止 ${formatMpTime(deadlineIso, true)}` : '订单已完成';
+    case 'completed': return deadlineIso ? `已完成，售后申请截止 ${formatBeijingDateTime(deadlineIso)}` : '订单已完成';
     case 'cancelled': return '订单已取消，库存锁定已释放（如已支付仅原路退款）';
     case 'refunded': return '退款已完成，资金原路退回微信支付';
     default: return '';
@@ -131,10 +117,10 @@ Page({
           transactionId: order.payment?.transaction_id || '—',
           logistics,
           buyerNote: order.buyer_note || '—',
-          createdAt: formatMpTime(order.created_at, true),
-          paidAt: order.paid_at ? formatMpTime(order.paid_at, true) : '—',
-          shippedAt: order.shipped_at ? formatMpTime(order.shipped_at, true) : '—',
-          completedAt: order.completed_at ? formatMpTime(order.completed_at, true) : '—',
+          createdAt: formatBeijingDateTime(order.created_at),
+          paidAt: order.paid_at ? formatBeijingDateTime(order.paid_at) : '—',
+          shippedAt: order.shipped_at ? formatBeijingDateTime(order.shipped_at) : '—',
+          completedAt: order.completed_at ? formatBeijingDateTime(order.completed_at) : '—',
           pointAwarded: order.payment ? String(order.point_awarded) : '—',
         },
         stepsVm: labels.map((label, i) => ({ label, on: stepIdx > i })),

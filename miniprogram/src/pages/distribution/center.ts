@@ -1,21 +1,8 @@
-import {
-  bindDistribution,
-  fetchMpDistCenter,
-  type MpCenterResponse,
-} from '../../api/distribution';
+import { bindDistribution, fetchMpDistCenter, type MpCenterResponse } from '../../api/distribution';
 import { MpApiError } from '../../api/request';
 import { clearSession, getAccessToken } from '../../utils/session';
-import {
-  bindNoticeFromResponse,
-  commissionStatusChipClass,
-  commissionStatusLabel,
-  distMpErrorMessage,
-  extractDistFromQuery,
-  formatRatePercent,
-  formatYuan,
-  getStatusBarHeight,
-} from '../../utils/distribution';
-import { formatMinuteBj } from '../../utils/userFormat';
+import { bindNoticeFromResponse, commissionStatusChipClass, commissionStatusLabel, distMpErrorMessage, extractDistFromQuery, formatRatePercent, formatYuan, getStatusBarHeight } from '../../utils/distribution';
+import { formatBeijingDateTime } from '../../utils/time';
 
 interface RecentView {
   id: number;
@@ -31,7 +18,7 @@ function toRecent(item: MpCenterResponse['recent_commissions'][number]): RecentV
   return {
     id: item.id,
     title: `订单 ${item.order_no}`,
-    meta: `${formatMinuteBj(item.created_at)} · ${item.level === 1 ? '一级' : '二级'} · ${formatRatePercent(item.rate_bps)}`,
+    meta: `${formatBeijingDateTime(item.created_at)} · ${item.level === 1 ? '一级' : '二级'} · ${formatRatePercent(item.rate_bps)}`,
     amountText: item.status === 'reversed' ? `−${formatYuan(item.amount)}` : `+${formatYuan(item.amount)}`,
     statusLabel: commissionStatusLabel(item.status),
     tagClass: commissionStatusChipClass(item.status),

@@ -8,7 +8,7 @@ import TagDeleteModal from '../components/tag/TagDeleteModal.vue';
 import { listTags, recalculateTag, type TagDetail, type TagListStats, type TagMergeResponse } from '../api/tags';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatShortTime } from '../utils/format';
+import { formatBeijingDateTime } from '../utils/format';
 import {
   TAG_LAYER_OPTIONS,
   TAG_STATUS_OPTIONS,
@@ -311,7 +311,7 @@ async function runRecalculate(row: TagDetail): Promise<void> {
                 <div v-if="row.last_run_status === 'failed'" class="tg-fail-text" :title="row.last_run_error || ''">重算失败：{{ row.last_run_error || '服务端未返回原因' }}</div>
               </td>
               <td class="td-right num" style="font-weight:600" data-testid="tag-row-count">{{ row.member_count.toLocaleString('en-US') }}</td>
-              <td class="muted num" style="font-size:12px" data-testid="tag-row-last-run">{{ formatShortTime(row.last_run_at) }}</td>
+              <td class="muted num" style="font-size:12px" data-testid="tag-row-last-run">{{ formatBeijingDateTime(row.last_run_at) }}</td>
               <td>
                 <span :class="tagStatusChipClass(row.status)" data-testid="tag-row-status"><span class="dot"></span>{{ tagStatusLabel(row.status) }}</span>
               </td>

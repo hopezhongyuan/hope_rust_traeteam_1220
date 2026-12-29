@@ -496,13 +496,17 @@ pub struct TagDetail {
     pub status: String,
     pub merged_into: Option<i64>,
     pub member_count: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub last_run_at: Option<DateTime<Utc>>,
     pub last_run_status: Option<String>,
     pub last_run_error: Option<String>,
     pub created_by: Option<i64>,
     pub updated_by: Option<i64>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub deleted_at: Option<DateTime<Utc>>,
 }
 
@@ -534,11 +538,14 @@ pub struct TagMemberItem {
     pub phone_masked: String,
     pub user_status: i16,
     pub source: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub matched_at: DateTime<Utc>,
     pub rule_version: Option<i32>,
     pub operator_id: Option<i64>,
     pub reason: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -609,6 +616,7 @@ pub struct UserTagBrief {
     pub layer: String,
     pub source: String,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub matched_at: DateTime<Utc>,
 }
 

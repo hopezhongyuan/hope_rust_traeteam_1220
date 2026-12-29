@@ -1,16 +1,9 @@
 import { fetchMpBalanceLedger } from '../../api/user';
 import { MpApiError } from '../../api/request';
 import { getAccessToken } from '../../utils/session';
-import {
-  balanceBizLabel,
-  formatCount,
-  formatMinuteBj,
-  formatSignedYuanText,
-  formatYuanText,
-  getStatusBarHeight,
-  mpUserErrorMessage,
-} from '../../utils/userFormat';
+import { balanceBizLabel, formatCount, formatSignedYuanText, formatYuanText, getStatusBarHeight, mpUserErrorMessage } from '../../utils/userFormat';
 import type { BalanceLedgerItem } from '../../types';
+import { formatBeijingDateTime } from '../../utils/time';
 
 interface BalanceRowView {
   id: number;
@@ -25,7 +18,7 @@ function toRowView(item: BalanceLedgerItem): BalanceRowView {
   return {
     id: item.id,
     title: balanceBizLabel(item.biz_type),
-    subText: `${formatMinuteBj(item.created_at)} · ${item.biz_id}`,
+    subText: `${formatBeijingDateTime(item.created_at)} · ${item.biz_id}`,
     changeText: formatSignedYuanText(item.change_cents),
     isPlus: item.change_cents >= 0,
     balanceText: `余额 ${formatYuanText(item.balance_after_cents)}`,

@@ -17,7 +17,7 @@ import { ApiClientError } from '../api/client';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatFullTime, formatShortTime } from '../utils/format';
+import { formatFullTime, formatBeijingDateTime } from '../utils/format';
 import { buildPublishChecks } from '../utils/decoration';
 
 const pageId = computed(() => Number(route.query.id));
@@ -167,7 +167,7 @@ onMounted(() => { void loadAll(); });
                 <tbody>
                   <tr><td class="muted">页面编号</td><td class="num">#P-{{ detail.id }}</td></tr>
                   <tr><td class="muted">页面名称</td><td>{{ detail.name }}</td></tr>
-                  <tr><td class="muted">线上版本</td><td class="num">{{ detail.published_version_no ? `v${detail.published_version_no} · ${detail.published_at ? formatShortTime(detail.published_at) : ''}` : '未发布' }}</td></tr>
+                  <tr><td class="muted">线上版本</td><td class="num">{{ detail.published_version_no ? `v${detail.published_version_no} · ${detail.published_at ? formatBeijingDateTime(detail.published_at) : ''}` : '未发布' }}</td></tr>
                   <tr><td class="muted">区块数量</td><td class="num">{{ preview.blocks.length }}</td></tr>
                   <tr><td class="muted">小程序路径</td><td class="num">pages/index/index{{ detail.is_home ? '' : `?id=${detail.id}` }}</td></tr>
                   <tr><td class="muted">最近发布人</td><td>{{ detail.published_by_name || '系统 / 未发布' }}</td></tr>

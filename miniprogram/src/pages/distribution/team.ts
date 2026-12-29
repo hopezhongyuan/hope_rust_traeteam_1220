@@ -2,7 +2,7 @@ import { fetchMpDistTeam, type MpDownlineItem } from '../../api/distribution';
 import { MpApiError } from '../../api/request';
 import { clearSession, getAccessToken } from '../../utils/session';
 import { distMpErrorMessage, formatYuan, getStatusBarHeight } from '../../utils/distribution';
-import { formatMinuteBj } from '../../utils/userFormat';
+import { formatBeijingDateTime } from '../../utils/time';
 
 interface DownlineView {
   userId: number;
@@ -18,7 +18,7 @@ function toView(d: MpDownlineItem): DownlineView {
     userId: d.user_id,
     name: d.nickname || '微信用户',
     initial: (d.nickname || '微').slice(0, 1),
-    timeText: `${formatMinuteBj(d.bound_at)} 绑定`,
+    timeText: `${formatBeijingDateTime(d.bound_at)} 绑定`,
     commissionText: formatYuan(d.total_commission),
     isDistributor: Boolean(d.distributor_id),
   };
@@ -60,7 +60,7 @@ Page({
         parentName: res.parent?.nickname || '',
         parentInitial: (res.parent?.nickname || '上').slice(0, 1),
         parentCode: res.parent?.dist_code || '',
-        parentBoundAt: res.parent ? formatMinuteBj(res.parent.bound_at) : '',
+        parentBoundAt: res.parent ? formatBeijingDateTime(res.parent.bound_at) : '',
         hasParent: Boolean(res.parent),
         directCount: res.direct_count,
         secondCount: res.second_level_count,

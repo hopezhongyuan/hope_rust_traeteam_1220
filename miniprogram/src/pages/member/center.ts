@@ -1,7 +1,8 @@
 import { fetchGrowthLedger, fetchMemberCenter } from '../../api/marketing';
 import { getAccessToken } from '../../utils/session';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import { formatBjMinute, formatPoints, formatSigned, growthProgress, marketingMpErrorText, sourceLabel } from '../../utils/marketing';
+import { formatPoints, formatSigned, growthProgress, marketingMpErrorText, sourceLabel } from '../../utils/marketing';
+import { formatBeijingDateTime } from '../../utils/time';
 
 Page({
   data: {
@@ -50,7 +51,7 @@ Page({
           changeText: formatSigned(r.change_value),
           isPlus: r.change_value >= 0,
           balanceText: `累计 ${formatPoints(r.balance_after)}`,
-          subText: `${formatBjMinute(r.created_at)}${r.order_no ? ` · ${r.order_no}` : ''}`,
+          subText: `${formatBeijingDateTime(r.created_at)}${r.order_no ? ` · ${r.order_no}` : ''}`,
         })),
       });
     } catch (err) {

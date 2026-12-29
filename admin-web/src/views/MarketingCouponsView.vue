@@ -7,7 +7,7 @@ import { marketingApi, type CouponTemplateItem } from '../api/marketing';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { beijingInputToIso, centsToYuanInput, formatShortTime, isoToBeijingInput, yuanToCents } from '../utils/format';
+import { beijingInputToIso, centsToYuanInput, formatBeijingDateTime, isoToBeijingInput, yuanToCents } from '../utils/format';
 import { couponValidityText, formatMoney, formatPoints, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, nonNegativeYuanToCents, parsePositiveInt } from '../utils/marketing';
 
 const filters = reactive({
@@ -192,7 +192,7 @@ async function toggleStatus(item: CouponTemplateItem) {
               <td class="sticky-col sticky-edge"><b class="cell-ellipsis" :title="item.name">{{ item.name }}</b><div class="hint">每人限领 {{ item.per_user_limit }} 张</div></td>
               <td>{{ item.type === 'no_threshold' || item.threshold === 0 ? '无门槛' : '满减券' }}</td>
               <td><span class="num">{{ formatMoney(item.amount) }}</span><div class="hint num">门槛 {{ formatMoney(item.threshold) }}</div></td>
-              <td><div class="num cell-ellipsis" style="font-size:12px" :title="couponValidityText(item, formatShortTime)">{{ couponValidityText(item, formatShortTime) }}</div></td>
+              <td><div class="num cell-ellipsis" style="font-size:12px" :title="couponValidityText(item, formatBeijingDateTime)">{{ couponValidityText(item, formatBeijingDateTime) }}</div></td>
               <td class="num">{{ formatPoints(item.issued_qty) }} / {{ formatPoints(item.total_qty) }}（{{ formatPoints(item.remaining_qty) }}）</td>
               <td class="num">{{ item.unused_count }} / {{ item.used_count }} / {{ item.expired_count }}</td>
               <td><span class="chip" :class="item.status === 'disabled' ? 'chip-gray' : marketingStatusChipClass(item.state)">{{ item.status === 'disabled' ? '已停用' : marketingStatusLabel(item.state) }}</span></td>
