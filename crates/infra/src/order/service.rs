@@ -1,5 +1,6 @@
 //! 03 订单模块核心服务：地址簿、下单（10 quote → 08 锁库 → 落单）、订单查询/取消/确认收货与公共辅助。
 
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
@@ -19,10 +20,22 @@ use crate::marketing::MarketingService;
 
 use super::model::*;
 
+const BATCH_AFTER_SALE_SQL: &str =
+    "SELECT DISTINCT order_id FROM after_sale WHERE order_id = ANY($1)";
+
 struct PreparedOrderLine {
     sku: SkuSnapshotRow,
     qty: i32,
     item_amount: i32,
+}
+
+#[derive(Default)]
+pub(super) struct OrderListChildren {
+    pub items: HashMap<i64, Vec<OrderItemRow>>,
+    pub addresses: HashMap<i64, OrderAddressRow>,
+    pub shipments: HashMap<i64, ShipmentRow>,
+    pub after_sale_order_ids: HashSet<i64>,
+    pub users: HashMap<i64, UserBriefRow>,
 }
 
 pub struct OrderServiceDeps {
@@ -1001,23 +1014,44 @@ impl OrderService {
         .fetch_one(&mut *conn)
         .await
         .map_err(Self::db_error)?;
-        let rows = sqlx::query_as::<_, OrderRow>(&format!(
-            "SELECT {ORDER_COLUMNS} FROM orders \
-             WHERE user_id = $1 AND ($2::text IS NULL OR status = $2) \
-             ORDER BY id DESC LIMIT $3 OFFSET $4"
-        ))
-        .bind(user_id)
-        .bind(&status)
-        .bind(page_size as i64)
-        .bind(((page - 1) * page_size) as i64)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(Self::db_error)?;
-        let mut items = Vec::with_capacity(rows.len());
-        for row in &rows {
-            items.push(Self::build_order_list_item(&mut conn, row, false).await?);
-        }
+        let rows = if let Some(status) = status.as_deref() {
+            sqlx::query_as::<_, OrderRow>(&format!(
+                "SELECT {ORDER_COLUMNS} FROM orders \
+                 WHERE user_id = $1 AND status = $2 \
+                 ORDER BY id DESC LIMIT $3 OFFSET $4"
+            ))
+            .bind(user_id)
+            .bind(status)
+            .bind(page_size as i64)
+            .bind(((page - 1) * page_size) as i64)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(Self::db_error)?
+        } else {
+            sqlx::query_as::<_, OrderRow>(&format!(
+                "SELECT {ORDER_COLUMNS} FROM orders \
+                 WHERE user_id = $1 \
+                 ORDER BY id DESC LIMIT $2 OFFSET $3"
+            ))
+            .bind(user_id)
+            .bind(page_size as i64)
+            .bind(((page - 1) * page_size) as i64)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(Self::db_error)?
+        };
         let has_more = (page as i64 * page_size as i64) < total;
+        if rows.is_empty() {
+            return Ok(OrderListResponse {
+                items: Vec::new(),
+                total,
+                page,
+                page_size,
+                has_more,
+            });
+        }
+        let mut children = Self::load_order_list_children(&mut conn, &rows, false).await?;
+        let items = Self::assemble_order_list_items(&rows, false, &mut children);
         Ok(OrderListResponse {
             items,
             total,
@@ -1039,80 +1073,149 @@ impl OrderService {
         self.build_order_detail(order.id, false).await
     }
 
-    pub(crate) async fn build_order_list_item(
+    pub(super) async fn load_order_list_children(
         conn: &mut PgConnection,
-        order: &OrderRow,
-        admin: bool,
-    ) -> Result<OrderListItem, AppError> {
-        let item_rows = Self::load_order_items(conn, order.id).await?;
-        let items: Vec<OrderItemBrief> = item_rows.iter().map(OrderItemRow::into_brief).collect();
-        let total_qty: i32 = item_rows.iter().map(|item| item.qty).sum();
-        let address = sqlx::query_as::<_, OrderAddressRow>(
-            "SELECT order_id, receiver, phone, province, city, district, detail, created_at \
-             FROM order_address WHERE order_id = $1",
+        orders: &[OrderRow],
+        with_users: bool,
+    ) -> Result<OrderListChildren, AppError> {
+        if orders.is_empty() {
+            return Ok(OrderListChildren::default());
+        }
+        let order_ids: Vec<i64> = orders.iter().map(|order| order.id).collect();
+        let item_rows = sqlx::query_as::<_, OrderItemRow>(
+            "SELECT id, order_id, spu_id, sku_id, product_name, sku_code, sku_spec, image_url, \
+                    unit_price, qty, item_amount, paid_amount, refunded_qty, refunded_amount, created_at \
+             FROM order_item WHERE order_id = ANY($1) ORDER BY order_id ASC, id ASC",
         )
-        .bind(order.id)
-        .fetch_optional(&mut *conn)
+        .bind(&order_ids)
+        .fetch_all(&mut *conn)
         .await
-        .map_err(OrderService::db_error)?
-        .map(|row| row.into_view(admin));
-        let shipment = sqlx::query_as::<_, ShipmentRow>(
+        .map_err(Self::db_error)?;
+        let mut items: HashMap<i64, Vec<OrderItemRow>> = HashMap::new();
+        for row in item_rows {
+            items.entry(row.order_id).or_default().push(row);
+        }
+
+        let addresses = sqlx::query_as::<_, OrderAddressRow>(
+            "SELECT order_id, receiver, phone, province, city, district, detail, created_at \
+             FROM order_address WHERE order_id = ANY($1)",
+        )
+        .bind(&order_ids)
+        .fetch_all(&mut *conn)
+        .await
+        .map_err(Self::db_error)?
+        .into_iter()
+        .map(|row| (row.order_id, row))
+        .collect();
+
+        let shipments = sqlx::query_as::<_, ShipmentRow>(
             "SELECT id, order_id, company, tracking_no, original_tracking_no, tracking_change_count, \
                     shipped_by, shipped_at, updated_at \
-             FROM shipment WHERE order_id = $1",
+             FROM shipment WHERE order_id = ANY($1)",
         )
-        .bind(order.id)
-        .fetch_optional(&mut *conn)
+        .bind(&order_ids)
+        .fetch_all(&mut *conn)
         .await
-        .map_err(OrderService::db_error)?
-        .map(ShipmentRow::into_view);
-        let has_after_sale: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM after_sale WHERE order_id = $1)")
-                .bind(order.id)
-                .fetch_one(&mut *conn)
-                .await
-                .map_err(OrderService::db_error)?;
-        let user = if admin {
-            Self::load_user_brief(conn, order.user_id)
-                .await?
-                .map(UserBriefRow::into_view)
-        } else {
-            None
-        };
-        Ok(OrderListItem {
-            id: order.id,
-            order_no: order.order_no.clone(),
-            user_id: order.user_id,
-            user,
-            status: order.status.clone(),
-            item_amount: order.item_amount,
-            member_discount_amount: order.member_discount_amount,
-            coupon_discount_amount: order.coupon_discount_amount,
-            discount_amount: order.discount_amount,
-            shipping_fee: order.shipping_fee,
-            pay_amount: order.pay_amount,
-            refunded_amount: order.refunded_amount,
-            item_count: items.len() as i32,
-            total_qty,
-            items,
-            address,
-            has_after_sale,
-            created_at: order.created_at,
-            paid_at: order.paid_at,
-            shipped_at: order.shipped_at,
-            completed_at: order.completed_at,
-            cancelled_at: order.cancelled_at,
-            close_reason: order.close_reason.clone(),
-            expires_at: (order.status == ORDER_STATUS_PENDING_PAY)
-                .then(|| pay_expires_at(order.created_at)),
-            after_sale_deadline: matches!(
-                order.status.as_str(),
-                ORDER_STATUS_COMPLETED | ORDER_STATUS_REFUNDED
+        .map_err(Self::db_error)?
+        .into_iter()
+        .map(|row| (row.order_id, row))
+        .collect();
+
+        let after_sale_order_ids: HashSet<i64> = sqlx::query_scalar(BATCH_AFTER_SALE_SQL)
+            .bind(&order_ids)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(Self::db_error)?
+            .into_iter()
+            .collect();
+
+        let users = if with_users {
+            let user_ids: Vec<i64> = orders.iter().map(|order| order.user_id).collect();
+            sqlx::query_as::<_, UserBriefRow>(
+                "SELECT id, user_no, nickname, phone_masked FROM \"user\" WHERE id = ANY($1)",
             )
-            .then(|| order.completed_at.map(after_sale_deadline))
-            .flatten(),
-            shipment,
+            .bind(&user_ids)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(Self::db_error)?
+            .into_iter()
+            .map(|row| (row.id, row))
+            .collect()
+        } else {
+            HashMap::new()
+        };
+
+        Ok(OrderListChildren {
+            items,
+            addresses,
+            shipments,
+            after_sale_order_ids,
+            users,
         })
+    }
+
+    pub(super) fn assemble_order_list_items(
+        orders: &[OrderRow],
+        admin: bool,
+        children: &mut OrderListChildren,
+    ) -> Vec<OrderListItem> {
+        orders
+            .iter()
+            .map(|order| {
+                let item_rows = children.items.remove(&order.id).unwrap_or_default();
+                let items: Vec<OrderItemBrief> =
+                    item_rows.iter().map(OrderItemRow::into_brief).collect();
+                let total_qty: i32 = item_rows.iter().map(|item| item.qty).sum();
+                let address = children
+                    .addresses
+                    .get(&order.id)
+                    .map(|row| row.into_view(admin));
+                let shipment = children
+                    .shipments
+                    .remove(&order.id)
+                    .map(ShipmentRow::into_view);
+                let has_after_sale = children.after_sale_order_ids.contains(&order.id);
+                let user = children
+                    .users
+                    .get(&order.user_id)
+                    .cloned()
+                    .map(UserBriefRow::into_view);
+                OrderListItem {
+                    id: order.id,
+                    order_no: order.order_no.clone(),
+                    user_id: order.user_id,
+                    user,
+                    status: order.status.clone(),
+                    item_amount: order.item_amount,
+                    member_discount_amount: order.member_discount_amount,
+                    coupon_discount_amount: order.coupon_discount_amount,
+                    discount_amount: order.discount_amount,
+                    shipping_fee: order.shipping_fee,
+                    pay_amount: order.pay_amount,
+                    refunded_amount: order.refunded_amount,
+                    item_count: items.len() as i32,
+                    total_qty,
+                    items,
+                    address,
+                    has_after_sale,
+                    created_at: order.created_at,
+                    paid_at: order.paid_at,
+                    shipped_at: order.shipped_at,
+                    completed_at: order.completed_at,
+                    cancelled_at: order.cancelled_at,
+                    close_reason: order.close_reason.clone(),
+                    expires_at: (order.status == ORDER_STATUS_PENDING_PAY)
+                        .then(|| pay_expires_at(order.created_at)),
+                    after_sale_deadline: matches!(
+                        order.status.as_str(),
+                        ORDER_STATUS_COMPLETED | ORDER_STATUS_REFUNDED
+                    )
+                    .then(|| order.completed_at.map(after_sale_deadline))
+                    .flatten(),
+                    shipment,
+                }
+            })
+            .collect()
     }
 
     pub(crate) async fn build_order_detail(
@@ -1449,4 +1552,228 @@ pub(crate) fn validate_quote_result(
         ));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod perf_batch1_order_list_tests {
+    use super::*;
+
+    fn sample_order(id: i64, user_id: i64, status: &str) -> OrderRow {
+        let now = Utc::now();
+        OrderRow {
+            id,
+            order_no: format!("HP{id:016}"),
+            user_id,
+            status: status.to_string(),
+            item_amount: 9900,
+            member_discount_amount: 0,
+            coupon_discount_amount: 0,
+            coupon_instance_id: None,
+            discount_amount: 0,
+            shipping_fee: 0,
+            pay_amount: 9900,
+            distributor_id: None,
+            l1_bps: 0,
+            l1_amount: 0,
+            l2_bps: 0,
+            l2_amount: 0,
+            point_awarded: 0,
+            refunded_amount: 0,
+            remark: None,
+            buyer_note: None,
+            create_idempotency_key: format!("idem-{id}"),
+            paid_at: Some(now),
+            shipped_at: None,
+            completed_at: None,
+            cancelled_at: None,
+            close_reason: None,
+            created_at: now,
+            updated_at: now,
+        }
+    }
+
+    fn sample_item(id: i64, order_id: i64, qty: i32) -> OrderItemRow {
+        OrderItemRow {
+            id,
+            order_id,
+            spu_id: 11,
+            sku_id: 22,
+            product_name: format!("商品{id}"),
+            sku_code: Some(format!("SKU{id}")),
+            sku_spec: "规格A".to_string(),
+            image_url: "https://example.test/a.png".to_string(),
+            unit_price: 1000,
+            qty,
+            item_amount: 1000 * qty,
+            paid_amount: 1000 * qty,
+            refunded_qty: 0,
+            refunded_amount: 0,
+            created_at: Utc::now(),
+        }
+    }
+
+    fn group_items(rows: Vec<OrderItemRow>) -> HashMap<i64, Vec<OrderItemRow>> {
+        // 模拟 ORDER BY order_id ASC, id ASC 的批量查询结果分组
+        let mut map: HashMap<i64, Vec<OrderItemRow>> = HashMap::new();
+        for row in rows {
+            map.entry(row.order_id).or_default().push(row);
+        }
+        map
+    }
+
+    #[test]
+    fn perf_order_list_batch_preserves_item_count_qty_and_empty_items() {
+        let orders = vec![
+            sample_order(101, 7, "paid"),
+            sample_order(102, 7, "paid"),
+            sample_order(103, 7, "pending_pay"),
+        ];
+        // 模拟 DB ORDER BY order_id ASC, id ASC 返回（乱序传入模拟跨单交错，按 (order_id,id) 排序后应与逐单一致）
+        let mut fetched = vec![
+            sample_item(3, 101, 3),
+            sample_item(1, 101, 2),
+            sample_item(2, 101, 1),
+        ];
+        fetched.sort_by_key(|a| (a.order_id, a.id));
+        let items_map = group_items(fetched);
+        let mut children = OrderListChildren {
+            items: items_map,
+            ..Default::default()
+        };
+        let result = OrderService::assemble_order_list_items(&orders, false, &mut children);
+        assert_eq!(result.len(), 3);
+        assert_eq!(result[0].item_count, 3);
+        assert_eq!(result[0].total_qty, 6);
+        assert_eq!(
+            result[0].items.iter().map(|i| i.qty).collect::<Vec<_>>(),
+            vec![2, 1, 3]
+        );
+        // 原口径：无明细行时 item_count/total_qty 为 0，item_amount 取订单字段
+        assert_eq!(result[1].item_count, 0);
+        assert_eq!(result[1].total_qty, 0);
+        assert_eq!(result[1].item_amount, 9900);
+        assert!(result[1].items.is_empty());
+    }
+
+    #[test]
+    fn perf_order_list_batch_after_sale_distinct_and_any_record_true() {
+        assert_eq!(
+            BATCH_AFTER_SALE_SQL,
+            "SELECT DISTINCT order_id FROM after_sale WHERE order_id = ANY($1)"
+        );
+        assert!(!BATCH_AFTER_SALE_SQL.to_lowercase().contains("status"));
+
+        // 历史 rejected 多条 + 进行中 1 条 -> DISTINCT 集合只含订单号集合，任何记录即 true
+        let raw_after_sale_order_ids = vec![101i64, 101, 101, 105];
+        let mut children = OrderListChildren {
+            after_sale_order_ids: raw_after_sale_order_ids.into_iter().collect(),
+            ..Default::default()
+        };
+        let mut completed_order = sample_order(101, 7, "completed");
+        completed_order.completed_at = Some(Utc::now());
+        let orders = vec![
+            completed_order,
+            sample_order(105, 8, "paid"),
+            sample_order(102, 7, "refunded"),
+        ];
+        let items = OrderService::assemble_order_list_items(&orders, false, &mut children);
+        assert!(items[0].has_after_sale);
+        assert!(items[1].has_after_sale);
+        assert!(!items[2].has_after_sale);
+        assert_eq!(items[0].status, "completed");
+        assert!(items[0].after_sale_deadline.is_some());
+    }
+
+    #[test]
+    fn perf_order_list_batch_admin_user_masking_and_optional_omission() {
+        let now = Utc::now();
+        let mut address = HashMap::new();
+        address.insert(
+            201,
+            OrderAddressRow {
+                order_id: 201,
+                receiver: "张三".to_string(),
+                phone: "13812345678".to_string(),
+                province: "浙江省".to_string(),
+                city: "杭州市".to_string(),
+                district: "西湖区".to_string(),
+                detail: "文三路1号".to_string(),
+                created_at: now,
+            },
+        );
+        let mut users = HashMap::new();
+        users.insert(
+            9,
+            UserBriefRow {
+                id: 9,
+                user_no: "U000009".to_string(),
+                nickname: "小张".to_string(),
+                phone_masked: "138****5678".to_string(),
+            },
+        );
+        let orders = vec![
+            sample_order(201, 9, "shipped"),
+            sample_order(202, 9, "paid"),
+        ];
+
+        // admin=true：带 user，手机号脱敏
+        let mut admin_children = OrderListChildren {
+            addresses: address.clone(),
+            users: users.clone(),
+            ..Default::default()
+        };
+        let admin_items =
+            OrderService::assemble_order_list_items(&orders, true, &mut admin_children);
+        let first_user = admin_items[0].user.as_ref().expect("admin user present");
+        assert_eq!(first_user.user_no, "U000009");
+        let first_addr = admin_items[0].address.as_ref().expect("address present");
+        assert_eq!(first_addr.phone, "138****5678");
+        assert_eq!(first_addr.phone_masked, "138****5678");
+        // 同 user_id 的第二单也能拿到 user（不能因按 order 消费而丢失）
+        assert!(admin_items[1].user.is_some());
+
+        // mp (admin=false)：无 user 字段、手机号不脱敏
+        let mut mp_children = OrderListChildren {
+            addresses: address,
+            ..Default::default()
+        };
+        let mp_items = OrderService::assemble_order_list_items(&orders, false, &mut mp_children);
+        assert!(mp_items[0].user.is_none());
+        assert_eq!(
+            mp_items[0].address.as_ref().expect("address present").phone,
+            "13812345678"
+        );
+        // None 可选字段序列化省略，响应字段与顺序保持原样
+        assert!(mp_items[0].shipment.is_none());
+        let json = serde_json::to_string(&mp_items[0]).unwrap();
+        assert!(!json.contains("\"user\""));
+        assert!(!json.contains("\"shipment\""));
+        assert!(!json.contains("\"address\"") || mp_items[0].address.is_some());
+        let expected_keys = [
+            "\"id\":",
+            "\"order_no\":",
+            "\"user_id\":",
+            "\"status\":",
+            "\"item_amount\":",
+            "\"item_count\":",
+            "\"total_qty\":",
+            "\"items\":",
+            "\"address\":",
+            "\"has_after_sale\":",
+            "\"created_at\":",
+            "\"paid_at\":",
+            "\"shipped_at\":",
+            "\"completed_at\":",
+            "\"cancelled_at\":",
+            "\"close_reason\":",
+        ];
+        let mut last_pos = 0usize;
+        for key in expected_keys {
+            let pos = json
+                .find(key)
+                .unwrap_or_else(|| panic!("missing key {key} in {json}"));
+            assert!(pos >= last_pos, "field order changed at {key}");
+            last_pos = pos;
+        }
+    }
 }

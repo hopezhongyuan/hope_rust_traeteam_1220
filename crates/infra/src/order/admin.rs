@@ -71,18 +71,40 @@ impl OrderService {
             .to
             .as_deref()
             .and_then(|value| parse_time_bound(value, true));
+        let need_addr = keyword.is_some() || phone.is_some() || receiver.is_some();
+        let order_cols =
+            "o.id, o.order_no, o.user_id, o.status, o.item_amount, o.member_discount_amount, \
+                o.coupon_discount_amount, o.coupon_instance_id, o.discount_amount, o.shipping_fee, \
+                o.pay_amount, o.distributor_id, o.l1_bps, o.l1_amount, o.l2_bps, o.l2_amount, \
+                o.point_awarded, o.refunded_amount, o.remark, o.buyer_note, \
+                o.create_idempotency_key, o.paid_at, o.shipped_at, o.completed_at, \
+                o.cancelled_at, o.close_reason, o.created_at, o.updated_at";
         let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
-        let condition = "FROM orders o LEFT JOIN order_address addr ON addr.order_id = o.id \
-             WHERE ($1::text IS NULL OR o.order_no = $1) \
-               AND ($2::text IS NULL OR o.order_no ILIKE '%' || $2 || '%' ESCAPE '\\' \
-                    OR addr.phone ILIKE '%' || $2 || '%' ESCAPE '\\' \
-                    OR addr.receiver ILIKE '%' || $2 || '%' ESCAPE '\\') \
-               AND ($3::text IS NULL OR addr.phone = $3) \
-               AND ($4::text IS NULL OR addr.receiver ILIKE '%' || $4 || '%' ESCAPE '\\') \
-               AND ($5::text IS NULL OR o.status = $5) \
-               AND ($6::timestamptz IS NULL OR o.created_at >= $6) \
-               AND ($7::timestamptz IS NULL OR o.created_at <= $7)";
-        let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {condition}"))
+        let (total, rows) = if need_addr {
+            let condition = "FROM orders o LEFT JOIN order_address addr ON addr.order_id = o.id \
+                 WHERE ($1::text IS NULL OR o.order_no = $1) \
+                   AND ($2::text IS NULL OR o.order_no ILIKE '%' || $2 || '%' ESCAPE '\\' \
+                        OR addr.phone ILIKE '%' || $2 || '%' ESCAPE '\\' \
+                        OR addr.receiver ILIKE '%' || $2 || '%' ESCAPE '\\') \
+                   AND ($3::text IS NULL OR addr.phone = $3) \
+                   AND ($4::text IS NULL OR addr.receiver ILIKE '%' || $4 || '%' ESCAPE '\\') \
+                   AND ($5::text IS NULL OR o.status = $5) \
+                   AND ($6::timestamptz IS NULL OR o.created_at >= $6) \
+                   AND ($7::timestamptz IS NULL OR o.created_at <= $7)";
+            let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {condition}"))
+                .bind(&order_no)
+                .bind(&keyword)
+                .bind(&phone)
+                .bind(&receiver)
+                .bind(&status)
+                .bind(from)
+                .bind(to)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(Self::db_error)?;
+            let rows = sqlx::query_as::<_, OrderRow>(&format!(
+                "SELECT {order_cols} {condition} ORDER BY o.id DESC LIMIT $8 OFFSET $9"
+            ))
             .bind(&order_no)
             .bind(&keyword)
             .bind(&phone)
@@ -90,35 +112,52 @@ impl OrderService {
             .bind(&status)
             .bind(from)
             .bind(to)
-            .fetch_one(&mut *conn)
+            .bind(page_size as i64)
+            .bind(((page - 1) * page_size) as i64)
+            .fetch_all(&mut *conn)
             .await
             .map_err(Self::db_error)?;
-        let rows = sqlx::query_as::<_, OrderRow>(&format!(
-            "SELECT o.id, o.order_no, o.user_id, o.status, o.item_amount, o.member_discount_amount, \
-                    o.coupon_discount_amount, o.coupon_instance_id, o.discount_amount, o.shipping_fee, \
-                    o.pay_amount, o.distributor_id, o.l1_bps, o.l1_amount, o.l2_bps, o.l2_amount, \
-                    o.point_awarded, o.refunded_amount, o.remark, o.buyer_note, \
-                    o.create_idempotency_key, o.paid_at, o.shipped_at, o.completed_at, \
-                    o.cancelled_at, o.close_reason, o.created_at, o.updated_at \
-             {condition} ORDER BY o.id DESC LIMIT $8 OFFSET $9"
-        ))
-        .bind(&order_no)
-        .bind(&keyword)
-        .bind(&phone)
-        .bind(&receiver)
-        .bind(&status)
-        .bind(from)
-        .bind(to)
-        .bind(page_size as i64)
-        .bind(((page - 1) * page_size) as i64)
-        .fetch_all(&mut *conn)
-        .await
-        .map_err(Self::db_error)?;
-        let mut items = Vec::with_capacity(rows.len());
-        for row in &rows {
-            items.push(Self::build_order_list_item(&mut conn, row, true).await?);
-        }
+            (total, rows)
+        } else {
+            let condition = "FROM orders o \
+                 WHERE ($1::text IS NULL OR o.order_no = $1) \
+                   AND ($2::text IS NULL OR o.status = $2) \
+                   AND ($3::timestamptz IS NULL OR o.created_at >= $3) \
+                   AND ($4::timestamptz IS NULL OR o.created_at <= $4)";
+            let total: i64 = sqlx::query_scalar(&format!("SELECT COUNT(*) {condition}"))
+                .bind(&order_no)
+                .bind(&status)
+                .bind(from)
+                .bind(to)
+                .fetch_one(&mut *conn)
+                .await
+                .map_err(Self::db_error)?;
+            let rows = sqlx::query_as::<_, OrderRow>(&format!(
+                "SELECT {order_cols} {condition} ORDER BY o.id DESC LIMIT $5 OFFSET $6"
+            ))
+            .bind(&order_no)
+            .bind(&status)
+            .bind(from)
+            .bind(to)
+            .bind(page_size as i64)
+            .bind(((page - 1) * page_size) as i64)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(Self::db_error)?;
+            (total, rows)
+        };
         let has_more = (page as i64 * page_size as i64) < total;
+        if rows.is_empty() {
+            return Ok(OrderListResponse {
+                items: Vec::new(),
+                total,
+                page,
+                page_size,
+                has_more,
+            });
+        }
+        let mut children = Self::load_order_list_children(&mut conn, &rows, true).await?;
+        let items = Self::assemble_order_list_items(&rows, true, &mut children);
         Ok(OrderListResponse {
             items,
             total,
