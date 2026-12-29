@@ -2617,3 +2617,34 @@ source /home/trae/05-release-gate-rerun-20261228/scripts/env.sh
 # 2) G-18-01 前置断言故障注入探针（独立环境，不改仓库文件）
 node /home/trae/05-release-gate-rerun-20261228/scripts/probe_g18_01_precondition.mjs
 ```
+
+## 19 2026-12-29 五项验收结论（成长值 G-07 / 分类页新布局 / 后台宽度与留白 / 时间体系统一 / 两页独立）
+
+> 基线：`7229a4d`（时间体系 `ae5df29` + 后台宽度修复 `ed69a2e` + 后端白名单 `99706ee` + 两页独立前端重建 `99b2c82` 合并 `7229a4d`）；P2-1 修复提交 `a9e192f`（父 `7229a4d`）。独立环境复核，未修改业务代码与测试断言；除注明“自报”外数字均为独立实测。
+
+### 19.1 结论（先写）
+
+| 验收项 | 结论 | 关键证据数字 | 报告 / 证据路径 |
+| --- | --- | --- | --- |
+| 成长值 G-07（等级阈值/启停保存即重算存量等级） | **通过** | 迁移 `20261229100000`（新增 `growth_level_recalc_run` 表 + 单活动任务部分唯一索引，不修改既有热表）；`cargo test --workspace --locked` **34 个测试目标 646 passed / 0 failed**（含新增 G-07 集成 6 项 + domain 单测 1 项）；独立全量 e2e **299/299 通过**（main `cc932d1`，`failed=0`、`fontViolations=[]`）；独立崩溃断点续跑探针 `probe_g07_crash_resume_from_committed_cursor` **1/1 通过**；反向注入故障后 `g07_threshold_and_status_change_e2e_recalc` 失败（断言可证伪） | `/home/trae/05-reverify-20261229/`：`logs/40-cargo-test-workspace.log`、`logs/42-e2e.log`、`data/e2e-results.json`、`logs/50-probe-g07-resume.log`、`logs/52-reverse-g07-fault.log`、`artifacts/probe-g07-indep.rs`；口径与实现见 `TECH.md` §16.6 |
+| 分类页新布局（M1 按设计稿重画 + 列表 keyword 入参） | **通过** | 独立全量 e2e **299/299**（其中 `category01` **8/8**：默认态女装/连衣裙、切一级仅刷新右栏、二级滚动与价格排序、一级图标条横滑、空态、骨架、搜索跳列表带 keyword、底栏常驻唯一高亮分类 tab）；独立状态探针 `probe-category-states.json`（加载失败重试恢复、切一级/二级滚动归 0、详情返回滚动保持、`pageErrors=[]`）；反向验证横幅标题断言与 keyword 断言均可失败（`logs/61-reverse-category-banner.log`「右栏横幅标题应为当前二级，实际 错误横幅」；`logs/62-reverse-category-keyword.log` 超时失败） | `/home/trae/05-reverify-20261229/`：`data/e2e-results.json`、`data/probe-category-states.json`、`logs/42-e2e.log`、`logs/60-probe-category-states.log`、`logs/61-reverse-category-banner.log`、`logs/62-reverse-category-keyword.log`、`artifacts/screenshots/`（121 张）；设计稿交接 `/home/trae/02-category-redesign-20261229/HANDOFF.txt` |
+| 后台宽度与留白（左栏 200 / 大屏内容上限 / 宽表冻结首列） | **有条件通过后已关闭** | 独立实测 1440→内容 **1144**、1600→**1336**、1919→**1600**、1920→**1656**（另 1599→1144、1864→1600、1992/2048→1728）；侧栏资料区文本宽 150.1px / 盒宽 156px 单行不截断（e2e 反向收窄至 150px 判定截断）；商品表更新时间列 **136px**、20 行单行不折行不裁切、表最小宽 **1216px**、冻结列横滚位移 **0**；其余 9 张宽表列宽/列数/结构与 `99706ee` 一致；`99b2c82` 重建相对 `99706ee` 精确 **13 文件、409+/18-**；独立全量 e2e **312/312**（含 width-layout 8 项）。**P2-2：1440 商品表表内横滚实测 74px（容器 1142 / 表宽 1216），负责人已确认接受 74px 口径（不再按 40px）** | `/workspace/hope_rust_traeteam_1220-lkvnog9a/独立复核报告-7229a4d.md` §四；`/home/trae/05-verify-7229a4d/`（`logs/42-e2e.log`、`data/e2e-results.json`、`data/probe-width-list.json`、`logs/60-probe-width-list.log`、`data/99b2c82-recon-from-99706ee.diff`）；早期宽度独立复核构建 `/home/trae/05-width-review-20261229/` |
+| 时间体系统一（口径 A / TIME-A） | **有条件通过后已关闭** | `7229a4d` 独立复核：后台接口抽样 **340** 个时间点字段 + 小程序 **83** 个均为 `YYYY-MM-DDTHH:mm:ss+08:00`（0 异常），自然日字段全 `YYYY-MM-DD`；后台 20 页与小程序关键业务页（订单/售后/积分/余额/成长值/优惠券/分销）全部到秒、0 个 `T`/`Z`/缺秒；CSV 导出无 `T…Z`；纽约/东京/UTC-11 时区显示仍为北京时间；旧格式化函数已删、`shared/time.ts` 与小程序镜像逐字节一致；独立复跑 `typecheck` 0、`lint` 0、`npm test` **267**、全量 e2e **312/312**。**P2-1（操作日志默认日期筛选取本地时区）已由 `a9e192f` 修复关闭**：`SettingsLogView.vue` 改用 `defaultLogDateRange`（`formatBeijingDate`/`beijingTodayDateStr`），相关单测 `shared/time.test.ts` **14/14**、全量单测 **268/268**（38 文件）、`typecheck`/`lint` exit 0；独立 UTC-11（`Pacific/Pago_Pago`）实测北京 2026-12-29 10:30 → 默认区间 **2026-12-22 ~ 2026-12-29**；`admin-web/src` 全量检索 `getFullYear/getMonth/getDate/getDay/getHours/getMinutes/getSeconds` **0 命中**，无其他默认日期筛选使用本地时区（其余均走 `formatBeijingDate`/`beijingTodayDateStr`） | `/workspace/hope_rust_traeteam_1220-lkvnog9a/独立复核报告-7229a4d.md` §二；`/home/trae/05-verify-7229a4d/`（`data/probe-time.json`、`data/probe-time-mp-rich.json`、`logs/61-probe-time.log`、`logs/62-probe-time-mp-rich.log`）；P2-1 关闭复核 `/home/trae/05-verify-a9e192f/`（`logs/01-related-vitest.log`、`logs/02-npm-test.log`、`logs/03-typecheck.log`、`logs/04-lint.log`） |
+| 两页独立（商品列表页与分类页彻底独立 + `product_list` 链接） | **通过** | 后台导航类型「商品列表」与分类并列、轮播/图片/公告链接类型均含 `product_list`，保存归一化 `target_id:null` 并发布成功、`/api/nav` `fallback=false`；小程序商品列表 tab 打开独立列表页且唯一高亮 `product_list`、分类页唯一高亮 `category`、分类页点二级只切右栏不跳列表、列表页无「去其他分类/返回分类」/chips 页内筛选/空态页内清除/错误态返回首页/无栈返回首页、轮播点击直达列表页；非法链接 8/8 返回 400 `LINK_INVALID`；后端集成 3 项 + domain 2 项通过；反向验证 tabBar/decoration 单测与两页独立 e2e 均可在回归时失败；独立全量 e2e **312/312**（product-list-independent 5 项 + category01 8 项全过） | `/workspace/hope_rust_traeteam_1220-lkvnog9a/独立复核报告-7229a4d.md` §三；`/home/trae/05-verify-7229a4d/`（`data/probe-width-list.json`、`logs/60-probe-width-list.log`、`logs/42-e2e.log`、`data/e2e-results.json`、`logs/51-reverse-tabbar-vitest.log`、`logs/52-reverse-decoration-vitest.log`、`logs/53-reverse-domain-whitelist.log`、`logs/73-reverse-plist-suite.log`） |
+
+### 19.2 `7229a4d` 通用复跑与反向验证（独立环境）
+
+- 独立环境：`git archive 7229a4d`、独立 PostgreSQL 17.12（55621，迁移/应用角色分离）、独立 `npm ci`（204 packages）、独立 `CARGO_TARGET_DIR` 从该提交源码编译 `shop-api`/`migrate`、独立服务端口与 OSS 替身；未修改仓库代码/断言。
+- 实测：`npm run typecheck` **exit 0**；`npm run lint` **exit 0**；`npm test` **38 文件 / 267 passed / 0 failed**；`npm run test:e2e` **passed=312、failed=0、fontViolations=[]，exit 0**（`consoleErrors=6` 均为用例预期 4xx：409×4、403×1、404×1）；额外 Rust 定向 `shop-domain` **65 passed**、`time_format_tests` **4 passed**、`decoration_tests` product_list **3 passed**。
+- 关键新断言反向验证（独立副本注入变异，确认可失败）：`shared/time.test.ts` 去秒 → **8 failed**；`tabBar.test.ts` 去 `product_list` 高亮 → **1 failed**；`decoration06.test.ts` 去 `product_list` 映射 → **1 failed**；domain 白名单去 `product_list` → **2 failed**；domain 时间序列化改回 `Z` → **4 failed**；e2e `width-layout-verify`（更新时间列 136→102px）→ 断言失败（`scrollWidth=135 > clientWidth=102`）；e2e `product-list-independent-verify`（无栈返回改为跳分类）→ 断言失败（超时未回首页）。
+- `a9e192f`（P2-1 修复）相对 `7229a4d` 仅 3 文件：`admin-web/src/views/SettingsLogView.vue`、`admin-web/src/utils/settings.ts`、`shared/time.test.ts`（新增 UTC-11 单测）。本轮关闭复核实测：相关单测 **14/14**、全量 `npm test` **268/268**（38 文件）、`typecheck`/`lint` exit 0、UTC-11 独立验证通过、`admin-web/src` 无本地时区日期 getter；全量 e2e 为 04 自报 **312**，本轮快速关闭复核未重跑全量 e2e（`a9e192f` 仅改操作日志默认日期函数与单测，不涉及 e2e 断言路径；`7229a4d` 基线全量 e2e 312/312 已独立实测）。
+- 口径说明：**商品表 1440 表内横滚 74px（容器可用宽 1142px、表最小宽 1216px）已由负责人确认接受**，后续按 74px 口径验收，不再按 40px 判定。
+
+### 19.3 未测项（单列，不计为通过）
+
+- **真机未测**：小程序仅在 375 浏览器预览壳运行，未在 iOS/Android 微信或微信开发者工具验证（真机安全区/手势/字体缩放/WebView 交互）。
+- **真实微信支付未测**：`WECHAT_PAY_ADAPTER=mock` + 本地模拟回调，未验证真实预支付、查单、回调验签/重放、退款与对账。
+- **真实 OSS 未测**：素材使用本地 OSS 替身，未验证真实上传/签名/回源/CDN/删除。
+- **压测未做**：未做吞吐、P95/P99、资源与长稳压测，不能外推生产容量与稳定性；真实 Redis 多实例缓存/限流、并发库存竞争未验证。
+- **生产发布与回滚未做**：未执行生产部署、生产配置切换、生产迁移回滚演练与线上发布验证（须另行逐次批准）。
+- 其他边界：`a9e192f` 全量 e2e 为自报未独立重跑；真实微信登录、真实外部 10 HTTP 服务联调、生产 `miniprogram/dist/` 构建上传不在本轮范围。
