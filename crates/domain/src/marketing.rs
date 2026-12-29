@@ -54,6 +54,12 @@ pub const LEVEL_STATUS_DISABLED: &str = "disabled";
 pub const GROWTH_SOURCE_ORDER: &str = "order";
 pub const GROWTH_SOURCE_REFUND: &str = "refund";
 
+pub const GROWTH_RECALC_PENDING: &str = "pending";
+pub const GROWTH_RECALC_RUNNING: &str = "running";
+pub const GROWTH_RECALC_SUCCEEDED: &str = "succeeded";
+pub const GROWTH_RECALC_FAILED: &str = "failed";
+pub const DEFAULT_GROWTH_RECALC_BATCH_SIZE: i32 = 500;
+
 pub const POINT_BIZ_ORDER_AWARD: &str = "order_award";
 pub const POINT_BIZ_EXCHANGE: &str = "exchange";
 pub const POINT_BIZ_REFUND_REVERSAL: &str = "refund_reversal";
@@ -1538,12 +1544,105 @@ pub struct InternalRefundResponse {
     pub coupon_returned: bool,
 }
 
+// ---------------- G-07 等级重算 ----------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GrowthLevelRecalcRunView {
+    pub id: i64,
+    pub status: String,
+    pub trigger_level_id: i64,
+    pub trigger_action: String,
+    pub changed_fields: Vec<String>,
+    pub requested_by: Option<i64>,
+    pub batch_size: i32,
+    pub last_user_id: i64,
+    pub total_count: i64,
+    pub processed_count: i64,
+    pub changed_count: i64,
+    pub unchanged_count: i64,
+    pub failed_count: i64,
+    pub batch_count: i32,
+    pub pass_count: i32,
+    pub retry_count: i32,
+    pub duration_ms: i64,
+    pub last_error: Option<String>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GrowthLevelRecalcListResponse {
+    pub items: Vec<GrowthLevelRecalcRunView>,
+}
+
+#[derive(Debug, Clone, Deserialize, Default)]
+pub struct GrowthLevelRecalcQuery {
+    pub limit: Option<u32>,
+}
+
+/// G-07 触发条件：仅阈值或启停状态发生变化时触发存量重算（纯名称/折扣率变化不触发）。
+pub fn growth_level_recalc_changed_fields(
+    before_threshold: i32,
+    after_threshold: i32,
+    before_status: &str,
+    after_status: &str,
+) -> Vec<&'static str> {
+    let mut fields = Vec::new();
+    if before_threshold != after_threshold {
+        fields.push("threshold");
+    }
+    if before_status != after_status {
+        fields.push("status");
+    }
+    fields
+}
+
+/// 合并多次触发声明的字段名：固定 threshold、status 优先，其余已有字段去重追加。
+pub fn merge_growth_recalc_fields(existing: &[String], incoming: &[&str]) -> Vec<String> {
+    let mut merged = Vec::new();
+    for key in ["threshold", "status"] {
+        if existing.iter().any(|item| item == key) || incoming.contains(&key) {
+            merged.push(key.to_string());
+        }
+    }
+    for item in existing {
+        if !merged.contains(item) {
+            merged.push(item.clone());
+        }
+    }
+    merged
+}
+
 // ---------------- 领域单元测试 ----------------
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use chrono::TimeZone;
+
+    #[test]
+    fn growth_recalc_trigger_and_merge_fields() {
+        assert!(growth_level_recalc_changed_fields(500, 500, "enabled", "enabled").is_empty());
+        assert_eq!(
+            growth_level_recalc_changed_fields(500, 800, "enabled", "enabled"),
+            vec!["threshold"]
+        );
+        assert_eq!(
+            growth_level_recalc_changed_fields(500, 500, "enabled", "disabled"),
+            vec!["status"]
+        );
+        assert_eq!(
+            growth_level_recalc_changed_fields(500, 800, "enabled", "disabled"),
+            vec!["threshold", "status"]
+        );
+
+        let merged = merge_growth_recalc_fields(&["status".to_string()], &["threshold"]);
+        assert_eq!(merged, vec!["threshold".to_string(), "status".to_string()]);
+        let merged2 = merge_growth_recalc_fields(&merged, &["threshold"]);
+        assert_eq!(merged2, merged);
+    }
 
     #[test]
     fn member_and_coupon_math() {

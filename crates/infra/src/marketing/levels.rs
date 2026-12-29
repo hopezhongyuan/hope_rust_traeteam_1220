@@ -1,6 +1,6 @@
 //! 10 会员等级、成长值流水、积分规则与会员中心。
 
-use serde_json::json;
+use serde_json::{json, Value};
 use sqlx::PgConnection;
 
 use shop_domain::marketing::*;
@@ -102,6 +102,9 @@ impl MarketingService {
         )?;
         let status = validate_level_status(req.status.as_deref().unwrap_or(LEVEL_STATUS_ENABLED))?;
         let now = self.now();
+        // G-07：配置写入、重算任务单入队、触发审计同一短事务原子提交，后台异步分批执行
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        super::recalc::lock_growth_level_recalc_enqueue_on(&mut tx).await?;
         let inserted = sqlx::query_scalar::<_, i64>(
             "INSERT INTO member_level (name, threshold, discount_rate, status, created_at, updated_at) \
              VALUES ($1, $2, $3, $4, $5, $5) RETURNING id",
@@ -111,9 +114,22 @@ impl MarketingService {
         .bind(discount_rate)
         .bind(&status)
         .bind(now)
-        .fetch_one(&self.pool)
+        .fetch_one(&mut *tx)
         .await
         .map_err(Self::map_level_unique)?;
+        super::recalc::enqueue_growth_level_recalc_on(
+            &mut tx,
+            inserted,
+            "level.create",
+            &["threshold", "status"],
+            None,
+            json!({ "threshold": threshold, "status": status }),
+            actor,
+            meta,
+            self.recalc_batch_size,
+        )
+        .await?;
+        tx.commit().await.map_err(Self::db_error)?;
         let item = self
             .load_level_item(inserted)
             .await?
@@ -128,6 +144,7 @@ impl MarketingService {
             Some(level_log_value(&item)),
         )
         .await;
+        self.spawn_growth_level_recalc_worker();
         Ok(item)
     }
 
@@ -146,26 +163,41 @@ impl MarketingService {
             meta,
         )
         .await?;
-        let existing = self
-            .load_level_item(id)
-            .await?
-            .ok_or_else(|| AppError::not_found("LEVEL_NOT_FOUND", "会员等级不存在"))?;
+        let mut tx = self.pool.begin().await.map_err(Self::db_error)?;
+        super::recalc::lock_growth_level_recalc_enqueue_on(&mut tx).await?;
+        let existing_row: Option<MemberLevelRow> = sqlx::query_as(&format!(
+            "SELECT {} FROM member_level WHERE id = $1 FOR UPDATE",
+            LEVEL_COLUMNS
+        ))
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(Self::db_error)?;
+        let existing_row =
+            existing_row.ok_or_else(|| AppError::not_found("LEVEL_NOT_FOUND", "会员等级不存在"))?;
         let name = match req.name {
             Some(raw) => validate_member_level_name(&raw)?,
-            None => existing.name.clone(),
+            None => existing_row.name.clone(),
         };
         let threshold = match req.threshold {
             Some(value) => validate_member_level_threshold(value)?,
-            None => existing.threshold,
+            None => existing_row.threshold,
         };
         let discount_rate = match req.discount_rate {
             Some(value) => validate_discount_rate(value)?,
-            None => existing.discount_rate,
+            None => existing_row.discount_rate,
         };
         let status = match req.status {
             Some(raw) => validate_level_status(&raw)?,
-            None => existing.status.clone(),
+            None => existing_row.status.clone(),
         };
+        let before_log = json!({
+            "id": existing_row.id,
+            "name": existing_row.name,
+            "threshold": existing_row.threshold,
+            "discount_rate": existing_row.discount_rate,
+            "status": existing_row.status,
+        });
         let now = self.now();
         sqlx::query(
             "UPDATE member_level SET name = $2, threshold = $3, discount_rate = $4, \
@@ -177,9 +209,46 @@ impl MarketingService {
         .bind(discount_rate)
         .bind(&status)
         .bind(now)
-        .execute(&self.pool)
+        .execute(&mut *tx)
         .await
         .map_err(Self::map_level_unique)?;
+
+        let changed_fields = growth_level_recalc_changed_fields(
+            existing_row.threshold,
+            threshold,
+            &existing_row.status,
+            &status,
+        );
+        if !changed_fields.is_empty() {
+            let mut before_map = serde_json::Map::new();
+            let mut after_map = serde_json::Map::new();
+            for field in &changed_fields {
+                match *field {
+                    "threshold" => {
+                        before_map.insert("threshold".to_string(), json!(existing_row.threshold));
+                        after_map.insert("threshold".to_string(), json!(threshold));
+                    }
+                    "status" => {
+                        before_map.insert("status".to_string(), json!(existing_row.status));
+                        after_map.insert("status".to_string(), json!(status));
+                    }
+                    _ => {}
+                }
+            }
+            super::recalc::enqueue_growth_level_recalc_on(
+                &mut tx,
+                id,
+                "level.update",
+                &changed_fields,
+                Some(Value::Object(before_map)),
+                Value::Object(after_map),
+                actor,
+                meta,
+                self.recalc_batch_size,
+            )
+            .await?;
+        }
+        tx.commit().await.map_err(Self::db_error)?;
         let item = self
             .load_level_item(id)
             .await?
@@ -190,10 +259,13 @@ impl MarketingService {
             "member_level",
             id,
             Some(item.name.clone()),
-            Some(level_log_value(&existing)),
+            Some(before_log),
             Some(level_log_value(&item)),
         )
         .await;
+        if !changed_fields.is_empty() {
+            self.spawn_growth_level_recalc_worker();
+        }
         Ok(item)
     }
 

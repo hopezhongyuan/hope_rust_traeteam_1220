@@ -57,6 +57,17 @@ fn base_level(levels: &[MemberLevelRow]) -> Result<&MemberLevelRow, AppError> {
         .ok_or_else(|| AppError::internal("会员等级未初始化"))
 }
 
+/// 与 `change_growth` 完全一致的等级判定：启用阈值匹配最高级，否则最低启用级，全停用时兜底最低级。
+pub(crate) fn pick_level_or_base(
+    levels: &[MemberLevelRow],
+    balance: i32,
+) -> Result<&MemberLevelRow, AppError> {
+    match pick_level(levels, balance) {
+        Some(level) => Ok(level),
+        None => base_level(levels),
+    }
+}
+
 fn level_name_of(levels: &[MemberLevelRow], level_id: i64) -> String {
     levels
         .iter()
@@ -67,7 +78,7 @@ fn level_name_of(levels: &[MemberLevelRow], level_id: i64) -> String {
 
 /// 将 member_level 同步到 02 `"user".level_value / level_name` 快照：
 /// level_value 为按阈值升序的等级序号（02 user_level 仅 1–4，超出部分夹取到 4，名称以 level_name 为准）。
-fn level_rank(levels: &[MemberLevelRow], level_id: i64) -> i16 {
+pub(crate) fn level_rank(levels: &[MemberLevelRow], level_id: i64) -> i16 {
     let rank = levels
         .iter()
         .position(|level| level.id == level_id)
@@ -117,7 +128,7 @@ impl MarketingService {
         let new_balance_i32 =
             i32::try_from(new_balance).map_err(|_| AppError::internal("成长值超出范围"))?;
         let actual_delta = new_balance_i32 - account.balance;
-        let new_level = pick_level(&levels, new_balance_i32).unwrap_or(base);
+        let new_level = pick_level_or_base(&levels, new_balance_i32)?;
         let level_after = new_level.name.clone();
 
         sqlx::query(

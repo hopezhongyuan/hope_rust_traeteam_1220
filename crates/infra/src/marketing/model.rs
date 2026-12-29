@@ -662,3 +662,60 @@ pub struct AdDisplayRow {
 pub fn parse_json_list<T: serde::de::DeserializeOwned>(value: &Value) -> Vec<T> {
     serde_json::from_value(value.clone()).unwrap_or_default()
 }
+
+#[derive(Debug, Clone, FromRow)]
+pub struct GrowthLevelRecalcRunRow {
+    pub id: i64,
+    pub status: String,
+    pub trigger_level_id: i64,
+    pub trigger_action: String,
+    pub changed_fields: Value,
+    pub requested_by: Option<i64>,
+    pub batch_size: i32,
+    pub last_user_id: i64,
+    pub total_count: i64,
+    pub processed_count: i64,
+    pub changed_count: i64,
+    pub unchanged_count: i64,
+    pub failed_count: i64,
+    pub batch_count: i32,
+    pub pass_count: i32,
+    pub retry_count: i32,
+    pub rerun_requested: bool,
+    pub duration_ms: i64,
+    pub last_error: Option<String>,
+    pub started_at: Option<DateTime<Utc>>,
+    pub finished_at: Option<DateTime<Utc>>,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl GrowthLevelRecalcRunRow {
+    pub fn into_view(self) -> GrowthLevelRecalcRunView {
+        let changed_fields: Vec<String> = parse_json_list(&self.changed_fields);
+        GrowthLevelRecalcRunView {
+            id: self.id,
+            status: self.status,
+            trigger_level_id: self.trigger_level_id,
+            trigger_action: self.trigger_action,
+            changed_fields,
+            requested_by: self.requested_by,
+            batch_size: self.batch_size,
+            last_user_id: self.last_user_id,
+            total_count: self.total_count,
+            processed_count: self.processed_count,
+            changed_count: self.changed_count,
+            unchanged_count: self.unchanged_count,
+            failed_count: self.failed_count,
+            batch_count: self.batch_count,
+            pass_count: self.pass_count,
+            retry_count: self.retry_count,
+            duration_ms: self.duration_ms,
+            last_error: self.last_error,
+            started_at: self.started_at,
+            finished_at: self.finished_at,
+            created_at: self.created_at,
+            updated_at: self.updated_at,
+        }
+    }
+}
