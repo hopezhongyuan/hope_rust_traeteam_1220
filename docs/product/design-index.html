@@ -94,9 +94,9 @@ h1{font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;margin
   <div class="rb-left">
     <span class="rb-dot"></span>
     <span class="rb-title">HOPE 商城 · 产品设计总览</span>
-    <span class="rb-sub">01 商品 · 02 用户 · 03 订单 · 04 分销 · 05 素材 · 06 装修 · 07 数据分析 · 08 库存 · 09 设置（含平台参数 v0.7） · 10 营销（含成长值规则表现状核实 §13） · 11 购物车（已按负责人授权开发，待负责人复看） · 12 用户标签（已确认，待开发） · 分类页与列表分工评审稿（待拍板） · 跨模块导航改版评审稿（待拍板）</span>
+    <span class="rb-sub">01 商品 · 02 用户 · 03 订单 · 04 分销 · 05 素材 · 06 装修 · 07 数据分析 · 08 库存 · 09 设置（含平台参数 v0.7） · 10 营销（含成长值规则表现状核实 §13） · 11 购物车（已按负责人授权开发，待负责人复看） · 12 用户标签（已确认，待开发） · 分类页重画评审稿（待负责人确认 · 按参考图重画） · 跨模块导航改版评审稿（待拍板）</span>
   </div>
-  <div class="rb-right">10 个模块定稿 · 11 购物车待负责人复看 · 12 用户标签已确认，待开发（T-01..T-14 全部已确认）· 分类页分工与导航改版评审稿待拍板 · 2026-12-28</div>
+  <div class="rb-right">10 个模块定稿 · 11 购物车待负责人复看 · 12 用户标签已确认，待开发（T-01..T-14 全部已确认）· 分类页重画评审稿待负责人确认（按参考图重画）· 跨模块导航改版评审稿待拍板 · 2026-12-29</div>
 </div>
 
 <main class="stage">
@@ -112,7 +112,7 @@ h1{font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;margin
         <div class="hs"><b>1</b><span>已确认待开发</span></div>
         <div class="hs"><b>1</b><span>已按授权开发待复看</span></div>
         <div class="hs"><b>2</b><span>评审稿待审核 / 拍板</span></div>
-        <div class="hs"><b class="num">221</b><span>页面 / 弹层 / 评审入口</span></div>
+        <div class="hs"><b class="num">226</b><span>页面 / 弹层 / 评审入口</span></div>
       </div>
     </div>
 
@@ -130,7 +130,7 @@ h1{font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;margin
       <div class="scard"><div class="snum">11</div><div><div class="t">购物车</div><div class="s">小程序 8 帧 + 加购入口说明 + 状态墙</div></div></div>
       <div class="scard"><div class="snum">IA</div><div><div class="t">导航改版评审稿</div><div class="s">框架 + 3 页改后 + 溢出 + 菜单对照</div></div></div>
       <div class="scard"><div class="snum">12</div><div><div class="t">用户标签</div><div class="s">已确认，待开发 · 用户 → 用户列表 / 用户标签页签</div></div></div>
-      <div class="scard"><div class="snum">01</div><div><div class="t">分类页与列表分工评审稿</div><div class="s">3 帧 + 底部导航配置示意 + 规则</div></div></div>
+      <div class="scard"><div class="snum">01</div><div><div class="t">分类页重画评审稿</div><div class="s">M1 6 帧 + 列表 2 帧 + 交互规则与 11 边界</div></div></div>
     </div>
 
     <section class="doc" id="admin-nav-redesign">
@@ -190,25 +190,30 @@ h1{font-size:34px;font-weight:600;letter-spacing:-.025em;line-height:1.15;margin
     <section class="doc" id="category-list-split">
       <div class="doc-head">
         <div>
-          <div class="doc-id">MODULE 01 · REVIEW DRAFT</div>
-          <div class="doc-title">分类页与商品列表分工 <span class="chip chip-amber"><span class="dot"></span>评审稿 · 待负责人拍板</span></div>
-          <div class="doc-desc">现状两页混同：列表页顶部有与分类页重复的分类 chips，且两页都挂底部导航。方案：分类页管类目浏览与筛选入口；列表页管搜索、排序、筛选结果，去掉重复 chips，改为一行可清除筛选条。含 375 关键帧（分类页 / 列表页无 chips / 带筛选条件列表）、底部导航挂载两页的配置示意、跳转参数、返回行为与筛选保留规则；7 项待拍板（S-01..S-07）。仅设计稿，不改 miniprogram/ 源码与后端接口。</div>
+          <div class="doc-id">MODULE 01 · REVIEW DRAFT · v0.2 · 按参考图重画</div>
+          <div class="doc-title">分类页重画与商品列表分工 <span class="chip chip-amber"><span class="dot"></span>待负责人确认（按参考图重画）</span></div>
+          <div class="doc-desc">负责人否决原分类页（仅一级导轨 + 二级宫格、无商品流），给出参考图要求按布局重画：顶部标题栏 + 搜索框 + 一级分类横向可滑图标条；左栏二级分类竖列表；右栏分类横幅 + 排序 / 筛选条 + 商品卡片；底部固定底栏常驻、分类 tab 高亮。含 6 张 M1 关键帧（默认态 / 切换一级 / 二级滚动 / 无商品空态 / 加载骨架 / 一级横向滑动）、保留的 M2 / M3 列表帧、交互口径、跳转参数、返回与 11 已实现行为边界；S-01..S-07 已确认为 A 方案（S-04 原结论保留并标注已按参考图调整），新增 S-08 已确认「加搜索」。仅设计稿与需求记录，不改 miniprogram/ 源码与后端接口。</div>
         </div>
-        <div class="doc-actions"><a class="open" href="product-01-category-list-design.html">打开评审稿</a></div>
+        <div class="doc-actions"><a class="open" href="product-01-category-list-design.html">打开设计稿</a></div>
       </div>
       <div class="doc-body">
-        <div class="group-label">微信小程序 · 375 评审稿入口</div>
+        <div class="group-label">微信小程序 · 375 · M1 分类页 6 关键帧与列表帧入口</div>
         <div class="links">
-          <a class="plink" href="product-01-category-list-design.html#m1">M1 分类页<span class="h">#m1</span></a>
+          <a class="plink" href="product-01-category-list-design.html#m1">M1-1 默认态<span class="h">#m1</span></a>
+          <a class="plink" href="product-01-category-list-design.html#m1-switch">M1-2 切换一级分类<span class="h">#m1-switch</span></a>
+          <a class="plink" href="product-01-category-list-design.html#m1-rail-scroll">M1-3 二级分类滚动<span class="h">#m1-rail-scroll</span></a>
+          <a class="plink" href="product-01-category-list-design.html#m1-empty">M1-4 无商品空态<span class="h">#m1-empty</span></a>
+          <a class="plink" href="product-01-category-list-design.html#m1-skeleton">M1-5 加载骨架<span class="h">#m1-skeleton</span></a>
+          <a class="plink" href="product-01-category-list-design.html#m1-swipe">M1-6 一级横向滑动<span class="h">#m1-swipe</span></a>
           <a class="plink" href="product-01-category-list-design.html#m2">M2 列表页（无 chips）<span class="h">#m2</span></a>
           <a class="plink" href="product-01-category-list-design.html#m3">M3 带筛选条件的列表<span class="h">#m3</span></a>
           <a class="plink" href="product-01-category-list-design.html#nav-config">底部导航挂载配置示意<span class="h">#nav-config</span></a>
-          <a class="plink" href="product-01-category-list-design.html#rules">分工 / 参数 / 返回 / 保留<span class="h">#rules</span></a>
+          <a class="plink" href="product-01-category-list-design.html#rules">交互 / 参数 / 返回 / 11 边界<span class="h">#rules</span></a>
           <a class="plink" href="product-01-category-list-design.html#states">异常与边界态<span class="h">#states</span></a>
-          <a class="plink" href="product-01-category-list-design.html#decisions">拍板清单 S-01..S-07<span class="h">#decisions</span></a>
+          <a class="plink" href="product-01-category-list-design.html#decisions">确认清单 S-01..S-08<span class="h">#decisions</span></a>
         </div>
       </div>
-      <div class="doc-foot"><span>文件 <code>docs/product/product-01-category-list-design.html</code> · 关联 <code>product-01-requirements.md</code>、<code>product-06-requirements.md</code></span><span>2026-12-28 · 评审稿，非定稿、未改源码 · 7 个入口 · 7 项待拍板</span></div>
+      <div class="doc-foot"><span>文件 <code>docs/product/product-01-category-list-design.html</code> · 关联 <code>product-01-requirements.md</code>、<code>product-06-requirements.md</code>、<code>product-11-design.html</code>（11 已实现行为不改）</span><span>2026-12-29 · 按参考图重画，待负责人确认、未改源码 · 12 个入口 · S-01..S-08 已确认</span></div>
     </section>
 
     <section class="doc">
