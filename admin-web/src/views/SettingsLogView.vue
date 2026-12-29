@@ -7,25 +7,20 @@ import { formatFullTime } from '../utils/format';
 import { route } from '../router';
 import {
   actionLabel,
+  defaultLogDateRange,
   LOG_MODULE_OPTIONS,
   logDiffRows,
   moduleLabel,
 } from '../utils/settings';
 
-function localDateStr(daysOffset: number): string {
-  const d = new Date(Date.now() + daysOffset * 86_400_000);
-  const y = d.getFullYear();
-  const m = String(d.getMonth() + 1).padStart(2, '0');
-  const day = String(d.getDate()).padStart(2, '0');
-  return `${y}-${m}-${day}`;
-}
+const initialDateRange = defaultLogDateRange();
 
 const filters = reactive({
   actor: '',
   module: route.query.module || '',
   result: '',
-  from: localDateStr(-7),
-  to: localDateStr(0),
+  from: initialDateRange.from,
+  to: initialDateRange.to,
 });
 
 const items = ref<OperationLogItem[]>([]);
@@ -80,8 +75,9 @@ function resetFilters(): void {
   filters.actor = '';
   filters.module = '';
   filters.result = '';
-  filters.from = localDateStr(-7);
-  filters.to = localDateStr(0);
+  const range = defaultLogDateRange();
+  filters.from = range.from;
+  filters.to = range.to;
   applyFilters();
 }
 

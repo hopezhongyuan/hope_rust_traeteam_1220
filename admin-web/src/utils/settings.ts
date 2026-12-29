@@ -1,4 +1,15 @@
 import type { OperationLogDetail, PermissionNode } from '../api/types';
+import { beijingTodayDateStr, formatBeijingDate } from './time';
+
+const DAY_MS = 86_400_000;
+
+/** 操作日志默认最近 7 天（含今日），按北京时间自然日计算，不受运行环境本地时区影响。 */
+export function defaultLogDateRange(nowMs: number = Date.now()): { from: string; to: string } {
+  return {
+    from: formatBeijingDate(nowMs - 7 * DAY_MS, ''),
+    to: beijingTodayDateStr(nowMs),
+  };
+}
 
 export const ROLE_WRITE_PERMISSION = 'role:write';
 export const PASSWORD_RULE_TEXT = '密码需为 8–20 位，且包含大小写字母与数字';

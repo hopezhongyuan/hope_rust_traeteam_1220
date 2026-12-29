@@ -18,6 +18,7 @@ import { formatDateTimeZh } from '../admin-web/src/utils/platform';
 import { formatBeijingDateTime as formatMpLayerTime } from '../miniprogram/src/utils/time';
 import { couponValidityText } from '../miniprogram/src/utils/marketing';
 import { scheduleStatusLabel, batchResultSummary } from '../admin-web/src/utils/productBatch';
+import { defaultLogDateRange } from '../admin-web/src/utils/settings';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -90,6 +91,14 @@ describe('口径 A 共享时间层：formatBeijingDateTime / formatBeijingIso860
             expect(formatFullTime('2026-12-29T03:01:05Z')).toBe('2026-12-29 11:01:05');
       expect(formatTimeLabel('2026-12-29T03:01:05Z')).toBe('2026-12-29 11:01:05');
     }
+  });
+
+  it('非东八区（UTC-11）下操作日志默认日期区间仍取北京日期', () => {
+    process.env.TZ = 'Pacific/Pago_Pago';
+    // 北京时间 2026-12-29 10:30:00，对应 UTC-11 本地 2026-12-28 15:30:00
+    const now = Date.parse('2026-12-29T02:30:00Z');
+    expect(new Date(now).getDate()).toBe(28);
+    expect(defaultLogDateRange(now)).toEqual({ from: '2026-12-22', to: '2026-12-29' });
   });
 
   it('共享筛选/控件转换保持原有契约并统一口径', () => {
