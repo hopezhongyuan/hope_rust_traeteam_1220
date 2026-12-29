@@ -943,11 +943,18 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="tbl-wrap">
-        <table class="tbl as-table" data-testid="asset-table">
+        <table class="tbl as-table tbl-wide" style="min-width:1006px;--freeze-col1-w:40px" data-testid="asset-table">
           <thead>
             <tr>
-              <th style="width:40px"><input type="checkbox" class="checkbox" aria-label="全选本页" @change="toggleSelectPage" /></th>
-              <th>素材</th><th>尺寸</th><th>大小</th><th>格式</th><th>引用</th><th>上传人</th><th>上传时间</th><th class="th-right">操作</th>
+              <th style="width:40px" class="sticky-col"><input type="checkbox" class="checkbox" aria-label="全选本页" @change="toggleSelectPage" /></th>
+              <th style="width:260px" class="sticky-col-2 sticky-edge">素材</th>
+              <th style="width:110px">尺寸</th>
+              <th style="width:92px">大小</th>
+              <th style="width:68px">格式</th>
+              <th style="width:84px">引用</th>
+              <th style="width:84px">上传人</th>
+              <th style="width:104px">上传时间</th>
+              <th style="width:164px" class="th-right">操作</th>
             </tr>
           </thead>
           <tbody v-if="loading">
@@ -955,12 +962,12 @@ onBeforeUnmount(() => {
           </tbody>
           <tbody v-else-if="items.length > 0 && !loadError">
             <tr v-for="item in items" :key="item.id" :data-testid="`asset-row-${item.id}`">
-              <td><input v-if="item.status === 'active'" type="checkbox" class="checkbox" :checked="selected.has(item.id)" :aria-label="`选择 ${item.name}`" @change="toggleCard(item)" /></td>
-              <td>
+              <td class="sticky-col"><input v-if="item.status === 'active'" type="checkbox" class="checkbox" :checked="selected.has(item.id)" :aria-label="`选择 ${item.name}`" @change="toggleCard(item)" /></td>
+              <td class="sticky-col-2 sticky-edge">
                 <div class="as-table-asset">
                   <AssetThumb :id="item.id" class="as-table-thumb" :src="item.url" :alt="item.name" :dead="item.status === 'deleted'" />
                   <div style="min-width:0">
-                    <div class="cell-name" style="max-width:260px" :title="item.name">{{ item.name }}</div>
+                    <div class="cell-name" style="max-width:100%" :title="item.name">{{ item.name }}</div>
                     <div class="cell-sub">#A-{{ item.id }} · {{ item.group_name || '未分组' }}</div>
                   </div>
                 </div>

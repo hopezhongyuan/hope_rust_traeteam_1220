@@ -184,15 +184,15 @@ async function toggleStatus(item: CouponTemplateItem) {
       </div>
       <div v-if="loadError && items.length" class="mkt-warn-box" data-testid="coupon-refresh-error">操作或刷新提示：{{ loadError }} <button class="btn-link" @click="loadList">重试</button></div>
       <div class="tbl-wrap">
-        <table class="tbl" data-testid="coupon-table">
-          <thead><tr><th>券名称</th><th>类型</th><th>面额 / 门槛</th><th>有效期</th><th>已发 / 上限（剩余）</th><th>未用 / 已用 / 过期</th><th>状态</th><th class="th-right">操作</th></tr></thead>
+        <table class="tbl tbl-wide" style="min-width:1070px" data-testid="coupon-table">
+          <thead><tr><th style="width:176px" class="sticky-col sticky-edge">券名称</th><th style="width:82px">类型</th><th style="width:112px">面额 / 门槛</th><th style="width:180px">有效期</th><th style="width:156px">已发 / 上限（剩余）</th><th style="width:136px">未用 / 已用 / 过期</th><th style="width:88px">状态</th><th style="width:140px" class="th-right">操作</th></tr></thead>
           <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="8" :message="loadError" :has-filters="hasFilters" empty-text="暂无优惠券模板" @retry="loadList" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-coupon-id="item.id" :data-testid="`coupon-row-${item.id}`">
-              <td><b>{{ item.name }}</b><div class="hint">每人限领 {{ item.per_user_limit }} 张</div></td>
+              <td class="sticky-col sticky-edge"><b class="cell-ellipsis" :title="item.name">{{ item.name }}</b><div class="hint">每人限领 {{ item.per_user_limit }} 张</div></td>
               <td>{{ item.type === 'no_threshold' || item.threshold === 0 ? '无门槛' : '满减券' }}</td>
               <td><span class="num">{{ formatMoney(item.amount) }}</span><div class="hint num">门槛 {{ formatMoney(item.threshold) }}</div></td>
-              <td style="max-width:220px"><div class="num" style="font-size:12px">{{ couponValidityText(item, formatShortTime) }}</div></td>
+              <td><div class="num cell-ellipsis" style="font-size:12px" :title="couponValidityText(item, formatShortTime)">{{ couponValidityText(item, formatShortTime) }}</div></td>
               <td class="num">{{ formatPoints(item.issued_qty) }} / {{ formatPoints(item.total_qty) }}（{{ formatPoints(item.remaining_qty) }}）</td>
               <td class="num">{{ item.unused_count }} / {{ item.used_count }} / {{ item.expired_count }}</td>
               <td><span class="chip" :class="item.status === 'disabled' ? 'chip-gray' : marketingStatusChipClass(item.state)">{{ item.status === 'disabled' ? '已停用' : marketingStatusLabel(item.state) }}</span></td>

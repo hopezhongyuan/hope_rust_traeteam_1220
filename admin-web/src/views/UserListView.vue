@@ -421,26 +421,26 @@ async function confirmEnable(): Promise<void> {
 
       <!-- 列表态 -->
       <div v-else class="tbl-wrap" data-state="success">
-        <table class="tbl" data-testid="user-table">
+        <table class="tbl tbl-wide" :style="canTagAssign ? 'min-width:1108px;--freeze-col1-w:40px' : 'min-width:1068px'" data-testid="user-table">
           <thead>
             <tr>
-              <th v-if="canTagAssign" style="width:40px">
+              <th v-if="canTagAssign" style="width:40px" class="sticky-col">
                 <input type="checkbox" class="tg-row-check" :checked="allPageSelected" aria-label="全选本页用户" data-testid="user-select-all" @change="toggleSelectAll" />
               </th>
-              <th style="width:230px">用户</th>
-              <th style="width:120px">手机号</th>
-              <th style="width:100px">等级</th>
-              <th v-if="canTagRead" style="width:190px">标签</th>
-              <th class="th-right" style="width:86px">积分</th>
-              <th class="th-right" style="width:96px">余额</th>
-              <th style="width:100px">状态</th>
-              <th style="width:120px">注册时间</th>
-              <th class="th-right" style="width:130px">操作</th>
+              <th style="width:210px" :class="canTagAssign ? 'sticky-col-2 sticky-edge' : 'sticky-col sticky-edge'">用户</th>
+              <th style="width:112px">手机号</th>
+              <th style="width:92px">等级</th>
+              <th v-if="canTagRead" style="width:160px">标签</th>
+              <th class="th-right" style="width:80px">积分</th>
+              <th class="th-right" style="width:92px">余额</th>
+              <th style="width:108px">状态</th>
+              <th style="width:96px">注册时间</th>
+              <th class="th-right" style="width:118px">操作</th>
             </tr>
           </thead>
           <tbody>
             <tr v-for="item in items" :key="item.id" :data-user-id="item.id" :data-testid="`user-row-${item.id}`">
-              <td v-if="canTagAssign">
+              <td v-if="canTagAssign" class="sticky-col">
                 <input
                   type="checkbox"
                   class="tg-row-check"
@@ -450,7 +450,7 @@ async function confirmEnable(): Promise<void> {
                   @change="toggleSelectUser(item.id)"
                 />
               </td>
-              <td>
+              <td :class="canTagAssign ? 'sticky-col-2 sticky-edge' : 'sticky-col sticky-edge'">
                 <div class="u-user-cell">
                   <div class="u-avatar u-avatar-default" :data-avatar-state="!item.avatar_is_default && item.avatar_url && !failedAvatars.has(item.id) ? 'custom' : 'default'" data-testid="user-avatar">
                     <img

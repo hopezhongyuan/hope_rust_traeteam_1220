@@ -89,19 +89,19 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
       </div>
       <div v-if="loadError && items.length" class="mkt-warn-box">刷新失败：{{ loadError }} <button class="btn-link" @click="loadList">重试</button></div>
       <div class="tbl-wrap">
-        <table class="tbl" data-testid="coupon-grants-table">
-          <thead><tr><th>用户</th><th>券</th><th>渠道</th><th>操作人</th><th>券状态</th><th>有效期</th><th>领取 / 发放时间</th><th>使用订单</th></tr></thead>
+        <table class="tbl tbl-wide" style="min-width:996px" data-testid="coupon-grants-table">
+          <thead><tr><th style="width:132px" class="sticky-col sticky-edge">用户</th><th style="width:136px">券</th><th style="width:96px">渠道</th><th style="width:96px">操作人</th><th style="width:86px">券状态</th><th style="width:170px">有效期</th><th style="width:120px">领取 / 发放时间</th><th style="width:160px">使用订单</th></tr></thead>
           <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="8" :message="loadError" :has-filters="hasFilters" empty-text="暂无发放或领取记录" @retry="loadList" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-grant-id="item.id">
-              <td>{{ item.nickname || '—' }}<div class="hint num">{{ item.user_no }}（#{{ item.user_id }}）</div></td>
-              <td><b>{{ item.template_name }}</b><div class="hint num">实例 #{{ item.instance_id }}</div></td>
+              <td class="sticky-col sticky-edge"><div class="cell-ellipsis" :title="item.nickname || '—'">{{ item.nickname || '—' }}</div><div class="hint num">{{ item.user_no }}（#{{ item.user_id }}）</div></td>
+              <td><b class="cell-ellipsis" :title="item.template_name">{{ item.template_name }}</b><div class="hint num">实例 #{{ item.instance_id }}</div></td>
               <td><span class="chip chip-blue">{{ channelLabel(item.channel) }}</span></td>
-              <td>{{ item.operator }}</td>
+              <td><div class="cell-ellipsis" :title="item.operator">{{ item.operator }}</div></td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
               <td class="num" style="font-size:12px">{{ formatShortTime(item.valid_from) }}<br />至 {{ formatShortTime(item.valid_to) }}</td>
               <td class="num muted">{{ formatShortTime(item.created_at) }}</td>
-              <td class="num">{{ item.used_order_no || '—' }}</td>
+              <td class="num"><div class="cell-ellipsis" :title="item.used_order_no || '—'">{{ item.used_order_no || '—' }}</div></td>
             </tr>
           </tbody>
         </table>

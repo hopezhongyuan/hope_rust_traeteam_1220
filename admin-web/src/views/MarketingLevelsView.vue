@@ -115,8 +115,8 @@ async function save() {
         <div class="card-title">等级配置 <span class="card-sub">阈值不可重复 · 折扣率为万分比（9000 = 9 折）</span></div>
       </div>
       <div class="tbl-wrap">
-        <table class="tbl" data-testid="level-table">
-          <thead><tr><th>等级</th><th>成长值阈值</th><th>折扣率</th><th>折扣文案</th><th>会员数</th><th>状态</th><th>更新时间</th><th class="th-right">操作</th></tr></thead>
+        <table class="tbl tbl-wide" style="min-width:1002px" data-testid="level-table">
+          <thead><tr><th style="width:140px" class="sticky-col sticky-edge">等级</th><th style="width:120px">成长值阈值</th><th style="width:150px">折扣率</th><th style="width:160px">折扣文案</th><th style="width:96px">会员数</th><th style="width:96px">状态</th><th style="width:120px">更新时间</th><th style="width:120px" class="th-right">操作</th></tr></thead>
           <tbody v-if="loading && !items.length">
             <tr v-for="n in 4" :key="n"><td colspan="8"><div class="skeleton skeleton-bar" style="height:20px;margin:4px 0"></div></td></tr>
           </tbody>
@@ -128,7 +128,7 @@ async function save() {
           </tbody>
           <tbody v-else>
             <tr v-for="item in sortedItems" :key="item.id" :data-level-id="item.id" :data-testid="`level-row-${item.id}`">
-              <td><b>{{ item.name }}</b></td>
+              <td class="sticky-col sticky-edge"><b class="cell-ellipsis" :title="item.name">{{ item.name }}</b></td>
               <td class="num">{{ formatPoints(item.threshold) }}</td>
               <td class="num">{{ (item.discount_rate / 100).toFixed(item.discount_rate % 100 ? 2 : 0) }}%（{{ item.discount_rate }}）</td>
               <td>{{ item.discount_label || discountRateLabel(item.discount_rate) }}</td>

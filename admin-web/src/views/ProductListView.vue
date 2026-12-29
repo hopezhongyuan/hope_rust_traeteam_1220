@@ -601,24 +601,24 @@ watch(
       </div>
 
       <div class="tbl-wrap">
-        <table class="tbl product-table" data-testid="product-table">
+        <table class="tbl product-table tbl-wide" style="min-width:1188px;--freeze-col1-w:86px" data-testid="product-table">
           <thead>
             <tr>
-              <th style="width:86px">
+              <th style="width:86px" class="sticky-col">
                 <label class="select-all-label">
                   <input type="checkbox" class="checkbox" :checked="allPageSelected()" :disabled="!items.length" aria-label="全选本页" data-testid="select-all-page" @change="toggleSelectAll" />
                   <span>全选本页</span>
                 </label>
               </th>
-              <th style="width:220px">商品</th>
-              <th style="width:128px">分类</th>
-              <th style="width:118px">价格</th>
-              <th style="width:88px">SKU / 库存</th>
-              <th style="width:88px">每人限购</th>
-              <th style="width:132px">状态</th>
-              <th style="width:146px">定时状态</th>
-              <th style="width:86px">更新时间</th>
-              <th style="width:170px" class="th-right">操作</th>
+              <th style="width:220px" class="sticky-col-2 sticky-edge">商品</th>
+              <th style="width:110px">分类</th>
+              <th style="width:116px">价格</th>
+              <th style="width:84px">SKU / 库存</th>
+              <th style="width:80px">每人限购</th>
+              <th style="width:114px">状态</th>
+              <th style="width:132px">定时状态</th>
+              <th style="width:78px">更新时间</th>
+              <th style="width:168px" class="th-right">操作</th>
             </tr>
           </thead>
           <tbody v-if="loading">
@@ -637,8 +637,8 @@ watch(
           </tbody>
           <tbody v-else-if="items.length">
             <tr v-for="item in items" :key="item.id" :data-product-id="item.id">
-              <td><input type="checkbox" class="checkbox" :checked="selected.has(item.id)" :aria-label="`选择商品 ${item.name}`" :data-testid="'product-select-' + item.id" @change="toggleSelect(item.id, item.name)" /></td>
-              <td>
+              <td class="sticky-col"><input type="checkbox" class="checkbox" :checked="selected.has(item.id)" :aria-label="`选择商品 ${item.name}`" :data-testid="'product-select-' + item.id" @change="toggleSelect(item.id, item.name)" /></td>
+              <td class="sticky-col-2 sticky-edge">
                 <div class="prod-cell">
                   <div class="thumb lg">
                     <img v-if="item.main_image_url" :src="item.main_image_url" :alt="item.name" />
@@ -769,7 +769,6 @@ watch(
   gap: 12px;
   align-items: end;
 }
-.product-table { min-width: 0; table-layout: fixed; }
 .product-table .cell-name { max-width: 100%; }
 .select-all-label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .batch-bar {

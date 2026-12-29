@@ -242,16 +242,16 @@ function onDialogCompleted(label: string): void {
       </div>
 
       <div class="tbl-wrap">
-        <table class="tbl order-table" data-testid="order-table">
+        <table class="tbl order-table tbl-wide" style="min-width:1062px" data-testid="order-table">
           <thead>
             <tr>
-              <th style="width:188px">订单号</th>
-              <th style="width:160px">用户 / 收货人</th>
-              <th style="width:208px">商品摘要</th>
-              <th class="th-right" style="width:120px">实付</th>
-              <th style="width:156px">状态</th>
-              <th style="width:150px">下单时间</th>
-              <th class="th-right" style="width:160px">操作</th>
+              <th style="width:184px" class="sticky-col sticky-edge">订单号</th>
+              <th style="width:152px">用户 / 收货人</th>
+              <th style="width:204px">商品摘要</th>
+              <th class="th-right" style="width:112px">实付</th>
+              <th style="width:132px">状态</th>
+              <th style="width:122px">下单时间</th>
+              <th class="th-right" style="width:156px">操作</th>
             </tr>
           </thead>
           <InventoryTableState
@@ -266,16 +266,16 @@ function onDialogCompleted(label: string): void {
           />
           <tbody v-else data-testid="order-tbody">
             <tr v-for="item in items" :key="item.id" :data-order-id="item.id" data-testid="order-row">
-              <td>
+              <td class="sticky-col sticky-edge">
                 <button type="button" class="o-link-mono num" @click="openDetail(item)">{{ item.order_no }}</button>
                 <div class="cell-sub">ID {{ item.id }}</div>
               </td>
               <td>
-                <div class="cell-name">{{ item.address?.receiver || item.user?.nickname || `用户 ${item.user_id}` }}</div>
+                <div class="cell-name" :title="item.address?.receiver || item.user?.nickname || `用户 ${item.user_id}`">{{ item.address?.receiver || item.user?.nickname || `用户 ${item.user_id}` }}</div>
                 <div class="cell-sub num">{{ snapshotPhone(item.address) }}<span v-if="item.user"> · {{ item.user.user_no }}</span></div>
               </td>
               <td>
-                <div class="cell-name">{{ item.items[0]?.product_name || '—' }}<span v-if="item.items.length > 1"> 等 {{ item.item_count }} 种</span></div>
+                <div class="cell-name" :title="item.items[0]?.product_name || '—'">{{ item.items[0]?.product_name || '—' }}<span v-if="item.items.length > 1"> 等 {{ item.item_count }} 种</span></div>
                 <div class="cell-sub">{{ item.items[0]?.sku_spec || '' }} · 共 {{ item.total_qty }} 件</div>
               </td>
               <td class="td-right">
