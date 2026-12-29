@@ -41,6 +41,8 @@ function isSharedTabActive(navType: string, navTarget: string | number | '', con
   if (kind === 'cart' || kind === 'mine' || kind === 'community') return navType === kind;
   if (kind === 'category') return navType === 'category';
   if (kind === 'product-list') {
+    if (navType === 'product_list') return true;
+    // 兼容旧导航配置：分类 tab 带目标分类且列表页按该分类打开时高亮该分类 tab
     return navType === 'category'
       && hasTarget(navTarget)
       && context.categoryId !== undefined
@@ -65,9 +67,15 @@ function isSharedTabActive(navType: string, navTarget: string | number | '', con
 
 /** 按当前页上下文计算唯一高亮项，供首次构建与页面数据就绪后复用。 */
 export function refreshSharedTabBarActive(items: NavItemView[], context: SharedTabBarContext): NavItemView[] {
+  const kind = pageKind(context.page);
+  // 商品列表页一旦配置了「商品列表」tab，优先高亮该 tab，不再回落到旧分类目标匹配
+  const preferProductList = kind === 'product-list' && items.some((item) => item.navType === 'product_list');
   let assigned = false;
   return items.map((item) => {
-    const active = !assigned && isSharedTabActive(item.navType, item.navTarget, context);
+    const matched = preferProductList
+      ? item.navType === 'product_list'
+      : isSharedTabActive(item.navType, item.navTarget, context);
+    const active = !assigned && matched;
     if (active) assigned = true;
     return item.active === active ? item : { ...item, active };
   });

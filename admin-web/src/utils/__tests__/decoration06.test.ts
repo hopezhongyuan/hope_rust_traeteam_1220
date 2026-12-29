@@ -100,6 +100,19 @@ describe('06 装修后台纯逻辑', () => {
     expect(validateNavClient(badLink, 'publish').code).toBe('LINK_INVALID');
   });
 
+  it('商品列表类型可与分类并列用于导航与装修链接且不要求目标 ID', () => {
+    expect(NAV_TARGET_LABELS.product_list).toBe('商品列表');
+    expect(normalizeBlockLink('product_list')).toEqual({ type: 'product_list', target_id: null });
+    expect(describeLink({ type: 'product_list', target_id: null })).toBe('商品列表');
+    const items = [
+      { text: '商品', icon_asset_id: 11, link: { type: 'product_list', target_id: null } },
+      { text: '分类', icon_asset_id: 12, link: { type: 'category', target_id: 2 } },
+    ];
+    expect(validateNavClient(items, 'draft')).toEqual({ ok: true });
+    expect(validateNavClient(items, 'publish')).toEqual({ ok: true });
+    expect(Object.keys(NAV_TARGET_LABELS).indexOf('product_list')).toBe(Object.keys(NAV_TARGET_LABELS).indexOf('category') + 1);
+  });
+
   it('店铺电话与营业时间校验（DEC-SHOP-03）', () => {
     const base = { name: 'HOPE 严选', intro: '简介', service_phone: '400-820-1188', business_hours: '09:00-22:00' };
     expect(validateShopClient(base)).toBeNull();

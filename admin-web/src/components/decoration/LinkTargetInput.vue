@@ -12,7 +12,7 @@ const props = withDefaults(
     allowedTypes?: string[];
     testId?: string;
   }>(),
-  { allowedTypes: () => ['page', 'product', 'category', 'coupon'], testId: 'link-input' },
+  { allowedTypes: () => ['page', 'product', 'category', 'product_list', 'coupon'], testId: 'link-input' },
 );
 
 const emit = defineEmits<{ 'update:modelValue': [value: DecorationLink | null] }>();
@@ -49,7 +49,7 @@ function onTypeChange(e: Event): void {
     emit('update:modelValue', null);
     return;
   }
-  emit('update:modelValue', normalizeBlockLink(type, currentTargetId.value) || { type: type as DecorationLink['type'], target_id: ['community', 'mine'].includes(type) ? null : undefined });
+  emit('update:modelValue', normalizeBlockLink(type, currentTargetId.value) || { type: type as DecorationLink['type'], target_id: ['community', 'mine', 'product_list'].includes(type) ? null : undefined });
 }
 
 function onTargetChange(e: Event): void {

@@ -247,7 +247,7 @@ export function buildPublishChecks(blocks: DecoBlock[], navCount?: number): Publ
 
 export function normalizeBlockLink(type: string, targetId?: number | null): DecorationLink | null {
   if (!type) return null;
-  if (type === 'community' || type === 'mine' || type === 'cart') return { type, target_id: null };
+  if (type === 'community' || type === 'mine' || type === 'cart' || type === 'product_list') return { type, target_id: null };
   const id = Number(targetId);
   if (!Number.isFinite(id) || id <= 0) return null;
   return { type: type as DecorationLink['type'], target_id: id };
@@ -257,7 +257,7 @@ export function describeLink(link: unknown): string {
   if (!link || typeof link !== 'object') return '不跳转';
   const l = link as Record<string, any>;
   if (l.type === 'path') return `路径 ${l.path || ''}`;
-  const labels: Record<string, string> = { page: '微页面', product: '商品', category: '分类', coupon: '优惠券', community: '社区', mine: '我的', cart: '购物车' };
+  const labels: Record<string, string> = { page: '微页面', product: '商品', category: '分类', product_list: '商品列表', coupon: '优惠券', community: '社区', mine: '我的', cart: '购物车' };
   const label = labels[String(l.type)] || String(l.type || '未知');
   return l.target_id ? `${label} #${l.target_id}` : label;
 }
@@ -266,6 +266,7 @@ export const NAV_TARGET_LABELS: Record<string, string> = {
   page: '微页面',
   product: '商品',
   category: '分类',
+  product_list: '商品列表',
   community: '社区',
   mine: '我的',
   cart: '购物车',
@@ -526,6 +527,7 @@ const PREVIEW_ICON_NAMES: Record<string, string> = {
   cart: 'bag',
   mine: 'user',
   product: 'bag',
+  product_list: 'bag',
   community: 'tag',
 };
 

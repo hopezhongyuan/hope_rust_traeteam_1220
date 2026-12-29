@@ -28,6 +28,7 @@ import { runProductBatchE2e } from './product-batch-verify.mjs';
 import { runWidthLayoutE2e } from './width-layout-verify.mjs';
 import { runPayQueryE2e } from './payquery-verify.mjs';
 import { runCategory01E2e } from './category01-verify.mjs';
+import { runProductListIndependentE2e } from './product-list-independent-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -1483,6 +1484,22 @@ async function main() {
     apiJson,
     auditVisual,
     shootPhone,
+  });
+
+  await runProductListIndependentE2e({
+    browser,
+    API,
+    ADMIN,
+    MP_PREVIEW,
+    pass,
+    assert,
+    apiJson,
+    auditVisual,
+    shootAdmin,
+    shootPhone,
+    rawLogin,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
   });
 
   await browser.close();

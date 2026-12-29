@@ -260,12 +260,13 @@ Page({
     if (pages.length > 1) {
       wx.navigateBack({ delta: 1 });
     } else {
-      wx.redirectTo({ url: '/pages/category/index' });
+      // 商品列表为独立页面：无上一页时回首页，不跳转分类页
+      wx.reLaunch({ url: '/pages/index/index' });
     }
   },
 
-  onGoCategory() {
-    wx.redirectTo({ url: '/pages/category/index' });
+  onBackHome() {
+    wx.reLaunch({ url: '/pages/index/index' });
   },
 
   onTapCard(e: WechatMiniprogram.CustomEvent<{ id: number }>) {

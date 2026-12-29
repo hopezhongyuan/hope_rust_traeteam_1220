@@ -42,6 +42,7 @@
           wx:key="id"
           class="mchip {{categoryId === item.id ? 'is-active' : ''}}"
           data-cat-id="{{item.id}}"
+          data-testid="list-chip-{{item.id || 'all'}}"
           bindtap="onChipTap"
         >{{item.name}}</button>
       </view>
@@ -72,18 +73,18 @@
       <view class="state-desc">{{loadError}}</view>
       <view class="state-actions">
         <button class="btn-pill" data-testid="list-retry-btn" bindtap="onRetryInitial">重新加载</button>
-        <button class="btn-pill btn-pill-outline" bindtap="onGoCategory">返回分类</button>
+        <button class="btn-pill btn-pill-outline" data-testid="list-error-home-btn" bindtap="onBackHome">返回首页</button>
       </view>
     </view>
 
-    <!-- 空态：搜索无结果 / 分类无商品 -->
+    <!-- 空态：搜索无结果 / 筛选无商品 -->
     <view wx:elif="{{!items.length}}" class="state-block list-empty" data-state="empty">
       <view class="state-icon"><image class="state-icon-img" src="/assets/icons/empty.svg" mode="aspectFit" /></view>
-      <view class="state-title">{{keyword ? '未找到相关商品' : '该分类暂无在售商品'}}</view>
-      <view class="state-desc">{{keyword ? '没有匹配当前关键词的在售商品，试试其他关键词。' : '商品下架后会从列表移除，可看看其他分类。'}}</view>
+      <view class="state-title">{{keyword ? '未找到相关商品' : (categoryId ? '该分类暂无在售商品' : '暂无在售商品')}}</view>
+      <view class="state-desc">{{keyword ? '没有匹配当前关键词的在售商品，试试其他关键词。' : '商品下架后会从列表移除，可在本页切换其他分类查看。'}}</view>
       <view class="state-actions">
-        <button class="btn-pill" data-testid="empty-primary-btn" bindtap="onEmptyPrimary">{{keyword ? '清除搜索' : '去其他分类'}}</button>
-        <button wx:if="{{categoryId}}" class="link-btn" bindtap="onResetCategory">查看全部在售商品</button>
+        <button class="btn-pill" data-testid="empty-primary-btn" bindtap="onEmptyPrimary">{{keyword ? '清除搜索' : '查看全部在售商品'}}</button>
+        <button wx:if="{{categoryId && keyword}}" class="link-btn" bindtap="onResetCategory">查看全部在售商品</button>
       </view>
     </view>
 
