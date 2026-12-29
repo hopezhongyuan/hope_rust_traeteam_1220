@@ -117,6 +117,12 @@
 | 两页独立（商品列表页与分类页彻底独立 + `product_list` 链接） | 03 Rust 架构与数据库（后端白名单）/ 04 多端前端工程师（前端） | 已验收（通过） | 后端 `99706ee`、前端 `99b2c82`、合并 `7229a4d` | [QUALITY.md](QUALITY.md) §19；`/home/trae/05-verify-7229a4d/`（`data/probe-width-list.json`、`logs/60-probe-width-list.log`、`logs/42-e2e.log`、`data/e2e-results.json`） |
 | P2-1 修复与验收收口（操作日志默认日期改北京时间 / QUALITY §19 登记） | 04 多端前端工程师（修复）/ 05 独立质量与安全（复核与文档收口） | 已关闭/已入库 | 修复 `a9e192f`、文档收口 `df94782` | [QUALITY.md](QUALITY.md) §19；`/home/trae/05-verify-a9e192f/`（`logs/01-related-vitest.log`、`logs/02-npm-test.log`、`logs/03-typecheck.log`、`logs/04-lint.log`）；`/workspace/hope_rust_traeteam_1220-lkvnog9a/独立复核报告-7229a4d.md` |
 
+## 1H. 2026-12-29 性能优化第一批（本机隔离开发自检登记）
+
+| 任务 | 责任 | 状态 | 关键提交 | 证据 |
+| --- | --- | --- | --- | --- |
+| 性能优化第一批四项 + 两条 `CONCURRENTLY` 索引迁移 + README 补登（①订单列表去 N+1 前台 82→6/后台 102→7/空页 2；②`list_logs` 去 4 宽列 + 动态参数化、COUNT 实时；③前后台会话 `last_seen_at` 30 秒节流；④`list_balances` COUNT 按需 JOIN；排除计划 D15 与后续批次） | 03 Rust 架构与数据库 | 已实现、任务分支已提交并完成本机隔离库自检；**未经独立质量验收，未合并 `local/develop`，未推送/未部署** | 代码与迁移 `33fa35b`（分支 `perf/batch1-orders-logs-session-balance`，基于 `origin/main` `7bff988`；独立工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-batch1`） | 本机隔离容器 `perf-batch1-pg`（PG 17.12，`127.0.0.1:55441`）与 `perf-batch1-redis`（`56381`），合成数据 22,840 订单 / 108,000 日志；`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 均 EXIT=0；`cargo test`：临时叠加未提交 ARM64 测试环境补丁（`1c2939c`）时 701/701 通过（含新增 11 项单测），纯 `origin/main` 测试代码下 699 通过 / 2 失败（仅与基线 `origin/main` 相同的 `reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid` 与 `plt_x_production_missing_env_and_db_fails_startup` 两个 Windows `env_clear` 缺 `SystemRoot` 环境用例）；81 场景响应 JSON 改前改后 0 差异；`list_balances` 跨页 `total` 与独立 COUNT/去重 SKU 一致、`summary` 全局口径不变；35s 稳态 700+700 次会话请求 UPDATE 由 700+700 降至 20+20（-97.14%）；两条迁移在空库全量、已有数据增量、`Migrator` undo→re-up 均验证通过（全量证据在工作树外 `C:\My_Project_Leo\TraeStage3\wt\evidence\`，口径见 [TECH.md](TECH.md) §3.1/§9.2/§11/§12.3/§13.2 与 [PROJECT.md](PROJECT.md) D-016） |
+
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |
