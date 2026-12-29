@@ -7,7 +7,9 @@ use shop_domain::marketing::*;
 
 use crate::auth::{request_meta, Principal};
 use crate::error::ApiError;
+use crate::image_urls::{gray_subject, map_json};
 use crate::state::AppState;
+use shop_infra::image_url::ImageUrlPolicy;
 
 fn actor_from_principal(principal: &Principal) -> AdminMarketingActor {
     AdminMarketingActor {
@@ -383,8 +385,12 @@ pub async fn list_ads(
 ) -> Result<Json<AdListResponse>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.marketing.admin_list_ads(&actor, &meta, query).await?,
+        ImageUrlPolicy::map_ads,
     ))
 }
 
@@ -396,8 +402,12 @@ pub async fn create_ad(
 ) -> Result<Json<AdItem>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.marketing.admin_create_ad(&actor, &meta, req).await?,
+        ImageUrlPolicy::map_ad_item,
     ))
 }
 
@@ -410,11 +420,15 @@ pub async fn update_ad(
 ) -> Result<Json<AdItem>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .marketing
             .admin_update_ad(&actor, &meta, id, req)
             .await?,
+        ImageUrlPolicy::map_ad_item,
     ))
 }
 
@@ -426,11 +440,15 @@ pub async fn enable_ad(
 ) -> Result<Json<AdItem>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .marketing
             .admin_set_ad_status(&actor, &meta, id, true)
             .await?,
+        ImageUrlPolicy::map_ad_item,
     ))
 }
 
@@ -442,11 +460,15 @@ pub async fn disable_ad(
 ) -> Result<Json<AdItem>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .marketing
             .admin_set_ad_status(&actor, &meta, id, false)
             .await?,
+        ImageUrlPolicy::map_ad_item,
     ))
 }
 

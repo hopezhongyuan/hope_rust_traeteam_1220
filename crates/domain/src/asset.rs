@@ -677,6 +677,9 @@ pub struct AssetItem {
     pub group_name: Option<String>,
     pub object_key: String,
     pub url: String,
+    /// 列表缩略图展示专用 URL；仅在缩略图开关开启且 URL 命中直链时下发，原图 `url` 不含处理参数。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_url: Option<String>,
     pub mime: String,
     pub ext: String,
     pub bytes: i64,
@@ -758,6 +761,8 @@ pub struct PickerItem {
 pub struct PickerSelected {
     pub asset_id: i64,
     pub url: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thumbnail_url: Option<String>,
     pub name: String,
     pub ext: String,
     pub width: i32,

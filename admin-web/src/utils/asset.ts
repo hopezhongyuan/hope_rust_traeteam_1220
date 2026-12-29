@@ -126,6 +126,10 @@ export function formatDimension(width: number, height: number): string {
   return `${width} × ${height}`;
 }
 
+export function assetThumbSrc(item: { url: string; thumbnail_url?: string | null }): string {
+  return item.thumbnail_url || item.url;
+}
+
 export function sizeAdvice(width: number, height: number): string {
   return Math.min(width, height) < MIN_RECOMMENDED_SIDE ? '最短边建议 ≥600px' : '';
 }

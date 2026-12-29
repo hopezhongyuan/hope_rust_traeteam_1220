@@ -694,6 +694,8 @@ export interface AssetItem {
   group_name: string | null;
   object_key: string;
   url: string;
+  /** 列表缩略图展示专用 URL（后端缩略图开关开启时下发）；原图与保存值仍用 url。 */
+  thumbnail_url?: string | null;
   mime: string;
   ext: string;
   bytes: number;
@@ -789,6 +791,7 @@ export interface PickerItem extends AssetItem {
 export interface PickerSelected {
   asset_id: number;
   url: string;
+  thumbnail_url?: string | null;
   name: string;
   ext: string;
   width: number;

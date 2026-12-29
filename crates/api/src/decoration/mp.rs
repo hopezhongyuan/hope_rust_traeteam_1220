@@ -7,25 +7,52 @@ use shop_domain::decoration::*;
 
 use crate::auth::{bearer_token, request_meta, MpUser};
 use crate::error::ApiError;
+use crate::image_urls::{gray_subject, map_json};
 use crate::state::AppState;
+use shop_infra::image_url::ImageUrlPolicy;
 
 pub async fn get_page(
     State(state): State<AppState>,
+    headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<MpPageResponse>, ApiError> {
-    Ok(Json(state.decoration.mp_get_page(&id).await?))
+    let subject = gray_subject(&headers, None, None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.decoration.mp_get_page(&id).await?,
+        ImageUrlPolicy::map_mp_page,
+    ))
 }
 
-pub async fn get_nav(State(state): State<AppState>) -> Result<Json<MpNavResponse>, ApiError> {
-    Ok(Json(state.decoration.mp_get_nav().await?))
+pub async fn get_nav(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<MpNavResponse>, ApiError> {
+    let subject = gray_subject(&headers, None, None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.decoration.mp_get_nav().await?,
+        ImageUrlPolicy::map_mp_nav,
+    ))
 }
 
 pub async fn get_theme(State(state): State<AppState>) -> Result<Json<MpThemeResponse>, ApiError> {
     Ok(Json(state.decoration.mp_get_theme().await?))
 }
 
-pub async fn get_shop(State(state): State<AppState>) -> Result<Json<MpShopResponse>, ApiError> {
-    Ok(Json(state.decoration.mp_get_shop().await?))
+pub async fn get_shop(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+) -> Result<Json<MpShopResponse>, ApiError> {
+    let subject = gray_subject(&headers, None, None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.decoration.mp_get_shop().await?,
+        ImageUrlPolicy::map_mp_shop,
+    ))
 }
 
 pub async fn get_terms_current(

@@ -79,6 +79,7 @@ impl AssetViewRow {
             group_name: self.group_name.clone(),
             object_key: self.object_key.clone(),
             url: self.url.clone(),
+            thumbnail_url: None,
             mime: self.mime.clone(),
             ext: self.ext.clone(),
             bytes: i64::from(self.bytes),

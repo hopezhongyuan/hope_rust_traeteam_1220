@@ -3,6 +3,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use chrono::{DateTime, Duration, Utc};
+use rand::RngCore;
 use serde_json::{json, Value};
 use shop_domain::asset::*;
 use shop_domain::product::{AppError, Clock, ErrorKind, OperationLogEntry, OperationLogGateway};
@@ -514,16 +515,12 @@ impl AssetService {
         format!("upl-{}-{}-{}", now.timestamp_millis(), operator_id, seq)
     }
 
-    fn generate_object_key(now: DateTime<Utc>, ext: &str) -> String {
-        let seq = ID_SEQ.fetch_add(1, Ordering::Relaxed);
-        format!(
-            "assets/{}/{}/{}-{}.{}",
-            now.format("%Y"),
-            now.format("%m"),
-            now.timestamp_millis(),
-            seq,
-            ext
-        )
+    /// C-1：128-bit OsRng 随机 hex 对象 key（`assets/v2/{32 hex}.{ext}`），不含时间与序列号；
+    /// 历史 `assets/YYYY/MM/...` key 不改名、不迁移，继续可读。
+    fn generate_object_key(ext: &str) -> String {
+        let mut random = [0u8; 16];
+        rand::rngs::OsRng.fill_bytes(&mut random);
+        format!("assets/v2/{}.{}", hex::encode(random), ext)
     }
 
     async fn lock_upload_account(
@@ -650,7 +647,7 @@ impl AssetService {
                 }
                 task.object_key.clone()
             } else {
-                let object_key = Self::generate_object_key(now, meta.ext);
+                let object_key = Self::generate_object_key(meta.ext);
                 sqlx::query(
                     "INSERT INTO upload_task (idempotency_key, object_key, file_name, status, \
                      error_code, asset_id, created_by, created_at, updated_at) \
@@ -1411,6 +1408,7 @@ impl AssetService {
             .map(|row| PickerSelected {
                 asset_id: row.id,
                 url: row.url.clone(),
+                thumbnail_url: None,
                 name: row.name.clone(),
                 ext: row.ext.clone(),
                 width: row.width,
@@ -1878,4 +1876,34 @@ fn parse_selected_ids(raw: Option<&str>) -> Result<Vec<i64>, AppError> {
         }
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod oss_plan_c_tests {
+    use super::*;
+
+    #[test]
+    fn object_key_is_v2_128_bit_osrng_lowercase_hex_and_unique() {
+        let mut seen = std::collections::HashSet::new();
+        for ext in ["jpg", "png", "webp"] {
+            for _ in 0..512 {
+                let key = AssetService::generate_object_key(ext);
+                let hex_part = key
+                    .strip_prefix("assets/v2/")
+                    .and_then(|rest| rest.strip_suffix(&format!(".{ext}")))
+                    .unwrap_or_else(|| panic!("unexpected key format: {key}"));
+                assert_eq!(hex_part.len(), 32, "128-bit hex must be 32 chars: {key}");
+                assert!(
+                    hex_part
+                        .bytes()
+                        .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+                    "only lowercase hex allowed: {key}"
+                );
+                assert!(
+                    seen.insert(key.clone()),
+                    "random keys must not collide: {key}"
+                );
+            }
+        }
+    }
 }

@@ -9,7 +9,11 @@ use shop_domain::product::AppError;
 
 use crate::auth::{request_meta, Principal};
 use crate::error::ApiError;
+use crate::image_urls::{
+    canonicalize_blocks, canonicalize_nav_items, canonicalize_shop_update, gray_subject, map_json,
+};
 use crate::state::AppState;
+use shop_infra::image_url::ImageUrlPolicy;
 
 fn fill_idempotency_from_headers(headers: &HeaderMap, target: &mut Option<String>) {
     if target
@@ -63,18 +67,29 @@ pub async fn create_page(
 ) -> Result<Json<PageDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.decoration.create_page(&actor, &meta, req).await?,
+        ImageUrlPolicy::map_page_detail,
     ))
 }
 
 pub async fn get_page(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<PageDetail>, ApiError> {
     principal.require(PERM_DECORATION_READ)?;
-    Ok(Json(state.decoration.get_page(id).await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.decoration.get_page(id).await?,
+        ImageUrlPolicy::map_page_detail,
+    ))
 }
 
 pub async fn update_page(
@@ -82,12 +97,17 @@ pub async fn update_page(
     principal: Principal,
     headers: HeaderMap,
     Path(id): Path<i64>,
-    Json(req): Json<PageUpdateRequest>,
+    Json(mut req): Json<PageUpdateRequest>,
 ) -> Result<Json<PageDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    canonicalize_blocks(&state.image_urls, &mut req.blocks);
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.decoration.update_page(&actor, &meta, id, req).await?,
+        ImageUrlPolicy::map_page_detail,
     ))
 }
 
@@ -110,8 +130,12 @@ pub async fn offline_page(
 ) -> Result<Json<PageDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.decoration.offline_page(&actor, &meta, id).await?,
+        ImageUrlPolicy::map_page_detail,
     ))
 }
 
@@ -155,19 +179,33 @@ pub async fn rollback_page(
 pub async fn list_versions(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<PageVersionListResponse>, ApiError> {
     principal.require(PERM_DECORATION_READ)?;
-    Ok(Json(state.decoration.list_versions(id).await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.decoration.list_versions(id).await?,
+        ImageUrlPolicy::map_version_list,
+    ))
 }
 
 pub async fn preview_page(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<PagePreviewResponse>, ApiError> {
     principal.require(PERM_DECORATION_READ)?;
-    Ok(Json(state.decoration.preview_page(id).await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.decoration.preview_page(id).await?,
+        ImageUrlPolicy::map_page_preview,
+    ))
 }
 
 // ---------------- 底部导航 ----------------
@@ -190,9 +228,16 @@ fn parse_nav_items(body: &Value) -> Result<Vec<Value>, ApiError> {
 pub async fn get_nav(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
 ) -> Result<Json<NavAdminResponse>, ApiError> {
     principal.require(PERM_DECORATION_READ)?;
-    Ok(Json(state.decoration.get_nav_admin().await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.decoration.get_nav_admin().await?,
+        ImageUrlPolicy::map_nav_admin,
+    ))
 }
 
 pub async fn save_nav(
@@ -203,9 +248,14 @@ pub async fn save_nav(
 ) -> Result<Json<NavAdminResponse>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    let items = parse_nav_items(&body)?;
-    Ok(Json(
+    let mut items = parse_nav_items(&body)?;
+    canonicalize_nav_items(&state.image_urls, &mut items);
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.decoration.save_nav(&actor, &meta, &items).await?,
+        ImageUrlPolicy::map_nav_admin,
     ))
 }
 
@@ -217,16 +267,23 @@ pub async fn publish_nav(
 ) -> Result<Json<NavAdminResponse>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    let items = match body.map(|Json(v)| v) {
+    let mut items = match body.map(|Json(v)| v) {
         None | Some(Value::Null) => None,
         Some(Value::Object(ref map)) if map.get("items").is_none() && map.is_empty() => None,
         Some(value) => Some(parse_nav_items(&value)?),
     };
-    Ok(Json(
+    if let Some(items) = items.as_mut() {
+        canonicalize_nav_items(&state.image_urls, items);
+    }
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .decoration
             .publish_nav(&actor, &meta, items.as_deref())
             .await?,
+        ImageUrlPolicy::map_nav_admin,
     ))
 }
 
@@ -256,29 +313,48 @@ pub async fn save_theme(
 /// 任意已登录后台账号可读；不校验 decoration:read，也不放宽店铺信息写权限。
 pub async fn get_brand(
     State(state): State<AppState>,
-    _principal: Principal,
+    principal: Principal,
+    headers: HeaderMap,
 ) -> Result<Json<BrandView>, ApiError> {
-    Ok(Json(state.decoration.get_brand().await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.decoration.get_brand().await?,
+        ImageUrlPolicy::map_brand,
+    ))
 }
 
 pub async fn get_shop(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
 ) -> Result<Json<ShopView>, ApiError> {
     principal.require(PERM_DECORATION_READ)?;
-    Ok(Json(state.decoration.get_shop_admin().await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.decoration.get_shop_admin().await?,
+        ImageUrlPolicy::map_shop,
+    ))
 }
 
 pub async fn update_shop(
     State(state): State<AppState>,
     principal: Principal,
     headers: HeaderMap,
-    Json(req): Json<ShopUpdateRequest>,
+    Json(mut req): Json<ShopUpdateRequest>,
 ) -> Result<Json<ShopView>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    canonicalize_shop_update(&state.image_urls, &mut req);
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.decoration.update_shop(&actor, &meta, req).await?,
+        ImageUrlPolicy::map_shop,
     ))
 }
 

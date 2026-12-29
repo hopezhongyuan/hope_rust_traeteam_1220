@@ -7,6 +7,7 @@ pub mod cart;
 pub mod decoration;
 pub mod distribution;
 pub mod error;
+pub mod image_urls;
 pub mod inventory;
 pub mod marketing;
 pub mod order;

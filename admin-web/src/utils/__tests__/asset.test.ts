@@ -15,6 +15,7 @@ import {
   toggleOrderedSelection,
   validateAssetNameInput,
   validateBatchSize,
+  assetThumbSrc,
   validateGroupNameInput,
   validateUploadFile,
 } from '../asset';
@@ -43,6 +44,15 @@ describe('05 素材格式、大小与批量预检（ASSET-AST-01/02、BR-UP-01..
     expect(validateBatchSize(20).ok).toBe(true);
     expect(validateBatchSize(21)).toMatchObject({ ok: false, message: expect.stringContaining('整批拒绝') });
     expect(validateBatchSize(0).ok).toBe(false);
+  });
+
+  it('列表缩略图优先 thumbnail_url，缺省回退 url 且不改写原图地址', () => {
+    const original = 'https://test3.aition.xin/oss-file/assets/2026/12/old.png';
+    const thumb = 'https://bucket.oss-cn-beijing.aliyuncs.com/assets/v2/abc.png?x-oss-process=image/auto-orient,1';
+    expect(assetThumbSrc({ url: original })).toBe(original);
+    expect(assetThumbSrc({ url: original, thumbnail_url: null })).toBe(original);
+    expect(assetThumbSrc({ url: original, thumbnail_url: '' })).toBe(original);
+    expect(assetThumbSrc({ url: original, thumbnail_url: thumb })).toBe(thumb);
   });
 
   it('分组 ≤20 字、素材 ≤60 字按字符数校验，尺寸提示不阻断', () => {

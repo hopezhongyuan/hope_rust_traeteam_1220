@@ -41,6 +41,7 @@ pub struct AppState {
     pub platform: Arc<PlatformSettingsService>,
     /// 服务间内部接口静态凭证（环境变量 SERVICE_API_TOKEN 注入），不走后台用户会话。
     pub service_token: Option<String>,
+    pub image_urls: shop_infra::image_url::ImageUrlPolicy,
 }
 
 impl AppState {
@@ -170,7 +171,13 @@ impl AppState {
             tags,
             platform,
             service_token: service_token_from_env(),
+            image_urls: shop_infra::image_url::ImageUrlPolicy::from_env(),
         }
+    }
+
+    pub fn with_image_url_policy(mut self, policy: shop_infra::image_url::ImageUrlPolicy) -> Self {
+        self.image_urls = policy;
+        self
     }
 
     pub fn with_service_token(mut self, token: Option<String>) -> Self {

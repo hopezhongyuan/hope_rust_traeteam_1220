@@ -301,6 +301,50 @@ where
         }
     }
 
+    for name in [
+        "ASSET_URL_NORMALIZE_ENABLED",
+        "OSS_THUMBNAIL_ENABLED",
+        "OSS_THUMBNAIL_WEBP_ENABLED",
+    ] {
+        if let Some(value) = trimmed(get, name) {
+            let valid = matches!(
+                value.to_ascii_lowercase().as_str(),
+                "true" | "false" | "1" | "0" | "yes" | "no" | "on" | "off"
+            );
+            if !valid {
+                errors.push(format!(
+                    "{name} 格式非法：须为 true/false（兼容 1/0、yes/no、on/off）"
+                ));
+            }
+        }
+    }
+
+    if let Some(value) = trimmed(get, "ASSET_URL_NORMALIZE_PERCENT") {
+        let digits_only = value.bytes().all(|b| b.is_ascii_digit());
+        let in_range = digits_only && value.parse::<u16>().map(|n| n <= 100).unwrap_or(false);
+        if !in_range {
+            errors.push("ASSET_URL_NORMALIZE_PERCENT 格式非法：须为 0-100 整数".to_string());
+        }
+    }
+
+    if let Some(value) = trimmed(get, "ASSET_LEGACY_PROXY_BASE") {
+        let url_ok = is_valid_http_url(&value)
+            && reqwest::Url::parse(&value)
+                .map(|u| {
+                    u.query().is_none()
+                        && u.fragment().is_none()
+                        && u.username().is_empty()
+                        && u.password().is_none()
+                })
+                .unwrap_or(false);
+        if !url_ok {
+            errors.push(
+                "ASSET_LEGACY_PROXY_BASE 格式非法：须为不含账号密码、query 或 fragment 的 http/https 基址"
+                    .to_string(),
+            );
+        }
+    }
+
     if let Some(value) = require(get, &mut errors, "REDIS_URL", "Redis 连接串（redis://...）")
     {
         if !is_valid_redis_url(&value) {
@@ -589,6 +633,43 @@ mod tests {
                 !err.contains(name),
                 "平台参数 {name} 格式应由保存校验/自检处理: {err}"
             );
+        }
+    }
+
+    #[test]
+    fn oss_plan_c_optional_env_validation_in_production() {
+        assert!(validate_map(&valid_production_env()).is_ok());
+
+        let mut ok = valid_production_env();
+        ok.insert("ASSET_URL_NORMALIZE_ENABLED".into(), "true".into());
+        ok.insert("ASSET_URL_NORMALIZE_PERCENT".into(), "25".into());
+        ok.insert(
+            "ASSET_LEGACY_PROXY_BASE".into(),
+            "https://test3.aition.xin/oss-file".into(),
+        );
+        ok.insert("OSS_THUMBNAIL_ENABLED".into(), "true".into());
+        ok.insert("OSS_THUMBNAIL_WEBP_ENABLED".into(), "false".into());
+        assert!(validate_map(&ok).is_ok(), "{:?}", validate_map(&ok));
+
+        for (key, value) in [
+            ("ASSET_URL_NORMALIZE_ENABLED", "yes-please"),
+            ("OSS_THUMBNAIL_ENABLED", "2"),
+            ("OSS_THUMBNAIL_WEBP_ENABLED", "maybe"),
+            ("ASSET_URL_NORMALIZE_PERCENT", "101"),
+            ("ASSET_URL_NORMALIZE_PERCENT", "-1"),
+            ("ASSET_URL_NORMALIZE_PERCENT", "10.5"),
+            ("ASSET_URL_NORMALIZE_PERCENT", "abc"),
+            ("ASSET_LEGACY_PROXY_BASE", "not-a-url"),
+            (
+                "ASSET_LEGACY_PROXY_BASE",
+                "https://proxy.example.com/oss-file?x=1",
+            ),
+        ] {
+            let mut env = valid_production_env();
+            env.insert(key.to_string(), value.to_string());
+            let err = validate_map(&env).expect_err("invalid optional env must be rejected");
+            let msg = err.to_string();
+            assert!(msg.contains(key), "error should name {key}: {msg}");
         }
     }
 

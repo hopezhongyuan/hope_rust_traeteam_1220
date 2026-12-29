@@ -2422,3 +2422,110 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 - 前端 `npm run typecheck`（admin-web `vue-tsc` + miniprogram `tsc` 与 preview `tsc`）、`npm run lint`：均通过（退出码 0，0 warning）。
 - 前端 `MINIPROGRAM_API_BASE_URL=https://api.example.com npm run build`：admin-web Vite 构建与 miniprogram 原生 `tsc` 构建均成功（退出码 0），`scan-dist` 扫描 209 个文件 `violations=0`。
 - 未执行项与边界：未做微信开发者工具真机上传/发布，未做生产推送（按规范需另行批准）；本轮由实现角色自测，尚未经质量负责人独立验收放行。
+
+## 30. OSS 方案 C 应用层实现：C-1、H1 读时映射与两档缩略图（2026-12-29）
+
+范围：仅应用代码（Rust 后端 + 后台列表缩略图展示引用）与 `.env.example`/本文档；**不含** OSS 桶权限/P 策略变更、**不含** 微信后台 request/uploadFile 合法域名变更、**不含** 部署或生产切换、**不含** 数据库迁移与历史数据改写。设计依据为已批准方案 C 文档（SHA256 `8f9e098983763be8eb56efa9532154afc8def01f8c8d550cba3c6e1e14ffc32f`）中的 C-1、H1 与 §6 两档缩略图。负责人批准组合：P 权限（运维侧另行执行）+ R1（test3 保留历史 key 残余风险）+ H1 切换 + 两档缩略图。
+
+### 30.1 C-1 随机对象 key
+
+- `crates/infra/src/asset/service.rs` 的 `AssetService::generate_object_key` 改为 `assets/v2/{32 位小写 hex}.{ext}`：16 字节（128-bit）来自 `rand::rngs::OsRng.fill_bytes`（CSPRNG），经 `hex::encode` 编码；`ext` 仅取通过类型校验的 `jpg/png/webp`，不含时间戳、序列号、文件名或目录。
+- 取代原 `assets/YYYY/MM/{毫秒}-{序号}.{ext}`；C-1 无独立开关，部署后新签发上传凭据即使用 v2 key。
+- 幂等行为不变：同一上传幂等键重放返回原 `object_key`，不同幂等键生成不同随机 key；素材唯一约束仍兜底。
+- 历史 `assets/YYYY/MM/...` key 不改名、不复制、不删除，原 URL 与 `/oss-file/` 代理访问保持可读；H1 映射对任意合法 `{key}` 原样拼接到目标直链基址，因此同时覆盖历史 `assets/YYYY/MM/...` 与新增 `assets/v2/...`（R1）。
+
+### 30.2 新增环境变量与默认值
+
+目标直链基址复用既有 `OSS_PUBLIC_BASE_URL`（去末尾 `/`；未配置时与 `public_url` 一致回退为 `https://{bucket}.{endpoint_host}`，本变量本身默认与现网一致不改）。新增 5 个环境变量：
+
+| 变量 | 默认值 | 含义与安全边界 |
+| --- | --- | --- |
+| `ASSET_URL_NORMALIZE_ENABLED` | `false` | H1 出口读时映射总开关；`false` 立即恢复代理链接（输出原样，不解析不改写） |
+| `ASSET_URL_NORMALIZE_PERCENT` | `0` | 灰度比例 `0`–`100` 整数百分比；`0` 表示不映射任何链接，`100` 表示映射全部匹配链接；仅在总开关为 `true` 时生效 |
+| `ASSET_LEGACY_PROXY_BASE` | `https://test3.aition.xin/oss-file` | 需识别的已落库绝对代理基址（去末尾 `/`）；相对前缀 `/oss-file/<key>` 与同主机 `http://` 变体始终额外支持 |
+| `OSS_THUMBNAIL_ENABLED` | `false` | 缩略图总开关；`false` 时完全不追加 `x-oss-process` |
+| `OSS_THUMBNAIL_WEBP_ENABLED` | `false` | 缩略图回退开关：仅在 `OSS_THUMBNAIL_ENABLED=true` 时有意义；`false` = 回退档（去掉 `format,webp/quality,Q_*` 段），`true` = WebP 档 |
+
+校验口径：生产启动校验（`config.rs` 的 `production_config_errors`）对非空值校验布尔格式（`true/false/1/0/yes/no/on/off` 大小写不敏感）、比例 `0`–`100` 纯数字整数、代理基址为无账号密码/query/fragment 的 http/https URL；非生产或未走到严格启动校验时运行态解析对非法值 fail-closed（布尔按 `false`、比例按 `0%` 并打 `tracing::warn!`）。H1 直链目标若 `direct_base_url` 为空则 H1 不激活；目标仍是代理基址（`.../oss-file`）时缩略图不激活，避免向 Caddy `/oss-file/` 代理发送 `x-oss-process`。
+
+### 30.3 H1 出口读时映射与灰度
+
+- 触发条件：`normalize_enabled == true && normalize_percent > 0 && direct_base_url` 非空。
+- 源匹配：仅匹配精确字符串前缀 `<ASSET_LEGACY_PROXY_BASE>/`、其 `https→http` 变体前缀和相对前缀 `/oss-file/`；映射时 `format!("{direct_base}/{key}{原 query/fragment 后缀}")`。
+  - key 校验：非空、不以 `/` 开头、不含 `..` 路径段、不含空白/控制字符/反斜杠。
+  - 防伪：精确前缀比较天然拒绝 `test3.aition.xin.evil.com` 后缀域名、`https://user@test3...` userinfo、其他域名路径里嵌 URL 等伪装；相对 `/oss-file/` 同时支持。外部域名、data URI、静态资源路径、已直链 URL 原样返回（重复调用幂等）。
+  - query 与 fragment 原字节保留（包括 HTML 中的 `&amp;` 原编码），不做多余编码改写。
+- 灰度分桶：SHA-256(`"hope-oss-h1-gray-v1\0"` + subject) 前 8 字节大端 `u64 % 10000 < percent * 100`。
+  - HTTP 出口分桶主体（`crates/api/src/image_urls.rs::gray_subject`）优先级：后台操作员 `operator:{operator_id}` > 小程序已鉴权用户 `user:{user_id}`（如 `/api/popup-ad`）> 请求 `Authorization: Bearer` token（`token:{token}`，仅参与哈希、不记日志、不额外查库鉴权）> 请求上下文客户端 IP（`ip:{ip}`）> `"anonymous"`。
+  - 纯函数 `subject = None` 时按 object key 哈希（同 key 不同 query 决策一致）。同一主体跨所有出口、跨商品/素材/Logo/装修共享同一分桶结论；按请求映射、不缓存映射结果，天然支持按用户/设备灰度。
+- 实现位置与缓存安全：`AppState.image_urls` 在启动时从环境读取一次（`ImageUrlPolicy`），API handler 在调用 Service **之后**、返回 `Json` 之前对响应 DTO 原地映射；`policy.is_noop()` 时 `map_json` 直接返回原 DTO 不触碰任何字段，且 `AssetItem.thumbnail_url` 标记 `skip_serializing_if = "Option::is_none"`，保证默认/开关关闭时序列化字节与现网一致。
+  - 不改 `OssGateway::public_url`、不改 `resolve_assets_on`/`AssetInfo` 内部值：`asset_id` 引用解析仍返回数据库 `asset.url` 原值，商品/装修/店铺/广告保存快照继续使用原始代理 URL，不会把某一次灰度命中的直链写进库或破坏比例灰度。
+  - 装修 Redis/内存缓存保存的是 Service 原始快照，出口映射在缓存读取之后执行；关闭开关或调整比例立即生效（重启进程换环境变量后），即使缓存中已有条目也不会输出脏直链，无需清缓存。
+- 覆盖字段与出口：
+  - 商品：`main_image_url`、`image_urls`、`detail_html`。覆盖 `/mp/products`、`/mp/products/{id}`、后台 `/admin/products` 与商品详情/保存/上下架响应（后台可编辑 `ProductAdminDetail` 仅做 H1 映射，不拼缩略图参数，避免污染编辑表单）。
+  - `detail_html` / 富文本：自研字节扫描仅改写 `<img>` 标签首个 `src` 属性（兼容单双引号、`=` 两侧空白、大小写、无引号值），保留标签其余字节与实体；跳过 `<!-- -->` 注释和 `script/style/textarea/title` 原文块；不改正文纯文本、`href`、`data-src` 等非目标字符串。
+  - 素材 `asset.url`：`/admin/assets` 列表、`/admin/assets/{id}`、上传完成与更新响应、`/admin/assets/picker` 的 `items[].asset.url` 与 `selected[].url`；`asset.url` 仅 H1 映射，绝不带 `x-oss-process`。
+  - Logo：`/api/shop`（`MpShopResponse.logo_url`）、`/admin/shop`（`ShopView.logo_url`）、`/admin/brand`（`BrandView.logo_url`）。
+  - 装修 `snapshot` / `blocks`：C 端 `/api/page/{id}`（`blocks`）、内部 `/internal/decoration/pages/{id}`（`snapshot`）、后台预览 `/admin/pages/{id}/preview`、版本列表 `versions[].snapshot`、后台页面详情 `blocks`/`draft_json`。块内只处理图片字段：banner/image `images[].url`、goods `items[].main_image_url`、category `items[].icon_url`、richtext `html` 的 `<img src>` 与 `images[].url`；不碰 `link`、`text`、`product_ids` 等普通字段。
+  - 方案文档 §5.3 同步的关联图片字段：分类图（`/mp/categories` `image_url`、后台分类 `image_url` 仅 H1）、导航图标（`MpNavResponse`/`NavAdminResponse` 的 `icon_url`/`iconUrl` 仅 H1）、营销弹窗/广告 `image_url`（`/api/popup-ad` 与后台广告 CRUD/列表/启停接口仅 H1）。
+- 写库前回正（防灰度期表单回写固化直链）：在 `!policy.is_noop()`（任一特性开启）时，商品/分类/店铺/导航/装修写接口在入库前对存储 URL 调用 `canonicalize_storage_*`：
+  - 仅对本存储直链基址或旧代理基址的 URL 生效（外部域名原样不动），剥离 `x-oss-process` query 参数并保留其他 query/fragment；
+  - 当 H1 开关开启（`normalize_enabled=true`）且 URL 属于 `<direct_base>/<key>` 时回正为 `<legacy_proxy_base>/<key>`（防管理员在 H1 开启期间编辑保存把出口直链固化到 `detail_html` / `blocks`）；若仅开缩略图而 H1 关闭，则只剥离自身存储 URL 上的 `x-oss-process`，保留直链本身不改为代理；
+  - 富文本与 blocks 同样只回正图片 `src`/URL 字段，不改正文纯文本与外部 URL。
+
+### 30.4 两档缩略图参数、拼接规则与前端展示
+
+固定参数串（顺序固定 `auto-orient` → `resize` → `format,webp` → `quality`；值不做百分号编码，`?x-oss-process=` 原样拼接）：
+
+| 档位 | WebP 档（`OSS_THUMBNAIL_WEBP_ENABLED=true`） | 回退档（`OSS_THUMBNAIL_WEBP_ENABLED=false`） |
+| --- | --- | --- |
+| 列表（`ThumbnailTier::List`） | `image/auto-orient,1/resize,m_lfit,w_480,h_480,limit_1/format,webp/quality,Q_80` | `image/auto-orient,1/resize,m_lfit,w_480,h_480,limit_1` |
+| 详情（`ThumbnailTier::Detail`） | `image/auto-orient,1/resize,m_lfit,w_1080,h_4800,limit_1/format,webp/quality,Q_82` | `image/auto-orient,1/resize,m_lfit,w_1080,h_4800,limit_1` |
+
+- 参数顺序与 PNG：`format,webp` 必须排在 `quality` 前；原生 PNG 不响应 `quality`，先转 WebP 后 `Q_80`/`Q_82` 作用于 WebP 输出，无需也不允许对 `.png` 改变参数顺序或去掉 `format`。
+- 拼接条件与幂等：
+  - 仅当 `OSS_THUMBNAIL_ENABLED=true` 且 URL 以 `<direct_base_url>/` 开头且非代理基址时追加；代理 `/oss-file/` 链接（含未命中 H1 灰度而保持代理的链接）与外部域名 URL 不拼参数。因此 H1 未命中灰度的用户直接拿到干净代理原图，符合阶段 A→B 顺序与回滚要求。
+  - 已含 `x-oss-process=` 查询参数的 URL 原样返回（幂等，不叠加）；原 URL 有非空 query 时用 `&` 连接，query 以 `?`/`&` 结尾时直接拼接；`#fragment` 始终保留在最后。
+  - 已知素材元数据超 OSS 图片处理限制时不处理并返回未加参数的直链：`bytes > 20 MiB`、宽或高 `> 30,000`（回退档上限）、总像素 `> 250,000,000`；WebP 档另限制宽或高 `> 16,383`。
+- 场景分配：
+  - 列表档：小程序 `/mp/products` 的 `main_image_url`、后台 `/admin/products` 的 `main_image_url`（纯列表展示字段，不回写表单）、`/mp/categories` `image_url`、装修 `goods` 的 `items[].main_image_url` 与 `category` 的 `items[].icon_url`。
+  - 详情档：小程序 `/mp/products/{id}` 的 `main_image_url`、`image_urls`、`detail_html` `<img src>`、装修 `banner`/`image` `images[].url`、装修 `richtext` `html` `<img>` 与 `images[].url`。
+  - 后台素材中心/选择器列表：不改 `AssetItem.url`（保持原图与选择值），仅在有可用直链缩略图时下发可选字段 `thumbnail_url`；前端新增 `assetThumbSrc`（`thumbnail_url || url`）用于 `AssetCenterView` 卡片/表格/移动条与 `AssetPickerDialog` 宫格/已选条 `<img>` 展示。`AssetPreviewModal`、选择确认 `selected` 的 `url` 与富文本插入 `url` 仍用原图地址（无 `x-oss-process`）。
+- 风险与回退注意（继承方案 §6.2/§9.1）：小程序 `<rich-text>` 内节点无 `webp` 属性，详情富文本 WebP 档上线前应在灰度窗口观察；需快速规避时设 `OSS_THUMBNAIL_WEBP_ENABLED=false`（详情富文本立即转为不带 `format` 的回退档）或 `OSS_THUMBNAIL_ENABLED=false`。微信后台 `downloadFile` 合法域名（含 OSS 直链域名）需运维另行配置后才可在真机全量生效，本任务未改微信配置。
+
+### 30.5 灰度操作与回滚方式（改环境变量 + 重启后端；不改库、不清缓存、不迁 key）
+
+前提：后端启动时读取上述环境变量（修改后须重启/滚动重启进程生效）。R1 下历史 key 可读与 `/oss-file/` 代理可用是回滚兜底；P 桶权限（公共读/按需策略）由运维按独立批准执行，不在本代码任务内。
+
+1. H1 灰度放量：
+   - 先确认 `OSS_PUBLIC_BASE_URL` 设为 OSS 直链基址（例如 `https://<bucket>.oss-cn-<region>.aliyuncs.com`）；若仍为代理 `.../oss-file`，H1 映射结果与源地址相同。
+   - 部署时保持默认 `ASSET_URL_NORMALIZE_ENABLED=false`、`ASSET_URL_NORMALIZE_PERCENT=0`。
+   - 小流量：`ASSET_URL_NORMALIZE_ENABLED=true`、`ASSET_URL_NORMALIZE_PERCENT=5`（或 `10`）重启；指定测试后台账号/小程序会话（按分桶主体命中）或逐步调整 `ASSET_URL_NORMALIZE_PERCENT=10 → 30 → 50 → 100` 验证。同一测试账号/设备在同比例下结果稳定，可固定复测。
+   - `ASSET_URL_NORMALIZE_PERCENT` 运行态若误填非 `0-100` 整数，安全回退为 `0%`（不放量）。
+2. H1 回滚（恢复代理链接）：
+   - 快速恢复全部已落库代理链接：`ASSET_URL_NORMALIZE_ENABLED=false`（可同时显式置 `ASSET_URL_NORMALIZE_PERCENT=0`）重启；所有出口立即恢复代理 URL（包括已写入缓存的装修页面，因缓存内是原代理值）。也可先将 `ASSET_URL_NORMALIZE_PERCENT=0` 立即降灰到 0% 而不改开关。
+   - 若灰度窗口内执行过把 `OSS_PUBLIC_BASE_URL` 切为直链的步骤，且要求窗口内新上传素材的 `asset.url` 也回到代理基址：同步恢复 `OSS_PUBLIC_BASE_URL=https://test3.aition.xin/oss-file` 再重启。注意：窗口内已作为新素材落库的 `asset.url` 是 DB 新行原值，应用遵循“不改写数据库已存值”不会批量改它；如需处理该极少量新行属数据治理，需另行批准（R3 运维脚本范畴），本代码任务不执行。
+3. 缩略图回滚：
+   - 回退档（去掉 `format/quality` 段，保留 `auto-orient` + `resize`）：`OSS_THUMBNAIL_ENABLED=true` 保持，`OSS_THUMBNAIL_WEBP_ENABLED=false` 重启。
+   - 彻底关闭（URL 完全去掉 `?x-oss-process...`）：`OSS_THUMBNAIL_ENABLED=false` 重启（即使 `OSS_THUMBNAIL_WEBP_ENABLED=true` 也忽略）。
+4. 组合回滚顺序建议（先关缩略图，再关 H1）：先设 `OSS_THUMBNAIL_ENABLED=false` 重启确认 → 再设 `ASSET_URL_NORMALIZE_ENABLED=false`、`ASSET_URL_NORMALIZE_PERCENT=0`（必要时连同 `OSS_PUBLIC_BASE_URL` 恢复代理基址）重启。全程无 down migration、无 DB 写回、无 OSS 对象移动/删除、无需清 Redis。代码版本回滚（revert）亦安全：新增列/表为 0，`thumbnail_url` 仅后端输出字段，历史代码忽略；C-1 已落库的 `assets/v2/...` key 与对象在旧代码下照常可读与删除（旧代码仅生成新 key 格式不同，不校验 key 必须带日期）。
+
+### 30.6 自检与验证证据
+
+测试环境：本沙箱独立启动的 PostgreSQL 17.12（`127.0.0.1:5432/hope_test`，非共享/线上库，`max_connections=300` 适配默认并行），集成测试每用例独立 schema 隔离；`OSS_PUBLIC_BASE_URL` 与新增开关变量未在测试进程环境预置（默认全关）。`Cargo.toml` / `Cargo.lock` 零变更、无新增依赖、0 个迁移文件新增或修改。
+
+- TDD RED→GREEN 证据（提交前实测）：首轮测试桩下 `image_url` 14 个策略用例中 11 项按预期断言失败（`exit=101`），C-1 `assets/v2/` key 格式用例断言失败，生产环境新变量非法值校验 `expect_err` 失败；实现后全部转绿。后续新增“仅开缩略图时存储回正只剥离 `x-oss-process`、不把直链改为代理”用例先 RED（实测 `left=.../oss-file/...`，`right=...直链`）再实现转绿；前端 `assetThumbSrc` 单测亦先 RED 后 GREEN。
+- 后端门禁（本地 PostgreSQL 17.12，退出码全部为 0）：
+  - `cargo fmt --all -- --check`：exit 0。
+  - `cargo clippy --workspace --all-targets --locked -- -D warnings`：exit 0，0 warning。
+  - `DATABASE_URL=<本机测试库> MIGRATION_DATABASE_URL=<本机测试库> cargo run --locked --bin migrate`：exit 0（`migrations applied`；另在全新独立空库 `hope_migrate_c` 正向迁移 exit 0）。
+  - `DATABASE_URL=<本机测试库> MIGRATION_DATABASE_URL=<本机测试库> TEST_DATABASE_URL=<本机测试库> cargo test --workspace --locked`：exit 0；日志 36 段 `test result: ok`（30 个含用例测试目标 + 6 个 0 用例目标），合计 **681 passed / 0 failed / 0 ignored**。
+- 新增 Rust 测试 **20 项**（全部包含在上述 681 内）：
+  - 单元 **17 项**：`crates/infra/src/image_url.rs` 15 项（默认全关与 env 解析/非法值 fail-closed、绝对/相对/http 代理映射与历史 key 保留、开关关/0%、伪装域名/userinfo/`..`/空 key 拒绝与幂等、灰度 0/100/37% 分布与主体一致性、`<img src>` 引号/实体/大小写/无引号/script/注释/非目标保护、两档固定参数与 WebP/回退/关闭、H1 与缩略图组合仅作用于直链、各 DTO 出口覆盖、后台列表/分类/像素与字节超限守卫、版本/预览/导航映射、默认策略序列化逐字节一致、存储回正两场景）、`asset/service.rs` 1 项（`OsRng` 生成 1,536 个 v2 key 校验 32 位小写 hex 与无碰撞）、`config.rs` 1 项（生产新变量合法/非法值校验）。
+  - 集成 **3 项**（`crates/api/tests/oss_plan_c_tests.rs`，真实 PostgreSQL）：默认/显式关闭全出口逐字节一致与 v2 key 幂等；H1 开关/0%/100%/37% 切换、共享内存装修缓存无污染、开关关闭逐字节回基线、DB 原值不变、灰度分桶稳定与比例实测；WebP 档/回退档/关闭逐字节回退、素材原图 `url` 不带处理参数而 `thumbnail_url` 单独下发、商品 `detail_html` 与装修 `blocks` 写库前回正。
+- 前端门禁与构建（因改动 `admin-web` 引用而执行，全部 exit 0）：
+  - `npm run typecheck`：exit 0（admin-web `vue-tsc` + miniprogram `tsc`）。
+  - `npm run lint`：exit 0，0 warning。
+  - `npm test`（Vitest）：38 个测试文件全部通过，**269 passed / 0 failed**（含新增 `assetThumbSrc` 单测 1 项）。
+  - `MINIPROGRAM_API_BASE_URL=https://api.example.com npm run build`：exit 0，`scanned 209 files, violations=0`。
+- 工具与未验证边界：`cargo-audit` / SBOM 扫描工具本沙箱未安装（`Cargo.lock` 未变、无新增依赖，未在本地执行依赖漏洞扫描，交由 CI）。真实 OSS 桶权限/P 策略、Caddy 生产配置与 `/oss-file/` 代理行为、OSS 直链域名公网连通与微信 `downloadFile` 合法域名、真机 `<rich-text>` WebP 渲染、线上部署均**未执行、未验证**（本任务测试使用 `FakeOss` + 本地 PostgreSQL，验证出口 URL 映射与参数拼接及 DB/缓存行为，不代表 OSS 公网对象 HTTP 200 已实测）。本轮由实现角色自测，尚未经质量负责人独立验收放行；发布需另行批准。

@@ -1203,6 +1203,38 @@ impl TestEnv {
         self.router = build_router(state);
     }
 
+    /// 注入共享内存装修缓存（验证 H1/缩略图出口映射不污染缓存原值）。
+    pub fn set_memory_decoration_cache(&mut self) -> Arc<MemoryCache> {
+        let cache = Arc::new(MemoryCache::new());
+        self.set_decoration_deps(
+            cache.clone(),
+            Arc::new(shop_domain::decoration::UnconnectedCouponGateway),
+        );
+        cache
+    }
+
+    /// 基于当前服务与共享装修缓存构造指定图片 URL 策略的路由（不改写数据库与环境变量）。
+    pub fn router_with_image_url_policy(
+        &self,
+        policy: shop_infra::image_url::ImageUrlPolicy,
+    ) -> Router {
+        let state = AppState::new_with_services(
+            self.service.clone(),
+            self.inventory_service.clone(),
+            self.asset_service.clone(),
+        )
+        .with_service_token(Some(SERVICE_TOKEN.to_string()))
+        .with_user_service(self.users.clone())
+        .with_order_service(self.order.clone())
+        .with_distribution_service(self.distribution.clone())
+        .with_decoration_service(self.decoration.clone())
+        .with_marketing_service(self.marketing_service.clone())
+        .with_analytics_service(self.analytics.clone())
+        .with_tag_service(self.tags.clone())
+        .with_image_url_policy(policy);
+        build_router(state)
+    }
+
     /// 重建分析服务查询超时（用于 8 秒超时降级断言，可注入 0ms）。
     pub fn set_analytics_timeout(&mut self, timeout_ms: u64) {
         self.rebuild_analytics(CAL_VERSION.to_string(), timeout_ms);

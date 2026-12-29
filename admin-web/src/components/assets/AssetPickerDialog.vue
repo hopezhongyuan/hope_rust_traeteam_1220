@@ -9,6 +9,7 @@ import Icon from '../Icon.vue';
 import AssetThumb from './AssetThumb.vue';
 import UploadTaskList from './UploadTaskList.vue';
 import {
+  assetThumbSrc,
   formatBytes,
   formatDimension,
   MAX_ASSET_BYTES,
@@ -501,7 +502,7 @@ onBeforeUnmount(() => {
               @click="onToggleItem(item)"
               @keydown.enter.prevent="onToggleItem(item)"
             >
-              <AssetThumb :id="item.id" :src="item.url" :alt="item.name" :width="item.width" :height="item.height" :show-dim="true">
+              <AssetThumb :id="item.id" :src="assetThumbSrc(item)" :alt="item.name" :width="item.width" :height="item.height" :show-dim="true">
                 <span v-if="currentSelectedIds.includes(item.id)" class="as-seldot"><Icon name="check" :size="11" /></span>
                 <span v-if="currentSelectedIds.includes(item.id)" class="as-order-badge num">{{ orderBadge(item.id) }}</span>
               </AssetThumb>
@@ -530,7 +531,7 @@ onBeforeUnmount(() => {
         <div class="as-picker-sel-info">
           <div class="as-mini-stack">
             <div v-for="item in selected.slice(0, 5)" :key="item.asset_id" class="as-mini-thumb" :title="item.name">
-              <img :src="item.url" :alt="item.name" />
+              <img :src="assetThumbSrc(item)" :alt="item.name" />
               <span class="as-mini-order num">{{ currentSelectedIds.indexOf(item.asset_id) + 1 }}</span>
             </div>
             <div v-if="selected.length > 5" class="as-mini-more num">+{{ selected.length - 5 }}</div>

@@ -1,11 +1,14 @@
 //! 10 营销小程序 C 端接口（02 用户会话令牌 MpUser）。
 
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::Json;
 use shop_domain::marketing::*;
+use shop_infra::image_url::ImageUrlPolicy;
 
 use crate::auth::MpUser;
 use crate::error::ApiError;
+use crate::image_urls::{gray_subject, map_json};
 use crate::state::AppState;
 
 // ---------------- 会员中心 ----------------
@@ -123,8 +126,15 @@ pub async fn my_coupons(
 pub async fn get_popup_ad(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
 ) -> Result<Json<PopupAdResponse>, ApiError> {
-    Ok(Json(state.marketing.mp_get_popup_ad(user.user_id).await?))
+    let subject = gray_subject(&headers, None, Some(user.user_id));
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.marketing.mp_get_popup_ad(user.user_id).await?,
+        ImageUrlPolicy::map_popup_ad,
+    ))
 }
 
 pub async fn close_popup_ad(

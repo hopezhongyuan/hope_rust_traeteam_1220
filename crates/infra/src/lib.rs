@@ -8,6 +8,7 @@ pub mod config;
 pub mod db;
 pub mod decoration;
 pub mod distribution;
+pub mod image_url;
 pub mod inventory;
 pub mod marketing;
 pub mod order;

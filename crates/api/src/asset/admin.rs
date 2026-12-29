@@ -1,9 +1,11 @@
 use axum::extract::{Path, Query, State};
-use axum::Json;
+use axum::{http::HeaderMap, Json};
 use shop_domain::asset::*;
+use shop_infra::image_url::ImageUrlPolicy;
 
 use crate::auth::Principal;
 use crate::error::ApiError;
+use crate::image_urls::{gray_subject, map_json};
 use crate::state::AppState;
 
 pub const PERM_ASSET_READ: &str = "asset:read";
@@ -112,10 +114,17 @@ pub async fn delete_group(
 pub async fn list_assets(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Query(query): Query<AssetListQuery>,
 ) -> Result<Json<AssetListResponse>, ApiError> {
     principal.require(PERM_ASSET_READ)?;
-    Ok(Json(state.assets.list_assets(query).await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.assets.list_assets(query).await?,
+        ImageUrlPolicy::map_asset_list,
+    ))
 }
 
 pub async fn upload_ticket(
@@ -165,6 +174,7 @@ pub async fn upload_tickets(
 pub async fn complete_upload(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Json(req): Json<UploadCompleteRequest>,
 ) -> Result<Json<AssetDetail>, ApiError> {
     ensure_permission(
@@ -176,31 +186,41 @@ pub async fn complete_upload(
         0,
     )
     .await?;
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .assets
             .complete_upload(principal.operator_id, req)
             .await?,
+        ImageUrlPolicy::map_asset_detail,
     ))
 }
 
 pub async fn get_asset(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<AssetDetail>, ApiError> {
     principal.require(PERM_ASSET_READ)?;
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .assets
             .get_asset(id, principal.is_super_admin())
             .await?,
+        ImageUrlPolicy::map_asset_detail,
     ))
 }
 
 pub async fn update_asset(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(req): Json<AssetUpdateRequest>,
 ) -> Result<Json<AssetDetail>, ApiError> {
@@ -213,11 +233,15 @@ pub async fn update_asset(
         id,
     )
     .await?;
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .assets
             .update_asset(principal.operator_id, id, req)
             .await?,
+        ImageUrlPolicy::map_asset_detail,
     ))
 }
 
@@ -331,8 +355,15 @@ pub async fn purge_asset(
 pub async fn picker(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Query(query): Query<PickerQuery>,
 ) -> Result<Json<PickerResponse>, ApiError> {
     principal.require(PERM_ASSET_READ)?;
-    Ok(Json(state.assets.picker(query).await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.assets.picker(query).await?,
+        ImageUrlPolicy::map_picker,
+    ))
 }

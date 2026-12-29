@@ -13,6 +13,7 @@ import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import {
+  assetThumbSrc,
   blockedGroupsFromError,
   DIMENSION_PRESETS,
   dimensionQuery,
@@ -841,7 +842,7 @@ onBeforeUnmount(() => {
             :data-testid="`asset-card-${item.id}`"
             @click="openPreview(item)"
           >
-            <AssetThumb :id="item.id" :src="item.url" :alt="item.name" :width="item.width" :height="item.height" :show-dim="true" :dead="item.status === 'deleted'">
+            <AssetThumb :id="item.id" :src="assetThumbSrc(item)" :alt="item.name" :width="item.width" :height="item.height" :show-dim="true" :dead="item.status === 'deleted'">
               <button
                 v-if="item.status === 'active'"
                 type="button"
@@ -965,7 +966,7 @@ onBeforeUnmount(() => {
               <td class="sticky-col"><input v-if="item.status === 'active'" type="checkbox" class="checkbox" :checked="selected.has(item.id)" :aria-label="`选择 ${item.name}`" @change="toggleCard(item)" /></td>
               <td class="sticky-col-2 sticky-edge">
                 <div class="as-table-asset">
-                  <AssetThumb :id="item.id" class="as-table-thumb" :src="item.url" :alt="item.name" :dead="item.status === 'deleted'" />
+                  <AssetThumb :id="item.id" class="as-table-thumb" :src="assetThumbSrc(item)" :alt="item.name" :dead="item.status === 'deleted'" />
                   <div style="min-width:0">
                     <div class="cell-name" style="max-width:100%" :title="item.name">{{ item.name }}</div>
                     <div class="cell-sub">#A-{{ item.id }} · {{ item.group_name || '未分组' }}</div>
@@ -1082,7 +1083,7 @@ onBeforeUnmount(() => {
           </div>
           <div class="as-move-preview-strip">
             <div v-for="item in moveTargets.slice(0, 8)" :key="item.id" class="as-move-preview-item">
-              <AssetThumb :id="item.id" :src="item.url" :alt="item.name" />
+              <AssetThumb :id="item.id" :src="assetThumbSrc(item)" :alt="item.name" />
               <span class="as-move-preview-name">{{ item.name }}</span>
             </div>
           </div>
