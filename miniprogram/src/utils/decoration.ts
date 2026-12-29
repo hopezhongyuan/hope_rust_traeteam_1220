@@ -219,6 +219,7 @@ export const NAV_DEFAULT_ICONS: Record<string, string> = {
   page: '/assets/icons/home.svg',
   product: '/assets/icons/bag.svg',
   category: '/assets/icons/grid.svg',
+  product_list: '/assets/icons/bag.svg',
   cart: '/assets/icons/bag.svg',
   community: '/assets/icons/chat.svg',
   mine: '/assets/icons/user.svg',
@@ -276,6 +277,8 @@ export function resolveLinkAction(linkType: string, linkTarget: string | number 
       return id
         ? { kind: 'navigateTo', url: `/pages/product/list?category_id=${encodeURIComponent(String(id))}` }
         : { kind: 'navigateTo', url: '/pages/category/index' };
+    case 'product_list':
+      return { kind: 'navigateTo', url: '/pages/product/list' };
     case 'mine':
       return { kind: 'reLaunch', url: '/pages/mine/index' };
     case 'cart':

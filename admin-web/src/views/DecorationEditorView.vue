@@ -778,7 +778,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="field">
                   <label>点击跳转（可选）</label>
-                  <LinkTargetInput :model-value="selectedBlock.props.link || null" :allowed-types="['page', 'product', 'category', 'coupon']" test-id="banner-link" @update:model-value="updateSimpleLink" />
+                  <LinkTargetInput :model-value="selectedBlock.props.link || null" :allowed-types="['page', 'product', 'category', 'product_list', 'coupon']" test-id="banner-link" @update:model-value="updateSimpleLink" />
                 </div>
               </template>
 
@@ -803,7 +803,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="field">
                   <label>点击跳转（可选）</label>
-                  <LinkTargetInput :model-value="selectedBlock.props.link || null" :allowed-types="['page', 'product', 'category', 'coupon']" test-id="image-link" @update:model-value="updateSimpleLink" />
+                  <LinkTargetInput :model-value="selectedBlock.props.link || null" :allowed-types="['page', 'product', 'category', 'product_list', 'coupon']" test-id="image-link" @update:model-value="updateSimpleLink" />
                 </div>
               </template>
 
@@ -923,7 +923,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="field">
                   <label>点击跳转（可选）</label>
-                  <LinkTargetInput :model-value="selectedBlock.props.link || null" :allowed-types="['page', 'product', 'category', 'coupon', 'community', 'mine']" test-id="notice-link" @update:model-value="updateNoticeLink" />
+                  <LinkTargetInput :model-value="selectedBlock.props.link || null" :allowed-types="['page', 'product', 'category', 'product_list', 'coupon', 'community', 'mine']" test-id="notice-link" @update:model-value="updateNoticeLink" />
                 </div>
               </template>
 

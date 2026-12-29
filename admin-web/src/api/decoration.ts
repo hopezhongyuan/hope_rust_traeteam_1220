@@ -9,7 +9,7 @@ export interface DecoBlock {
 }
 
 export interface DecorationLink {
-  type: 'page' | 'product' | 'category' | 'coupon' | 'community' | 'mine' | 'cart' | 'path';
+  type: 'page' | 'product' | 'category' | 'product_list' | 'coupon' | 'community' | 'mine' | 'cart' | 'path';
   target_id?: number | null;
   path?: string;
 }

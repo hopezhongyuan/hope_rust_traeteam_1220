@@ -82,6 +82,20 @@ describe('06 小程序装修与条款纯逻辑', () => {
     expect(resolveLinkAction('path', 'https://evil.com').kind).toBe('toast');
   });
 
+  it('商品列表链接直达列表页且默认图标为商品袋', () => {
+    expect(resolveLinkAction('product_list', null)).toEqual({ kind: 'navigateTo', url: '/pages/product/list' });
+    const nav = buildNavViewItems({
+      items: [
+        { text: '首页', link: { type: 'page', target_id: 3 } },
+        { text: '商品', link: { type: 'product_list', target_id: null } },
+      ],
+      fallback: false,
+      hidden_count: 0,
+      published_at: null,
+    }, 3, true);
+    expect(nav[1].iconUrl).toBe('/assets/icons/bag.svg');
+  });
+
   it('登录版本参数与 403 TERMS_NOT_ACCEPTED 识别（DEC-E-09）', () => {
     expect(buildAgreementVersionParam('v4', 'v2')).toBe('terms-v4/privacy-v2');
     expect(buildAgreementVersionParam('', '')).toBe('terms-v3/privacy-v2');

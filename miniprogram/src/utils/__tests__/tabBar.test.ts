@@ -106,6 +106,34 @@ describe('共享底部导航与购物车跳转', () => {
     expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/mine/index' });
   });
 
+  it('商品列表 tab 在列表页高亮并 reLaunch 到独立列表页，分类页仍只高亮分类 tab', () => {
+    const productListNav = {
+      ...publishedNav,
+      items: [
+        publishedNav.items[0],
+        publishedNav.items[1],
+        { text: '商品列表', icon_url: '', link: { type: 'product_list', target_id: null } },
+        publishedNav.items[2],
+      ],
+    };
+    expect(buildSharedTabBar(productListNav, { page: 'product-list', categoryId: 18 }).map((i) => i.active)).toEqual([false, false, true, false]);
+    expect(buildSharedTabBar(productListNav, { page: 'product-list' }).map((i) => i.active)).toEqual([false, false, true, false]);
+    expect(buildSharedTabBar(productListNav, { page: 'category' }).map((i) => i.active)).toEqual([false, true, false, false]);
+    // 同时存在分类目标与商品列表 tab 时，列表页优先高亮商品列表 tab
+    const both = {
+      ...publishedNav,
+      items: [
+        publishedNav.items[0],
+        { text: '分类', icon_url: '', link: { type: 'category', target_id: 18 } },
+        { text: '商品列表', icon_url: '', link: { type: 'product_list', target_id: null } },
+        publishedNav.items[3],
+      ],
+    };
+    expect(buildSharedTabBar(both, { page: 'product-list', categoryId: 18 }).map((i) => i.active)).toEqual([false, false, true, false]);
+    handleSharedTabBarTap({ currentTarget: { dataset: { navType: 'product_list', navTarget: '' } } });
+    expect(wx.reLaunch).toHaveBeenCalledWith({ url: '/pages/product/list' });
+  });
+
   it('我的页 onTabCart 从占位 toast 改为 reLaunch 真跳转', async () => {
     let definition: Record<string, any> | null = null;
     vi.stubGlobal('Page', (opts: Record<string, any>) => { definition = opts; });
