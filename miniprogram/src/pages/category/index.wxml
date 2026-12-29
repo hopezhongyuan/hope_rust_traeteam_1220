@@ -2,21 +2,57 @@
   <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
   <view class="mnav">分类</view>
   <view class="page-body">
-    <!-- 加载态：骨架 -->
-    <view wx:if="{{loading}}" class="mcat-skel" data-state="loading">
-      <view class="rail-skel">
-        <view wx:for="{{[1, 2, 3, 4, 5]}}" wx:key="*this" class="skeleton rail-skel-item"></view>
+    <!-- 分类树首屏加载：搜索 + 一级图标条 + 左栏二级 + 右栏商品流骨架 -->
+    <view wx:if="{{loading}}" class="mcat2 mcat2-skel" data-state="loading" data-testid="cat-loading">
+      <view class="cat-top">
+        <view class="cat-search cat-search-skel">
+          <view class="skeleton cat-skel-ico"></view>
+          <view class="skeleton cat-skel-input"></view>
+          <view class="skeleton cat-skel-go"></view>
+        </view>
+        <view class="l1-track">
+          <view wx:for="{{[1, 2, 3, 4, 5]}}" wx:key="*this" class="l1-item">
+            <view class="skeleton l1-skel-ico"></view>
+            <view class="skeleton l1-skel-name"></view>
+          </view>
+        </view>
       </view>
-      <view class="panel-skel">
-        <view class="skeleton panel-skel-title"></view>
-        <view class="panel-skel-grid">
-          <view wx:for="{{[1, 2, 3, 4, 5, 6]}}" wx:key="*this" class="skeleton panel-skel-tile"></view>
+      <view class="cat-split">
+        <view class="cat-rail">
+          <view wx:for="{{[1, 2, 3, 4, 5, 6, 7, 8]}}" wx:key="*this" class="skeleton r2-skel"></view>
+        </view>
+        <view class="cat-feed">
+          <view class="skeleton sk-banner"></view>
+          <view class="sk-sort">
+            <view class="skeleton sk-pill"></view>
+            <view class="skeleton sk-pill"></view>
+            <view class="skeleton sk-pill"></view>
+            <view class="skeleton sk-pill"></view>
+          </view>
+          <view class="sk-meta">
+            <view class="skeleton sk-meta-bar"></view>
+            <view class="skeleton sk-meta-bar"></view>
+          </view>
+          <view class="cat-cards">
+            <view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="cat-card sk-card">
+              <view class="skeleton sk-thumb"></view>
+              <view class="cat-info">
+                <view class="skeleton sk-line" style="width: 92%"></view>
+                <view class="skeleton sk-line sk-line-sm" style="width: 64%; margin-top: 6px"></view>
+                <view class="skeleton sk-line sk-line-sm" style="width: 46%; margin-top: 8px"></view>
+                <view class="sk-foot">
+                  <view class="skeleton sk-price"></view>
+                  <view class="skeleton sk-btn"></view>
+                </view>
+              </view>
+            </view>
+          </view>
         </view>
       </view>
     </view>
 
-    <!-- 失败态：首次失败整页重试 -->
-    <view wx:elif="{{loadError && !nodes.length}}" class="state-block" data-state="error">
+    <!-- 分类树首屏失败 -->
+    <view wx:elif="{{loadError && !nodes.length}}" class="state-block" data-state="error" data-testid="cat-error">
       <view class="state-icon"><image class="state-icon-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
       <view class="state-title">分类加载失败</view>
       <view class="state-desc">{{loadError}}</view>
@@ -25,8 +61,8 @@
       </view>
     </view>
 
-    <!-- 空态：无启用一级分类 -->
-    <view wx:elif="{{!nodes.length}}" class="state-block" data-state="empty">
+    <!-- 无启用一级分类 -->
+    <view wx:elif="{{!nodes.length}}" class="state-block" data-state="empty" data-testid="cat-empty-tree">
       <view class="state-icon"><image class="state-icon-img" src="/assets/icons/grid.svg" mode="aspectFit" /></view>
       <view class="state-title">暂无启用分类</view>
       <view class="state-desc">后台启用的分类会展示在这里，请稍后再来看看。</view>
@@ -35,50 +71,227 @@
       </view>
     </view>
 
-    <!-- 成功态：一级导轨 + 二级宫格 -->
-    <view wx:else class="mcat" data-state="success">
-      <scroll-view scroll-y class="rail">
-        <view
-          wx:for="{{nodes}}"
-          wx:key="id"
-          class="rail-item {{index === activeIndex ? 'is-active' : ''}}"
-          data-index="{{index}}"
-          bindtap="onSelectRail"
+    <!-- 分类页主体 -->
+    <view wx:else class="mcat2" data-state="success" data-testid="cat-page">
+      <view class="cat-top">
+        <view class="cat-search">
+          <image class="cat-search-icon" src="/assets/icons/search.svg" mode="aspectFit" />
+          <input
+            class="cat-search-input"
+            type="text"
+            confirm-type="search"
+            placeholder="搜索商品名称"
+            placeholder-class="cat-search-ph"
+            value="{{searchKeyword}}"
+            bindinput="onSearchInput"
+            bindconfirm="onSearchSubmit"
+            data-testid="cat-search-input"
+          />
+          <view class="cat-search-go" bindtap="onSearchSubmit" data-testid="cat-search-btn">搜索</view>
+        </view>
+        <scroll-view
+          scroll-x
+          class="cat-l1"
+          scroll-into-view="{{l1IntoView}}"
+          data-testid="cat-l1-bar"
         >
-          <image wx:if="{{item.image_url && !item.image_placeholder}}" class="rail-img" src="{{item.image_url}}" mode="aspectFill" />
-          <view wx:else class="rail-img rail-img-ph">1:1</view>
-          <text class="rail-name">{{item.name}}</text>
-        </view>
-      </scroll-view>
-
-      <scroll-view scroll-y class="mcat-panel">
-        <view class="mcat-head">
-          <text class="mcat-title">{{activeNode.name}}</text>
-          <text class="mcat-count num">{{activeNode.children.length}} 个分类</text>
-        </view>
-        <view wx:if="{{refreshError}}" class="retry-banner" bindtap="onRetry">刷新失败：{{refreshError}}（点击重试）</view>
-        <view wx:if="{{activeNode.children.length}}" class="mcat-grid">
-          <view
-            wx:for="{{activeNode.children}}"
-            wx:key="id"
-            wx:for-item="child"
-            class="mcat-tile"
-            data-id="{{child.id}}"
-            data-name="{{child.name}}"
-            bindtap="onTapChild"
-          >
-            <image wx:if="{{child.image_url && !child.image_placeholder}}" class="mcat-img" src="{{child.image_url}}" mode="aspectFill" />
-            <view wx:else class="mcat-img mcat-img-ph">1:1</view>
-            <view class="mcat-name">{{child.name}}</view>
-            <view class="mcat-sub">查看商品</view>
+          <view class="l1-track">
+            <view
+              wx:for="{{nodes}}"
+              wx:key="id"
+              id="l1-{{index}}"
+              class="l1-item {{index === activeL1Index ? 'is-active' : ''}}"
+              data-index="{{index}}"
+              bindtap="onSelectL1"
+              data-testid="cat-l1-item-{{item.id}}"
+            >
+              <view class="l1-ico">
+                <image wx:if="{{item.image_url && !item.image_placeholder}}" class="l1-ico-img" src="{{item.image_url}}" mode="aspectFill" />
+                <image wx:else class="l1-ico-default" src="/assets/icons/grid.svg" mode="aspectFit" />
+              </view>
+              <text class="l1-name">{{item.name}}</text>
+            </view>
           </view>
-        </view>
-        <view wx:else class="panel-empty">
-          <view class="state-title">该分类暂无启用的二级分类</view>
-          <view class="state-desc">可切换左侧其他一级分类继续浏览。</view>
-        </view>
-        <view class="mcat-hint">仅展示启用分类；停用分类隐藏入口，其下已上架商品不受影响。</view>
-      </scroll-view>
+        </scroll-view>
+      </view>
+
+      <view class="cat-split">
+        <scroll-view
+          scroll-y
+          class="cat-rail"
+          scroll-into-view="{{l2IntoView}}"
+          data-testid="cat-l2-rail"
+        >
+          <view wx:if="{{noL2}}" class="rail-empty" data-testid="cat-no-l2">暂无二级分类</view>
+          <view wx:else class="rail-track">
+            <view
+              wx:for="{{activeL1.children}}"
+              wx:key="id"
+              id="r2-{{index}}"
+              class="r2 {{index === activeL2Index ? 'is-active' : ''}}"
+              data-index="{{index}}"
+              bindtap="onSelectL2"
+              data-testid="cat-l2-item-{{item.id}}"
+            >
+              <text class="r2-name">{{item.name}}</text>
+            </view>
+          </view>
+        </scroll-view>
+
+        <scroll-view
+          scroll-y
+          class="cat-feed"
+          lower-threshold="80"
+          bindscrolltolower="onReachBottom"
+          data-testid="cat-feed"
+          data-state="{{feedLoading ? 'loading' : feedError && !items.length ? 'error' : noL2 ? 'empty-l2' : !items.length ? 'empty' : 'success'}}"
+        >
+          <!-- 右栏加载：横幅 / 排序 / 卡片骨架（与真实内容等高） -->
+          <block wx:if="{{feedLoading}}">
+            <view class="skeleton sk-banner"></view>
+            <view class="sk-sort">
+              <view class="skeleton sk-pill"></view>
+              <view class="skeleton sk-pill"></view>
+              <view class="skeleton sk-pill"></view>
+              <view class="skeleton sk-pill"></view>
+            </view>
+            <view class="sk-meta">
+              <view class="skeleton sk-meta-bar"></view>
+              <view class="skeleton sk-meta-bar"></view>
+            </view>
+            <view class="cat-cards">
+              <view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="cat-card sk-card">
+                <view class="skeleton sk-thumb"></view>
+                <view class="cat-info">
+                  <view class="skeleton sk-line" style="width: 92%"></view>
+                  <view class="skeleton sk-line sk-line-sm" style="width: 64%; margin-top: 6px"></view>
+                  <view class="skeleton sk-line sk-line-sm" style="width: 46%; margin-top: 8px"></view>
+                  <view class="sk-foot">
+                    <view class="skeleton sk-price"></view>
+                    <view class="skeleton sk-btn"></view>
+                  </view>
+                </view>
+              </view>
+            </view>
+          </block>
+
+          <block wx:else>
+            <view class="cat-banner {{bannerTone}}" data-testid="cat-banner">
+              <view class="bn-k">分类精选</view>
+              <view class="bn-t">{{bannerTitle}}</view>
+              <view class="bn-s">{{bannerSubtitle}}</view>
+              <image wx:if="{{activeL1.image_url && !activeL1.image_placeholder}}" class="bn-art-img" src="{{activeL1.image_url}}" mode="aspectFill" />
+              <image wx:else class="bn-art" src="/assets/icons/grid.svg" mode="aspectFit" />
+            </view>
+
+            <view class="cat-sort">
+              <view class="sort-btn {{sort === 'comprehensive' ? 'on' : ''}}" data-sortby="comprehensive" bindtap="onSortTap" data-testid="cat-sort-comprehensive">综合</view>
+              <view class="sort-btn {{sort === 'sales' ? 'on' : ''}}" data-sortby="sales" bindtap="onSortTap" data-testid="cat-sort-sales">
+                <text>销量</text>
+                <text class="sort-tag">待接入</text>
+                <view class="car"><view class="up"></view><view class="dn"></view></view>
+              </view>
+              <view class="sort-btn {{sort === 'price_asc' || sort === 'price_desc' ? 'on' : ''}} {{sort === 'price_asc' ? 'asc' : ''}} {{sort === 'price_desc' ? 'desc' : ''}}" data-sortby="price" bindtap="onSortTap" data-testid="cat-sort-price">
+                <text>价格</text>
+                <view class="car"><view class="up"></view><view class="dn"></view></view>
+              </view>
+              <view class="sort-btn fn" bindtap="onOpenFilter" data-testid="cat-filter-btn">
+                <image class="sort-filter-ico" src="/assets/icons/filter.svg" mode="aspectFit" />
+                <text>筛选</text>
+              </view>
+            </view>
+
+            <view wx:if="{{showSalesNote}}" class="cat-sales-note">销量按近 30 天支付件数排序，本期数据待接入，统一按 0 处理，暂按综合顺序展示。</view>
+
+            <view class="cat-meta">
+              <text wx:if="{{feedError && !items.length}}">共 0 件在售</text>
+              <text wx:else>共 <text class="num">{{total}}</text> 件在售</text>
+              <text>{{sortLabel}}</text>
+            </view>
+
+            <!-- 右栏商品流失败 -->
+            <view wx:if="{{feedError && !items.length}}" class="cat-empty" data-testid="cat-feed-error">
+              <view class="ce-ico"><image class="ce-ico-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
+              <view class="ce-t">商品加载失败</view>
+              <view class="ce-s">{{feedError}}</view>
+              <view class="ce-btn" bindtap="onRetryFeed" data-testid="cat-feed-retry">重新加载</view>
+            </view>
+
+            <!-- 当前一级无可启用二级 -->
+            <view wx:elif="{{noL2}}" class="cat-empty" data-testid="cat-empty-l2">
+              <view class="ce-ico"><image class="ce-ico-img" src="/assets/icons/grid.svg" mode="aspectFit" /></view>
+              <view class="ce-t">该分类暂无启用二级分类</view>
+              <view class="ce-s">可以切换上方其他一级分类继续浏览。</view>
+            </view>
+
+            <!-- 当前二级无在售商品 -->
+            <view wx:elif="{{!items.length}}" class="cat-empty" data-testid="cat-empty">
+              <view class="ce-ico"><image class="ce-ico-img" src="/assets/icons/empty.svg" mode="aspectFit" /></view>
+              <view class="ce-t">该分类暂无在售商品</view>
+              <view class="ce-s">可以切换左侧其他二级分类，或到商品列表看看全部商品</view>
+              <view class="ce-btn" bindtap="onGoAllProducts" data-testid="cat-empty-all-btn">
+                <text>看看全部商品</text>
+                <image class="ce-btn-ico" src="/assets/icons/chev.svg" mode="aspectFit" />
+              </view>
+            </view>
+
+            <!-- 商品卡片流 -->
+            <view wx:else class="cat-cards" data-testid="cat-cards">
+              <view
+                wx:for="{{items}}"
+                wx:key="id"
+                class="cat-card"
+                data-id="{{item.id}}"
+                bindtap="onTapCard"
+                data-testid="cat-card-{{item.id}}"
+              >
+                <image wx:if="{{item.main_image_url}}" class="cat-thumb" src="{{item.main_image_url}}" mode="aspectFill" />
+                <view wx:else class="cat-thumb cat-thumb-ph">1:1</view>
+                <view class="cat-info">
+                  <view class="cc-name">{{item.name}}</view>
+                  <view class="cc-spec">{{item.skuTag}}</view>
+                  <view class="cc-tags">
+                    <text wx:if="{{item.allSoldOutLabel}}" class="cc-tag warn">全部售罄</text>
+                  </view>
+                  <view class="cc-foot">
+                    <view class="cc-price num"><text class="cur">¥</text>{{item.priceValue}}<text wx:if="{{item.priceFrom}}" class="from">起</text></view>
+                    <view
+                      class="cc-act {{item.sku_count > 1 ? 'cc-pick' : 'cc-add'}} {{item.addDisabled ? 'dis' : ''}}"
+                      data-id="{{item.id}}"
+                      catchtap="onAddToCartTap"
+                      data-testid="cat-card-add-{{item.id}}"
+                    >
+                      <text wx:if="{{item.sku_count > 1}}">选规格</text>
+                      <image wx:else class="cc-add-ico" src="/assets/icons/{{item.addDisabled ? 'bag-plus-gray' : 'bag-plus'}}.svg" mode="aspectFit" />
+                    </view>
+                  </view>
+                </view>
+              </view>
+
+              <view class="mmore cat-more">
+                <view wx:if="{{loadingMore}}" class="more-tip">加载中…</view>
+                <button wx:elif="{{moreError}}" class="more-btn retry" data-testid="cat-load-more-retry" bindtap="onRetryMore">{{moreError}}</button>
+                <button wx:elif="{{hasMore}}" class="more-btn" data-testid="cat-load-more-btn" bindtap="onLoadMore">上拉加载更多 · 第 {{page}} 页</button>
+                <view wx:else class="more-tip">没有更多了</view>
+              </view>
+            </view>
+          </block>
+        </scroll-view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 筛选面板：当前接口缺少筛选参数，仅如实提示缺口，不伪造筛选项 -->
+  <view wx:if="{{showFilterSheet}}" class="msheet-mask" bindtap="onCloseFilter" data-testid="cat-filter-mask"></view>
+  <view wx:if="{{showFilterSheet}}" class="msheet cat-filter-sheet" data-testid="cat-filter-sheet">
+    <view class="cat-filter-head">
+      <text class="cat-filter-title">筛选</text>
+      <button class="cat-filter-close" bindtap="onCloseFilter" data-testid="cat-filter-close">关闭</button>
+    </view>
+    <view class="cat-filter-desc">{{filterGapNote}}</view>
+    <view class="cat-filter-foot">
+      <button class="btn-pill btn-pill-outline" bindtap="onCloseFilter">清空</button>
+      <button class="btn-pill" bindtap="onCloseFilter">确定</button>
     </view>
   </view>
 
@@ -86,6 +299,55 @@
     <view wx:for="{{navItems}}" wx:for-item="n" wx:key="key" class="mtab-item {{n.active ? 'is-active' : ''}}" data-tab="{{n.navType}}" data-nav-type="{{n.navType}}" data-nav-target="{{n.navTarget}}" data-active="{{n.active}}" bindtap="onTabTap" data-testid="tabbar-item">
       <view class="mtab-ico-wrap" data-testid="{{n.navType === 'cart' ? 'list-cart-badge' : 'tabbar-icon-wrap'}}"><image class="mtab-icon" src="{{n.iconUrl}}" mode="aspectFit" /><text wx:if="{{n.navType === 'cart' && cartBadgeText}}" class="cart-tab-badge" data-testid="cart-tab-badge">{{cartBadgeText}}</text></view>
       <text>{{n.text}}</text>
+    </view>
+  </view>
+
+  <!-- 11 选规格加购弹层（沿用列表页同一套交互与样式） -->
+  <view wx:if="{{addSheetVisible}}" class="msheet-mask" bindtap="onCloseAddSheet" data-testid="cat-sheet-mask"></view>
+  <view wx:if="{{addSheetVisible && addSheet}}" class="msheet la-sheet" data-testid="cat-spec-sheet">
+    <view class="la-head">
+      <image wx:if="{{addSheetProduct.main_image_url}}" class="la-img" src="{{addSheetProduct.main_image_url}}" mode="aspectFill" />
+      <view wx:else class="la-img la-ph">1:1</view>
+      <view class="la-head-main">
+        <view class="la-price num">¥{{addSheet.priceText}}</view>
+        <view class="la-stock">库存 <text class="la-stock-b num">{{addSheet.stockText}}</text></view>
+      </view>
+      <button class="la-close" bindtap="onCloseAddSheet" aria-label="关闭"><image class="la-close-img" src="/assets/icons/close.svg" mode="aspectFit" /></button>
+    </view>
+    <view class="la-sel">已选 <text class="la-sel-b">{{addSheet.selectedText}}</text></view>
+    <scroll-view scroll-y class="la-body">
+      <view wx:for="{{addGroupViews}}" wx:key="id" wx:for-item="group" class="la-group">
+        <view class="la-group-name">{{group.name}} <text class="la-group-count">{{group.countText}}</text></view>
+        <view class="la-vals">
+          <button
+            wx:for="{{group.values}}"
+            wx:key="id"
+            wx:for-item="val"
+            class="la-val {{val.isActive ? 'on' : ''}} {{val.soldClass ? 'sold' : ''}}"
+            data-group-id="{{group.id}}"
+            data-value-id="{{val.id}}"
+            catchtap="onAddSelectValue"
+            data-testid="cat-spec-val-{{val.id}}"
+          ><text>{{val.value}}</text></button>
+        </view>
+      </view>
+    </scroll-view>
+    <view wx:if="{{addSheet.alertVisible}}" class="la-alert">{{addSheet.alertText}}</view>
+    <view wx:if="{{addErrorText}}" class="cart-add-error" data-testid="cat-sheet-error">{{addErrorText}}</view>
+    <view class="cart-qty-box">
+      <view>
+        <view class="cart-qty-title">购买数量</view>
+        <view class="cart-qty-sub num">{{addSheetQtySub}}</view>
+      </view>
+      <view class="cart-stepper">
+        <button class="cart-step-btn {{addSheetQty <= 1 ? 'dis' : ''}}" catchtap="onAddSheetMinus" data-testid="cat-sheet-minus" aria-label="减少"><image class="cart-step-ico" src="/assets/icons/minus-dark.svg" mode="aspectFit" /></button>
+        <text class="cart-step-val num" data-testid="cat-sheet-qty">{{addSheetQty}}</text>
+        <button class="cart-step-btn {{addSheetMaxDisabled ? 'dis' : ''}}" catchtap="onAddSheetPlus" data-testid="cat-sheet-plus" aria-label="增加"><image class="cart-step-ico" src="/assets/icons/plus-dark.svg" mode="aspectFit" /></button>
+      </view>
+    </view>
+    <view class="cart-sheet-foot">
+      <button class="cart-sheet-btn-add" disabled="{{addSheet.confirmDisabled || addBusy}}" catchtap="onConfirmAddSheet" data-testid="cat-sheet-add-cart">{{addBusy ? '加入中…' : '加入购物车'}}</button>
+      <button class="cart-sheet-btn-buy" disabled="{{addSheet.confirmDisabled}}" catchtap="onAddSheetBuyNow" data-testid="cat-sheet-buy-now">立即购买</button>
     </view>
   </view>
 </view>

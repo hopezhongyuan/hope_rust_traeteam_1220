@@ -223,7 +223,7 @@ function renderElementBody(node: WNode, scope: Scope, ctx: RenderContext, pathId
       el.value = val === undefined || val === null ? '' : String(val);
       continue;
     }
-    if (rawKey === 'scroll-y' || rawKey === 'scroll-x') continue;
+    if (rawKey === 'scroll-y' || rawKey === 'scroll-x' || rawKey === 'scroll-into-view') continue;
     if (val !== false && val !== undefined && val !== null) {
       el.setAttribute(rawKey, String(val));
     }
@@ -376,6 +376,26 @@ function renderElementBody(node: WNode, scope: Scope, ctx: RenderContext, pathId
   }
 
   parent.appendChild(el);
+
+  if (node.tag === 'scroll-view' && node.attrs['scroll-into-view'] !== undefined) {
+    const intoId = String(evalTemplate(node.attrs['scroll-into-view'], scope) || '');
+    if (intoId) {
+      queueMicrotask(() => {
+        if (!el.isConnected) return;
+        const target = el.querySelector(`#${CSS.escape(intoId)}`) as HTMLElement | null;
+        if (!target) return;
+        const er = el.getBoundingClientRect();
+        const tr = target.getBoundingClientRect();
+        if ('scroll-x' in node.attrs) {
+          if (tr.left < er.left) el.scrollLeft -= er.left - tr.left + 8;
+          else if (tr.right > er.right) el.scrollLeft += tr.right - er.right + 8;
+        } else if ('scroll-y' in node.attrs) {
+          if (tr.top < er.top) el.scrollTop -= er.top - tr.top + 6;
+          else if (tr.bottom > er.bottom) el.scrollTop += tr.bottom - er.bottom + 6;
+        }
+      });
+    }
+  }
 }
 
 function getComputedStyleLaterHasFlex(node: WNode): boolean {

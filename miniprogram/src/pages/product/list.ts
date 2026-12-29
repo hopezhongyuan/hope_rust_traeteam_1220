@@ -69,11 +69,20 @@ Page({
   onLoad(query: Record<string, string | undefined>) {
     const initialCat = query.category_id ? String(query.category_id) : '';
     const title = query.title ? decodeURIComponent(query.title) : '商品列表';
+    let keyword = '';
+    if (query.keyword) {
+      try {
+        keyword = decodeURIComponent(query.keyword);
+      } catch {
+        keyword = query.keyword;
+      }
+    }
     this.setData({
       statusBarHeight: getStatusBarHeight(),
       categoryId: initialCat,
       initialCategoryId: initialCat,
       pageTitle: title,
+      keyword,
     });
     void this.buildChips(initialCat);
     void this.loadPage(1, 'initial');

@@ -26,6 +26,7 @@ import { runFixedTabBarE2e } from './tabbar-fixed-verify.mjs';
 import { runTags12E2e } from './tags12-verify.mjs';
 import { runProductBatchE2e } from './product-batch-verify.mjs';
 import { runPayQueryE2e } from './payquery-verify.mjs';
+import { runCategory01E2e } from './category01-verify.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
@@ -927,25 +928,31 @@ async function main() {
   mp.on('request', (req) => { if (req.url().includes('/mp/')) mpRequests.push(req.url()); });
 
   await mp.goto(`${MP_PREVIEW}/#m1`, { waitUntil: 'networkidle' });
-  await mp.waitForSelector('#mp-screen [data-state="success"]');
+  await mp.waitForSelector('#mp-screen .mcat2[data-state="success"]');
+  await mp.waitForSelector('[data-testid="cat-cards"]');
   await auditVisual(mp, 'mp-m1', '#mp-screen');
   await shootPhone(mp, 'mp-01-category-m1.png');
-  pass('小程序 M1 分类页：一级导轨小图 + 二级方图宫格（仅启用分类）');
+  pass('小程序 M1 分类页：顶部搜索 + 一级横滑图标条 + 左栏二级竖列 + 右栏横幅/排序/商品卡片流（仅启用分类）');
 
-  await mp.locator('.rail-item', { hasText: '男装' }).click();
-  await mp.waitForFunction(() => document.querySelector('.mcat-title')?.textContent === '男装');
-  await mp.locator('.mcat-tile', { hasText: 'T 恤' }).click();
-  await mp.waitForSelector('#mp-screen [data-state="success"]');
-  await mp.waitForTimeout(400);
   const catTree = (await fetch(`${API}/mp/categories`).then((r) => r.json())).items;
   const tId = catTree.flatMap((n) => n.children).find((c) => c.name === 'T 恤')?.id;
-  assert(mpRequests.some((u) => u.includes('/mp/products?') && u.includes(`category_id=${tId}`)), '点击二级分类应携带对应 category_id 请求列表');
+  const pantsId = catTree.flatMap((n) => n.children).find((c) => c.name === '裤装')?.id;
+  await mp.locator('.l1-item', { hasText: '男装' }).click();
+  await mp.waitForFunction(() => document.querySelector('.r2.is-active')?.textContent?.trim() === 'T 恤');
+  await mp.waitForSelector('[data-testid="cat-feed"][data-state="success"]');
+  await mp.waitForTimeout(300);
+  assert(mpRequests.some((u) => u.includes('/mp/products?') && u.includes(`category_id=${tId}`)), '切换一级后应携带首个二级 category_id 拉取右栏商品');
   const tExpectedTotal = (await fetch(`${API}/mp/products?category_id=${tId}&page_size=20`).then((r) => r.json())).total;
-  const tshirtCards = await mp.locator('.mcard-name').allTextContents();
-  assert(tshirtCards.length === Math.min(20, tExpectedTotal), `T 恤分类列表条数应匹配服务端 total ${tExpectedTotal}，实际 ${tshirtCards.length}`);
-  pass('M1 点击一级切换右侧宫格，点击二级进入对应分类列表');
-  await mp.locator('.mback').click();
-  await mp.waitForSelector('.mcat-grid');
+  const tshirtCards = await mp.locator('.cat-card .cc-name').allTextContents();
+  assert(tshirtCards.length === Math.min(20, tExpectedTotal), `T 恤分类右栏条数应匹配服务端 total ${tExpectedTotal}，实际 ${tshirtCards.length}`);
+  mpRequests.length = 0;
+  await mp.locator('.r2', { hasText: '裤装' }).click();
+  await mp.waitForFunction(() => document.querySelector('.r2.is-active')?.textContent?.trim() === '裤装');
+  await mp.waitForSelector('[data-testid="cat-feed"][data-state="success"]');
+  await mp.waitForTimeout(300);
+  assert(mpRequests.some((u) => u.includes('/mp/products?') && u.includes(`category_id=${pantsId}`)), '点二级分类应在右栏携带对应 category_id 刷新商品');
+  assert(await mp.locator('.mcat2').isVisible(), '点二级分类应停留在分类页，不跳列表页');
+  pass('M1 点击一级切换二级与右栏商品，点击二级仅右栏换商品不跳列表页');
 
   // M2 搜索与排序
   await mp.goto(`${MP_PREVIEW}/#m2`, { waitUntil: 'networkidle' });
@@ -1020,6 +1027,9 @@ async function main() {
 
   // 首屏骨架加载态（客户端新开列表页，延迟首个真实响应验证）
   let delayServed = false;
+  await mp.click('#nav-m1');
+  await mp.waitForSelector('#mp-screen .mcat2[data-state="success"]');
+  await mp.waitForSelector('[data-testid="cat-cards"]');
   await mp.route('**/mp/products?*', async (route) => {
     try {
       if (!delayServed) {
@@ -1031,8 +1041,6 @@ async function main() {
       // ignore navigation teardown
     }
   });
-  await mp.click('#nav-m1');
-  await mp.waitForSelector('#mp-screen .mcat-grid');
   await mp.click('#nav-m2');
   await mp.waitForSelector('#mp-screen [data-state="loading"]', { timeout: 8000 });
   await shootPhone(mp, 'mp-07-list-loading.png');
@@ -1125,7 +1133,7 @@ async function main() {
   await auditVisual(mp, 'mp-off-sale', '#mp-screen');
   await shootPhone(mp, 'mp-10-off-sale.png');
   await mp.click('[data-testid="detail-back-cat"]');
-  await mp.waitForSelector('.mcat-grid');
+  await mp.waitForSelector('#mp-screen .mcat2[data-state="success"]');
   pass('已下架商品经分享/深链打开显示「商品已下架」并可返回分类（AC-E-15）', offItem.name);
 
   const draftIdFor404 = (await apiJson('/admin/products?status=draft&page_size=1')).items[0].id;
@@ -1450,6 +1458,18 @@ async function main() {
     shootPhone,
     ADMIN_PHONE,
     ADMIN_PASSWORD,
+  });
+
+  await runCategory01E2e({
+    browser,
+    API,
+    ADMIN,
+    MP_PREVIEW,
+    pass,
+    assert,
+    apiJson,
+    auditVisual,
+    shootPhone,
   });
 
   await browser.close();
