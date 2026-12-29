@@ -9,6 +9,7 @@ pub mod exchange;
 pub mod gateway;
 pub mod levels;
 pub mod model;
+pub mod recalc;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -43,6 +44,7 @@ pub struct MarketingService {
     pub(crate) users: Arc<UserService>,
     pub(crate) operation_log: Arc<dyn OperationLogGateway>,
     pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) recalc_batch_size: i32,
 }
 
 impl MarketingService {
@@ -54,6 +56,11 @@ impl MarketingService {
             users: deps.users,
             operation_log: deps.operation_log,
             clock: deps.clock,
+            recalc_batch_size: std::env::var("GROWTH_LEVEL_RECALC_BATCH_SIZE")
+                .ok()
+                .and_then(|v| v.parse::<i32>().ok())
+                .unwrap_or(DEFAULT_GROWTH_RECALC_BATCH_SIZE)
+                .clamp(1, 10_000),
         }
     }
 

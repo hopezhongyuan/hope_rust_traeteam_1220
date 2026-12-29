@@ -148,6 +148,54 @@ pub async fn update_exchange_goods(
     ))
 }
 
+pub async fn list_growth_level_recalc(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Query(query): Query<GrowthLevelRecalcQuery>,
+) -> Result<Json<GrowthLevelRecalcListResponse>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_list_growth_level_recalc(&actor, &meta, query)
+            .await?,
+    ))
+}
+
+pub async fn get_growth_level_recalc(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(run_id): Path<i64>,
+) -> Result<Json<GrowthLevelRecalcRunView>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_get_growth_level_recalc(&actor, &meta, run_id)
+            .await?,
+    ))
+}
+
+pub async fn retry_growth_level_recalc(
+    State(state): State<AppState>,
+    principal: Principal,
+    headers: HeaderMap,
+    Path(run_id): Path<i64>,
+) -> Result<Json<GrowthLevelRecalcRunView>, ApiError> {
+    let actor = actor_from_principal(&principal);
+    let meta = request_meta(&headers);
+    Ok(Json(
+        state
+            .marketing
+            .admin_retry_growth_level_recalc(&actor, &meta, run_id)
+            .await?,
+    ))
+}
+
 pub async fn list_exchange_product_options(
     State(state): State<AppState>,
     principal: Principal,

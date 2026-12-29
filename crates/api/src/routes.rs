@@ -560,6 +560,18 @@ pub fn build_router(state: AppState) -> Router {
             patch(mkt_admin::update_level),
         )
         .route(
+            "/admin/marketing/growth-level-recalc",
+            get(mkt_admin::list_growth_level_recalc),
+        )
+        .route(
+            "/admin/marketing/growth-level-recalc/{id}",
+            get(mkt_admin::get_growth_level_recalc),
+        )
+        .route(
+            "/admin/marketing/growth-level-recalc/{id}/retry",
+            post(mkt_admin::retry_growth_level_recalc),
+        )
+        .route(
             "/admin/marketing/points/rule",
             get(mkt_admin::get_point_rule)
                 .put(mkt_admin::update_point_rule)

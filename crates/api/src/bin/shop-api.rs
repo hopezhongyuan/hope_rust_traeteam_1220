@@ -269,6 +269,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
     });
 
+    // G-07 等级重算中断恢复：启动即刻 + 每 30 秒非阻塞尝试接管未完成运行（worker advisory 锁保证全局仅一个执行）。
+    let marketing_recalc_recovery = state.marketing.clone();
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(Duration::from_secs(30));
+        loop {
+            interval.tick().await;
+            if let Err(err) = marketing_recalc_recovery.drive_growth_level_recalc().await {
+                tracing::warn!(error = %err, "growth level recalc recovery tick failed");
+            }
+        }
+    });
+
     let listener = tokio::net::TcpListener::bind(&bind_addr).await?;
     tracing::info!(%bind_addr, "shop-api listening");
     axum::serve(

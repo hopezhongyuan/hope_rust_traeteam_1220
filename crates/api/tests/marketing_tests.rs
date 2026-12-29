@@ -3823,7 +3823,21 @@ async fn mkt_decoration_gateway_auth_and_migration_reversible() {
             .join("../../migrations/20261228180000_exchange_goods_sku_binding.up.sql"),
     )
     .unwrap();
-    // 逆序回退：SKU 绑定迁移 → D-10-01 约束放宽 → 10 建表迁移；再正序恢复。
+    let down_recalc = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../migrations/20261229100000_growth_level_recalc.down.sql"),
+    )
+    .unwrap();
+    let up_recalc = std::fs::read_to_string(
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../migrations/20261229100000_growth_level_recalc.up.sql"),
+    )
+    .unwrap();
+    // 逆序回退：G-07 重算运行表 → SKU 绑定迁移 → D-10-01 约束放宽 → 10 建表迁移；再正序恢复。
+    sqlx::raw_sql(&down_recalc)
+        .execute(&env.pool)
+        .await
+        .expect("apply growth level recalc down migration");
     sqlx::raw_sql(&down_sku_binding)
         .execute(&env.pool)
         .await
@@ -3869,6 +3883,10 @@ async fn mkt_decoration_gateway_auth_and_migration_reversible() {
         .execute(&env.pool)
         .await
         .expect("re-apply exchange sku binding up migration");
+    sqlx::raw_sql(&up_recalc)
+        .execute(&env.pool)
+        .await
+        .expect("re-apply growth level recalc up migration");
     let levels: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM member_level")
         .fetch_one(&env.pool)
         .await
