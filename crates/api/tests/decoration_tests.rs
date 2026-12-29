@@ -562,6 +562,128 @@ async fn dec_nav_cart_fixed_tab_legacy_types_and_coupon_unchanged() {
 }
 
 #[tokio::test]
+async fn dec_product_list_block_links_save_and_publish() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let banner_asset = make_asset(&env, "pl-banner.png").await;
+    let image_asset = make_asset(&env, "pl-image.png").await;
+    let page_id = create_page(&env, "商品列表链接页").await;
+    let blocks = json!([
+        { "type": "banner", "props": { "images": [{ "asset_id": banner_asset }], "link": { "type": "product_list" } } },
+        { "type": "image", "props": { "images": [{ "asset_id": image_asset }], "link": { "type": "product_list" } } },
+        { "type": "notice", "props": { "text": "查看全部商品", "link": { "type": "product_list" } } }
+    ]);
+    let expected_link = json!({ "type": "product_list", "target_id": null });
+
+    let (status, saved) = save_blocks(&env, page_id, blocks).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    for block in saved["blocks"].as_array().unwrap() {
+        assert_eq!(block["props"]["link"], expected_link);
+    }
+
+    let (status, published) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    let (status, page) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["blocks"].as_array().unwrap().len(), 3);
+    for block in page["blocks"].as_array().unwrap() {
+        assert_eq!(block["props"]["link"], expected_link);
+    }
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_product_list_nav_item_saves_publishes_and_renders() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let icon = make_asset(&env, "nav-product-list.png").await;
+    let items = json!([
+        { "text": "社区", "icon_asset_id": icon, "link": { "type": "community" } },
+        { "text": "商品列表", "icon_asset_id": icon, "link": { "type": "product_list" } },
+        { "text": "我的", "icon_asset_id": icon, "link": { "type": "mine" } }
+    ]);
+    let expected_link = json!({ "type": "product_list", "target_id": null });
+
+    let (status, saved) = admin(
+        &env,
+        Method::PUT,
+        "/admin/nav",
+        Some(json!({ "items": items })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["items"][1]["link"], expected_link);
+
+    let (status, published) = admin(&env, Method::POST, "/admin/nav/publish", None).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["status"], "published");
+
+    let (status, nav) = api(&env, Method::GET, "/api/nav", None).await;
+    assert_eq!(status, StatusCode::OK, "{nav}");
+    assert_eq!(nav["fallback"], false);
+    assert_eq!(nav["hidden_count"], 0);
+    let got = nav["items"].as_array().unwrap();
+    assert_eq!(got.len(), 3);
+    assert_eq!(got[1]["text"], "商品列表");
+    assert_eq!(got[1]["link"], expected_link);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_product_list_change_keeps_invalid_link_types_rejected() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let page_id = create_page(&env, "非法链接校验页").await;
+    for block_type in ["banner", "image", "notice"] {
+        for link in [
+            json!({ "type": "product_lists" }),
+            json!({ "type": "cart" }),
+        ] {
+            let (status, body) = save_blocks(
+                &env,
+                page_id,
+                json!([{
+                    "type": block_type,
+                    "props": {
+                        "text": "公告",
+                        "images": [{ "url": "https://example.com/image.png" }],
+                        "link": link,
+                    }
+                }]),
+            )
+            .await;
+            assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+            assert_eq!(body["code"], "LINK_INVALID");
+        }
+    }
+
+    for link in [
+        json!({ "type": "product_lists" }),
+        json!({ "type": "coupon", "target_id": 1 }),
+    ] {
+        let (status, body) = admin(
+            &env,
+            Method::PUT,
+            "/admin/nav",
+            Some(json!({ "items": [
+                { "text": "社区", "link": { "type": "community" } },
+                { "text": "测试", "link": link }
+            ] })),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(body["code"], "LINK_INVALID");
+    }
+    env.cleanup().await;
+}
+
+#[tokio::test]
 async fn dec_n_07_theme_save_derives_light_dark_and_mp_theme() {
     if !require_env() {
         return;

@@ -877,7 +877,10 @@ fn normalize_banner(
     }
     out.insert("height".to_string(), json!(height));
     if let Some(link) = props.get("link") {
-        let normalized = normalize_link(link, &["page", "product", "category", "coupon"])?;
+        let normalized = normalize_link(
+            link,
+            &["page", "product", "category", "coupon", "product_list"],
+        )?;
         if normalized.is_null() {
             out.remove("link");
         } else {
@@ -927,7 +930,10 @@ fn normalize_image_block(
     out.insert("layout".to_string(), json!(layout));
     out.insert("images".to_string(), Value::Array(images));
     if let Some(link) = props.get("link") {
-        let normalized = normalize_link(link, &["page", "product", "category", "coupon"])?;
+        let normalized = normalize_link(
+            link,
+            &["page", "product", "category", "coupon", "product_list"],
+        )?;
         if normalized.is_null() {
             out.remove("link");
         } else {
@@ -1229,7 +1235,15 @@ fn normalize_notice(
     if let Some(link) = props.get("link") {
         let normalized = normalize_link(
             link,
-            &["page", "product", "category", "coupon", "community", "mine"],
+            &[
+                "page",
+                "product",
+                "category",
+                "coupon",
+                "community",
+                "mine",
+                "product_list",
+            ],
         )?;
         if normalized.is_null() {
             out.remove("link");
@@ -1396,7 +1410,15 @@ pub fn normalize_nav_items(
         }
         let link = normalize_link(
             &link_value,
-            &["page", "product", "category", "community", "mine", "cart"],
+            &[
+                "page",
+                "product",
+                "category",
+                "community",
+                "mine",
+                "cart",
+                "product_list",
+            ],
         )?;
         if link.is_null() {
             return Err(AppError::bad_request(
@@ -1995,5 +2017,76 @@ mod tests {
             nav.items[1]["link"],
             json!({ "type": "cart", "target_id": null })
         );
+    }
+
+    #[test]
+    fn normalize_blocks_accepts_product_list_links() {
+        for stage in [ValidationStage::Draft, ValidationStage::Publish] {
+            let input = json!([
+                { "type": "banner", "props": { "images": [{ "url": "https://example.com/banner.png" }], "link": { "type": "product_list" } } },
+                { "type": "image", "props": { "images": [{ "url": "https://example.com/image.png" }], "link": { "type": "product_list" } } },
+                { "type": "notice", "props": { "text": "全部商品", "link": { "type": "product_list" } } }
+            ]);
+            let normalized = normalize_blocks(input.as_array().unwrap(), stage).unwrap();
+            assert_eq!(normalized.blocks.len(), 3);
+            for block in &normalized.blocks {
+                assert_eq!(
+                    block["props"]["link"],
+                    json!({ "type": "product_list", "target_id": null })
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn normalize_nav_items_accepts_product_list_links() {
+        for stage in [ValidationStage::Draft, ValidationStage::Publish] {
+            let items = json!([
+                { "text": "社区", "icon_url": "https://example.com/community.png", "link": { "type": "community" } },
+                { "text": "商品列表", "icon_url": "https://example.com/list.png", "link": { "type": "product_list" } }
+            ]);
+            let nav = normalize_nav_items(items.as_array().unwrap(), stage).unwrap();
+            assert_eq!(
+                nav.items[1]["link"],
+                json!({ "type": "product_list", "target_id": null })
+            );
+        }
+    }
+
+    #[test]
+    fn product_list_whitelist_keeps_invalid_link_types_rejected() {
+        for block_type in ["banner", "image", "notice"] {
+            for link in [
+                json!({ "type": "product_lists" }),
+                json!({ "type": "cart" }),
+            ] {
+                let input = json!([{
+                    "type": block_type,
+                    "props": {
+                        "text": "公告",
+                        "images": [{ "url": "https://example.com/image.png" }],
+                        "link": link,
+                    }
+                }]);
+                let err = normalize_blocks(input.as_array().unwrap(), ValidationStage::Draft)
+                    .err()
+                    .expect("invalid link must be rejected");
+                assert_eq!(err.code, "LINK_INVALID", "block_type={block_type}");
+            }
+        }
+
+        for link in [
+            json!({ "type": "product_lists" }),
+            json!({ "type": "coupon", "target_id": 1 }),
+        ] {
+            let items = json!([
+                { "text": "社区", "link": { "type": "community" } },
+                { "text": "测试", "link": link }
+            ]);
+            let err = normalize_nav_items(items.as_array().unwrap(), ValidationStage::Draft)
+                .err()
+                .expect("invalid nav link must be rejected");
+            assert_eq!(err.code, "LINK_INVALID");
+        }
     }
 }

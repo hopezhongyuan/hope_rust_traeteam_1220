@@ -1752,7 +1752,7 @@ impl DecorationService {
                     ));
                 }
             }
-            "coupon" | "community" | "mine" | "cart" | "path" => {}
+            "coupon" | "community" | "mine" | "cart" | "path" | "product_list" => {}
             _ => {
                 return Err(AppError::bad_request("LINK_INVALID", "不支持的跳转目标"));
             }
@@ -2870,7 +2870,7 @@ impl DecorationService {
                         .flatten();
                 matches!(row, Some((s, None)) if s == 1)
             }
-            "community" | "mine" | "cart" => true,
+            "community" | "mine" | "cart" | "product_list" => true,
             _ => false,
         }
     }
