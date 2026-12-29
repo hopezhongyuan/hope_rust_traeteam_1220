@@ -104,6 +104,19 @@
 
 **11 购物车未验证项（不记为通过）**：微信开发者工具、真机、真实微信登录与支付、真实 OSS、Redis 多实例共享限流、压测（并发 / 吞吐 / P95 / P99 / 长稳）；仅 Chrome headless 375 预览壳与独立库 mock 适配验证。观察项（非阻断）：O-11-FINAL-01、O-11-FINAL-02、O-12-REV-01、O-12-REV-02。
 
+## 1G. 2026-12-29 五项验收登记（main `df94782`）
+
+> 结论、关键证据数字与未测项（真机、真实微信支付、真实 OSS、压测、生产发布与回滚，不计为通过）详见 [QUALITY.md](QUALITY.md) §19。
+
+| 任务 | 责任 | 状态 | 关键提交 | 证据 |
+| --- | --- | --- | --- | --- |
+| 成长值 G-07（等级阈值/启停保存即重算存量等级） | 03 Rust 架构与数据库 | 已验收（通过） | `7b236c7` | [QUALITY.md](QUALITY.md) §19；`/home/trae/05-reverify-20261229/`（`logs/50-probe-g07-resume.log`、`logs/52-reverse-g07-fault.log`、`data/e2e-results.json`） |
+| 分类页新布局（M1 按设计稿重画 + 列表 keyword 入参） | 04 多端前端工程师 | 已验收（通过） | `cc932d1` | [QUALITY.md](QUALITY.md) §19；`/home/trae/05-reverify-20261229/`（`data/e2e-results.json`、`data/probe-category-states.json`、`logs/60-probe-category-states.log`）；设计稿交接 `/home/trae/02-category-redesign-20261229/HANDOFF.txt` |
+| 后台宽度与留白（左栏 200 / 三档内容宽 / 宽表冻结首列） | 04 多端前端工程师 | 已验收（有条件通过后已关闭；商品表 1440 表内横滚 74px 为负责人确认口径） | `c256b87`、`ed69a2e` | [QUALITY.md](QUALITY.md) §19；`/home/trae/05-verify-7229a4d/`（`data/probe-width-list.json`、`logs/60-probe-width-list.log`、`data/99b2c82-recon-from-99706ee.diff`）；`/home/trae/05-width-review-20261229/` |
+| 时间体系统一（口径 A / TIME-A） | 03 Rust 架构与数据库 / 04 多端前端工程师 | 已验收（有条件通过后已关闭；P2-1 已关闭） | `a2677fd`、合并 `ae5df29` | [QUALITY.md](QUALITY.md) §19；`/home/trae/05-verify-7229a4d/`（`data/probe-time.json`、`data/probe-time-mp-rich.json`、`logs/61-probe-time.log`、`logs/62-probe-time-mp-rich.log`） |
+| 两页独立（商品列表页与分类页彻底独立 + `product_list` 链接） | 03 Rust 架构与数据库（后端白名单）/ 04 多端前端工程师（前端） | 已验收（通过） | 后端 `99706ee`、前端 `99b2c82`、合并 `7229a4d` | [QUALITY.md](QUALITY.md) §19；`/home/trae/05-verify-7229a4d/`（`data/probe-width-list.json`、`logs/60-probe-width-list.log`、`logs/42-e2e.log`、`data/e2e-results.json`） |
+| P2-1 修复与验收收口（操作日志默认日期改北京时间 / QUALITY §19 登记） | 04 多端前端工程师（修复）/ 05 独立质量与安全（复核与文档收口） | 已关闭/已入库 | 修复 `a9e192f`、文档收口 `df94782` | [QUALITY.md](QUALITY.md) §19；`/home/trae/05-verify-a9e192f/`（`logs/01-related-vitest.log`、`logs/02-npm-test.log`、`logs/03-typecheck.log`、`logs/04-lint.log`）；`/workspace/hope_rust_traeteam_1220-lkvnog9a/独立复核报告-7229a4d.md` |
+
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |

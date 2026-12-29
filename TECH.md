@@ -190,7 +190,7 @@ cargo test --workspace
 
 ### 8.1 目录与命令
 
-- `admin-web/`：Vue 3.5 + TypeScript 5.7 + Vite 6，固定 1440（侧栏 232 + 主区 1208，内边距 32，内容区 1144），不做响应式。
+- `admin-web/`：Vue 3.5 + TypeScript 5.7 + Vite 6，固定 1440 基线不做响应式：侧栏 200、1440 下主区 1240、内容区 1144；三档内容宽口径：`<1600` 内容 1144；`1600–1919` 上限 1600（1600→1336、1919→1600）；`≥1920` 上限 1728（1920→1656、1992 起满载 1728）。宽表在 `.tbl-wrap` 表内横滚并冻结左侧关键列；商品表 1440 表内横滚 74px（容器可用宽 1142px、表最小宽 1216px）为负责人确认口径。
   - 启动：`npm run dev:admin`（`http://localhost:5173/`）。
   - 深链：`#cat` 分类管理、`#list` 商品列表、`#edit`（可加 `?id=`）商品编辑、`#schedule` 商品列表并打开定时弹层、`#catmodal` 新建分类弹层、`#403` 无权限页；亦兼容 `#/admin/category`、`#/admin/product`、`#/admin/product/edit?id=`、`#/admin/403`。
   - 列表筛选与页码写入 URL query 并记录返回地址，编辑页返回时保留筛选分页状态。
@@ -2398,7 +2398,7 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 - **页面收口（不自行拼格式）**：
   - admin-web：原 `formatShortTime`（`MM-DD HH:mm`）已删除，全部调用点直接改用 `formatBeijingDateTime`；`formatFullTime`（`utils/format.ts`）、`formatTimeLabel`（`utils/analytics.ts`）、`formatDateTimeZh`（`utils/platform.ts`，原先用本地 `getFullYear/getHours` 导致非东八区系统显示错误的 bug 已修复）均为仅委托 `formatBeijingDateTime` 的薄别名。`FreshnessBanners.vue` 与 `AnalyticsStatesView.vue` 改为 `formatTimeLabel(data_updated_to || data_updated_to_label)`，避免后端 label 字符串绕过格式化；`InventoryLedgerView.vue` 悬停 `:title` 不再裸显示原始 UTC 时间；`OrderListView.vue`、`AnalyticsExportsView.vue` 默认今日改用 `beijingTodayDateStr()`。
   - miniprogram：原 `formatMinuteBj`、`formatBjMinute`、`formatMpTime`、`shortBjDate` 已全部删除，页面与工具统一调用 `formatBeijingDateTime`。优惠券 `valid_to` 原先在 `coupons/mine`、`order/confirm`、`points/exchanges` 与 `couponValidityText` 被截成 `YYYY-MM-DD` 纯日期、以及 `points/exchanges.wxml` 详情直接裸渲染 `detail.coupon.valid_to` 原始时间串的问题均已修复，统一展示 `YYYY-MM-DD HH:mm:ss`。
-- **与 `origin/main` 前端列宽修复（`ed69a2e`）合并兼容**：保留 `ProductListView.vue` 的 `.update-cell` `nowrap`、副行 `cell-ellipsis` 与 `title`、`main.css` 侧栏资料区修复；因 `102px` 列宽（扣除左右各 `12px` padding 后可用内容宽 `78px`）放不下 `110.94px` 宽的 `YYYY-MM-DD HH:mm:ss` 文本（Chrome 实测 `scrollWidth=135 > clientWidth=102` 被裁切），最小必要调整为更新时间 `th` 宽 `102→136px`（可用内容宽 `112px`，`scrollWidth=136 == clientWidth=136` 单行不裁切），表格 `min-width` 同步由 `1182px` 调为 `1216px`，其余列宽与冻结列均不变。
+- **与 `origin/main` 前端列宽修复（`ed69a2e`）合并兼容**：保留 `ProductListView.vue` 的 `.update-cell` `nowrap`、副行 `cell-ellipsis` 与 `title`、`main.css` 侧栏资料区修复；因 `102px` 列宽（扣除左右各 `12px` padding 后可用内容宽 `78px`）放不下 `110.94px` 宽的 `YYYY-MM-DD HH:mm:ss` 文本（Chrome 实测 `scrollWidth=135 > clientWidth=102` 被裁切），最小必要调整为更新时间 `th` 宽 `102→136px`（可用内容宽 `112px`，`scrollWidth=136 == clientWidth=136` 单行不裁切），表格 `min-width` 同步由 `1182px` 调为 `1216px`，其余列宽与冻结列均不变。合并后 1440 实测：内容区 1144px、表格容器可用宽 1142px（卡片左右各 1px 边框）、表最小宽 1216px，表内横滚最大 **74px**（冻结列横滚位移 0、页面无横向溢出）；**74px 为负责人确认口径**（不再按改造前 `1182−1142=40px` 口径）。
 
 ### 29.4 导出（CSV / Excel）口径
 
