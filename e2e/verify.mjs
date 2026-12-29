@@ -25,6 +25,7 @@ import { runCustomerServiceE2e } from './customer-service-verify.mjs';
 import { runFixedTabBarE2e } from './tabbar-fixed-verify.mjs';
 import { runTags12E2e } from './tags12-verify.mjs';
 import { runProductBatchE2e } from './product-batch-verify.mjs';
+import { runWidthLayoutE2e } from './width-layout-verify.mjs';
 import { runPayQueryE2e } from './payquery-verify.mjs';
 import { runCategory01E2e } from './category01-verify.mjs';
 
@@ -1442,6 +1443,18 @@ async function main() {
     uniquePhone,
     auditVisual,
     shootAdmin,
+    ADMIN_PHONE,
+    ADMIN_PASSWORD,
+  });
+
+  await runWidthLayoutE2e({
+    browser,
+    ADMIN,
+    pass,
+    assert,
+    auditVisual,
+    shootAdmin,
+    uiLoginOnCurrentPage,
     ADMIN_PHONE,
     ADMIN_PASSWORD,
   });

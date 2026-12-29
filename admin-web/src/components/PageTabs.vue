@@ -50,7 +50,9 @@ function centerTab(path: string, smooth = true): void {
   const targetEl = buttons.find((el) => el.getAttribute('data-tab-path') === path);
   if (!targetEl) return;
   const max = Math.max(0, track.scrollWidth - viewport.clientWidth);
-  const target = Math.max(0, Math.min(max, targetEl.offsetLeft - (viewport.clientWidth - targetEl.offsetWidth) / 2));
+  // offsetLeft 以 .tabs-stage 为基准，需扣除 viewport 自身偏移（含步进箭头宽度），否则窄容器下会多滚导致激活项左侧被裁
+  const tabLeft = targetEl.offsetLeft - viewport.offsetLeft;
+  const target = Math.max(0, Math.min(max, tabLeft - (viewport.clientWidth - targetEl.offsetWidth) / 2));
   viewport.scrollTo({ left: target, behavior: smooth ? 'smooth' : 'auto' });
 }
 

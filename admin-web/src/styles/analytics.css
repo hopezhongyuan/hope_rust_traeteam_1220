@@ -1,7 +1,7 @@
 /* 07 数据分析：固定 1440、Apple 风格留白、内联 SVG 图表；字号仅使用项目允许阶梯。 */
 .sidebar .nav-item, .sidebar .nav-label, .sidebar .side-foot { flex-shrink: 0; }
 
-.an-page { max-width: 1208px; overflow-x: hidden; }
+.an-page { max-width: 100%; overflow-x: hidden; }
 .an-subnav {
   display: flex; align-items: center; gap: 4px; padding: 4px; margin-bottom: 18px;
   background: #ececf1; border-radius: 12px; width: fit-content; max-width: 100%;

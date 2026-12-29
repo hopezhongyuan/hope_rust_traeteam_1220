@@ -342,20 +342,20 @@ async function save() {
       </div>
       <div v-if="loadError && items.length" class="mkt-warn-box">刷新失败：{{ loadError }} <button class="btn-link" @click="loadList">重试</button></div>
       <div class="tbl-wrap">
-        <table class="tbl" data-testid="exchange-goods-table">
-          <thead><tr><th>名称 / 类型</th><th>绑定规格</th><th>关联券模板</th><th>积分价</th><th>库存</th><th>可兑换</th><th>状态</th><th>更新时间</th><th class="th-right">操作</th></tr></thead>
+        <table class="tbl tbl-wide" style="min-width:1124px" data-testid="exchange-goods-table">
+          <thead><tr><th style="width:200px" class="sticky-col sticky-edge">名称 / 类型</th><th style="width:200px">绑定规格</th><th style="width:130px">关联券模板</th><th style="width:88px">积分价</th><th style="width:92px">库存</th><th style="width:90px">可兑换</th><th style="width:84px">状态</th><th style="width:106px">更新时间</th><th style="width:134px" class="th-right">操作</th></tr></thead>
           <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无兑换商品" @retry="loadList" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-goods-id="item.id" :data-testid="`exchange-goods-row-${item.id}`">
-              <td><b>{{ item.name }}</b><div class="hint">{{ item.type === 'coupon' ? '优惠券（即时发券）' : '实物兑换商品' }}</div></td>
+              <td class="sticky-col sticky-edge"><b class="cell-ellipsis" :title="item.name">{{ item.name }}</b><div class="hint">{{ item.type === 'coupon' ? '优惠券（即时发券）' : '实物兑换商品' }}</div></td>
               <td :data-testid="`exchange-goods-binding-${item.id}`">
                 <template v-if="!isLegacyItem(item)">
-                  <div>{{ item.product_name || '—' }} / {{ item.spec_text || '默认规格' }}</div>
-                  <div class="hint">SKU 编码：{{ item.sku_code || item.sku_id }}</div>
+                  <div class="cell-ellipsis" :title="`${item.product_name || '—'} / ${item.spec_text || '默认规格'}`">{{ item.product_name || '—' }} / {{ item.spec_text || '默认规格' }}</div>
+                  <div class="hint cell-ellipsis" :title="`SKU 编码：${item.sku_code || item.sku_id}`">SKU 编码：{{ item.sku_code || item.sku_id }}</div>
                 </template>
                 <span v-else class="chip chip-amber">早期兑换商品</span>
               </td>
-              <td>{{ item.coupon_template_name || (item.coupon_template_id ? `#${item.coupon_template_id}` : '—') }}</td>
+              <td><div class="cell-ellipsis" :title="item.coupon_template_name || (item.coupon_template_id ? `#${item.coupon_template_id}` : '—')">{{ item.coupon_template_name || (item.coupon_template_id ? `#${item.coupon_template_id}` : '—') }}</div></td>
               <td class="num">{{ formatPoints(item.points) }} 分</td>
               <td class="num" :data-testid="`exchange-goods-stock-${item.id}`">
                 {{ formatPoints(itemStockValue(item)) }}

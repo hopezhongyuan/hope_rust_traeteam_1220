@@ -156,13 +156,13 @@ async function toggleStatus(item: AdItem) {
       </div>
       <div v-if="loadError && items.length" class="mkt-warn-box">刷新或操作提示：{{ loadError }} <button class="btn-link" @click="loadList">重试</button></div>
       <div class="tbl-wrap">
-        <table class="tbl" data-testid="ad-table">
-          <thead><tr><th>图片 / 名称</th><th>跳转</th><th>展示时段（北京时间）</th><th>优先级</th><th>频次</th><th>状态</th><th class="th-right">操作</th></tr></thead>
+        <table class="tbl tbl-wide" style="min-width:984px" data-testid="ad-table">
+          <thead><tr><th style="width:230px" class="sticky-col sticky-edge">图片 / 名称</th><th style="width:180px">跳转</th><th style="width:170px">展示时段（北京时间）</th><th style="width:82px">优先级</th><th style="width:100px">频次</th><th style="width:90px">状态</th><th style="width:132px" class="th-right">操作</th></tr></thead>
           <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="7" :message="loadError" :has-filters="hasFilters" empty-text="暂无弹窗广告配置" @retry="loadList" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-ad-id="item.id" :data-testid="`ad-row-${item.id}`">
-              <td><div style="display:flex;align-items:center;gap:10px"><img v-if="item.image_url" :src="item.image_url" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#f5f5f7" /><div><b>{{ item.title }}</b><div class="hint num">asset_id {{ item.asset_id }}</div></div></div></td>
-              <td>{{ jumpTypeLabel[item.jump_type] || item.jump_type }} · <span class="num">{{ item.jump_target }}</span></td>
+              <td class="sticky-col sticky-edge"><div style="display:flex;align-items:center;gap:10px;min-width:0"><img v-if="item.image_url" :src="item.image_url" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#f5f5f7;flex:0 0 auto" /><div style="min-width:0"><b class="cell-ellipsis" :title="item.title">{{ item.title }}</b><div class="hint num">asset_id {{ item.asset_id }}</div></div></div></td>
+              <td><div class="cell-ellipsis" :title="`${jumpTypeLabel[item.jump_type] || item.jump_type} · ${item.jump_target}`">{{ jumpTypeLabel[item.jump_type] || item.jump_type }} · <span class="num">{{ item.jump_target }}</span></div></td>
               <td class="num" style="font-size:12px">{{ item.start_at ? formatShortTime(item.start_at) : '不限开始' }}<br />至 {{ item.end_at ? formatShortTime(item.end_at) : '不限结束' }}</td>
               <td class="num"><b>{{ item.priority }}</b></td>
               <td>1 次 / 天</td>

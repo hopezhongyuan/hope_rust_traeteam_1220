@@ -71,16 +71,16 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
       </div>
       <div v-if="loadError && items.length" class="mkt-warn-box">刷新失败：{{ loadError }} <button class="btn-link" @click="loadList">重试</button></div>
       <div class="tbl-wrap">
-        <table class="tbl" data-testid="exchanges-table">
-          <thead><tr><th>兑换单号</th><th>用户</th><th>兑换内容</th><th>积分</th><th>券 / 实例</th><th>状态</th><th>时间</th><th class="th-right">详情</th></tr></thead>
+        <table class="tbl tbl-wide" style="min-width:1078px" data-testid="exchanges-table">
+          <thead><tr><th style="width:172px" class="sticky-col sticky-edge">兑换单号</th><th style="width:140px">用户</th><th style="width:180px">兑换内容</th><th style="width:84px">积分</th><th style="width:180px">券 / 实例</th><th style="width:96px">状态</th><th style="width:112px">时间</th><th style="width:114px" class="th-right">详情</th></tr></thead>
           <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="8" :message="loadError" :has-filters="hasFilters" empty-text="暂无兑换记录" @retry="loadList" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-exchange-no="item.exchange_no">
-              <td class="num"><b>{{ item.exchange_no }}</b></td>
-              <td>{{ item.nickname || '—' }}<div class="hint num">{{ item.user_no || `#${item.user_id}` }}</div></td>
-              <td>{{ item.goods_name }}<div class="hint">{{ item.goods_type === 'coupon' ? '优惠券' : '实物' }} · #{{ item.goods_id }}</div></td>
+              <td class="num sticky-col sticky-edge"><b>{{ item.exchange_no }}</b></td>
+              <td><div class="cell-ellipsis" :title="item.nickname || '—'">{{ item.nickname || '—' }}</div><div class="hint num">{{ item.user_no || `#${item.user_id}` }}</div></td>
+              <td><div class="cell-ellipsis" :title="item.goods_name">{{ item.goods_name }}</div><div class="hint">{{ item.goods_type === 'coupon' ? '优惠券' : '实物' }} · #{{ item.goods_id }}</div></td>
               <td class="num">{{ formatPoints(item.points) }}</td>
-              <td>{{ item.coupon ? `${item.coupon.name}（#${item.coupon.instance_id}）` : '—' }}</td>
+              <td><div class="cell-ellipsis" :title="item.coupon ? `${item.coupon.name}（#${item.coupon.instance_id}）` : '—'">{{ item.coupon ? `${item.coupon.name}（#${item.coupon.instance_id}）` : '—' }}</div></td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
               <td class="num muted">{{ formatShortTime(item.created_at) }}</td>
               <td class="td-right"><button type="button" class="btn-link" :data-testid="`exchange-detail-${item.id}`" @click="detailItem = item">查看详情</button></td>
