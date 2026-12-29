@@ -15,6 +15,10 @@
 - 破坏性迁移、生产环境执行须单独确认。
 - 执行入口：`MIGRATION_DATABASE_URL=... cargo run --bin migrate`（`sqlx::migrate!`）。
 - 并发建索引（D11）：`.up.sql` 第一字节即 `-- no-transaction`（无 BOM/前置空行/前置普通注释），且一个文件只放一条 DDL（多语句同一 simple query 消息会被 PostgreSQL 包进隐式事务块导致 `CREATE INDEX CONCURRENTLY` 报错）。对应 `.down.sql` 按既有约定用普通 `DROP INDEX IF EXISTS`；回滚以代码回退为主。
+- `CONCURRENTLY` 失败处置（与 `TECH.md` §3.1 一致，已在本机隔离库实测演练）：`no-transaction` 迁移 SQL 与 `_sqlx_migrations` 写入不在同一事务。若 `CREATE INDEX CONCURRENTLY` 在建索引提交后失败，可能残留 `indisvalid = false` 的无效索引（`indisready` 可能为 `true`，仍占用索引名）而台账无记录，直接重跑会报 `42P07 relation ... already exists`。处置步骤：
+  1. 检查 `pg_index`（联 `pg_class`/`pg_namespace` 查看 `indisvalid`、`indisready` 与 `nspname`）与 `pg_indexes`（核对 `indexdef`），并对照 `_sqlx_migrations`（`SELECT version, description, success FROM _sqlx_migrations WHERE version IN (20261229120000, 20261229120100);`）。
+  2. 对 `indisvalid = false` 且台账无对应记录的残留索引，在 autocommit（非事务）会话单条执行 `DROP INDEX CONCURRENTLY IF EXISTS <nspname>.<index_name>;`（如 `DROP INDEX CONCURRENTLY IF EXISTS public.idx_orders_user_id_desc;`，不可放在显式事务或多语句 simple query 中），确认 `pg_indexes` 已无该索引后重跑 `MIGRATION_DATABASE_URL=... cargo run --bin migrate`。
+  3. 人工核对台账与实际索引是否一致（`migrate` 返回成功不代表索引一定存在）：① 台账有 `success = true` 记录但索引缺失或 `indisvalid = false` 时，重跑 `migrate` 是 no-op 不会补建，须先清理无效索引，再手工在 autocommit 执行同定义 `CREATE INDEX CONCURRENTLY` 补建（或经负责人审批修正该版本台账行后重跑 `migrate`），处理后确认 `indisvalid = true`；② 索引 `indisvalid = true` 且定义与 `.up.sql` 一致但台账无记录时，直接重跑会报已存在，先 `DROP INDEX CONCURRENTLY` 删除该孤儿索引再重跑 `migrate` 统一重建登记（手工补登台账须核对真实 `checksum`）。完整核对 SQL 见 `../TECH.md` §3.1。
 
 ## 当前迁移
 
