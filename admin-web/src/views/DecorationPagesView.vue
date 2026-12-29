@@ -12,7 +12,7 @@ import {
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatShortTime } from '../utils/format';
+import { formatBeijingDateTime } from '../utils/format';
 import {
   MAX_PAGES,
   cloneBlocks,
@@ -200,7 +200,7 @@ async function confirmDelete(): Promise<void> {
 
 function publishedTimeText(row: PageSummary): string {
   const iso = row.published_at || row.last_published_at;
-  return iso ? `v${row.published_version_no ?? '—'} · ${formatShortTime(iso)}` : '未发布';
+  return iso ? `v${row.published_version_no ?? '—'} · ${formatBeijingDateTime(iso)}` : '未发布';
 }
 
 onMounted(() => {
@@ -282,7 +282,7 @@ onMounted(() => {
             </td>
             <td class="num" data-testid="block-count">{{ row.block_count }}</td>
             <td class="num muted" style="font-size:12px">{{ publishedTimeText(row) }}</td>
-            <td class="num muted" style="font-size:12px">{{ formatShortTime(row.updated_at) }}</td>
+            <td class="num muted" style="font-size:12px">{{ formatBeijingDateTime(row.updated_at) }}</td>
             <td>
               <div class="ops">
                 <button type="button" class="btn-link" data-testid="page-edit-btn" @click="navigate('/admin/decoration/edit', { id: row.id })">编辑</button>

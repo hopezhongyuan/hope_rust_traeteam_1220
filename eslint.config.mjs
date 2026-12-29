@@ -18,7 +18,7 @@ export default [
   ...tseslint.configs.recommended,
   ...pluginVue.configs['flat/recommended'],
   {
-    files: ['admin-web/src/**/*.{ts,vue}', 'miniprogram/src/**/*.ts', 'miniprogram/preview/**/*.ts', 'e2e/**/*.{js,mjs,ts}'],
+    files: ['admin-web/src/**/*.{ts,vue}', 'miniprogram/src/**/*.ts', 'miniprogram/preview/**/*.ts', 'shared/**/*.ts', 'e2e/**/*.{js,mjs,ts}'],
     languageOptions: {
       parser: vueParser,
       parserOptions: {

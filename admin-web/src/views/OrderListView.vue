@@ -9,7 +9,8 @@ import { listAdminAfterSales, listAdminOrders, type OrderListItem, type OrderLis
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { navigate, route } from '../router';
-import { formatCents, formatFullTime, formatShortTime } from '../utils/format';
+import { formatCents, formatFullTime, formatBeijingDateTime } from '../utils/format';
+import { beijingTodayDateStr } from '../utils/time';
 import {
   ORDER_STATUS_OPTIONS,
   canAdminCancelOrder,
@@ -59,8 +60,7 @@ onMounted(() => {
 });
 
 function todayDate(): string {
-  const now = new Date(Date.now() + 8 * 3600_000);
-  return now.toISOString().slice(0, 10);
+  return beijingTodayDateStr();
 }
 
 function listFromKey(): string {
@@ -290,7 +290,7 @@ function onDialogCompleted(label: string): void {
                 </div>
                 <div v-if="item.status === 'cancelled'" class="cell-sub">{{ closeReasonLabel(item.close_reason) }}</div>
               </td>
-              <td class="num" style="font-size:12px;color:var(--text-3)" :title="formatFullTime(item.created_at)">{{ formatShortTime(item.created_at) }}</td>
+              <td class="num" style="font-size:12px;color:var(--text-3)" :title="formatFullTime(item.created_at)">{{ formatBeijingDateTime(item.created_at) }}</td>
               <td class="td-right">
                 <div class="row-actions" style="justify-content:flex-end">
                   <button type="button" class="btn-link" :data-testid="`order-detail-link-${item.id}`" @click="openDetail(item)">详情</button>

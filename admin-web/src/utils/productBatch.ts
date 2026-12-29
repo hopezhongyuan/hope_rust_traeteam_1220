@@ -1,6 +1,6 @@
 import type { BatchOperationItem, BatchOperationResponse, ProductAdminListItem } from '../api/types';
 import { ApiClientError } from '../api/client';
-import { formatFullTime, formatShortTime } from './format';
+import { formatFullTime, formatBeijingDateTime } from './format';
 
 export const BATCH_PRODUCT_LIMIT = 100;
 export const SCHEDULE_MIN_LEAD_MS = 5 * 60_000;
@@ -169,7 +169,7 @@ export function scheduleStatusLabel(
     : item.scheduled_action === 'off_sale'
       ? '定时下架'
       : '定时';
-  return `${verb} ${formatShortTime(item.scheduled_at)}`;
+  return `${verb} ${formatBeijingDateTime(item.scheduled_at)}`;
 }
 
 /** 请求级错误文案：403 明确提示缺失权限码，BATCH_LIMIT 明确提示上限。 */

@@ -35,6 +35,12 @@ function build() {
   try {
     const apiBaseUrl = resolveProductionApiBaseUrl(process.env);
     const require = createRequire(import.meta.url);
+    const sync = spawnSync(process.execPath, [path.join(root, '..', 'scripts', 'sync-shared-time.mjs')], {
+      stdio: 'inherit',
+    });
+    if (sync.error) throw sync.error;
+    if (sync.status !== 0) throw new Error(`共享时间层同步失败（exit ${sync.status}）`);
+
     const tscPath = require.resolve('typescript/bin/tsc');
     const tsc = spawnSync(process.execPath, [tscPath, '-p', path.join(root, 'tsconfig.build.json')], {
       stdio: 'inherit',

@@ -1,27 +1,10 @@
 import { fetchMpOrder, type OrderDetail } from '../../api/order';
 import { callShopServicePhone } from '../../utils/customerService';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import {
-  formatMoney,
-  formatMpTime,
-  isAnomalyRefunding,
-  orderActionErrorText,
-  orderStatusLabel,
-} from '../../utils/order';
-import {
-  NOT_PAID_MAX_RETRIES,
-  canForegroundRequery,
-  mapPaymentQueryOutcome,
-  markNotPaidExhausted,
-  planNotPaidRetry,
-  rateLimitSubtitle,
-  runPaymentQuery,
-  tickCountdown,
-  type PaymentQueryOutcome,
-  type PaymentUiState,
-  type PaymentViewState,
-} from '../../utils/paymentQuery';
+import { formatMoney, isAnomalyRefunding, orderActionErrorText, orderStatusLabel } from '../../utils/order';
+import { NOT_PAID_MAX_RETRIES, canForegroundRequery, mapPaymentQueryOutcome, markNotPaidExhausted, planNotPaidRetry, rateLimitSubtitle, runPaymentQuery, tickCountdown, type PaymentQueryOutcome, type PaymentUiState, type PaymentViewState } from '../../utils/paymentQuery';
 import { runOrderPayFlow } from '../../utils/payFlow';
+import { formatBeijingDateTime } from '../../utils/time';
 
 type QueryMode = 'initial' | 'manual' | 'auto' | 'foreground';
 
@@ -179,7 +162,7 @@ Page({
     let subtitle = view.subtitle;
     if (view.state === 'success' && order) {
       const paidAt = order.paid_at || order.payment?.paid_at;
-      subtitle = paidAt ? `微信 JSAPI 支付 · ${formatMpTime(paidAt, true)}` : view.subtitle;
+      subtitle = paidAt ? `微信 JSAPI 支付 · ${formatBeijingDateTime(paidAt)}` : view.subtitle;
     }
     if (anomaly && view.state !== 'anomaly_refund') {
       subtitle = '订单已取消后收到支付款，系统正在自动原路退款（异常退款中），款项将退回原支付账户，无需重复支付。';
@@ -206,7 +189,7 @@ Page({
         ? `${order.address.receiver} · ${order.address.phone_masked}`
         : (this.data.receiverLine || '—'),
       statusText,
-      paidAtText: formatMpTime(order?.paid_at || order?.payment?.paid_at, true),
+      paidAtText: formatBeijingDateTime(order?.paid_at || order?.payment?.paid_at),
       canPay,
       canCancel,
       canRetry: view.canRetry,
@@ -356,7 +339,7 @@ Page({
     if (order.status === 'paid' || order.status === 'shipped' || order.status === 'completed') {
       viewKind = 'success';
       title = '支付成功';
-      subtitle = `微信 JSAPI 支付 · ${formatMpTime(order.paid_at || order.payment?.paid_at, true)}`;
+      subtitle = `微信 JSAPI 支付 · ${formatBeijingDateTime(order.paid_at || order.payment?.paid_at)}`;
     } else if (order.status === 'cancelled') {
       viewKind = 'fail';
       title = '订单已取消';
@@ -382,7 +365,7 @@ Page({
       itemSummary: `${first?.product_name || '商品'}${first?.sku_spec ? ` · ${first.sku_spec}` : ''} ×${first?.qty || 1}`,
       receiverLine: order.address ? `${order.address.receiver} · ${order.address.phone_masked}` : '—',
       statusText: orderStatusLabel(order.status),
-      paidAtText: formatMpTime(order.paid_at, true),
+      paidAtText: formatBeijingDateTime(order.paid_at),
       canPay: order.status === 'pending_pay',
       canCancel: order.status === 'pending_pay',
       canRetry: false,

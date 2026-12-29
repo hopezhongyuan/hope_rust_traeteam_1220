@@ -1,4 +1,5 @@
 import { formatCents } from './format';
+import { formatBeijingDateTime } from './time';
 
 export function formatPoints(n: number | null | undefined): string {
   return Math.trunc(Number(n || 0)).toLocaleString('en-US');
@@ -12,22 +13,6 @@ export function formatSigned(n: number): string {
 
 export function money(cents: number | null | undefined): string {
   return formatCents(cents ?? 0);
-}
-
-export function formatBjMinute(iso?: string | null): string {
-  const ts = Date.parse(String(iso || ''));
-  if (!Number.isFinite(ts)) return '—';
-  const d = new Date(ts + 8 * 3600_000);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())} ${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;
-}
-
-export function shortBjDate(iso?: string | null): string {
-  const ts = Date.parse(String(iso || ''));
-  if (!Number.isFinite(ts)) return '—';
-  const d = new Date(ts + 8 * 3600_000);
-  const p = (n: number) => String(n).padStart(2, '0');
-  return `${d.getUTCFullYear()}-${p(d.getUTCMonth() + 1)}-${p(d.getUTCDate())}`;
 }
 
 export const COMMUNITY_STATUS_TEXT: Record<string, string> = {
@@ -71,7 +56,7 @@ export function couponConditionText(threshold: number): string {
 
 export function couponValidityText(item: { valid_type: string; valid_to?: string | null; valid_days?: number | null }): string {
   if (item.valid_type === 'relative') return `领取后 ${item.valid_days ?? 0} 天内有效`;
-  return `有效期至 ${shortBjDate(item.valid_to)}`;
+  return `有效期至 ${formatBeijingDateTime(item.valid_to)}`;
 }
 
 export function marketingMpErrorText(err: unknown, fallback = '操作失败，请稍后重试'): string {

@@ -1,9 +1,10 @@
 import { fetchMpShop, fetchMpTheme } from '../../api/decoration';
 import { getCartBadgeText } from '../../api/cart';
-import { formatMinuteBj, getStatusBarHeight } from '../../utils/userFormat';
+import { getStatusBarHeight } from '../../utils/userFormat';
 import { isShopNotConfiguredError, isShopUnconfigured } from '../../utils/decoration';
 import { buildSharedTabBar, handleSharedTabBarTap, loadSharedTabBar } from '../../utils/tabBar';
 import { callShopServicePhone } from '../../utils/customerService';
+import { formatBeijingDateTime } from '../../utils/time';
 
 Page({
   data: {
@@ -52,7 +53,7 @@ Page({
         intro: shop.intro,
         servicePhone: shop.service_phone,
         businessHours: shop.business_hours,
-        updatedAtText: shop.updated_at ? formatMinuteBj(shop.updated_at) : '',
+        updatedAtText: shop.updated_at ? formatBeijingDateTime(shop.updated_at) : '',
         primaryColor: theme?.primary_color || '#0071E3',
       });
     } catch (err) {

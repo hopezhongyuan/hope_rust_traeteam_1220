@@ -6,7 +6,7 @@ import { marketingApi, type AdminCommunityItem, type CommunitySummary } from '..
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatShortTime } from '../utils/format';
+import { formatBeijingDateTime } from '../utils/format';
 import { highlightSegments, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel } from '../utils/marketing';
 
 const filters = reactive({ status: String(route.query.status || 'pending'), type: String(route.query.type || ''), keyword: String(route.query.keyword || '') });
@@ -143,7 +143,7 @@ async function submitReject() {
             <p class="mkt-audit-content"><template v-for="(seg, idx) in highlightSegments(item.content, item.hit_words)" :key="idx"><mark v-if="seg.hit" class="mkt-hit-mark">{{ seg.text }}</mark><template v-else>{{ seg.text }}</template></template></p>
             <div v-if="item.hit_words.length" class="mkt-hit-line">命中：{{ item.hit_words.join('、') }}</div>
             <div v-if="item.reject_reason" class="mkt-reject-line">拒绝理由：{{ item.reject_reason }}</div>
-            <div class="hint">{{ item.author.nickname }} · <span class="num">{{ item.author.user_no }}</span> · <span class="num">{{ formatShortTime(item.created_at) }}</span> · 图片 {{ item.images.length }} 张<span v-if="item.resubmit_of"> · 重提自 #{{ item.resubmit_of }}</span></div>
+            <div class="hint">{{ item.author.nickname }} · <span class="num">{{ item.author.user_no }}</span> · <span class="num">{{ formatBeijingDateTime(item.created_at) }}</span> · 图片 {{ item.images.length }} 张<span v-if="item.resubmit_of"> · 重提自 #{{ item.resubmit_of }}</span></div>
           </div>
           <div class="mkt-audit-actions">
             <button type="button" class="btn btn-sm btn-secondary" :data-testid="`audit-detail-btn-${item.id}`" @click="openDetail(item)">查看详情</button>

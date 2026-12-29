@@ -1,6 +1,7 @@
 import { fetchMemberCenter, fetchPointsExchange } from '../../api/marketing';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import { formatBjMinute, formatPoints, marketingMpErrorText } from '../../utils/marketing';
+import { formatPoints, marketingMpErrorText } from '../../utils/marketing';
+import { formatBeijingDateTime } from '../../utils/time';
 
 Page({
   data: {
@@ -20,7 +21,7 @@ Page({
         loading: false, goodsName: order.goods_name, goodsType: order.goods_type,
         isCoupon: order.goods_type === 'coupon', spentText: formatPoints(order.points), balanceText: formatPoints(center.points_balance),
         statusLabel: order.status === 'completed' ? '已完成' : order.status,
-        validText: order.coupon ? formatBjMinute(order.coupon.valid_to) : '',
+        validText: order.coupon ? formatBeijingDateTime(order.coupon.valid_to) : '',
       });
     } catch (err) { this.setData({ loading: false, loadError: marketingMpErrorText(err, '兑换结果查询失败') }); }
   },

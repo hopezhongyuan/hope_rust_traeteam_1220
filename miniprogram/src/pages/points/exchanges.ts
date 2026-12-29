@@ -1,21 +1,24 @@
 import { fetchPointsExchange, fetchPointsExchanges, type ExchangeOrderItem } from '../../api/marketing';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import { formatBjMinute, formatPoints, marketingMpErrorText } from '../../utils/marketing';
+import { formatPoints, marketingMpErrorText } from '../../utils/marketing';
+import { formatBeijingDateTime } from '../../utils/time';
 
 interface RowView extends ExchangeOrderItem {
   timeText: string;
   pointsText: string;
   statusLabel: string;
   descText: string;
+  couponValidText: string;
 }
 
 function toRow(i: ExchangeOrderItem): RowView {
   return {
     ...i,
-    timeText: formatBjMinute(i.created_at),
+    timeText: formatBeijingDateTime(i.created_at),
     pointsText: formatPoints(i.points),
     statusLabel: i.status === 'completed' ? '已完成' : '失败',
-    descText: i.goods_type === 'coupon' ? (i.coupon ? `已发至我的券 · 至 ${formatBjMinute(i.coupon.valid_to).slice(0, 10)}` : '优惠券兑换单') : '实物兑换 · 生成兑换单',
+    descText: i.goods_type === 'coupon' ? (i.coupon ? `已发至我的券 · 至 ${formatBeijingDateTime(i.coupon.valid_to)}` : '优惠券兑换单') : '实物兑换 · 生成兑换单',
+    couponValidText: i.coupon ? formatBeijingDateTime(i.coupon.valid_to) : '',
   };
 }
 

@@ -41,9 +41,15 @@ pub struct PlatformKeyInfo {
     pub rsa_bits: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub serial_no: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "shop_domain::time::serde_beijing_opt::serialize"
+    )]
     pub not_before: Option<DateTime<Utc>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "shop_domain::time::serde_beijing_opt::serialize"
+    )]
     pub not_after: Option<DateTime<Utc>>,
     pub fingerprint: String,
 }

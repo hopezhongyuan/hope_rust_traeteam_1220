@@ -291,7 +291,9 @@ pub struct MemberLevelItem {
     pub discount_label: String,
     pub status: String,
     pub member_count: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -369,6 +371,7 @@ pub struct PointRuleView {
     pub ratio_tenths: i32,
     pub status: String,
     pub updated_by: Option<i64>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -398,7 +401,9 @@ pub struct ExchangeGoodsItem {
     pub legacy: bool,
     pub status: String,
     pub exchangeable: bool,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -511,7 +516,9 @@ pub struct CouponBrief {
     pub amount: i32,
     pub threshold: i32,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub valid_from: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub valid_to: DateTime<Utc>,
 }
 
@@ -533,6 +540,7 @@ pub struct ExchangeOrderItem {
     pub idempotency_key: String,
     pub coupon_instance_id: Option<i64>,
     pub coupon: Option<CouponBrief>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -629,7 +637,9 @@ pub struct CouponTemplateItem {
     pub amount: i32,
     pub threshold: i32,
     pub valid_type: String,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub valid_from: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub valid_to: Option<DateTime<Utc>>,
     pub valid_days: Option<i32>,
     pub total_qty: i32,
@@ -641,7 +651,9 @@ pub struct CouponTemplateItem {
     pub used_count: i64,
     pub unused_count: i64,
     pub expired_count: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -882,12 +894,16 @@ pub struct CouponInstanceItem {
     pub amount: i32,
     pub threshold: i32,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub valid_from: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub valid_to: DateTime<Utc>,
     pub used_order_no: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub used_at: Option<DateTime<Utc>>,
     pub channel: Option<String>,
     pub operator: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -920,7 +936,9 @@ pub struct CouponCenterItem {
     pub amount: i32,
     pub threshold: i32,
     pub valid_type: String,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub valid_from: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub valid_to: Option<DateTime<Utc>>,
     pub valid_days: Option<i32>,
     pub total_qty: i32,
@@ -973,10 +991,14 @@ pub struct AdminCouponGrantItem {
     pub channel: String,
     pub operator: String,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub valid_from: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub valid_to: DateTime<Utc>,
     pub used_order_no: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub used_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -1010,11 +1032,15 @@ pub struct AdItem {
     pub asset_id: i64,
     pub jump_type: String,
     pub jump_target: String,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub start_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub end_at: Option<DateTime<Utc>>,
     pub priority: i32,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -1188,8 +1214,11 @@ pub struct CommunityTopicItem {
     pub reject_reason: Option<String>,
     pub hit_words: Vec<String>,
     pub resubmit_of: Option<i64>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub reviewed_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
     pub comment_count: i64,
     pub is_own: bool,
@@ -1205,7 +1234,9 @@ pub struct CommunityCommentItem {
     pub status: String,
     pub reject_reason: Option<String>,
     pub hit_words: Vec<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
     pub is_own: bool,
 }
@@ -1341,8 +1372,11 @@ pub struct AdminCommunityItem {
     pub hit_words: Vec<String>,
     pub reject_reason: Option<String>,
     pub resubmit_of: Option<i64>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub reviewed_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -1385,6 +1419,7 @@ pub struct AuditLogItem {
     pub operator: String,
     pub operator_id: Option<i64>,
     pub reason: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -1446,6 +1481,7 @@ pub struct GrowthLedgerItem {
     pub level_before: Option<String>,
     pub level_after: Option<String>,
     pub remark: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -1566,9 +1602,13 @@ pub struct GrowthLevelRecalcRunView {
     pub retry_count: i32,
     pub duration_ms: i64,
     pub last_error: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub started_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub finished_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 

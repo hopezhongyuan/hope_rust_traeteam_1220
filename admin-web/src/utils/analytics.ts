@@ -1,3 +1,4 @@
+import { formatBeijingDate, formatBeijingDateTime } from './time';
 export type RangePreset = 'today' | 'yesterday' | '7d' | '30d' | 'custom';
 
 export interface RangeInputError {
@@ -46,12 +47,7 @@ export function formatDateUtc(ms: number): string {
 
 /** 固定 Asia/Shanghai 自然日，不受浏览器系统时区影响。 */
 export function shanghaiToday(now: Date = new Date()): string {
-  return new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  }).format(now);
+  return formatBeijingDate(now, '');
 }
 
 export function addDays(date: string, days: number): string {
@@ -148,17 +144,7 @@ export function formatTurnoverDays(bps: number | null | undefined): string {
 }
 
 export function formatTimeLabel(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const dt = new Date(iso);
-  if (Number.isNaN(dt.getTime())) return iso;
-  return new Intl.DateTimeFormat('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false,
-  }).format(dt).replace(/\//g, '-');
+  return formatBeijingDateTime(iso);
 }
 
 export function scopeFilterLabel(scopeFilter: Record<string, unknown> | undefined): string {

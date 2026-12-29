@@ -8,7 +8,7 @@ import { api } from '../api/endpoints';
 import { route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatShortTime } from '../utils/format';
+import { formatBeijingDateTime } from '../utils/format';
 import {
   MAX_NAV_ITEMS,
   NAV_TARGET_LABELS,
@@ -229,7 +229,7 @@ onMounted(() => {
       <div class="card">
         <div class="card-head">
           <div class="card-title">导航项 · {{ items.length }} / {{ MAX_NAV_ITEMS }} <span class="card-sub">最少 2 个，最多 5 个</span></div>
-          <span class="hint">上次发布：{{ navInfo?.published_at ? formatShortTime(navInfo.published_at) : '未发布（小程序使用默认导航）' }}</span>
+          <span class="hint">上次发布：{{ navInfo?.published_at ? formatBeijingDateTime(navInfo.published_at) : '未发布（小程序使用默认导航）' }}</span>
         </div>
         <div class="card-body">
           <div v-for="(it, idx) in items" :key="idx" class="dec-cat-icon-row" style="align-items:flex-start;padding:13px;margin-bottom:10px" :data-nav-index="idx" data-testid="nav-item-row">

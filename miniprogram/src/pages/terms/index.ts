@@ -1,7 +1,8 @@
 import { fetchMpTermsCurrent, submitMpTermsConsent, type MpTermsCurrentData, type MpTermsItem } from '../../api/decoration';
 import { MpApiError } from '../../api/request';
-import { getStatusBarHeight, formatMinuteBj } from '../../utils/userFormat';
+import { getStatusBarHeight } from '../../utils/userFormat';
 import { getAccessToken } from '../../utils/session';
+import { formatBeijingDateTime } from '../../utils/time';
 
 Page({
   data: {
@@ -56,7 +57,7 @@ Page({
       hasDoc: Boolean(doc),
       currentTitle: doc?.title || (active === 'privacy' ? '隐私政策' : '用户协议'),
       currentVersion: doc?.version_no || '',
-      publishedText: doc?.published_at ? formatMinuteBj(doc.published_at) : '',
+      publishedText: doc?.published_at ? formatBeijingDateTime(doc.published_at) : '',
       currentContent: doc?.content || '',
       currentAccepted: doc ? doc.accepted : null,
       otherVersionText: other?.version_no || '未发布',

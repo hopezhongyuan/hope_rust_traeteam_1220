@@ -1,14 +1,7 @@
 import { createMpAfterSale, fetchMpOrder } from '../../api/order';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import {
-  formatMoney,
-  formatMpTime,
-  formatYuanPlain,
-  isAfterSaleWindowOpen,
-  lineRefundCapCents,
-  orderActionErrorText,
-  yuanInputToCents,
-} from '../../utils/order';
+import { formatMoney, formatYuanPlain, isAfterSaleWindowOpen, lineRefundCapCents, orderActionErrorText, yuanInputToCents } from '../../utils/order';
+import { formatBeijingDateTime } from '../../utils/time';
 
 const REASON_PRESETS = ['商品与描述不符', '质量问题', '收到商品破损', '少发漏发', '其他原因'];
 const TYPE_OPTIONS = [
@@ -133,7 +126,7 @@ Page({
         orderId: order.id,
         orderNo: order.order_no,
         orderPayText: formatMoney(order.pay_amount),
-        deadlineText: deadlineIso ? formatMpTime(deadlineIso, true) : '完成后第 7 天 23:59',
+        deadlineText: deadlineIso ? formatBeijingDateTime(deadlineIso) : '完成后第 7 天 23:59',
         refundableSummaryText: `可退 ${refundableKinds} 种 · 共 ${totalMaxQty} 件`,
         lineDrafts: drafts,
       });

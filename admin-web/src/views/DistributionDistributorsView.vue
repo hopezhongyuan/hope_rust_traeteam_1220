@@ -12,7 +12,7 @@ import {
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatCents, formatShortTime } from '../utils/format';
+import { formatCents, formatBeijingDateTime } from '../utils/format';
 import {
   distributorStatusChip,
   distributorStatusLabel,
@@ -291,7 +291,7 @@ async function submitStatus(): Promise<void> {
               <td class="td-right num">{{ formatCents(item.total_commission) }}</td>
               <td class="td-right num" style="font-weight:600">{{ formatCents(item.withdrawable_amount) }}</td>
               <td><span class="chip" :class="distributorStatusChip(item.status)">{{ distributorStatusLabel(item.status) }}</span></td>
-              <td class="num" style="font-size:12px;color:var(--text-2)">{{ formatShortTime(item.bound_at) }}</td>
+              <td class="num" style="font-size:12px;color:var(--text-2)">{{ formatBeijingDateTime(item.bound_at) }}</td>
               <td class="td-right">
                 <div class="row-actions">
                   <button type="button" class="btn-link" :data-testid="`distributor-detail-btn-${item.id}`" @click="openDetail(item)">详情</button>

@@ -1,7 +1,8 @@
 import { fetchCommunityTopics, fetchMyCommunityTopics, type CommunityTopicItem } from '../../api/marketing';
 import { getAccessToken } from '../../utils/session';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import { communityStatusText, communityStatusTone, formatBjMinute, marketingMpErrorText } from '../../utils/marketing';
+import { communityStatusText, communityStatusTone, marketingMpErrorText } from '../../utils/marketing';
+import { formatBeijingDateTime } from '../../utils/time';
 
 interface TopicView extends CommunityTopicItem {
   statusLabel: string;
@@ -16,7 +17,7 @@ function toView(t: CommunityTopicItem): TopicView {
     ...t,
     statusLabel: communityStatusText(t.status),
     statusClass: communityStatusTone(t.status),
-    timeText: formatBjMinute(t.created_at),
+    timeText: formatBeijingDateTime(t.created_at),
     summary: t.content.length > 110 ? `${t.content.slice(0, 110)}…` : t.content,
     showStatus: t.status !== 'approved' || t.is_own,
   };

@@ -459,7 +459,7 @@ async fn plt_n_03_full_save_self_check_pass_and_cert_metadata() {
     assert_eq!(metadata["rsa_bits"], 2048);
     assert_eq!(metadata["expiry_status"], "valid");
     assert_eq!(metadata["fingerprint"].as_str().unwrap().len(), 64);
-    assert_eq!(metadata["not_after"], "2035-01-01T00:00:00Z");
+    assert_eq!(metadata["not_after"], "2035-01-01T08:00:00+08:00");
     assert!(!settings.to_string().contains("-----BEGIN CERTIFICATE-----"));
     let private_key = field(&settings, "wechat_pay_private_key");
     assert_eq!(private_key["masked"], "********");

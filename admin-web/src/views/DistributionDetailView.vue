@@ -10,7 +10,7 @@ import {
 import { navigate, navigateFull, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatCents, formatShortTime } from '../utils/format';
+import { formatCents, formatBeijingDateTime } from '../utils/format';
 import {
   bindLogText,
   commissionStatusChip,
@@ -201,7 +201,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
               <span class="chip" :class="distributorStatusChip(detail.status)" data-testid="detail-status-chip">{{ distributorStatusLabel(detail.status) }}</span>
             </div>
             <div class="muted num" style="font-size:12px;margin-top:6px">
-              {{ detail.user_no || `U${detail.user_id}` }} · {{ detail.phone_masked || '手机号未绑定' }} · 推广码 <b class="mono" data-testid="detail-dist-code">{{ detail.dist_code }}</b> · {{ formatShortTime(detail.bound_at) }} 加入
+              {{ detail.user_no || `U${detail.user_id}` }} · {{ detail.phone_masked || '手机号未绑定' }} · 推广码 <b class="mono" data-testid="detail-dist-code">{{ detail.dist_code }}</b> · {{ formatBeijingDateTime(detail.bound_at) }} 加入
             </div>
           </div>
         </div>
@@ -227,7 +227,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
               <div class="hint">上级（一级 parent）</div>
               <template v-if="detail.parent">
                 <div style="font-weight:600;margin-top:5px">{{ detail.parent.nickname || `用户 ${detail.parent.user_id}` }}</div>
-                <div class="cell-sub num">推广码 {{ detail.parent.dist_code }} · {{ formatShortTime(detail.parent.bound_at) }}</div>
+                <div class="cell-sub num">推广码 {{ detail.parent.dist_code }} · {{ formatBeijingDateTime(detail.parent.bound_at) }}</div>
               </template>
               <div v-else style="font-weight:600;margin-top:5px;color:var(--text-3)">无上级（顶层或未绑定）</div>
             </div>
@@ -255,7 +255,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
                     <td>{{ d.nickname || '微信用户' }}</td>
                     <td class="num">{{ d.user_id }}</td>
                     <td>{{ levelLabel(d.depth) }}</td>
-                    <td class="num" style="font-size:12px">{{ formatShortTime(d.bound_at) }}</td>
+                    <td class="num" style="font-size:12px">{{ formatBeijingDateTime(d.bound_at) }}</td>
                     <td class="td-right">
                       <button v-if="d.distributor_id" type="button" class="btn-link" @click="navigate('/admin/distribution/detail', { id: d.distributor_id })">查看分销员</button>
                       <span v-else class="tag">未开通推广</span>
@@ -302,7 +302,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
               <tbody>
                 <tr v-for="l in detail.ledger_items" :key="l.id" data-testid="detail-ledger-row">
                   <td>
-                    <div class="num" style="font-size:12px">{{ formatShortTime(l.created_at) }}</div>
+                    <div class="num" style="font-size:12px">{{ formatBeijingDateTime(l.created_at) }}</div>
                     <div class="cell-sub num">{{ l.order_no }}</div>
                   </td>
                   <td>{{ levelLabel(l.level) }} <span class="hint num">({{ l.rate_bps / 100 }}%)</span></td>
@@ -326,7 +326,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
                   <td class="num">{{ w.withdraw_no }}<div v-if="w.fail_reason" class="cell-error">上次失败：{{ w.fail_reason }}</div></td>
                   <td class="td-right num">{{ formatCents(w.amount) }}</td>
                   <td><span class="chip" :class="withdrawStatusChip(w.status)">{{ withdrawStatusLabel(w.status) }}</span></td>
-                  <td class="num" style="font-size:12px">{{ formatShortTime(w.created_at) }}</td>
+                  <td class="num" style="font-size:12px">{{ formatBeijingDateTime(w.created_at) }}</td>
                   <td>{{ w.reviewer_name || '—' }}</td>
                 </tr>
               </tbody>
@@ -344,7 +344,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
                 <tr v-for="s in detail.settlements" :key="s.id">
                   <td class="num">{{ s.period }}</td>
                   <td class="td-right num">{{ formatCents(s.amount) }}</td>
-                  <td class="num" style="font-size:12px">{{ formatShortTime(s.settled_at) }}</td>
+                  <td class="num" style="font-size:12px">{{ formatBeijingDateTime(s.settled_at) }}</td>
                   <td><span class="chip chip-green">已结算</span></td>
                 </tr>
               </tbody>
@@ -361,7 +361,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
                 <div class="d-log-dot" :style="log.action === 'unbind' ? 'background:var(--red)' : ''"></div>
                 <div style="flex:1">
                   <div style="font-size:13px;font-weight:500">{{ bindLogText(log) }}</div>
-                  <div class="cell-sub num">{{ formatShortTime(log.created_at) }} · 动作 {{ log.action }} · 操作人 {{ log.operator || 'system' }}</div>
+                  <div class="cell-sub num">{{ formatBeijingDateTime(log.created_at) }} · 动作 {{ log.action }} · 操作人 {{ log.operator || 'system' }}</div>
                 </div>
                 <span class="chip" :class="log.action === 'unbind' ? 'chip-red' : 'chip-green'">{{ log.action === 'unbind' ? '解绑' : '绑定' }}</span>
               </div>

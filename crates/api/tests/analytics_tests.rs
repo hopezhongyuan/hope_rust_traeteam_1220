@@ -905,7 +905,7 @@ async fn anl_n07_t_plus_1_batch_switch_and_idempotent_rerun() {
     assert_eq!(freshness["cache_mode"], "summary");
     assert_eq!(freshness["delayed"], false);
     assert_eq!(freshness["cache"]["hit"], false);
-    assert_eq!(freshness["data_updated_to_label"], "2026-12-19 10:00");
+    assert_eq!(freshness["data_updated_to_label"], "2026-12-19 10:00:00");
     assert_eq!(body["trend"][0]["batch_no"], "20261218");
     assert_eq!(body["trend"][0]["cal_version"], "v1");
 
@@ -960,7 +960,7 @@ async fn anl_n07_t_plus_1_batch_switch_and_idempotent_rerun() {
     assert_eq!(status, StatusCode::OK, "meta failed: {meta}");
     assert_eq!(meta["last_batch_no"], "20261218");
     assert_eq!(meta["last_batch_date"], "2026-12-18");
-    assert_eq!(meta["data_updated_to_label"], "2026-12-19 10:00");
+    assert_eq!(meta["data_updated_to_label"], "2026-12-19 10:00:00");
     assert_eq!(meta["batch_status"], "success");
     assert_eq!(meta["status_label"], "已汇总 · 批次 20261218");
     assert_eq!(meta["delayed"], false);
@@ -4521,7 +4521,7 @@ async fn anl_e08_e17_batch_failure_retry_and_delay_label() {
     );
     assert!(delay_message.contains("已重试 3 次"), "{delay_message}");
     assert_eq!(freshness["message"], freshness["delay_message"]);
-    assert_eq!(freshness["data_updated_to_label"], "2026-12-19 10:00");
+    assert_eq!(freshness["data_updated_to_label"], "2026-12-19 10:00:00");
     let trend = body["trend"].as_array().unwrap();
     assert_eq!(trend.len(), 2);
     assert_eq!(trend[0]["date"], "2026-12-17");
@@ -4548,7 +4548,7 @@ async fn anl_e08_e17_batch_failure_retry_and_delay_label() {
     assert_eq!(meta["retry_count"].as_i64(), Some(3));
     assert_eq!(meta["last_batch_no"], "20261217");
     assert_eq!(meta["last_batch_date"], "2026-12-17");
-    assert_eq!(meta["data_updated_to_label"], "2026-12-19 10:00");
+    assert_eq!(meta["data_updated_to_label"], "2026-12-19 10:00:00");
     assert!(meta["delay_message"]
         .as_str()
         .unwrap()

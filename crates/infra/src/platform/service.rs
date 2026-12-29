@@ -939,6 +939,19 @@ fn enrich_key_metadata(field: &str, mut metadata: Value, now: DateTime<Utc>) -> 
         Some(CertExpiryStatus::Expired { days_left }) => ("expired", Some(days_left)),
     };
     if let Some(obj) = metadata.as_object_mut() {
+        // 历史落库 JSONB 中可能为 UTC `Z` 字符串，读取出口统一归一化为 `+08:00`（不做数据迁移）。
+        if let Some(ts) = info.not_before {
+            obj.insert(
+                "not_before".to_string(),
+                json!(shop_domain::time::format_iso8601_beijing(ts)),
+            );
+        }
+        if let Some(ts) = info.not_after {
+            obj.insert(
+                "not_after".to_string(),
+                json!(shop_domain::time::format_iso8601_beijing(ts)),
+            );
+        }
         obj.insert("expiry_status".to_string(), json!(status));
         if let Some(days) = days_left {
             obj.insert("days_remaining".to_string(), json!(days));
@@ -972,4 +985,36 @@ pub async fn reload_and_collect_missing(
 /// 删除操作后当前来源文案（测试与响应复用）。
 pub fn source_label(source: ConfigSource) -> String {
     source.as_str().to_string()
+}
+
+#[cfg(test)]
+mod time_meta_tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    #[test]
+    fn enrich_key_metadata_normalizes_legacy_utc_z_strings_to_beijing_offset() {
+        let now = Utc.with_ymd_and_hms(2026, 12, 29, 3, 0, 0).unwrap();
+        let legacy = json!({
+            "pem_type": "certificate",
+            "rsa_bits": 2048,
+            "serial_no": "1A2B",
+            "not_before": "2025-01-01T00:00:00Z",
+            "not_after": "2035-01-01T00:00:00Z",
+            "fingerprint": "a".repeat(64)
+        });
+        let enriched = enrich_key_metadata("wechat_pay_platform_public_key", legacy, now);
+        assert_eq!(enriched["not_before"], "2025-01-01T08:00:00+08:00");
+        assert_eq!(enriched["not_after"], "2035-01-01T08:00:00+08:00");
+        assert_eq!(enriched["fingerprint"], "a".repeat(64));
+        assert_eq!(enriched["serial_no"], "1A2B");
+        assert_eq!(enriched["expiry_status"], "valid");
+
+        // 非证书字段不改动
+        let plain = json!({ "foo": "bar" });
+        assert_eq!(
+            enrich_key_metadata("wechat_app_secret", plain.clone(), now),
+            plain
+        );
+    }
 }

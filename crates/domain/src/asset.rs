@@ -532,6 +532,7 @@ pub struct UploadTicket {
     pub method: String,
     pub upload_url: String,
     pub headers: BTreeMap<String, String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub expires_at: DateTime<Utc>,
     pub max_bytes: u64,
 }
@@ -657,7 +658,9 @@ pub struct AssetGroupItem {
     pub sort: i32,
     pub asset_count: i32,
     pub created_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -683,8 +686,11 @@ pub struct AssetItem {
     pub uploaded_by: i64,
     pub status: String,
     pub size_warning: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub deleted_at: Option<DateTime<Utc>>,
     pub deleted_by: Option<i64>,
 }
@@ -698,6 +704,7 @@ pub struct AssetReferenceView {
     pub target_id: i64,
     pub target_no: Option<String>,
     pub field: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -728,6 +735,7 @@ pub struct AssetMoveResponse {
 pub struct AssetDeleteResponse {
     pub id: i64,
     pub deleted: bool,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub deleted_at: Option<DateTime<Utc>>,
 }
 

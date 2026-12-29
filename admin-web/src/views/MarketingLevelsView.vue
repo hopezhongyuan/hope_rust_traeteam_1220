@@ -4,7 +4,7 @@ import { marketingApi, type MemberLevelItem } from '../api/marketing';
 import { route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatShortTime } from '../utils/format';
+import { formatBeijingDateTime } from '../utils/format';
 import { discountRateLabel, formatPoints, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, percentInputToBps, parseNonNegativeInt } from '../utils/marketing';
 
 const items = ref<MemberLevelItem[]>([]);
@@ -134,7 +134,7 @@ async function save() {
               <td>{{ item.discount_label || discountRateLabel(item.discount_rate) }}</td>
               <td class="num">{{ formatPoints(item.member_count) }}</td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
-              <td class="muted num">{{ formatShortTime(item.updated_at) }}</td>
+              <td class="muted num">{{ formatBeijingDateTime(item.updated_at) }}</td>
               <td class="td-right"><button v-if="session.canMarketingConfig" type="button" class="btn-link" :data-testid="`level-edit-${item.id}`" @click="openEdit(item)">编辑</button><span v-else class="hint">只读</span></td>
             </tr>
           </tbody>

@@ -1276,6 +1276,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | 指标/规则 | 实现口径 |
 | --- | --- |
 | 时区与边界 | 固定 Asia/Shanghai（+08:00），自然日 `[00:00:00, 次日 00:00:00)`；自然月按 1 日 00:00 起；日期边界统一 `day_bounds_utc` 左闭右开；时区不随系统/用户变化。 |
+| 时间格式（TIME-A，详见 §29） | 时间点接口字段为 `YYYY-MM-DDTHH:mm:ss+08:00`；`data_updated_to_label` 为 `YYYY-MM-DD HH:mm:ss`（带秒）；`stat_date` 等 `DATE` 自然日标签保持 `YYYY-MM-DD`；界面展示统一 `YYYY-MM-DD HH:mm:ss`。 |
 | GMV | `orders.paid_at IS NOT NULL` 的 `SUM(pay_amount)`（实付含运费，分），按 `paid_at`（支付成功时间）归日；未支付/未支付取消不计；已支付后取消仍保留 `paid_at`，GMV 当日计入、退款按成功时间另计。 |
 | 退款额/退款单数 | `refund.status='success'` 的 `SUM(amount)` / `COUNT(*)`，按 `refunded_at`（退款成功时间）归日；净 GMV = GMV − 退款额。 |
 | 支付订单数 | 当日 `paid_at` 非空订单数（一单计 1）。 |
@@ -2359,3 +2360,63 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
   - `cargo fmt --all -- --check`：通过。
   - `cargo clippy --workspace --all-targets --locked -- -D warnings`：通过（0 warning）。
   - `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55439/hope_exchange_test cargo test --workspace`（本任务沙箱内独立启动的 PostgreSQL 17.12 实例，非共享/他人库；`Cargo.lock` 未改动）：**33 个测试套件全部 `ok`，639 passed / 0 failed / 0 ignored / 0 filtered out**；日志中 `skip integration test` 出现 **0** 次，数据库集成测试全部实际执行。基线（含首轮 8 个新测试）为 638 项全绿，补齐第 9 项生命周期测试后 639 项全绿，较 §27 记录的 630 项净增 **9** 项集成测试，既有测试零回退。普通合并最新 `origin/main`（含 `4ad7a65` Rust 1.101.0 工具链钉版）后，已在 `rustc 1.101.0` 下再次执行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 与上述 `cargo test --workspace`，结果完全一致（639 passed / 0 failed / 0 skip）。该结果为本岗位自检证据，不替代质量岗独立复核放行；前端联调与真机不在本后端任务验证范围。
+
+## 29. 时间体系统一（口径 A / TIME-A，2026-12-29）
+
+### 29.1 口径与接口时间格式
+
+- **存储层**：全部业务时刻列继续为 PostgreSQL `TIMESTAMPTZ`（UTC），Rust 内部类型继续为 `chrono::DateTime<Utc>`；不做任何历史数据迁移，不新增或修改迁移脚本。
+- **API 时间点字段**：所有面向客户端的可序列化 `DateTime<Utc>` / `Option<DateTime<Utc>>` DTO 字段统一序列化为固定秒精度的北京时间 ISO8601（RFC3339）：`YYYY-MM-DDTHH:mm:ss+08:00`（例：`2026-12-29T11:01:05+08:00`）。
+  - 选型理由：`T` 分隔 + `+08:00` 偏移是标准 RFC3339，浏览器（含 Safari/WebKit）与微信小程序 iOS/Android JSCore 的 `Date.parse` 均稳定支持；不使用空格分隔避免 WebKit `Invalid Date`；固定秒精度（`SecondsFormat::Secs`）不输出变长小数秒，与界面秒级展示一一对应。
+  - **反序列化保持兼容**：只增加 `#[serde(serialize_with = ...)]`，`Deserialize` 保持 chrono 原生 `DateTime<Utc>` 实现（同时接受 `Z`、`+08:00` 及其他合法偏移）。因此请求体/查询入参回传、Redis 缓存回读、DB JSONB 回读完全不受影响。
+  - 注意：`GET` Query 参数若以 `+08:00` 偏移传入，`+` 在 `application/x-www-form-urlencoded` 中会被解码为空格，客户端需标准百分号编码为 `%2B08%3A00`（管理后台 `apiRequest` 使用 `URLSearchParams` 会自动编码；后台筛选日界转换仍使用 `dayStartIso`/`dayEndIso` 生成 `...Z` UTC ISO，行为不变）。
+- **纯日历日期标签（非时刻）**：`NaiveDate` 对应的 `stat_date`、`range_start`/`range_end`/`start`/`end`/`date`/`batch_date`/`last_batch_date`/`archive_cutoff_date`/`missing_dates`/`archived_dates` 继续保持 `YYYY-MM-DD`。理由：它们是北京自然日维度标签（区间首尾均含），拼上虚构的 `00:00:00` 会把日期区间误导为午夜时刻。同理 `settlement.period`（`YYYY-MM-DD` 结算批次键）保持原格式。
+- **分析时间标签**：`shop_domain::analytics::shanghai_time_label` 改为委托统一 `format_beijing_datetime`，输出 `YYYY-MM-DD HH:mm:ss`（原先缺秒）；`data_updated_to_label` 随之带秒，延迟/降级提示文案中的批次时间同步带秒。
+- **不改的协议/日志字段**：
+  - `PrepayResponse.time_stamp`（微信 JSAPI `wx.requestPayment` 要求的 Unix 秒字符串）与 `PaymentNotifyEvent.success_time`（微信支付回调协议字段）不改；
+  - `operation_log` 审计表内的 `before`/`after`/`details` JSONB 快照及 tracing 日志按口径不动；接口 DTO 顶层的 `OperationLogItem.created_at` / `OperationLogDetail.created_at` 已统一 `+08:00`。
+
+### 29.2 后端统一时间层与历史 JSONB 兼容
+
+- 新增模块 `shop_domain::time`（`crates/domain/src/time.rs`）：
+  - `format_iso8601_beijing(DateTime<Utc>) -> String`（`YYYY-MM-DDTHH:mm:ss+08:00`）、`format_beijing_datetime(DateTime<Utc>) -> String`（`YYYY-MM-DD HH:mm:ss`）、`beijing_offset()`、`to_beijing()`；
+  - 序列化适配器 `time::serde_beijing`（非空 `DateTime<Utc>`）与 `time::serde_beijing_opt`（`Option<DateTime<Utc>>`），与 `skip_serializing_if = "Option::is_none"`、`default` 合并写在同一个 `#[serde(...)]` 属性内。
+- 覆盖范围：`crates/domain/src` 所有派生 `Serialize` 的 DTO 中全部 225 个 `DateTime<Utc>`/`Option<DateTime<Utc>>` 字段（订单、支付、退款/售后、发货、物流与订单日志、佣金/结算/提现/分销关系、积分/余额流水、成长值/等级、优惠券模板与实例与发券记录、积分兑换商品与记录、弹窗广告、社区/评论/审核日志、素材/分组/上传凭据、装修页面/版本/导航/主题/店铺/协议与同意记录、用户/地址/身份/状态日志/归档 `cutoff`、标签/标签成员、后台登录/账号/角色/操作日志、平台参数与自检、库存余额/流水/入库/出库/盘点、商品/分类/定时上下架与批量定时、分析缓存与新鲜度/导出任务等）均已接入；`shop-infra` 的 `PlatformKeyInfo.not_before/not_after`（位于 `metadata`）也已接入。
+- 内部私有缓存 `infra/src/decoration/terms.rs::CachedTermItem`（私有 struct，仅存 Redis，不直接作为 HTTP 响应）不改 serde；其公开输出经 `TermsPublicItem` / `TermsVersionView` 等 DTO 序列化时统一转为 `+08:00`，无需清缓存。
+- **历史 JSONB 中的 UTC 字符串（不做数据迁移）**：`platform_config` 平台公钥证书行的 `metadata` JSONB 中 `not_before`/`not_after` 历史落库值为 `...Z` 字符串。`infra/src/platform/service.rs::enrich_key_metadata` 在每次 API 读取出口将非空 `not_before`/`not_after` 原地重写为 `+08:00` ISO8601 字符串（保留 `fingerprint` 等其余键与 `expiry_status`/`days_remaining`），旧行原样保留在库中但接口输出恒为 `+08:00`。
+
+### 29.3 前端统一时间层（admin-web 与 miniprogram 共用规则）
+
+- **单一事实源**：`shared/time.ts`（纯 ES2020 函数，无外部依赖、不用 `Intl.DateTimeFormat`、不读取运行环境本地时区）。
+  - `formatBeijingDateTime(input, placeholder = '—')`：输出北京时间 `YYYY-MM-DD HH:mm:ss`。内部解析支持带 `Z`/`+08:00` 等偏移的 RFC3339、以及无时区后缀的历史 `YYYY-MM-DD HH:mm[:ss]` / `YYYY-MM-DDTHH:mm[:ss]`（一律按 `+08:00` 解释而非浏览器本地时区）；换算用 `new Date(ms + 8*3600_000)` 的 UTC 分量，彻底规避午夜 `24` 点问题和非东八区系统时区错位。空值/非法值返回 `placeholder`（默认 `—`）。
+  - `formatBeijingIso8601`（`YYYY-MM-DDTHH:mm:ss+08:00`）、`formatBeijingDate` / `beijingTodayDateStr`（自然日标签 `YYYY-MM-DD`）。
+  - 输入控件与筛选日界转换统一收口：`isoToBeijingInput`、`beijingInputToIso`、`beijingInputAfterMinutes`、`beijingTodayAt`、`dayStartIso`、`dayEndIso`（`<input type="datetime-local">` / `<input type="date">` 原生值格式由浏览器控件规范约束，不属于展示文本）。相对倒计时（剩余 `mm:ss`）与相对天数（`注册 N 天`）逻辑不变。
+- **双端落地与防漂移**：
+  - `admin-web/src/utils/time.ts` 直接 `export * from '../../../shared/time'`；
+  - `miniprogram/src/utils/time.ts` 由 `scripts/sync-shared-time.mjs` 生成（带生成声明头注释，正文与 `shared/time.ts` 逐字节一致），已提交 git；`miniprogram/scripts/build.mjs` 在 `tsc -p tsconfig.build.json` 前自动执行同步脚本，保证原生小程序 `rootDir=src` 编译与 `dist/` 内部相对 require 可用；`shared/time.test.ts` 含一致性单测与「禁止页面自拼时区偏移/截断时间/模板裸渲染时间字段」静态防回归测试。
+- **页面收口（不自行拼格式）**：
+  - admin-web：原 `formatShortTime`（`MM-DD HH:mm`）已删除，全部调用点直接改用 `formatBeijingDateTime`；`formatFullTime`（`utils/format.ts`）、`formatTimeLabel`（`utils/analytics.ts`）、`formatDateTimeZh`（`utils/platform.ts`，原先用本地 `getFullYear/getHours` 导致非东八区系统显示错误的 bug 已修复）均为仅委托 `formatBeijingDateTime` 的薄别名。`FreshnessBanners.vue` 与 `AnalyticsStatesView.vue` 改为 `formatTimeLabel(data_updated_to || data_updated_to_label)`，避免后端 label 字符串绕过格式化；`InventoryLedgerView.vue` 悬停 `:title` 不再裸显示原始 UTC 时间；`OrderListView.vue`、`AnalyticsExportsView.vue` 默认今日改用 `beijingTodayDateStr()`。
+  - miniprogram：原 `formatMinuteBj`、`formatBjMinute`、`formatMpTime`、`shortBjDate` 已全部删除，页面与工具统一调用 `formatBeijingDateTime`。优惠券 `valid_to` 原先在 `coupons/mine`、`order/confirm`、`points/exchanges` 与 `couponValidityText` 被截成 `YYYY-MM-DD` 纯日期、以及 `points/exchanges.wxml` 详情直接裸渲染 `detail.coupon.valid_to` 原始时间串的问题均已修复，统一展示 `YYYY-MM-DD HH:mm:ss`。
+
+### 29.4 导出（CSV / Excel）口径
+
+- 全系统仅有分析模块的 CSV 导出（`GET /admin/analytics/exports/{id}/download`），无 Excel 导出实现。5 种 `data_scope`（`overview`/`goods`/`category`/`distributor`/`user`）的 CSV 列中唯一的时间相关列是自然日 `stat_date`（`YYYY-MM-DD`），不含时刻列，因此不存在 CSV 内 UTC 泄漏；后续如新增 CSV 时刻列，必须使用 `shop_domain::time::format_beijing_datetime` 输出 `YYYY-MM-DD HH:mm:ss`。
+- 导出任务接口 `ExportTaskView` 的 `created_at`/`started_at`/`finished_at`/`expire_at` 及 `ExportUrlResponse.expires_at` 均为 `+08:00` ISO8601，导出管理页对应展示（创建时间、有效期至、签名链接有效至）均走统一 `formatBeijingDateTime` 显示 `YYYY-MM-DD HH:mm:ss`。
+
+### 29.5 迁移与回滚
+
+- 数据库迁移：无（0 个新增 migration 文件，0 条历史数据 UPDATE）。`Cargo.lock` / `Cargo.toml` 无变更，无新增依赖。
+- 回滚：纯代码回滚即可（后端 DTO 序列化与前端格式化均为无状态纯函数转换；`metadata` 仅读取时转换不回写库；Redis 缓存内 `DateTime<Utc>` 格式新旧代码均可反序列化），回滚时无需执行 down 迁移或数据修复。
+
+### 29.6 自检命令与实测结果（提交前在本沙箱隔离环境实测，退出码均为 0）
+
+测试环境：本任务沙箱内独立启动的 PostgreSQL 17.12 实例（`127.0.0.1:55439`，非共享/他人库）；测试通过独立 schema 隔离执行；未修改 `Cargo.toml`/`Cargo.lock`。
+
+- `cargo fmt --all -- --check`：通过（退出码 0）。
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`：通过（退出码 0，0 warning）。
+- `TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55439/postgres DATABASE_URL=$TEST_DATABASE_URL MIGRATION_DATABASE_URL=$TEST_DATABASE_URL cargo test --workspace --locked`：**35 个测试套件全部 `ok`，655 passed / 0 failed**（基线 646 项全部通过 + 新增 9 项时间测试全部通过）。
+  - 新增 9 项 Rust 测试分布：`shop-domain` 时间单测 4 项（`crates/domain/src/time.rs`）、`shop-infra` 证书元数据历史 `Z` 归一化单测 1 项（`crates/infra/src/platform/service.rs::time_meta_tests`）、`shop-api` 集成测试 `crates/api/tests/time_format_tests.rs` 4 项（商品跨日/月末/闰年边界与 `+08:00` 查询入参、券有效期 `+08:00`、分析 `data_updated_to_label` 带秒且 `stat_date` 自然日不变、导出 CSV 抽样与导出任务接口时间字段）。
+- 前端 `npm test`（Vitest）：**38 个测试文件全部通过，264 passed / 0 failed**（基线 251 项全部通过 + `shared/time.test.ts` 新增 13 项）。
+- 前端 `npm run typecheck`（admin-web `vue-tsc` + miniprogram `tsc` 与 preview `tsc`）、`npm run lint`：均通过（退出码 0，0 warning）。
+- 前端 `MINIPROGRAM_API_BASE_URL=https://api.example.com npm run build`：admin-web Vite 构建与 miniprogram 原生 `tsc` 构建均成功（退出码 0），`scan-dist` 扫描 209 个文件 `violations=0`。
+- 未执行项与边界：未做微信开发者工具真机上传/发布，未做生产推送（按规范需另行批准）；本轮由实现角色自测，尚未经质量负责人独立验收放行。

@@ -270,7 +270,10 @@ pub struct PlatformFieldView {
     pub version: Option<i32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub updated_by_name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        skip_serializing_if = "Option::is_none",
+        serialize_with = "crate::time::serde_beijing_opt::serialize"
+    )]
     pub updated_at: Option<DateTime<Utc>>,
 }
 
@@ -305,6 +308,7 @@ pub struct PlatformUnverifiedItem {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PlatformSelfCheckReport {
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub checked_at: DateTime<Utc>,
     /// pass / warn / fail
     pub overall: String,

@@ -13,7 +13,7 @@ import {
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatShortTime } from '../utils/format';
+import { formatBeijingDateTime } from '../utils/format';
 import { defaultExchangeGoodsName, fetchBoundSkuStock, formatPoints, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, parseNonNegativeInt, parsePositiveInt } from '../utils/marketing';
 
 const PRODUCT_PAGE_SIZE = 8;
@@ -363,7 +363,7 @@ async function save() {
               </td>
               <td>{{ item.exchangeable ? '可兑换' : itemStockValue(item) <= 0 ? '库存不足' : '不可兑换' }}</td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
-              <td class="num muted">{{ formatShortTime(item.updated_at) }}</td>
+              <td class="num muted">{{ formatBeijingDateTime(item.updated_at) }}</td>
               <td class="td-right"><button v-if="session.canMarketingConfig" class="btn-link" type="button" :data-testid="`exchange-goods-edit-${item.id}`" @click="openEdit(item)">编辑 / 上下架</button><span v-else class="hint">只读</span></td>
             </tr>
           </tbody>

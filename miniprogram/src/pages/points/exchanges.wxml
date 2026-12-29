@@ -23,7 +23,7 @@
         <view class="mk-muted num">{{detail.exchange_no}} · {{detail.timeText}}</view>
         <view style="font-size:17px;font-weight:600;margin-top:10px">{{detail.goods_name}}</view>
         <view class="mk-muted" style="margin-top:6px">消耗 {{detail.pointsText}} 积分 · 状态 {{detail.statusLabel}}</view>
-        <view wx:if="{{detail.coupon}}" class="mk-notice">券实例 #{{detail.coupon.instance_id}} · 面额 ¥{{detail.coupon.amount}} · 有效期至 {{detail.coupon.valid_to}}</view>
+        <view wx:if="{{detail.coupon}}" class="mk-notice">券实例 #{{detail.coupon.instance_id}} · 面额 ¥{{detail.coupon.amount}} · 有效期至 {{detail.couponValidText}}</view>
         <view class="mk-btn-line"><button class="mk-btn mk-btn-light" bindtap="closeDetail">关闭</button><button wx:if="{{detail.coupon}}" class="mk-btn" bindtap="goMyCoupons">去我的券</button></view>
       </block>
     </view>

@@ -2,15 +2,9 @@ import { fetchMpPointLedger } from '../../api/user';
 import { MpApiError } from '../../api/request';
 import { getAccessToken } from '../../utils/session';
 import { fetchPointViewPage, type PointFilter } from '../../utils/ledgerPage';
-import {
-  formatCount,
-  formatMinuteBj,
-  formatSignedPointsText,
-  getStatusBarHeight,
-  mpUserErrorMessage,
-  pointBizLabel,
-} from '../../utils/userFormat';
+import { formatCount, formatSignedPointsText, getStatusBarHeight, mpUserErrorMessage, pointBizLabel } from '../../utils/userFormat';
 import type { PointLedgerItem } from '../../types';
+import { formatBeijingDateTime } from '../../utils/time';
 
 interface PointRowView {
   id: number;
@@ -25,7 +19,7 @@ function toRowView(item: PointLedgerItem): PointRowView {
   return {
     id: item.id,
     title: pointBizLabel(item.biz_type, item.remark),
-    subText: `${formatMinuteBj(item.created_at)} · ${item.biz_id}`,
+    subText: `${formatBeijingDateTime(item.created_at)} · ${item.biz_id}`,
     changeText: formatSignedPointsText(item.change_amount),
     isPlus: item.change_amount >= 0,
     balanceText: `余额 ${formatCount(item.balance_after)}`,

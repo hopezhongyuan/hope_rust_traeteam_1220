@@ -12,4 +12,5 @@ pub mod platform;
 pub mod product;
 pub mod settings;
 pub mod tag;
+pub mod time;
 pub mod user;

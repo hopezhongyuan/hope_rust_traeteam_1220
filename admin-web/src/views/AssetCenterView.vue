@@ -23,7 +23,7 @@ import {
   validateGroupNameInput,
   type BlockedReferenceGroup,
 } from '../utils/asset';
-import { formatFullTime, formatShortTime } from '../utils/format';
+import { formatFullTime, formatBeijingDateTime } from '../utils/format';
 
 const groups = ref<AssetGroupItem[]>([]);
 const totalActiveCount = ref(0);
@@ -981,7 +981,7 @@ onBeforeUnmount(() => {
                 </button>
               </td>
               <td class="num">#{{ item.uploaded_by }}</td>
-              <td class="num" :title="formatFullTime(item.created_at)">{{ formatShortTime(item.created_at) }}</td>
+              <td class="num" :title="formatFullTime(item.created_at)">{{ formatBeijingDateTime(item.created_at) }}</td>
               <td>
                 <div class="row-actions" style="gap:4px">
                   <button type="button" class="btn-link" @click="openPreview(item)">预览</button>

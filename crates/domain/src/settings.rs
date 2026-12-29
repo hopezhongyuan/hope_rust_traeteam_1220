@@ -564,6 +564,7 @@ pub struct AdminProfile {
     pub is_super: bool,
     pub status: i16,
     pub must_change_password: bool,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub last_login_at: Option<DateTime<Utc>>,
     pub last_login_ip: Option<String>,
 }
@@ -571,6 +572,7 @@ pub struct AdminProfile {
 #[derive(Debug, Serialize)]
 pub struct LoginResponse {
     pub token: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub expires_at: DateTime<Utc>,
     pub must_change_password: bool,
     pub user: AdminProfile,
@@ -639,13 +641,18 @@ pub struct AdminAccountItem {
     pub status: i16,
     pub must_change_password: bool,
     pub failed_count: i16,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub locked_until: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub last_login_at: Option<DateTime<Utc>>,
     pub last_login_ip: Option<String>,
     pub remark: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub disabled_at: Option<DateTime<Utc>>,
     pub disabled_reason: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -711,6 +718,7 @@ pub struct RoleItem {
     pub is_system: bool,
     pub member_count: i64,
     pub permission_count: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -730,6 +738,7 @@ pub struct RoleDetail {
     pub member_count: i64,
     pub permission_count: i64,
     pub permission_codes: Vec<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
 }
 
@@ -796,6 +805,7 @@ pub struct OperationLogItem {
     pub result: i16,
     pub error_code: Option<String>,
     pub ip: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -817,6 +827,7 @@ pub struct OperationLogDetail {
     pub request_id: Option<String>,
     pub ip: Option<String>,
     pub user_agent: Option<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 

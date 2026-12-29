@@ -142,6 +142,7 @@ pub struct InventoryBalanceItem {
     pub stock_status: String,
     pub low_stock: bool,
     pub version: i32,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub updated_at: Option<DateTime<Utc>>,
 }
 
@@ -174,9 +175,9 @@ pub struct InventoryLedgerQuery {
     pub biz_type: Option<String>,
     #[serde(default)]
     pub doc_no: Option<String>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub from: Option<DateTime<Utc>>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub to: Option<DateTime<Utc>>,
     #[serde(default)]
     pub page: Option<u32>,
@@ -202,6 +203,7 @@ pub struct InventoryLedgerItem {
     pub idempotency_key: String,
     pub operator_id: Option<i64>,
     pub operator_name: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -250,9 +252,9 @@ pub struct StockInQuery {
     pub status: Option<String>,
     #[serde(default)]
     pub source_type: Option<String>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub from: Option<DateTime<Utc>>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub to: Option<DateTime<Utc>>,
     #[serde(default)]
     pub page: Option<u32>,
@@ -282,7 +284,9 @@ pub struct StockInOrderDto {
     pub item_count: i32,
     pub total_qty: i32,
     pub created_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub submitted_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -297,7 +301,9 @@ pub struct StockInOrderDetail {
     pub item_count: i32,
     pub total_qty: i32,
     pub created_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub submitted_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
     pub items: Vec<StockInItemDto>,
 }
@@ -338,9 +344,9 @@ pub struct StockOutQuery {
     pub status: Option<String>,
     #[serde(default)]
     pub reason: Option<String>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub from: Option<DateTime<Utc>>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub to: Option<DateTime<Utc>>,
     #[serde(default)]
     pub page: Option<u32>,
@@ -370,7 +376,9 @@ pub struct StockOutOrderDto {
     pub item_count: i32,
     pub total_qty: i32,
     pub created_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub submitted_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
 }
 
@@ -385,7 +393,9 @@ pub struct StockOutOrderDetail {
     pub item_count: i32,
     pub total_qty: i32,
     pub created_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub submitted_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
     pub items: Vec<StockOutItemDto>,
 }
@@ -448,9 +458,9 @@ pub struct StocktakeQuery {
     pub status: Option<String>,
     #[serde(default)]
     pub scope: Option<String>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub from: Option<DateTime<Utc>>,
-    #[serde(default)]
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub to: Option<DateTime<Utc>>,
     #[serde(default)]
     pub page: Option<u32>,
@@ -480,11 +490,14 @@ pub struct StocktakeOrderDto {
     pub scope: String,
     pub category_id: Option<i64>,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub snapshot_at: DateTime<Utc>,
     pub remark: Option<String>,
     pub item_count: i32,
     pub created_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub submitted_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
     pub snapshot_stale: bool,
 }
@@ -496,11 +509,14 @@ pub struct StocktakeOrderDetail {
     pub scope: String,
     pub category_id: Option<i64>,
     pub status: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub snapshot_at: DateTime<Utc>,
     pub remark: Option<String>,
     pub item_count: i32,
     pub created_by: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub submitted_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
     pub snapshot_stale: bool,
     pub stale_skus: Vec<i64>,

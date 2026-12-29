@@ -9,7 +9,7 @@ import type { CategoryAdminItem } from '../api/types';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatShortTime } from '../utils/format';
+import { formatBeijingDateTime } from '../utils/format';
 import { distributionErrorMessage, formatBpsPercent, formatRateInput, validateRatePair } from '../utils/distribution';
 
 const filters = reactive({
@@ -353,7 +353,7 @@ async function submitBatch(): Promise<void> {
               </td>
               <td>
                 <div style="font-size:12px">{{ item.updated_by_name || '—' }}</div>
-                <div class="cell-sub num">{{ formatShortTime(item.updated_at) }}</div>
+                <div class="cell-sub num">{{ formatBeijingDateTime(item.updated_at) }}</div>
               </td>
               <td class="td-right">
                 <button

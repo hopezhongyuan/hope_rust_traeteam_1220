@@ -12,7 +12,7 @@ import type { BatchOperationResponse, CategoryAdminItem, ProductAdminListItem, S
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { dayEndIso, dayStartIso, formatCents, formatFullTime, formatPriceRange, formatShortTime } from '../utils/format';
+import { dayEndIso, dayStartIso, formatCents, formatFullTime, formatPriceRange, formatBeijingDateTime } from '../utils/format';
 import {
   buildBatchResultView,
   checkBatchSelection,
@@ -687,7 +687,7 @@ watch(
                   </div>
                 </div>
               </td>
-              <td class="muted num" style="font-size:12px">{{ formatShortTime(item.updated_at) }}</td>
+              <td class="muted num" style="font-size:12px">{{ formatBeijingDateTime(item.updated_at) }}</td>
               <td class="td-right">
                 <div class="row-actions">
                   <template v-if="!item.deleted_at">

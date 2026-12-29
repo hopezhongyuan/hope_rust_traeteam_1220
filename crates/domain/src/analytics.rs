@@ -223,7 +223,7 @@ pub fn shanghai_local(ts: DateTime<Utc>) -> DateTime<FixedOffset> {
 }
 
 pub fn shanghai_time_label(ts: DateTime<Utc>) -> String {
-    shanghai_local(ts).format("%Y-%m-%d %H:%M").to_string()
+    crate::time::format_beijing_datetime(ts)
 }
 
 /// 自然日边界：Asia/Shanghai 00:00 至次日 00:00（左闭右开，UTC）。
@@ -535,6 +535,7 @@ pub struct RangeView {
 pub struct CacheView {
     pub hit: bool,
     pub ttl_seconds: u64,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub refreshed_at: Option<DateTime<Utc>>,
 }
 
@@ -550,6 +551,7 @@ pub struct FreshnessView {
     pub status: String,
     pub status_label: String,
     pub cache_mode: String,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub data_updated_to: Option<DateTime<Utc>>,
     pub data_updated_to_label: Option<String>,
     pub batch_no: Option<String>,
@@ -727,6 +729,7 @@ pub struct OverviewResponse {
     pub cal_versions: Vec<String>,
     pub legacy_cal_version: bool,
     pub definitions: Vec<MetricDefinition>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub generated_at: DateTime<Utc>,
 }
 
@@ -979,6 +982,7 @@ pub struct MetaResponse {
     pub scope_locked: bool,
     pub scope_category_ids: Vec<i64>,
     pub range: RangeView,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub data_updated_to: Option<DateTime<Utc>>,
     pub data_updated_to_label: Option<String>,
     pub last_batch_no: Option<String>,
@@ -999,6 +1003,7 @@ pub struct MetaResponse {
     pub cache: CacheView,
     pub reconciliation: ReconciliationView,
     pub retention: Value,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub server_time: DateTime<Utc>,
     pub notes: Vec<String>,
     pub definitions: Vec<MetricDefinition>,
@@ -1042,9 +1047,13 @@ pub struct ExportTaskView {
     pub file_key: Option<String>,
     pub error_message: Option<String>,
     pub request_params: Value,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub created_at: DateTime<Utc>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub started_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub finished_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub expire_at: Option<DateTime<Utc>>,
     pub downloadable: bool,
     pub expired: bool,
@@ -1072,6 +1081,7 @@ pub struct ExportUrlResponse {
     pub export_id: i64,
     pub task_no: String,
     pub url: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub expires_at: DateTime<Utc>,
     pub expires_in_seconds: i64,
     pub filename: String,
@@ -1111,6 +1121,7 @@ pub struct RoleScopeView {
     pub locked: bool,
     pub configured: bool,
     pub updated_by: Option<i64>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub updated_at: Option<DateTime<Utc>>,
 }
 

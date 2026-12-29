@@ -1,3 +1,5 @@
+import { formatBeijingDateTime } from './time';
+
 const CODE_RE = /^[A-Za-z0-9_-]{4,32}$/;
 
 export function formatCents(cents: number | null | undefined): string {
@@ -40,91 +42,19 @@ export function isValidBusinessCode(code: string): boolean {
   return CODE_RE.test(code.trim());
 }
 
-const dtfShort = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
+export {
+  isoToBeijingInput,
+  beijingInputToIso,
+  beijingInputAfterMinutes,
+  beijingTodayAt,
+  dayStartIso,
+  dayEndIso,
+  formatBeijingDateTime,
+} from './time';
 
-const dtfFull = new Intl.DateTimeFormat('zh-CN', {
-  timeZone: 'Asia/Shanghai',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-});
-
-function partsToRecord(date: Date): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const part of dtfShort.formatToParts(date)) out[part.type] = part.value;
-  return out;
-}
-
-export function formatShortTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return '—';
-  const parts = partsToRecord(new Date(ts));
-  return `${parts.month}-${parts.day} ${parts.hour === '24' ? '00' : parts.hour}:${parts.minute}`;
-}
-
+/** 统一展示格式：北京时间 YYYY-MM-DD HH:mm:ss。 */
 export function formatFullTime(iso: string | null | undefined): string {
-  if (!iso) return '—';
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return '—';
-  return dtfFull.format(new Date(ts)).replace(/\//g, '-');
-}
-
-export function isoToBeijingInput(iso: string | null | undefined): string {
-  if (!iso) return '';
-  const ts = Date.parse(iso);
-  if (Number.isNaN(ts)) return '';
-  return new Date(ts + 8 * 3600_000).toISOString().slice(0, 16);
-}
-
-/** 将北京时间 YYYY-MM-DDTHH:mm 转为 UTC ISO。 */
-export function beijingInputToIso(local: string): string | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/.exec(local.trim());
-  if (!m) return null;
-  const [, y, mo, d, h, mi] = m.map(Number);
-  if (mo < 1 || mo > 12 || h > 23 || mi > 59) return null;
-  const utcMs = Date.UTC(y, mo - 1, d, h, mi) - 8 * 3600_000;
-  const check = new Date(utcMs + 8 * 3600_000);
-  if (
-    check.getUTCFullYear() !== y ||
-    check.getUTCMonth() !== mo - 1 ||
-    check.getUTCDate() !== d ||
-    check.getUTCHours() !== h
-  ) {
-    return null;
-  }
-  return new Date(utcMs).toISOString();
-}
-
-export function beijingInputAfterMinutes(minutes: number): string {
-  return new Date(Date.now() + 8 * 3600_000 + minutes * 60_000).toISOString().slice(0, 16);
-}
-
-export function beijingTodayAt(hour: number, addDays = 0): string {
-  const now = new Date(Date.now() + 8 * 3600_000 + addDays * 86_400_000);
-  now.setUTCHours(hour, 0, 0, 0);
-  return now.toISOString().slice(0, 16);
-}
-
-export function dayStartIso(dateStr: string): string | undefined {
-  const ms = Date.parse(`${dateStr}T00:00:00+08:00`);
-  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
-}
-
-export function dayEndIso(dateStr: string): string | undefined {
-  const ms = Date.parse(`${dateStr}T23:59:59.999+08:00`);
-  return Number.isNaN(ms) ? undefined : new Date(ms).toISOString();
+  return formatBeijingDateTime(iso);
 }
 
 export function plainTextFromHtml(html: string): string {

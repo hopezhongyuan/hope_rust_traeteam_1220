@@ -1,27 +1,9 @@
-import {
-  confirmMpOrderReceipt,
-  fetchMpAfterSales,
-  fetchMpOrders,
-  type AfterSaleListItem,
-  type OrderListItem,
-} from '../../api/order';
+import { confirmMpOrderReceipt, fetchMpAfterSales, fetchMpOrders, type AfterSaleListItem, type OrderListItem } from '../../api/order';
 import { getStatusBarHeight } from '../../utils/userFormat';
-import {
-  ORDER_LIST_TABS,
-  afterSaleStatusLabel,
-  afterSaleTypeLabel,
-  formatMoney,
-  formatMpTime,
-  isAfterSaleWindowOpen,
-  orderActionErrorText,
-  orderStatusLabel,
-  payExpiresAtIso,
-  payRemainingText,
-  paymentStatusLabel,
-  statusToneClass,
-} from '../../utils/order';
+import { ORDER_LIST_TABS, afterSaleStatusLabel, afterSaleTypeLabel, formatMoney, isAfterSaleWindowOpen, orderActionErrorText, orderStatusLabel, payExpiresAtIso, payRemainingText, paymentStatusLabel, statusToneClass } from '../../utils/order';
 import { isQueryConfirmedPaid, runPaymentQuery } from '../../utils/paymentQuery';
 import { runOrderPayFlow } from '../../utils/payFlow';
+import { formatBeijingDateTime } from '../../utils/time';
 
 function toOrderCard(item: OrderListItem) {
   const first = item.items[0] || { product_name: '商品', sku_spec: '', image_url: '', qty: 0 };
@@ -35,7 +17,7 @@ function toOrderCard(item: OrderListItem) {
     paymentStatusLabel: paymentStatusLabel(item.status),
     statusClass: statusToneClass(item.status),
     remainText: item.status === 'pending_pay' ? payRemainingText(payExpiresAtIso(item.created_at, item.expires_at)) : '',
-    timeText: formatMpTime(item.created_at),
+    timeText: formatBeijingDateTime(item.created_at),
     payAmountText: formatMoney(item.pay_amount),
     totalQty: item.total_qty,
     imageUrl: first.image_url || '',
@@ -62,7 +44,7 @@ function toAsCard(item: AfterSaleListItem) {
     typeLabel: afterSaleTypeLabel(item.type),
     amountText: formatMoney(item.amount),
     itemCount: item.item_count,
-    timeText: formatMpTime(item.created_at),
+    timeText: formatBeijingDateTime(item.created_at),
     rejectReason: item.reject_reason || '',
   };
 }

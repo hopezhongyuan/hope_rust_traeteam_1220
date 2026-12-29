@@ -9,7 +9,7 @@ import type { CategoryAdminItem, ImageInput, PickerSelected } from '../api/types
 import { route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatShortTime } from '../utils/format';
+import { formatBeijingDateTime } from '../utils/format';
 
 const items = ref<CategoryAdminItem[]>([]);
 const loading = ref(true);
@@ -369,7 +369,7 @@ watch(() => session.roleKey, () => load());
                     @keyup.enter="toggleStatus(item)"
                   ></div>
                 </td>
-                <td class="muted num">{{ formatShortTime(item.updated_at) }}</td>
+                <td class="muted num">{{ formatBeijingDateTime(item.updated_at) }}</td>
                 <td class="td-right">
                   <div class="row-actions">
                     <button v-if="item.level === 1" class="btn-link" @click="openCreateSub(item)">添加二级</button>

@@ -131,9 +131,9 @@ describe('25 商品批量上下架与批量定时工具', () => {
 
   it('定时状态文案显示动作与执行时间，无定时返回空串', () => {
     expect(scheduleStatusLabel({ scheduled_action: 'on_sale', scheduled_at: '2026-12-28T13:30:00Z' }))
-      .toBe('定时上架 12-28 21:30');
+      .toBe('定时上架 2026-12-28 21:30:00');
     expect(scheduleStatusLabel({ scheduled_action: 'off_sale', scheduled_at: '2026-12-29T02:05:00Z' }))
-      .toBe('定时下架 12-29 10:05');
+      .toBe('定时下架 2026-12-29 10:05:00');
     expect(scheduleStatusLabel({ scheduled_action: null, scheduled_at: null })).toBe('');
     expect(scheduleStatusLabel({ scheduled_action: 'on_sale', scheduled_at: null })).toBe('');
   });
