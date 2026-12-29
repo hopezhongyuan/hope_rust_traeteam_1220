@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use chrono::{DateTime, Duration, NaiveDate, TimeZone, Utc};
 use serde_json::{json, Value};
-use sqlx::{FromRow, PgExecutor, PgPool};
+use sqlx::{FromRow, PgExecutor, PgPool, Postgres, QueryBuilder};
 
 use shop_domain::product::{AppError, ErrorKind};
 use shop_domain::settings::*;
@@ -190,6 +190,23 @@ struct LogRow {
     request_id: Option<String>,
     ip: Option<String>,
     user_agent: Option<String>,
+    created_at: DateTime<Utc>,
+}
+
+#[derive(Debug, FromRow)]
+struct LogListRow {
+    id: i64,
+    actor_id: Option<i64>,
+    actor_name: String,
+    actor_role: String,
+    module: String,
+    action: String,
+    object_type: String,
+    object_id: Option<String>,
+    object_label: Option<String>,
+    result: i16,
+    error_code: Option<String>,
+    ip: Option<String>,
     created_at: DateTime<Utc>,
 }
 
@@ -468,8 +485,7 @@ impl SettingsService {
             return Err(authorize_message());
         };
         let now = Utc::now();
-        let idle_deadline = row.last_seen_at + Duration::minutes(SESSION_IDLE_MINUTES);
-        if row.revoked_at.is_some() || now >= row.expires_at || now >= idle_deadline {
+        if admin_session_expired(row.revoked_at, row.expires_at, row.last_seen_at, now) {
             return Err(session_expired());
         }
         if row.status != 1 {
@@ -482,12 +498,14 @@ impl SettingsService {
                 "首次登录需先修改密码",
             ));
         }
-        sqlx::query("UPDATE admin_session SET last_seen_at = $2 WHERE id = $1")
-            .bind(row.session_id)
-            .bind(now)
-            .execute(&self.pool)
-            .await
-            .map_err(db_error)?;
+        if session_last_seen_stale(row.last_seen_at, now) {
+            sqlx::query(ADMIN_SESSION_TOUCH_SQL)
+                .bind(row.session_id)
+                .bind(now)
+                .execute(&self.pool)
+                .await
+                .map_err(db_error)?;
+        }
         let is_super = row.is_super == 1;
         let permissions = self.load_role_permissions(row.role_id, is_super).await?;
         Ok(AuthenticatedAdmin {
@@ -2314,48 +2332,49 @@ impl SettingsService {
             .map(|value| value.trim().to_string())
             .filter(|value| !value.is_empty());
 
-        let where_clause = "created_at >= $1 AND created_at <= $2 AND created_at >= $3 \
-            AND ($4::bigint IS NULL OR actor_id = $4) \
-            AND ($5::text IS NULL OR actor_name ILIKE $5 ESCAPE '\\' OR actor_role ILIKE $5 ESCAPE '\\') \
-            AND ($6::text IS NULL OR module = $6) \
-            AND ($7::text IS NULL OR action = $7) \
-            AND ($8::smallint IS NULL OR result = $8)";
+        let mut count_qb =
+            QueryBuilder::<Postgres>::new("SELECT COUNT(*) FROM operation_log WHERE ");
+        push_log_list_filters(
+            &mut count_qb,
+            LogListFilters {
+                effective_from,
+                effective_to,
+                actor_id,
+                actor_like: actor_like.as_deref(),
+                module: module_filter.as_deref(),
+                action: action_filter.as_deref(),
+                result: result_filter,
+            },
+        );
+        let total: i64 = count_qb
+            .build_query_scalar()
+            .fetch_one(&self.pool)
+            .await
+            .map_err(db_error)?;
 
-        let total: i64 = sqlx::query_scalar(&format!(
-            "SELECT COUNT(*) FROM operation_log WHERE {where_clause}"
-        ))
-        .bind(effective_from)
-        .bind(effective_to)
-        .bind(cutoff)
-        .bind(actor_id)
-        .bind(actor_like.clone())
-        .bind(module_filter.clone())
-        .bind(action_filter.clone())
-        .bind(result_filter)
-        .fetch_one(&self.pool)
-        .await
-        .map_err(db_error)?;
-
-        let rows: Vec<LogRow> = sqlx::query_as(&format!(
-            "SELECT id, actor_id, actor_name, actor_role, module, action, object_type, object_id, \
-                object_label, before_json, after_json, result, error_code, request_id, \
-                host(ip) AS ip, user_agent, created_at \
-             FROM operation_log WHERE {where_clause} \
-             ORDER BY created_at DESC, id DESC LIMIT $9 OFFSET $10"
-        ))
-        .bind(effective_from)
-        .bind(effective_to)
-        .bind(cutoff)
-        .bind(actor_id)
-        .bind(actor_like)
-        .bind(module_filter)
-        .bind(action_filter)
-        .bind(result_filter)
-        .bind(page_size as i64)
-        .bind(((page - 1) * page_size) as i64)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(db_error)?;
+        let mut list_qb = QueryBuilder::<Postgres>::new(LOG_LIST_SELECT);
+        push_log_list_filters(
+            &mut list_qb,
+            LogListFilters {
+                effective_from,
+                effective_to,
+                actor_id,
+                actor_like: actor_like.as_deref(),
+                module: module_filter.as_deref(),
+                action: action_filter.as_deref(),
+                result: result_filter,
+            },
+        );
+        list_qb
+            .push(" ORDER BY created_at DESC, id DESC LIMIT ")
+            .push_bind(page_size as i64)
+            .push(" OFFSET ")
+            .push_bind(((page - 1) * page_size) as i64);
+        let rows: Vec<LogListRow> = list_qb
+            .build_query_as()
+            .fetch_all(&self.pool)
+            .await
+            .map_err(db_error)?;
 
         let items = rows
             .into_iter()
@@ -2471,6 +2490,70 @@ fn is_valid_role_code(code: &str) -> bool {
             .all(|ch| ch.is_ascii_lowercase() || ch.is_ascii_digit() || *ch == '_')
 }
 
+const LOG_LIST_SELECT: &str =
+    "SELECT id, actor_id, actor_name, actor_role, module, action, object_type, object_id, \
+            object_label, result, error_code, host(ip) AS ip, created_at \
+     FROM operation_log WHERE ";
+
+const ADMIN_SESSION_TOUCH_SQL: &str = "UPDATE admin_session SET last_seen_at = $2 \
+     WHERE id = $1 AND last_seen_at <= $2 - interval '30 seconds'";
+
+pub(crate) const SESSION_LAST_SEEN_THROTTLE_SECS: i64 = 30;
+
+pub(crate) fn session_last_seen_stale(last_seen_at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
+    now - last_seen_at >= Duration::seconds(SESSION_LAST_SEEN_THROTTLE_SECS)
+}
+
+pub(crate) fn admin_session_expired(
+    revoked_at: Option<DateTime<Utc>>,
+    expires_at: DateTime<Utc>,
+    last_seen_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> bool {
+    revoked_at.is_some()
+        || now >= expires_at
+        || now >= last_seen_at + Duration::minutes(SESSION_IDLE_MINUTES)
+}
+
+pub(crate) struct LogListFilters<'q> {
+    pub effective_from: DateTime<Utc>,
+    pub effective_to: DateTime<Utc>,
+    pub actor_id: Option<i64>,
+    pub actor_like: Option<&'q str>,
+    pub module: Option<&'q str>,
+    pub action: Option<&'q str>,
+    pub result: Option<i16>,
+}
+
+pub(crate) fn push_log_list_filters<'q>(
+    qb: &mut QueryBuilder<'q, Postgres>,
+    filters: LogListFilters<'q>,
+) {
+    qb.push("created_at >= ")
+        .push_bind(filters.effective_from)
+        .push(" AND created_at <= ")
+        .push_bind(filters.effective_to);
+    if let Some(actor_id) = filters.actor_id {
+        qb.push(" AND actor_id = ").push_bind(actor_id);
+    }
+    if let Some(like) = filters.actor_like {
+        qb.push(" AND (actor_name ILIKE ")
+            .push_bind(like)
+            .push(" ESCAPE '\\' OR actor_role ILIKE ")
+            .push_bind(like)
+            .push(" ESCAPE '\\')");
+    }
+    if let Some(module) = filters.module {
+        qb.push(" AND module = ").push_bind(module);
+    }
+    if let Some(action) = filters.action {
+        qb.push(" AND action = ").push_bind(action);
+    }
+    if let Some(result) = filters.result {
+        qb.push(" AND result = ").push_bind(result);
+    }
+}
+
 fn escape_like(value: &str) -> String {
     value
         .replace('\\', "\\\\")
@@ -2497,4 +2580,188 @@ fn parse_log_time(raw: Option<&str>, end_of_day: bool) -> Result<Option<DateTime
         "from",
         "时间格式需为 RFC3339 或 YYYY-MM-DD",
     ))
+}
+
+#[cfg(test)]
+mod perf_batch1_settings_tests {
+    use super::*;
+
+    #[test]
+    fn perf_session_throttle_boundary_30s_and_just_updated() {
+        let now = Utc::now();
+        assert!(session_last_seen_stale(now - Duration::seconds(30), now));
+        assert!(session_last_seen_stale(now - Duration::seconds(31), now));
+        assert!(session_last_seen_stale(
+            now - Duration::seconds(30) - Duration::microseconds(1),
+            now
+        ));
+        assert!(!session_last_seen_stale(
+            now - Duration::seconds(29) - Duration::milliseconds(999),
+            now
+        ));
+        assert!(!session_last_seen_stale(now, now));
+        assert!(!session_last_seen_stale(now + Duration::seconds(5), now));
+        // SQL 守护条件与内存判定同为闭区间 30 秒（>= 对应 <=），防止并发窗口扩大间隔
+        assert!(ADMIN_SESSION_TOUCH_SQL
+            .contains("WHERE id = $1 AND last_seen_at <= $2 - interval '30 seconds'"));
+    }
+
+    #[test]
+    fn perf_admin_session_expired_revoked_and_idle_boundaries() {
+        let now = Utc::now();
+        // 已过期：now >= expires_at 原语义保留
+        assert!(admin_session_expired(None, now, now, now));
+        assert!(admin_session_expired(
+            None,
+            now - Duration::milliseconds(1),
+            now,
+            now
+        ));
+        assert!(!admin_session_expired(
+            None,
+            now + Duration::milliseconds(1),
+            now,
+            now
+        ));
+
+        // 已撤销：即使未过期、刚刚活跃也判失效，且在 UPDATE 前返回
+        assert!(admin_session_expired(
+            Some(now - Duration::minutes(1)),
+            now + Duration::hours(1),
+            now,
+            now
+        ));
+        assert!(!session_last_seen_stale(now, now));
+
+        // 后台 30 分钟空闲临界：恰好 30 分钟视为过期（不触发 touch 续命）；差 1ms 满 30 分钟仍有效且应 touch
+        let exactly_idle = now - Duration::minutes(SESSION_IDLE_MINUTES);
+        assert!(admin_session_expired(
+            None,
+            now + Duration::hours(1),
+            exactly_idle,
+            now
+        ));
+        let almost_idle = exactly_idle + Duration::milliseconds(1);
+        assert!(!admin_session_expired(
+            None,
+            now + Duration::hours(1),
+            almost_idle,
+            now
+        ));
+        assert!(session_last_seen_stale(almost_idle, now));
+        // 空闲 10 分钟且 10 秒前刚 touch 过：未过期且不重复 touch
+        let active_recent = now - Duration::seconds(10);
+        assert!(!admin_session_expired(
+            None,
+            now + Duration::hours(1),
+            active_recent,
+            now
+        ));
+        assert!(!session_last_seen_stale(active_recent, now));
+    }
+
+    #[test]
+    fn perf_log_list_select_drops_four_wide_columns_only_in_list() {
+        for dropped in ["before_json", "after_json", "request_id", "user_agent"] {
+            assert!(
+                !LOG_LIST_SELECT.contains(dropped),
+                "list must not select {dropped}"
+            );
+        }
+        assert!(LOG_LIST_SELECT.contains("host(ip) AS ip"));
+        assert!(LOG_LIST_SELECT.contains("created_at"));
+    }
+
+    #[test]
+    fn perf_log_list_filters_actor_id_and_like_all_combinations_strict_and() {
+        let from = Utc::now() - Duration::days(7);
+        let to = Utc::now();
+        let like_str = "%张\\%%".to_string();
+        let like = like_str.as_str();
+        let expected_cases = [
+            (
+                None,
+                None,
+                "created_at >= $1 AND created_at <= $2".to_string(),
+            ),
+            (
+                Some(7),
+                None,
+                "created_at >= $1 AND created_at <= $2 AND actor_id = $3".to_string(),
+            ),
+            (
+                None,
+                Some(like),
+                "created_at >= $1 AND created_at <= $2 AND (actor_name ILIKE $3 ESCAPE '\\' OR actor_role ILIKE $4 ESCAPE '\\')"
+                    .to_string(),
+            ),
+            (
+                Some(7),
+                Some(like),
+                "created_at >= $1 AND created_at <= $2 AND actor_id = $3 AND (actor_name ILIKE $4 ESCAPE '\\' OR actor_role ILIKE $5 ESCAPE '\\')"
+                    .to_string(),
+            ),
+        ];
+        for (actor_id, actor_like, expected_where) in expected_cases {
+            let mut count_qb =
+                QueryBuilder::<Postgres>::new("SELECT COUNT(*) FROM operation_log WHERE ");
+            push_log_list_filters(
+                &mut count_qb,
+                LogListFilters {
+                    effective_from: from,
+                    effective_to: to,
+                    actor_id,
+                    actor_like,
+                    module: None,
+                    action: None,
+                    result: None,
+                },
+            );
+            assert_eq!(
+                count_qb.sql(),
+                format!("SELECT COUNT(*) FROM operation_log WHERE {expected_where}")
+            );
+
+            let mut list_qb = QueryBuilder::<Postgres>::new(LOG_LIST_SELECT);
+            push_log_list_filters(
+                &mut list_qb,
+                LogListFilters {
+                    effective_from: from,
+                    effective_to: to,
+                    actor_id,
+                    actor_like,
+                    module: Some("order"),
+                    action: None,
+                    result: Some(1),
+                },
+            );
+            list_qb
+                .push(" ORDER BY created_at DESC, id DESC LIMIT ")
+                .push_bind(20_i64)
+                .push(" OFFSET ")
+                .push_bind(0_i64);
+            let where_part = count_qb
+                .sql()
+                .trim_start_matches("SELECT COUNT(*) FROM operation_log WHERE ");
+            // 完整 SQL 校验：OR 被括号严格包裹，limit/offset 占位符连续递增且 ORDER BY 不受 OR 干扰
+            let full = list_qb.sql();
+            assert!(full.starts_with(LOG_LIST_SELECT));
+            assert!(
+                full.ends_with(" ORDER BY created_at DESC, id DESC LIMIT ")
+                    || full.contains(" ORDER BY created_at DESC, id DESC LIMIT $")
+            );
+            if let Some((_, after_where)) = full.split_once(" FROM operation_log WHERE ") {
+                assert!(after_where.contains(" AND module = $"));
+                if actor_id.is_some() && actor_like.is_some() {
+                    assert!(after_where.contains(" OR actor_role ILIKE "));
+                    // OR 组右括号必须在下一个 AND 之前闭合
+                    let or_pos = after_where.find(" OR actor_role ILIKE ").unwrap();
+                    let close_pos = after_where[or_pos..].find(')').unwrap() + or_pos;
+                    let module_pos = after_where.find(" AND module = ").unwrap();
+                    assert!(close_pos < module_pos);
+                }
+            }
+            assert!(!where_part.is_empty());
+        }
+    }
 }

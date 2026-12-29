@@ -61,6 +61,15 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 - 迁移专用入口：`MIGRATION_DATABASE_URL=... cargo run --bin migrate`（`sqlx::migrate!("../../migrations")`）。
 - 回退脚本按外键逆序删除 6 张表；已在本地 PostgreSQL 17 验证 up → down → up 及测试内 down → up。
 - 应用运行账号仅需 DML；迁移账号需 DDL，两者通过 `DATABASE_URL` / `MIGRATION_DATABASE_URL` 分离。
+- 并发建索引（D11）：含 `CREATE INDEX CONCURRENTLY` 的 `.up.sql` 第一字节即 `-- no-transaction`（无 BOM/空行/前置注释），且单文件仅一条 DDL（多语句同一 simple query 会被 PostgreSQL 包进隐式事务块而报错）；对应 `.down.sql` 按仓库约定用普通 `DROP INDEX IF EXISTS`。性能优化第一批（2026-12-29）新增两条索引迁移（首批只建不删旧索引，回滚以代码回退为主，回退代码后保留新索引无功能影响；`migrations/README.md` 同步补登 7 个历史遗漏版本并登记本批两条）：
+  - `migrations/20261229120000_perf_orders_user_id_index.up.sql`：`CREATE INDEX CONCURRENTLY idx_orders_user_id_desc ON orders (user_id, id DESC);`
+  - `migrations/20261229120100_perf_log_created_id_index.up.sql`：`CREATE INDEX CONCURRENTLY idx_log_created_id ON operation_log (created_at DESC, id DESC);`（不删旧 `idx_log_created (created_at DESC)`）。
+- `CREATE INDEX CONCURRENTLY` 失败处置与台账人工核对（D11，已在本机隔离库实测演练）：`no-transaction` 迁移先执行 SQL、成功后才写入 `_sqlx_migrations`，两者不在同一事务。若失败发生在 CIC 首次提交前（如初始加锁即 `lock_timeout`），事务整体回滚、无残留索引；若失败发生在建索引提交后（如等待旧事务快照/锁超时、取消、连接中断），可能残留 `pg_index.indisvalid = false` 的无效索引（不被查询使用，但 `indisready` 可能为 `true` 且占用索引名），而 `_sqlx_migrations` 无该版本记录，直接重跑同名 `CREATE INDEX CONCURRENTLY`（未带 `IF NOT EXISTS`）会报 `42P07 relation ... already exists`：
+  1. 先查实际索引与台账（默认 schema 为 `public`，其他部署按查询出的 `nspname` 核对）：`SELECT n.nspname, c.relname AS index_name, t.relname AS table_name, i.indisvalid, i.indisready FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_class t ON t.oid = i.indrelid WHERE c.relname IN ('idx_orders_user_id_desc', 'idx_log_created_id');`，并用 `SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN ('idx_orders_user_id_desc', 'idx_log_created_id');` 核对定义与所属表；再查 `SELECT version, description, success FROM _sqlx_migrations WHERE version IN (20261229120000, 20261229120100);`。
+  2. 残留无效索引（`indisvalid = false`）且台账无对应版本：在非事务 autocommit 会话逐条执行 `DROP INDEX CONCURRENTLY IF EXISTS <nspname>.<index_name>;`（如 `DROP INDEX CONCURRENTLY IF EXISTS public.idx_orders_user_id_desc;`；`DROP INDEX CONCURRENTLY` 同样不能在显式事务块或多语句 simple query 中执行），确认 `pg_indexes` 中该索引已消失后重跑 `MIGRATION_DATABASE_URL=... cargo run --bin migrate` 即可恢复（`indisvalid = true` 且台账补齐）。
+  3. 台账与实际索引不一致的人工核对与处置（不能只凭 `migrate` 输出 `migrations applied` 判断索引已存在）：
+     - 台账已有 `success = true` 记录，但 `pg_indexes` 无该索引或 `indisvalid = false`（如人工误删或异常后误清索引）：单纯重跑 `migrate` 是 **no-op，不会补建索引**（已实测确认）。须先清理残留无效索引，再由迁移负责人二选一处理并复核：① 在 autocommit 下手工执行对应 `.up.sql` 中完全一致的 `CREATE INDEX CONCURRENTLY` DDL 补建（台账 `checksum` 对应 SQL 文件不变，补建后 `migrate` 正常通过）；② 经负责人审批后删除该版本 `_sqlx_migrations` 行、确认无残留索引，再重跑 `migrate` 由迁移重建并登记。处理后均须确认 `indisvalid = true` 且 `migrate` 幂等通过。
+     - `pg_indexes` 有该索引且 `indisvalid = true`、`indexdef` 与 `.up.sql` 完全一致，但台账无记录（如索引 SQL 成功而台账写入前断连）：不得直接重跑 `migrate`（会报 `already exists`）；最简干净路径是在 autocommit 下执行 `DROP INDEX CONCURRENTLY IF EXISTS <nspname>.<index_name>;` 删除该孤儿索引后重跑 `migrate`，由迁移统一重建并登记台账（若改用手工补登 `_sqlx_migrations`，须使用迁移文件真实 `checksum` 并复核，禁止随意填值）。
 
 ### 3.2 接口清单
 
@@ -242,6 +251,8 @@ cargo test --workspace
 
 鉴权已切换为 09 真实会话（见 §11.2）：后台读接口需 `inventory:read`；写接口分别需 `inventory:in` / `inventory:out` / `inventory:stocktake`；内部接口改用 `x-service-token` 服务凭证（环境变量 `SERVICE_API_TOKEN`），不走用户会话。
 
+库存余额列表 `list_balances`（2026-12-29 性能优化第一批④）：COUNT 按 WHERE 列依赖按需 JOIN（`keyword` 非空需 `JOIN product p`；`category_id` 需 `JOIN product p` + `LEFT JOIN category c`；`stock_status` trim 后非空且非 `all` 需 `LEFT JOIN inventory_balance b`；WHERE 引用别名保证均已 JOIN），分页 SELECT 仍保持原 4 表 FROM/WHERE 与字段顺序，过滤结果、`total` 与分页数据严格一致。`load_summary` 仍为全局口径（不受筛选影响），分页与 `summary` 每请求共 3 条 SQL 不变，`summary` 与 COUNT 均不做缓存（缓存留待后续批次按 D1 另行确认）。
+
 后台接口：
 
 | 方法 | 路径 | 权限 | 说明 |
@@ -414,7 +425,7 @@ cargo test --workspace
 | `role_permission` | 联合主键 `pk_role_permission (role_id, permission_id)`；外键级联删除 |
 | `admin_user` | 手机号密文/哈希/脱敏、Argon2id 密码哈希、`role_id`（单角色，`ON DELETE RESTRICT`）、`is_super`、`status`、`must_change_password`、`failed_count`（`ck_admin_failed >= 0`）、`locked_until`、`last_login_at/ip`、停用审计、`created_by` 与时间；`uk_admin_phone_hash (phone_hash)`、`uk_admin_super (is_super) WHERE is_super = 1` |
 | `admin_session` | `token_hash` 唯一（不存明文令牌）、`issued_at/expires_at/last_seen_at/revoked_at`、`ip/user_agent`；`idx_admin_session_user` |
-| `operation_log` | 只追加审计：操作人 ID/姓名/角色名快照、`module/action`、对象类型/ID/标签、`before_json/after_json`、`result`、`error_code/request_id`、`ip/user_agent`、`created_at`；`idx_log_created`、`idx_log_actor`、`idx_log_module` |
+| `operation_log` | 只追加审计：操作人 ID/姓名/角色名快照、`module/action`、对象类型/ID/标签、`before_json/after_json`、`result`、`error_code/request_id`、`ip/user_agent`、`created_at`；`idx_log_created`、`idx_log_actor`、`idx_log_module`、`idx_log_created_id (created_at DESC, id DESC)`（2026-12-29 新增） |
 
 实现补充（未改冻结文档，记录于此）：
 
@@ -426,7 +437,7 @@ cargo test --workspace
 ### 11.2 全线鉴权改造（真实会话 + 服务凭证）
 
 - **后台用户会话**：所有 `/admin/*`（除 `/admin/auth/login`）必须携带 `Authorization: Bearer <token>`；服务端对 token 做 SHA-256 后查询 `admin_session`，联查 `admin_user` 与 `role`。伪造的 `x-operator-id` / `x-permissions` 请求头完全不再读取，无会话时返回 401。
-- **会话规则**：签发后 8 小时绝对到期（`expires_at = issued_at + 8h`）；闲置 30 分钟失效（`last_seen_at` 每次有效请求刷新）；退出登录写入 `revoked_at`；停用、重置密码撤销该账号全部会话；改密撤销该账号其他设备会话（当前会话保留）；停用 / 过期 / 闲置后沿用旧 token 返回 401 `SESSION_EXPIRED`。
+- **会话规则**：签发后 8 小时绝对到期（`expires_at = issued_at + 8h`）；闲置 30 分钟失效（`last_seen_at` 按 30 秒节流刷新：仅当 `now - last_seen_at >= 30s` 才执行条件 `UPDATE admin_session SET last_seen_at = $2 WHERE id = $1 AND last_seen_at <= $2 - interval '30 seconds'`，内存预检与 SQL 守护同为闭区间 30 秒，避免并发双写；撤销 `revoked_at`、8h `expires_at`、30 分钟 `last_seen_at + 30min` 闲置过期与 `status` 校验顺序不变且全部先于节流更新，无会话/已撤销/已过期/停用会话不执行 UPDATE、不新增查询、不新增 401）；退出登录写入 `revoked_at`；停用、重置密码撤销该账号全部会话；改密撤销该账号其他设备会话（当前会话保留）；停用 / 过期 / 闲置后沿用旧 token 返回 401 `SESSION_EXPIRED`。闲置节流安全方向量化说明：若最后一次请求距上次 touch 不足 30 秒即停止操作，库中 `last_seen_at` 停留在上一次 touch 时刻，后台 30 分钟闲置失效时刻最多比「按真实最后活动起算」提前约 30 秒（偏差范围 `[0, 30s)`，严格小于 30 秒），只会提前不会延长，8h 绝对 `expires_at` 与 `revoked_at` 语义不变，属安全方向。
 - **首次改密限制**：`must_change_password = 1` 时仅放行 `/admin/auth/change-password` 与 `/admin/auth/logout`，其余后台接口返回 403 `PASSWORD_CHANGE_REQUIRED`（鉴权提取器按请求路径统一拦截）。
 - **权限码与超管旁路**：权限来源为 `role_permission JOIN permission` 的业务码（`type <> 'menu'`）；`is_super = 1` 的账号旁路全部权限检查。09 写接口统一要求 `role:write`；09 读接口登录即用；01 读写沿用既有口径（写 `product:write`/`product:schedule`，读已认证）；05 沿用 `asset:read/upload/manage` 与 `purge` 超管；08 沿用 `inventory:read/in/out/stocktake`。缺失权限返回 403 `FORBIDDEN` 且不进入业务写库；09 写接口的权限拒绝额外写入 `operation_log` 失败记录。
 - **服务间内部接口**：`/internal/inventory/{lock,deduct,release,initial-stock}` 与 `/internal/assets/references`（POST/DELETE）不再接受后台用户会话或 `x-permissions`，改为请求头 `x-service-token` 与启动环境变量 `SERVICE_API_TOKEN` 常量时间比对；缺失 / 错误凭证返回 401 `UNAUTHORIZED`，未配置 `SERVICE_API_TOKEN` 返回 503 `SERVICE_AUTH_NOT_CONFIGURED`。内部库存操作人记为系统（`operator_id = NULL`，流水 `operator_name = system`）。
@@ -487,7 +498,8 @@ cargo test --workspace
 - **日志脱敏精确匹配密码字段（D-03 已修复，2026-12-27）**：`sanitize_log_value` 对密码类字段改为按精确字段名剔除（`password/old_password/new_password/confirm_password/confirm_new_password/current_password/password_hash/password_history`），保留 `must_change_password`；`secret/token/hash/cipher` 仍按既有子串规则剔除。改密日志 before/after 恢复 `must_change_password` 布尔值，密码类字段仍不落库；单测见 `crates/domain/src/settings.rs`，集成断言见 `settings_tests.rs::settings_log_password_change_keeps_must_change_password`。修复提交 `63663bc`。
 - **`account.update` 仅记录变更字段（D-04 已修复，2026-12-27）**：`update_account` 的 before/after 只包含实际变化的键（`name`；角色变化时 `role_id/role_name`；`remark`）；无任何变化时仍写成功日志，before/after 为空对象 `{}`，不伪造差异。集成断言见 `settings_tests.rs::settings_n_08_log_detail_is_readonly_with_diff`。修复提交 `63663bc`。
 - **测试辅助角色并发冲突（O-05-04 已修复，2026-12-27）**：`tests/common/mod.rs` 的 `auth_token` 角色名追加 schema 哈希后缀，插入改为 `ON CONFLICT DO NOTHING` 后按 `code` 执行 `SELECT ... FOR UPDATE`，消除并发请求撞 `uk_role_name`；并发回归重复运行通过。修复提交 `63663bc`。
-- **会话续期**：8 小时为签发后绝对到期，不因活动延长；30 分钟闲置每次有效请求刷新 `last_seen_at`。
+- **会话续期**：8 小时为签发后绝对到期，不因活动延长；30 分钟闲置判定口径不变（`now >= last_seen_at + 30min` 即失效），`last_seen_at` 按 30 秒节流刷新（距上次超过 30 秒才条件 UPDATE，未超过 30 秒仅做内存预检不写入；见 §11.2）。
+- **操作日志列表口径（2026-12-29 性能优化第一批②）**：`list_logs` 列表 SELECT 仅取响应所需 13 列（去掉随后丢弃的 `before_json/after_json/request_id/user_agent`，独立 `LogListRow` 映射，详情 `get_log` 仍取全部字段不变）；过滤改为 `QueryBuilder` 动态参数化（仅拼非 None 条件，`actor_id` 与 `actor_like` 任意组合均保持严格 `AND` 语义与括号边界，去掉冗余 `created_at >= cutoff` 因 `effective_from >= cutoff` 恒成立），每页仍 2 条 SQL（COUNT + 分页列表），排序 `ORDER BY created_at DESC, id DESC` 由 `idx_log_created_id` 覆盖无排序；**COUNT 保持实时查询，不加缓存**（D2 方案 A）。
 - **操作日志全局覆盖（2026-12-27 已修复元数据缺口）**：`shop-api` 默认将 01/05/08 既有 `OperationLogGateway` 落库实现替换为 `SqlOperationLogGateway`（写入同一 `operation_log`，含操作人/角色快照与脱敏）；现已由统一请求上下文中间件补齐 `ip/user_agent/request_id`，覆盖 01/03/04/05/06/07/08/10 全部经该网关的后台成功写日志，详见 §19。09 登录/设置日志与 02 用户后台日志仍直接写入并保持原口径；各模块失败/拒绝日志语义不变。
 - **归档清理**：S-LOG-07（P1）超期归档清理任务本期未实现；查询与详情已强制 1 年保留边界并返回提示。
 - **手机号加密**：`phone_cipher` 使用 AES-256-GCM；密钥取 `PHONE_ENCRYPTION_KEY`（64 位 hex 或 base64 32 字节），未配置时使用开发兜底值并记录为生产必配项。密码使用 Argon2id（默认 m=19456KiB / t=2 / p=1，可环境变量调整；集成测试下调为 m=4096 / t=1）。
@@ -569,7 +581,7 @@ cargo test --workspace
 ### 12.3 鉴权与登录态口径
 
 - **C 端会话独立**：`user_session` 与 09 `admin_session` 分离；C 端令牌调 `/admin/*` 或内部接口 401，后台令牌调 `/mp/me`、`/mp/auth/refresh` 等 401（覆盖 09 S-E-16）。
-- **有效期与续期**：签发后 7 天绝对到期；`POST /mp/auth/refresh` 轮换令牌（旧会话立即撤销）；每次有效请求刷新 `last_seen_at`。
+- **有效期与续期**：签发后 7 天绝对到期（`now >= expires_at` 判过期，与 `last_seen_at` 新旧无关）；`POST /mp/auth/refresh` 轮换令牌（旧会话立即撤销）；`last_seen_at` 按 30 秒节流刷新（与后台同一 `session_last_seen_stale` 判定与 SQL 条件守护：`now - last_seen_at >= 30s` 才执行 `UPDATE user_session ... WHERE id = $1 AND last_seen_at <= $2 - interval '30 seconds'`，`status != 1` 与 `revoked_at` / `expires_at` 校验顺序与错误码不变且先于更新，无会话/失效会话不新增查询与 401）。
 - **请求级状态校验**：`MpUser` 提取器每次请求联查用户状态；禁用后下一次请求立即 403 `ACCOUNT_DISABLED`（不返回任何业务数据），刷新同样 403；禁用时同时撤销全部 C 端会话，启用后旧令牌不复活。
 - **换绑**：`user_identity` 以 openid 唯一；换绑将旧 active 记录写 `unbound_at`（保留历史），新 openid 绑定同一 `user_id`，撤销该用户全部会话（旧 token 立即 401），写 `rebind` 审计（openid 脱敏）。
 - **权限**：后台写/读/看全量手机号分别使用 09 §5.4 既有 `user:write` / `user:read` / `user:phone:read`，未新增权限码；权限拒绝写 `operation_log` 失败记录（手机号仅脱敏）。
@@ -650,7 +662,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | GET / POST | `/mp/addresses` | 地址簿列表 / 新增（上限 20 条，超出 400 `ADDRESS_LIMIT`） |
 | PATCH / PUT / DELETE | `/mp/addresses/{id}` | 编辑 / 删除（删除默认后不自动指定新默认） |
 | POST | `/mp/addresses/{id}/default` | 设为默认（事务内先清旧默认再置新默认，唯一默认） |
-| GET / POST | `/mp/orders` | 列表（`status`、分页）/ 提交订单（`sku_id`、`qty`、`address_id`、`coupon_instance_id?`、`nonce`、`buyer_note?`）；幂等键 `create:{user_id}:{sku_id}:{nonce}` |
+| GET / POST | `/mp/orders` | 列表（`status`、分页）/ 提交订单（`sku_id`、`qty`、`address_id`、`coupon_instance_id?`、`nonce`、`buyer_note?`）；幂等键 `create:{user_id}:{sku_id}:{nonce}`。列表 SQL 目标（2026-12-29 性能优化第一批①）：`mp_list_orders` service 内 SQL 由 `2 + 20×4 = 82` 条降到 **6 条/满页（空页 2 条）**——COUNT + 分页主查（无状态过滤时 `WHERE user_id=$1 ORDER BY id DESC`，命中 `idx_orders_user_id_desc`）+ 明细（`ORDER BY order_id ASC, id ASC`）/地址/物流/售后（`SELECT DISTINCT order_id ... WHERE order_id = ANY($1)`）4 条批量查询，空页跳过全部批量查询；`has_after_sale` 按 `DISTINCT order_id` 集合判定（任何售后记录含历史已拒绝/已关闭即为 true），空 `items` 时 `item_count/total_qty` 仍为 0，响应字段与顺序不变，`user` 字段前台保持 `None` |
 | GET | `/mp/orders/{id}` | 详情（id 或 order_no；含明细、地址快照、支付、退款、物流、日志、售后、售后窗口与可申请标记） |
 | POST | `/mp/orders/{id}/cancel` | 待支付取消并调用 08 `release`；重复取消幂等；非待支付 409 `ORDER_NOT_CANCELABLE` |
 | POST | `/mp/orders/{id}/confirm-receipt` | 待收货确认收货；重复确认返回原结果且完成时间不变 |
@@ -665,7 +677,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
-| GET | `/admin/orders` | `order:read` | 筛选 `order_no`、`phone`、`receiver`、`keyword`、`status`、`from`、`to`（RFC3339 或 YYYY-MM-DD 按 Asia/Shanghai）、分页；地址与用户手机号脱敏 |
+| GET | `/admin/orders` | `order:read` | 筛选 `order_no`、`phone`、`receiver`、`keyword`、`status`、`from`、`to`（RFC3339 或 YYYY-MM-DD 按 Asia/Shanghai）、分页；地址与用户手机号脱敏。列表 SQL 目标（2026-12-29 性能优化第一批①）：`admin_list_orders` service 内 SQL 由 `2 + 20×5 = 102` 条降到 **7 条/满页（空页 2 条）**——COUNT + 分页主查 + 明细/地址/物流/售后 `DISTINCT` 集合/批量用户简述（`SELECT id, user_no, nickname, phone_masked FROM "user" WHERE id = ANY($1)`）5 条批量查询；`keyword/phone/receiver` 均为 None 时 COUNT 与分页主查均省略无用的 `LEFT JOIN order_address`（该表 `order_id` 为主键 1:1，不改变行数），任一非 None 时保留原 `LEFT JOIN` 与 `$1..$9` 绑定语义；响应字段与顺序、手机号脱敏口径不变 |
 | GET | `/admin/orders/{id}` | `order:read` | 订单详情（含用户、商品、金额、地址、支付、退款、物流、日志、售后；手机号脱敏） |
 | POST | `/admin/orders/{id}/ship` | `order:ship` | 仅待发货可发货；快递公司/运单号必填且校验；物流一单一条；重复发货 409 `ALREADY_SHIPPED` |
 | PATCH | `/admin/orders/{id}/shipment` | `order:ship` | 运单号/快递公司 24 小时内更正一次，超期 409 `TRACKING_CHANGE_EXPIRED`、再次更正 409 `TRACKING_CHANGE_LIMIT`；写日志 |

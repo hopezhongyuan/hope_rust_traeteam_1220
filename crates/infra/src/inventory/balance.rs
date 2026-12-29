@@ -7,16 +7,48 @@ use super::model::{BalanceListRow, LedgerJoinRow};
 use super::service::InventoryService;
 
 impl InventoryService {
-    fn push_balance_filters(
+    /// 返回 COUNT 查询所需的 JOIN 开关 `(join_p, join_c, join_b)`。
+    /// WHERE 只引用到哪些表才 JOIN 哪些表：p 由 keyword/category_id 决定，c 由 category_id 决定，b 由有效 stock_status 决定。
+    fn balance_count_joins(query: &InventoryBalanceQuery) -> (bool, bool, bool) {
+        let has_keyword = query
+            .keyword
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .is_some();
+        let has_category = query.category_id.is_some();
+        let has_stock = query
+            .stock_status
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .is_some_and(|value| value != "all");
+        (has_category || has_keyword, has_category, has_stock)
+    }
+
+    fn push_balance_from(
+        qb: &mut QueryBuilder<'_, Postgres>,
+        join_p: bool,
+        join_c: bool,
+        join_b: bool,
+    ) {
+        qb.push(" FROM sku s");
+        if join_p {
+            qb.push(" JOIN product p ON p.id = s.product_id");
+        }
+        if join_c {
+            qb.push(" LEFT JOIN category c ON c.id = p.category_id");
+        }
+        if join_b {
+            qb.push(" LEFT JOIN inventory_balance b ON b.sku_id = s.id");
+        }
+    }
+
+    fn push_balance_where(
         qb: &mut QueryBuilder<'_, Postgres>,
         query: &InventoryBalanceQuery,
     ) -> Result<(), AppError> {
-        qb.push(
-            " FROM sku s JOIN product p ON p.id = s.product_id \
-              LEFT JOIN category c ON c.id = p.category_id \
-              LEFT JOIN inventory_balance b ON b.sku_id = s.id \
-              WHERE s.deleted_at IS NULL",
-        );
+        qb.push(" WHERE s.deleted_at IS NULL");
         if let Some(keyword) = query
             .keyword
             .as_deref()
@@ -76,8 +108,10 @@ impl InventoryService {
         let (page, page_size) = Self::normalize_pagination(query.page, query.page_size, 20)?;
         let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
 
+        let (join_p, join_c, join_b) = Self::balance_count_joins(&query);
         let mut count_qb = QueryBuilder::<Postgres>::new("SELECT COUNT(*)");
-        Self::push_balance_filters(&mut count_qb, &query)?;
+        Self::push_balance_from(&mut count_qb, join_p, join_c, join_b);
+        Self::push_balance_where(&mut count_qb, &query)?;
         let total: i64 = count_qb
             .build_query_scalar()
             .fetch_one(&mut *conn)
@@ -92,7 +126,8 @@ impl InventoryService {
                     COALESCE(b.on_hand, 0) AS on_hand, COALESCE(b.locked, 0) AS locked, \
                     COALESCE(b.version, 0) AS version, b.updated_at",
         );
-        Self::push_balance_filters(&mut select_qb, &query)?;
+        Self::push_balance_from(&mut select_qb, true, true, true);
+        Self::push_balance_where(&mut select_qb, &query)?;
         select_qb
             .push(" ORDER BY s.id ASC LIMIT ")
             .push_bind(page_size as i64)
@@ -299,5 +334,140 @@ impl InventoryService {
             qb.push(" AND l.created_at <= ").push_bind(to);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod perf_batch1_balance_tests {
+    use super::*;
+
+    #[test]
+    fn perf_balance_count_joins_dependency_matrix() {
+        type JoinFlags = (bool, bool, bool);
+        type JoinCase<'a> = (Option<&'a str>, Option<i64>, Option<&'a str>, JoinFlags);
+        let cases: Vec<JoinCase<'_>> = vec![
+            (None, None, None, (false, false, false)),
+            (Some("   "), None, Some("all"), (false, false, false)),
+            (None, None, Some("   "), (false, false, false)),
+            (Some("特选"), None, None, (true, false, false)),
+            (None, Some(3), None, (true, true, false)),
+            (None, None, Some("in_stock"), (false, false, true)),
+            (None, None, Some("zero_stock"), (false, false, true)),
+            (None, None, Some("low_stock"), (false, false, true)),
+            (None, None, Some("all"), (false, false, false)),
+            (Some("商品"), Some(3), Some("low_stock"), (true, true, true)),
+            (Some("商品"), None, Some("low_stock"), (true, false, true)),
+            (None, Some(3), Some("in_stock"), (true, true, true)),
+            // 非法 stock_status 虽然 join_b 为 true，但 push_balance_where 会在查询前返回 Err
+            (None, None, Some("bogus"), (false, false, true)),
+        ];
+        for (kw, cat, stock, expected) in cases {
+            let q = InventoryBalanceQuery {
+                keyword: kw.map(str::to_string),
+                category_id: cat,
+                stock_status: stock.map(str::to_string),
+                ..Default::default()
+            };
+            assert_eq!(
+                InventoryService::balance_count_joins(&q),
+                expected,
+                "case {kw:?}/{cat:?}/{stock:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn perf_balance_count_from_joins_cover_all_where_aliases_and_match_select_where() {
+        for kw in [None, Some(""), Some("特选"), Some("100%")] {
+            for cat in [None, Some(3)] {
+                for stock in [
+                    None,
+                    Some("all"),
+                    Some("in_stock"),
+                    Some("zero_stock"),
+                    Some("low_stock"),
+                    Some("有货"),
+                ] {
+                    let q = InventoryBalanceQuery {
+                        keyword: kw.map(str::to_string),
+                        category_id: cat,
+                        stock_status: stock.map(str::to_string),
+                        page: Some(2),
+                        page_size: Some(50),
+                    };
+                    let (jp, jc, jb) = InventoryService::balance_count_joins(&q);
+                    let mut count_qb = QueryBuilder::<Postgres>::new("SELECT COUNT(*)");
+                    InventoryService::push_balance_from(&mut count_qb, jp, jc, jb);
+                    InventoryService::push_balance_where(&mut count_qb, &q).unwrap();
+                    let count_sql = count_qb.sql().to_string();
+
+                    let mut select_qb = QueryBuilder::<Postgres>::new("SELECT s.id");
+                    InventoryService::push_balance_from(&mut select_qb, true, true, true);
+                    InventoryService::push_balance_where(&mut select_qb, &q).unwrap();
+                    let select_sql = select_qb.sql().to_string();
+
+                    let count_where = count_sql.split_once(" WHERE ").unwrap().1;
+                    let select_where = select_sql.split_once(" WHERE ").unwrap().1;
+                    assert_eq!(
+                        count_where, select_where,
+                        "WHERE predicates must stay identical"
+                    );
+
+                    let (from_part, where_part) = count_sql.split_once(" WHERE ").unwrap();
+                    if where_part.contains("p.") {
+                        assert!(
+                            from_part.contains("JOIN product p "),
+                            "WHERE refs p without JOIN: {count_sql}"
+                        );
+                    }
+                    if where_part.contains("c.") {
+                        assert!(
+                            from_part.contains("LEFT JOIN category c "),
+                            "WHERE refs c without JOIN: {count_sql}"
+                        );
+                    }
+                    if where_part.contains("b.") {
+                        assert!(
+                            from_part.contains("LEFT JOIN inventory_balance b "),
+                            "WHERE refs b without JOIN: {count_sql}"
+                        );
+                    }
+
+                    if stock.is_none() || stock == Some("all") {
+                        // stock 为空或 all 不引用 b 列，COUNT 不 JOIN inventory_balance
+                        assert!(
+                            !where_part.contains("b.") && !from_part.contains("inventory_balance")
+                        );
+                    }
+                    if kw.is_none() && cat.is_none() {
+                        assert!(!from_part.contains("product") && !from_part.contains("category"));
+                    }
+                    if cat.is_some() {
+                        assert!(
+                            from_part.contains("LEFT JOIN category c")
+                                && from_part.contains("JOIN product p")
+                        );
+                    }
+                    assert!(select_sql.contains("FROM sku s JOIN product p ON p.id = s.product_id LEFT JOIN category c ON c.id = p.category_id LEFT JOIN inventory_balance b ON b.sku_id = s.id"));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn perf_balance_invalid_stock_status_rejected_before_query_with_same_error() {
+        let q = InventoryBalanceQuery {
+            stock_status: Some("bogus".to_string()),
+            ..Default::default()
+        };
+        let (jp, jc, jb) = InventoryService::balance_count_joins(&q);
+        let mut qb = QueryBuilder::<Postgres>::new("SELECT COUNT(*)");
+        InventoryService::push_balance_from(&mut qb, jp, jc, jb);
+        let err = InventoryService::push_balance_where(&mut qb, &q).unwrap_err();
+        assert_eq!(err.field.as_deref(), Some("stock_status"));
+        assert_eq!(
+            err.message,
+            "stock_status 只能为 all / in_stock / zero_stock / low_stock"
+        );
     }
 }

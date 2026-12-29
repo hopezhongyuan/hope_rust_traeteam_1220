@@ -2648,3 +2648,77 @@ node /home/trae/05-release-gate-rerun-20261228/scripts/probe_g18_01_precondition
 - **压测未做**：未做吞吐、P95/P99、资源与长稳压测，不能外推生产容量与稳定性；真实 Redis 多实例缓存/限流、并发库存竞争未验证。
 - **生产发布与回滚未做**：未执行生产部署、生产配置切换、生产迁移回滚演练与线上发布验证（须另行逐次批准）。
 - 其他边界：`a9e192f` 全量 e2e 为自报未独立重跑；真实微信登录、真实外部 10 HTTP 服务联调、生产 `miniprogram/dist/` 构建上传不在本轮范围。
+
+## 20 2026-12-30 性能优化第一批独立验收（基线 `origin/main` `7bff988`；代码 `33fa35b`/`1753ae1`；文档补全 `c6ab4aa`）
+
+> 对象：工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-batch1`，分支 `perf/batch1-orders-logs-session-balance`，HEAD `1753ae1`（首轮）→ `c6ab4aa`（P2 文档补全）。独立质量与安全复核，未修改业务代码、未在分支提交、未推送；复用隔离容器 `perf-batch1-pg`（PG17.12，`127.0.0.1:55441`）/`perf-batch1-redis`（`56381`），自建角色/独立库 `verify05_*`、独立 `CARGO_TARGET_DIR`、自写 harness 与合成数据（24,000 订单 / 60,000 日志 / 70 SKU / 1,920 售后），不引用 03 结论代替实测。
+
+### 20.1 结论（先写）
+
+| 验收项 | 结论 | 关键实测数字 |
+| --- | --- | --- |
+| 差异范围与工作树 | **通过** | `git diff origin/main...HEAD --stat` 仅本批 13 文件（+1088/-188，含文档）；`1753ae1..c6ab4aa` 仅 `TECH.md`、`migrations/README.md`（+11/-1），业务代码与迁移 0 变化；`1c2939c` 非祖先；`perf-batch1` clean；主工作树 `local/develop=7e16588` clean 且不含本批提交 |
+| ① 订单列表去 N+1 | **通过** | 前台满页 SQL **82→6**（size100 402→6），后台满页 **102→7**（page3/size50 252→7，page240/size100 502→7），空页均 **2**；26 场景响应 JSON 与基线逐字节一致；`idx_orders_user_id_desc` 被列表（普通用户）与 COUNT 命中；0 明细/多售后/脱敏/字段顺序一致；后台无地址筛选省略 `LEFT JOIN` 等价（`order_address` 主键 1:1） |
+| ② 操作日志 | **通过** | 16 场景 JSON 一致、每页 2 SQL；列表 SELECT 仅 13 列（无 `before_json/after_json/request_id/user_agent`）；动态条件与 `actor_id/actor_like` 组合等价；COUNT 实时（过滤模块插入前后 0→1）；`idx_log_created_id` 命中且旧索引保留 |
+| ③ 会话 30 秒节流 | **通过** | 稳态 350+350 请求/39.03s：UPDATE 基线 350+350→HEAD **2+2（-99.43%）**，SELECT 350+350 不变，0 认证错误；恰好 30s 守护 1 行、30s-1ms 0 行；错误码与基线全一致（无新增查询/401）；撤销/停用/过期/强制改密均不 UPDATE、不延长 |
+| ④ 库存余额 COUNT | **通过** | 36 组矩阵均 3 SQL；自写 ground-truth 校验 `total`/分页 SKU/`has_more`/`summary` 全一致；COUNT JOIN 按 keyword→p、category→p+c、stock→b 精确按需；非法 `stock_status` SQL=0 且同错误 |
+| 迁移（空库/增量/幂等/回滚） | **通过** | 首字节 `-- no-transaction` 单语句；空库 21 条、索引 `indisvalid/indisready=t/t`；基线 19 条→24,000 订单/60,000 日志→增量 21 条数据不变、索引有效；重复 no-op；down→再 up 与真实 `sqlx::Migrator::undo(20261229100000)` 21→19（索引 null）→21（索引有效）均通过；README 21 版本与 21 up/21 down 1:1 |
+| 质量门 | **通过（2 项既有失败已确认与本次无关）** | `fmt` EXIT=0；`clippy --workspace --all-targets --locked -- -D warnings` EXIT=0；顺序全量测试 **701 项：699 passed / 2 failed**；2 项在 `origin/main` 基线独立复现且报错相同（Windows `env_clear` `os error 10106`），测试文件不在本次 diff |
+| 安全与风险 | **通过** | 节流不可延长已撤销会话（revoked 不 UPDATE，实测 `last_seen_at` 不变；并发窗口亦不清除 `revoked_at`）；`ANY($1)` 上限 100 且空集合早退；写放大实测日志 +19.3% WAL、订单 +12.5% WAL，本批可接受；CIC 失败处置文档已补齐并复核 |
+
+**最终结论：通过**（首轮有条件通过；`c6ab4aa` 补齐 P2-1/P2-2 文档后复核闭环，无 P0/P1 未解决项）。
+
+### 20.2 分项实测证据
+
+- **差异与状态**：`HEAD=1753ae1`、`origin/main=7bff988`；`git diff origin/main...HEAD --stat` 13 文件；`git log origin/main..HEAD` 为 `33fa35b`、`1753ae1`（首轮）及 `c6ab4aa`（仅文档）；`git diff 1753ae1..c6ab4aa -- crates migrations/*.sql` 为空。
+- **① 订单**：自写 harness 在独立库 `verify05_bench` 对比基线（`origin/main` 源码独立构建）与 HEAD（`target-harness-head`）：mp 满页 20 单 82→6、size100 402→6、状态筛选/第 5 页/空明细页/单明细页/用户3 均 82→6、空页 2→2；admin 默认 102→7、page3/size50 252→7、page240/size100 502→7、keyword/receiver/status/time 102→7、单行筛选 7→7、空/空白筛选 102→7、空页 2→2；26 场景响应 JSON 全等。`EXPLAIN`：用户3 列表 `Index Scan using idx_orders_user_id_desc`（无 Sort）；用户1 COUNT 走该索引 Index Only Scan；注：本合成数据中用户1 占 13,000/24,000 单且连续最新，其列表被规划器选 `orders_pkey` 倒序过滤（无 Sort），属分布选择。id=1（rejected+closed 两条售后）`has_after_sale=true`；id=74/1036 `item_count=0,total_qty=0,items=[]`；admin 地址/用户手机号脱敏（`138****3999`），mp 原手机号 `13800023992` 且无 `user` 字段；`order_address` 主键 `order_id` 1:1。
+- **② 日志**：16 场景基线/HEAD 响应 JSON 全等、SQL 均 2 条；pg_stat_statements 实测列表 SELECT 13 列（`host(ip) AS ip` 保留），四个宽列未读取；`actor_like` 转义/仅 `actor_id`/数字文本/两者组合/模块/动作/结果/时间范围/保留期提示/空页/非法 result（0 SQL）全一致；COUNT 实时（`module='verify_realtime'` 插入前后 total 0→1）；`EXPLAIN` 列表命中 `idx_log_created_id`（Index Scan，无 Sort），旧 `idx_log_created/idx_log_actor/idx_log_module` 均保留。
+- **③ 会话**：admin 12 场景（未知 token/新鲜/31s/29.5s/闲置31min/29min/过期/撤销 stale+revoked fresh/停用/强制改密拦截+放行）与 user 8 场景（未知/新鲜/31s/29.5s/7天到期且 last_seen 5 天前/过期/撤销/停用）实测：错误码与基线逐项一致；HEAD SQL 条数均 ≤ 基线（fresh、29.5s 由 2→1，无 UPDATE）；SQL 守护闭区间 30s 两表均 1 行、30s-1ms 0 行；稳态 350+350 请求/39.03s：基线 UPDATE 350+350、HEAD 2+2（-99.43%），SELECT 350+350 不变，0 错误；03 的 700+700→20+20 对应 10 会话（算术一致，未逐字复跑）。
+- **④ 余额**：36 组（keyword 空/空格/特选/`100%`/SPU/SKU/`_`/无匹配、category 根/子/其他/不存在、stock 空/空格/all/in_stock/有货/zero_stock/zero/零库存/low_stock/low/低库存、组合与分页、非法 stock_status/ALL/page0/page_size101）均 3 SQL；自写 ground-truth SQL 校验全部 `total/ids/summary/has_more` 一致；COUNT 实测 SQL：无条件仅 `FROM sku s`，keyword 仅 `JOIN product p`，category `JOIN product p LEFT JOIN category c`，stock 仅 `LEFT JOIN inventory_balance b`，组合全加；非法 `stock_status` SQL=0，错误 JSON 与基线一致。
+- **迁移**：`20261229120000/20261229120100` up 文件首字节 `-- no-transaction\n`（hex `2D2D 20 6E6F...`）、各仅 1 条 `CREATE INDEX CONCURRENTLY`，down 各 1 条 `DROP INDEX IF EXISTS`；`verify05_mig_fresh` 空库 `migrate` 21 条成功、`indisvalid/indisready=t/t`；重复执行 `installed_on/checksum` 不变；`verify05_mig_incr` 基线 19 条→灌入 24,000 订单/60,000 日志→HEAD 21 条，数据条数不变、索引有效（752kB/1872kB）；`verify05_mig_down` down 后两索引 `to_regclass` 为 null、台账 19→重跑 21 且有效；真实 `Migrator::undo(20261229100000)` 21→19（索引 null）→`run` 21（索引有效）；README 21 行与 21 up/21 down 集合相等；`sqlx-postgres 0.8.6 migrate.rs` 确认 `no_tx` 为先执行迁移 SQL、再单独 INSERT `_sqlx_migrations`（非同一事务）。
+- **质量门与基线失败**：`cargo fmt --all -- --check` EXIT=0；`cargo clippy --workspace --all-targets --locked -- -D warnings` EXIT=0（私有 `target-head`）；顺序全量 `cargo test --workspace --locked --no-fail-fast -j 1 -- --test-threads=1`：699 passed / 2 failed（共 701）；两项失败 `reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`、`plt_x_production_missing_env_and_db_fails_startup` 在原始基线 `origin/main` 独立 worktree 用基线源码编译后复现，报错均为 Windows `env_clear()` 后 `os error 10106`；测试文件不在本次 diff，改动未触及启动/env 代码。并行跑全量在本机 PG 默认 `max_locks_per_transaction` 下出现 8 项无关用例 `out of shared memory`，顺序执行干净，非本次改动引入。
+- **安全/写放大**：节流与撤销测试见上；批量 `ANY($1)` 由 `normalize_page` 限制 1–100，且 `mp_list_orders`/`admin_list_orders`/`load_order_list_children` 均有空结果早退（`order/service.rs` L1044/L1081、`order/admin.rs` L150），不发空集合；写放大实测（`verify05_wal_*` 库）：50k 日志插入 WAL 19.54→23.32MB（+19.3%，索引 1.55MB），20k 订单插入 WAL 14.48→16.28MB（+12.5%，索引 936kB），本批可接受；旧 `idx_log_created` 成为新复合索引前缀冗余，留待后续批次评估清理。
+- **P2 文档复核（`c6ab4aa`）**：`git diff 1753ae1..c6ab4aa --stat` 仅 `TECH.md`（+8/-1）与 `migrations/README.md`（+4），无业务代码/迁移变化；`TECH.md` L67–72、`migrations/README.md` L18–21 的 `pg_index`/`pg_indexes`/`_sqlx_migrations` 核对 SQL 已在本机迁移库实际执行通过，`DROP INDEX CONCURRENTLY IF EXISTS` 在 autocommit 下语法/IF EXISTS 实测通过；证据 `C:\My_Project_Leo\TraeStage3\wt\evidence\cic-failure-drill-clean.txt` 显示 `55P03` 失败后 `public.idx_orders_user_id_desc indisvalid=f/indisready=t` 且台账 0 行→直接重跑 `42P07`→`DROP INDEX CONCURRENTLY`+`migrate` 恢复 `t/t` 并补台账；`cic-failure-drill.txt` 显示首次提交前失败无残留（0 行）→重跑成功，两种分支与文档一致；`TECH.md` L440 的 `[0, 30s)` 只提前不延长说明与 `admin_just_under_30s`（29.5s 不 UPDATE）及 `admin_stale_31s`（≥30s 才 UPDATE）实测一致。
+
+### 20.3 缺陷、观察与风险分级
+
+- **P0**：无。
+- **P1**：无。
+- **P2-1（已关闭，文档缺口）**：首轮 `TECH.md` L64 与 `migrations/README.md` L17 仅写 `-- no-transaction`/单语句/`down` 约定，未写 `CREATE INDEX CONCURRENTLY` 失败残留无效索引与台账不一致处置。复现：检索两文档无 `indisvalid|INVALID|无效索引|失败残留`。关闭：`c6ab4aa` 在 `TECH.md` L67–72、`migrations/README.md` L18–21 补齐 `indisvalid=false`、`42P07`、`pg_index`/`pg_indexes`/`_sqlx_migrations` 核对 SQL、autocommit `DROP INDEX CONCURRENTLY IF EXISTS` 与三类台账不一致处置；本复核已执行文档 SQL 并核对两份 CIC 演练证据，准确可执行。
+- **P2-2（已关闭，低风险行为说明）**：首轮未在文档量化 30 秒节流使后台闲置失效最多提前 `<30s`（只提前不延长；复现：`last_seen_at=now-29.5s` 请求成功且不 UPDATE，若随即停止则失效时刻为 `last_seen+30min`）。关闭：`c6ab4aa` 在 `TECH.md` L440 明确偏差范围 `[0, 30s)`、只提前不延长、`expires_at`/`revoked_at` 不变，与本复核实测一致。
+- **观察（非缺陷，不阻断）**：① 写放大与旧 `idx_log_created` 冗余（实测 +19.3% WAL，见 20.2）；② 本机并行全量测试触发 `max_locks_per_transaction`（顺序 699/2，非本次引入）；③ 两项既有 Windows `env_clear` 测试失败在基线复现，Linux CI 未验证；④ 03 的“临时 ARM64 补丁 701/701”未在分支内，不独立复现。
+
+### 20.4 未测项（单列，不计为通过）
+
+- **Linux CI 未执行**：仅确认 `.github/workflows/ci.yml` 为 ubuntu-latest 配置，未实际在 Linux CI 运行测试；两项 Windows `env_clear` 失败在 Linux 上是否复现/是否通过未验证，不推断。
+- **03 临时补丁 701/701 未复现**：补丁未提交到分支；本复核仅验证未打补丁的 699 passed / 2 failed。
+- **03 精确 81 场景 / 10 会话 20+20 未逐字复现**：本复核以自建 78 场景（26+16+36）0 差异与 1 会话稳态 2+2（-99.43%）实测；10 会话 20+20 仅算术一致。
+- **生产级负载与并发写入下 CIC 未验证**：迁移验证在隔离空载容器完成，未做高并发写入/长事务压力下的 `CREATE INDEX CONCURRENTLY` 与失败残留演练；CIC 演练证据引用 03 的隔离库记录并核对 SQL/分支，未重跑全部演练。
+- **生产部署/回滚未做**：未部署、未推送、未建 PR；生产配置、迁移窗口与真实回滚流程须另行审批。
+
+### 20.5 证据路径与复现命令
+
+- **本复核独立证据目录**：`C:\My_Project_Leo\TraeStage3\wt\verify-05\`（工作树外，私有 `target-head`/`target-harness-head`/`target-harness-base`；独立库 `verify05_head2`、`verify05_bench`、`verify05_mig_fresh/incr/down`、`verify05_wal_*`；自写 `harness\src\main.rs`、`seed.sql`）。
+  - 订单/日志/余额对比：`head-orders.json`、`base-orders.json`（26 场景 0 差异）；`head-logs-after-rt.json`、`base-logs.json`（16 场景 0 差异）；`head-balances.json`、`base-balances.json`（36 场景 0 差异且 ground-truth 全真）。
+  - 会话：`head-sessions.json`、`base-sessions.json`（admin/user 用例、30s 守护、稳态）。
+  - 质量门：`head-clippy.log`（EXIT=0）、`head-test-seq.log`（699/2）、`base-payment-test.log`、`base-platform-test.log`（基线复现）。
+- **CIC 演练证据（03 产出，本复核核对）**：`C:\My_Project_Leo\TraeStage3\wt\evidence\cic-failure-drill-clean.txt`、`cic-failure-drill.txt`；本复核另在 `verify05_mig_fresh` 执行文档 SQL 片段及 `DROP INDEX CONCURRENTLY IF EXISTS public.verify05_nonexistent_index;` 成功（NOTICE skipping）。
+- **复现命令摘要**：
+```powershell
+# 差异与文档补全范围
+git diff origin/main...HEAD --stat
+git diff 1753ae1..c6ab4aa --stat
+# 独立库/私有构建（在 C:\My_Project_Leo\TraeStage3\wt\perf-batch1，环境需 LLVM clang 在 PATH）
+$env:CARGO_TARGET_DIR='C:\My_Project_Leo\TraeStage3\wt\verify-05\target-head'
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+$env:TEST_DATABASE_URL='postgres://verify05:verify05@127.0.0.1:55441/verify05_head2'
+cargo test --workspace --locked --no-fail-fast -j 1 -- --test-threads=1
+# harness（独立库 verify05_bench）
+$env:VERIFY_DB_URL='postgres://verify05:verify05@127.0.0.1:55441/verify05_bench'
+C:\My_Project_Leo\TraeStage3\wt\verify-05\target-harness-head\debug\verify05-harness.exe orders
+C:\My_Project_Leo\TraeStage3\wt\verify-05\target-harness-head\debug\verify05-harness.exe logs
+C:\My_Project_Leo\TraeStage3\wt\verify-05\target-harness-head\debug\verify05-harness.exe balances
+C:\My_Project_Leo\TraeStage3\wt\verify-05\target-harness-head\debug\verify05-harness.exe sessions
+```
+- **交付**：本节仅修改 `QUALITY.md` 并在本分支本地提交；不修改业务代码与迁移、不推送、不建 PR。

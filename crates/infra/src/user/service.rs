@@ -19,6 +19,7 @@ use crate::settings::crypto::{
     decrypt_phone, encrypt_phone, generate_token, hash_phone, hash_token, phone_key_from_env,
     sha256_hex,
 };
+use crate::settings::service::session_last_seen_stale;
 
 const PROFILE_SELECT: &str = "SELECT u.user_no, u.nickname, u.avatar_url, u.phone_masked, \
     u.level_value, u.level_name, u.status, u.version, u.registered_at, u.last_login_at, \
@@ -299,6 +300,8 @@ struct UserSessionRow {
     status: i16,
     expires_at: DateTime<Utc>,
     revoked_at: Option<DateTime<Utc>>,
+    #[sqlx(default)]
+    last_seen_at: DateTime<Utc>,
 }
 
 struct OpLog {
@@ -430,7 +433,8 @@ impl UserService {
         let token_hash = hash_token(token);
         let now = Utc::now();
         let row: Option<UserSessionRow> = sqlx::query_as(
-            "SELECT s.id AS session_id, s.user_id, u.user_no, u.status, s.expires_at, s.revoked_at \
+            "SELECT s.id AS session_id, s.user_id, u.user_no, u.status, s.expires_at, s.last_seen_at, \
+                    s.revoked_at \
              FROM user_session s JOIN \"user\" u ON u.id = s.user_id WHERE s.token_hash = $1",
         )
         .bind(&token_hash)
@@ -443,15 +447,17 @@ impl UserService {
         if row.status != USER_STATUS_NORMAL {
             return Err(account_disabled());
         }
-        if row.revoked_at.is_some() || now >= row.expires_at {
+        if user_session_expired(row.revoked_at, row.expires_at, now) {
             return Err(session_expired());
         }
-        sqlx::query("UPDATE user_session SET last_seen_at = $2 WHERE id = $1")
-            .bind(row.session_id)
-            .bind(now)
-            .execute(&self.pool)
-            .await
-            .map_err(db_error)?;
+        if session_last_seen_stale(row.last_seen_at, now) {
+            sqlx::query(USER_SESSION_TOUCH_SQL)
+                .bind(row.session_id)
+                .bind(now)
+                .execute(&self.pool)
+                .await
+                .map_err(db_error)?;
+        }
         Ok(MpSessionUser {
             user_id: row.user_id,
             user_no: row.user_no,
@@ -3040,4 +3046,54 @@ fn insufficient_balance() -> AppError {
 
 fn insufficient_points() -> AppError {
     AppError::conflict("INSUFFICIENT_POINTS", "积分余额不足")
+}
+
+const USER_SESSION_TOUCH_SQL: &str = "UPDATE user_session SET last_seen_at = $2 \
+     WHERE id = $1 AND last_seen_at <= $2 - interval '30 seconds'";
+
+pub(crate) fn user_session_expired(
+    revoked_at: Option<DateTime<Utc>>,
+    expires_at: DateTime<Utc>,
+    now: DateTime<Utc>,
+) -> bool {
+    revoked_at.is_some() || now >= expires_at
+}
+
+#[cfg(test)]
+mod perf_batch1_user_session_tests {
+    use super::*;
+    use crate::settings::service::session_last_seen_stale;
+
+    #[test]
+    fn perf_mp_session_throttle_and_7d_expiry_independence() {
+        let now = Utc::now();
+        // 前台 7 天 expires_at 判定不受 last_seen_at 5 天前影响：未过期，但因超过 30 秒触发 touch
+        let last_seen_5d = now - Duration::days(5);
+        let expires_future = now + Duration::days(2);
+        assert!(!user_session_expired(None, expires_future, now));
+        assert!(session_last_seen_stale(last_seen_5d, now));
+
+        // 7 天到期临界：now >= expires_at
+        assert!(user_session_expired(None, now, now));
+        assert!(user_session_expired(None, now - Duration::seconds(1), now));
+        assert!(!user_session_expired(
+            None,
+            now + Duration::milliseconds(1),
+            now
+        ));
+
+        // 已撤销：即使 expires_at 未到期也不放行
+        assert!(user_session_expired(
+            Some(now - Duration::seconds(1)),
+            now + Duration::days(7),
+            now
+        ));
+
+        // 刚更新过不 touch；恰好 30 秒与超过 30 秒均 touch；SQL 守护同样为闭区间 30 秒
+        assert!(!session_last_seen_stale(now, now));
+        assert!(session_last_seen_stale(now - Duration::seconds(30), now));
+        assert!(!session_last_seen_stale(now - Duration::seconds(29), now));
+        assert!(USER_SESSION_TOUCH_SQL
+            .contains("WHERE id = $1 AND last_seen_at <= $2 - interval '30 seconds'"));
+    }
 }
