@@ -2648,3 +2648,61 @@ node /home/trae/05-release-gate-rerun-20261228/scripts/probe_g18_01_precondition
 - **压测未做**：未做吞吐、P95/P99、资源与长稳压测，不能外推生产容量与稳定性；真实 Redis 多实例缓存/限流、并发库存竞争未验证。
 - **生产发布与回滚未做**：未执行生产部署、生产配置切换、生产迁移回滚演练与线上发布验证（须另行逐次批准）。
 - 其他边界：`a9e192f` 全量 e2e 为自报未独立重跑；真实微信登录、真实外部 10 HTTP 服务联调、生产 `miniprogram/dist/` 构建上传不在本轮范围。
+
+## 20 OSS 方案 C 应用层（C-1 随机 key / H1 出口映射 / 两档缩略图）独立验收（2026-12-29，main `b56ad44`，**未通过**）
+
+> 验收对象：`hope_rust_traeteam_1220` `b56ad44bf12074fffb2821a71adf0558918f0a24`（分支 `trae/agent-3407be14431f9a1b`，工作区干净）；方案文档 `/home/trae/oss-plan-c/OSS_PLAN_C_DESIGN_AND_ROLLBACK.md` SHA256 实测 `8f9e098983763be8eb56efa9532154afc8def01f8c8d550cba3c6e1e14ffc32f`（一致）。独立隔离环境：独立 PostgreSQL 17.12（`127.0.0.1:55480`，库 `hope_planc_test`，`max_connections=300`，数据目录 `/tmp/qa05-planc-pgdata`）、独立 `npm ci`、独立 `CARGO_TARGET_DIR=/tmp/oss-plan-c-target`；未修改业务代码与既有测试断言，仅本文件追加本节。
+
+### 20.1 结论（先写）
+
+**结论：不通过。** 全部门禁与主路径大部分符合，但存在 **2 项中危缺陷（建议作为阻断项，修复后定向复验）**：同主体跨出口灰度分桶不一致（D-OSSC-01）、写库回正被合法别名字段绕过导致 DB 污染/回滚风险（D-OSSC-02）；另有 6 项 P2 观察项与未测项。未发现越权读写、密钥/敏感信息泄漏或默认关闭路径行为变化。
+
+| 验收项 | 结论 | 独立实测与证据 |
+| --- | --- | --- |
+| 1. Rust/前端门禁 | **通过** | `cargo fmt --all -- --check` exit 0；`cargo clippy --workspace --all-targets --locked -- -D warnings` exit 0（0 warning）；`cargo test --workspace --locked`（独立 PG17）**36 个测试目标 681 passed / 0 failed / 0 ignored**，`skip integration test` 0 次，`oss_plan_c_tests` 3/3 实跑通过；`npm run typecheck` exit 0、`npm run lint` exit 0、`npm test` **38 文件 269 passed / 0 failed**（`artifacts/oss-plan-c-qa/` 下 fmt/clippy/cargo-test/frontend-*.log） |
+| 2. 默认关闭响应与基线逐字节一致 | **通过**（基线口径见下） | 独立测试对 17 个出口（素材列表/详情/选择器、商品后台列表/详情、小程序列表/详情、分类、店铺/品牌、导航、页面/预览/版本/内部快照）实测：默认 env 路由 ≡ 显式全关 ≡ `ENABLED=true, PERCENT=0`，逐字节一致；响应无 `x-oss-process`、无 `thumbnail_url` 字段；H1 100% 后再切回关闭逐字节回基线（含共享装修缓存已使用后）；读取前后 asset/product/page_version 快照不变。代码核对：`ImageUrlPolicy` 默认全关、`map_json` 在 `is_noop()` 不触碰 DTO、写库回正函数 `is_noop()` 直接返回、`thumbnail_url` 均 `skip_serializing_if = Option::is_none`。**基线限制**：仓库为单提交快照、无 pre-plan-C 父提交可做二进制对照，故以“全调用点 no-op 门禁 + 默认/显式关/0% 逐字节相等 + 新增字段不序列化”确立等价；C-1 新签发上传 key 属设计内有意变化 |
+| 3. 灰度边界与切换一致性 | **部分通过 / 不通过** | 0% 全代理、100% 全映射、37% 命中比例分布与跨请求稳定、管理端同 operator 跨出口一致、切开关逐字节回基线均通过；**同主体跨出口一致性不通过（D-OSSC-01）**：同一已登录小程序用户在 `/api/popup-ad` 按 `user:{id}` 分桶，在 `/mp/products*`/`/api/page`/`/api/nav`/`/api/shop` 按 `token:{token}`（小程序这些公开接口实际不带 token，退化为 IP/anonymous）分桶，同一比例下实测可得到相反结果 |
+| 4. 反向验证（故意破坏后测试是否真实失败） | **通过 4/4** | ① 随机 key 12 字节（24 hex）→ 单元 `object_key_is_v2_...` 与集成 `default_and_off_switches_...` 均真实失败（exit 101）；② H1 前缀匹配改为 `find`（可映射嵌在外部域名中的代理 URL）→ 白名单单测失败（预期保持不变，实际被改写）；③ 列表 WebP 参数 `quality` 提前到 `format` 前 → 参数顺序单测失败；④ 给 `.png` 特判丢弃 `format,webp/quality`（模拟错误 PNG 判断）→ 同一单测失败。变异副本已还原，证据 `artifacts/oss-plan-c-qa/mutation-logs/` |
+| 5. 全量出口扫描 / 外部域名 / 写库回正 | **不通过（D-OSSC-02）+ P2 覆盖缺口** | 外部域名安全通过：精确前缀匹配，后缀伪造域名、userinfo、外部域名内嵌代理 URL、`data:`、`//`、`..` 段均不改写；正文非 `<img>` 文本、`href`、`data-src`、注释/script 保持原样；已落库旧 key 与新 `assets/v2` key 均可映射。**写库回正被绕过（D-OSSC-02）**：富文本 `props.content`/`props.text` 别名与导航 `"icon": "<url>"` 别名通过接口校验但未回正，直链与 `x-oss-process` 实际落库（草案/导航）；另发现购物车/订单/售后/兑换商品选项/社区/头像等出口未纳入映射（O-OSSC-01，P2） |
+| 6. 缩略图边界（PNG/超大/外部/已带参数） | **通过 + P2 观察** | PNG 与其他格式一致先 `format,webp` 再 `quality`（列表 Q_80 / 详情 Q_82，顺序 `auto-orient → resize → format → quality`）；回退档去掉 `format/quality`；关闭无参数。已知元数据超限：`bytes>20MiB`、WebP 宽或高 `>16383`、回退宽或高 `>30000`、总像素 `>250,000,000` 拒绝拼参（边界值逐项实测）；外部/仿冒域名/代理链接/相对代理不拼；已带 `x-oss-process`（任意位置/naked）幂等原样；其他 query 追加 `&`、fragment 保留末尾；仅 `direct_base` 直链且非代理基址生效。观察项见 20.3 |
+
+### 20.2 缺陷（分级 / 复现 / 证据）
+
+**D-OSSC-01（中危，建议阻断）同主体跨出口灰度分桶不一致**
+- 位置：[image_urls.rs](crates/api/src/image_urls.rs#L17-L37) `gray_subject` 优先级 `operator > user > token > ip > anonymous`；[marketing/mp.rs](crates/api/src/marketing/mp.rs#L126-L137) `/api/popup-ad` 传 `Some(user.user_id)`，而 [product/mp.rs](crates/api/src/product/mp.rs#L10-L48)、[decoration/mp.rs](crates/api/src/decoration/mp.rs#L14-L55) 均传 `None,None`；小程序 [request.ts](miniprogram/src/api/request.ts#L182-L186) 拉商品不携带 token。
+- 复现（独立测试 `qa_subject_consistency_across_outlets`，真实 PG + 真实路由）：登录小程序用户 `user_id` 得 token → 在 1..99 中找到 `user:{id}` 与 `token:{token}` 命中结果不同的灰度比例 → 同一 token 请求 `/api/popup-ad` 与 `/mp/products`：两者 `image_url`/`main_image_url` 一个为直链、一个为代理（测试断言“二者不一致”通过，日志 `artifacts/oss-plan-c-qa/independent-tests.log`）。同一用户 token 刷新/重新登录或同一 NAT 下不同用户也会改变/共享桶。
+- 影响：违反 TECH §30.3「同一主体跨所有出口共享同一分桶结论」与本次验收第 3 项；灰度期同一用户页面出现直链/代理混用，无法按用户稳定灰度。两端 URL 均可用，不破图，故定中危。建议：公开只读接口也从 Bearer token 解析已登录用户 id（或统一改为同一主体键），并补跨出口一致性集成测试。
+
+**D-OSSC-02（中危，建议阻断）写库回正被合法别名字段绕过，直链与处理参数可污染 DB**
+- 位置：富文本归一化 [decoration.rs](crates/domain/src/decoration.rs#L1124-L1151) 接受 `props.html`/`props.content`/`props.text` 并写回 `html`（及 `content`）；导航归一化 [decoration.rs](crates/domain/src/decoration.rs#L1368-L1379) 接受 `icon_url`/`icon` 字符串；但写库回正 [image_url.rs](crates/infra/src/image_url.rs#L626-L691) `transform_html_prop` 只处理 `props.html`，[image_urls.rs](crates/api/src/image_urls.rs#L126-L142) `canonicalize_nav_items` 只处理 `icon_url`/`iconUrl`。
+- 复现（独立测试 `qa_writeback_alias_bypass_and_normal_paths`）：H1=100% 且缩略图 WebP 开启时，`PATCH /admin/pages/{id}` 提交仅含 `content`（或 `text`）的 richtext 区块及 banner `images[].url`；`PUT /admin/nav` 提交一项 `"icon": "<DIRECT>/...?x-oss-process=..."` 与一项标准 `icon_url`。返回均 200；随后用**默认关闭**策略 `GET /admin/pages/{id}` 与 `/admin/nav` 读取 DB 原值：
+  - banner `images[].url` 与标准 `icon_url` 正确回正为 `https://test3.aition.xin/oss-file/...`（正常路径有效）；
+  - richtext `content`/`text` 区块的 `html`、`content`/`text` 字段与导航 `icon` 别名项仍保存 `https://rust-b2c.oss-cn-beijing.aliyuncs.com/...?x-oss-process=image/...Q_80`（日志 `independent-tests.log`：`QA_RICHTEXT_ALIAS_POLLUTED=true PROCESS=true`、`QA_NAV_ALIAS_POLLUTED=true PROCESS=true`）；当前后台 UI 使用 `html`/`icon_url`，故常规页面操作不触发，但接口契约接受这些别名，任何旧客户端/脚本均可触发。
+- 影响：违反「写库前回正、不改库、关开关即回滚」；H1 关闭/桶回私有后，这些已落库直链（及带处理参数 URL）会继续下发并破图，需人工清库。建议：回正与出口映射同步覆盖 `content`/`text` 与 `icon`（或归一化后统一只保留规范字段），并补别名回归测试。
+
+### 20.3 P2 观察项（不阻断）
+
+- **O-OSSC-01 图片出口覆盖缺口**：以下出口返回持久化图片 URL 但未接入 H1/缩略图映射（H1=100% 时仍下发代理/存值，功能不破但直链覆盖不完整，与方案 §5.3「覆盖所有出口」有差距）：购物车 `CartItemView.image_url`（[cart/service.rs](crates/infra/src/cart/service.rs#L143-L166)）；订单/售后 `OrderItemView`/`OrderItemBrief`/`AfterSaleItemView.image_url`（[order/service.rs](crates/infra/src/order/service.rs#L669-L893)、[model.rs](crates/domain/src/order/model.rs#L159-L174)）、售后 `evidence_urls`；兑换商品选项 `ExchangeProductOption.main_image_url`（[marketing/admin.rs](crates/api/src/marketing/admin.rs#L201-L215)、[exchange.rs](crates/infra/src/marketing/exchange.rs#L438-L457)）；社区主题 `images[].url`/`author.avatar_url` 及后台社区审核（[marketing/mp.rs](crates/api/src/marketing/mp.rs#L152-L158)、[marketing.rs](crates/domain/src/marketing.rs#L1188-L1201)）；用户头像 `/mp/me`、`/admin/users`、分销/标签头像（[user/service.rs](crates/infra/src/user/service.rs#L971-L975)）。新增资产在 `OSS_PUBLIC_BASE_URL` 切直链后保存到装修快照的 enrichment 直链亦会落库（方案回滚章节已声明为新素材边界）。
+- **O-OSSC-02 20MB 阈值口径**：[image_url.rs](crates/infra/src/image_url.rs#L519-L523) 用 `bytes > 20*1024*1024`（20,971,520 B），方案/OSS 文档为 20 MB（20,000,000 B）；独立实测 `bytes=20_500_000` 仍拼缩略图参数（`QA_20MB_DECIMAL_ALLOWED=true`），20–20.97MB 原图可能触发 OSS 图片处理 4xx。
+- **O-OSSC-03 无元数据出口不做超大图守卫**：仅素材列表/详情/选择器（有 bytes/width/height）执行超限回退；商品列表/详情/分类/装修/广告 DTO 无尺寸元数据，超 16383px 或 20MB 图片仍无条件拼参数，存在 OSS 处理失败风险。
+- **O-OSSC-04 大写参数名未识别**：`?X-OSS-PROCESS=...` 不被已有参数检测识别，会再追加一个小写 `x-oss-process`（实测输出见 `independent-tests.log` `QA_UPPERCASE_PROCESS_OUT`）；系统自身生成的参数均为小写，仅影响外部手工 URL。
+- **O-OSSC-05 直链基址回退 scheme 差异**：未设 `OSS_PUBLIC_BASE_URL` 时，[image_url.rs](crates/infra/src/image_url.rs#L121-L132) 的 `bucket_base_from_endpoint` 固定 `https://`，而 [oss.rs](crates/infra/src/oss.rs#L92-L104) `OssGateway::bucket_base` 保留 `OSS_ENDPOINT` 原 scheme；当 `OSS_ENDPOINT` 为 `http://`（本地/内网/测试替身）时 H1/缩略图目标域名与上传 `public_url` scheme 不一致（生产 https 不受影响）。
+- **O-OSSC-06 扫描/校验边角**：HTML 扫描会改写出现在非 `img` 标签属性值内的 `<img src=...>` 字符串；key 校验拒绝字面 `..` 段但不拒绝 `%2e%2e` 编码段（OSS 按对象 key 字面处理，风险低）；`canonicalize_storage_url` 在本存储域上剥离任何 `x-oss-process`（含有意保存的 style 参数），属设计口径但需知悉。
+
+### 20.4 未测项（单列，不计为通过）
+
+- 真实 OSS 桶：公共读/Referer 防盗链/CDN/真实直链 HTTP 200/图片处理实际响应与体积，均使用本地 FakeOss/桩，未验证线上桶。
+- Caddy `/oss-file/` 生产代理配置与回滚、生产部署、生产迁移与回滚演练未执行（需另行审批）。
+- 微信小程序 `downloadFile` 合法域名与真机 `<rich-text>`/`<image>` WebP 解码未验证；仅做接口/DTO 与单测。
+- 真实 Redis 实例未启动（环境无 redis-server）；装修缓存安全性由 MemoryCache 独立测试 + 仓库既有 in-process RESP 缓存单测与代码审计确认；未测多实例缓存。
+- 性能/并发/长稳压测未做；未验证高并发下 H1 映射与缩略图开关切换性能。
+
+### 20.5 证据路径与复现
+
+- **报告**：本文件 §20（workspace `QUALITY.md`）。
+- **证据目录（workspace）**：`/workspace/hope_rust_traeteam_1220-r9m4qasr/artifacts/oss-plan-c-qa/`
+  - 门禁：`fmt.log`、`clippy.log`、`cargo-test.log`（681 passed）、`frontend-typecheck.log`、`frontend-lint.log`、`frontend-vitest.log`（269 passed）。
+  - 独立测试源码与结果：`independent_qa_tests.rs`（复制入隔离副本运行，未提交到工作区源码）、`independent-tests.log`（4 passed，1 fail 为 D-OSSC-02 断言；D-OSSC-01 由断言不一致用例通过暴露；另有 O-OSSC-02/04 观察输出）。
+  - 反转变异：`mutation-logs/mut1-unit.log`、`mut1-integration.log`、`mut2-whitelist.log`、`mut3-order.log`、`mut4-png.log`（全部目标测试 exit 101）。
+- **独立测试环境**：PostgreSQL 17.12 端口 55480，库 `hope_planc_test`（每用例独立 schema + 全量 migrations，FakeOss）；命令：`PATH=/home/trae/toolchain/bin:/home/trae/.cargo/bin:$PATH CARGO_TARGET_DIR=/tmp/oss-plan-c-target TEST_DATABASE_URL=postgres://postgres@127.0.0.1:55480/hope_planc_test cargo test --test independent_qa_tests --locked -- --nocapture --test-threads=1`（在隔离副本执行）。
+- **未改业务代码/既有断言**：工作区仅本文件变更，业务代码与测试保持 `b56ad44` 原样；变异与独立测试均在 `/tmp/plan-c-neg` 隔离副本执行，变异后已还原并校验与工作区文件逐字节一致。
