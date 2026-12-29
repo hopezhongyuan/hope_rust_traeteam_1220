@@ -601,7 +601,7 @@ watch(
       </div>
 
       <div class="tbl-wrap">
-        <table class="tbl product-table tbl-wide" style="min-width:1188px;--freeze-col1-w:86px" data-testid="product-table">
+        <table class="tbl product-table tbl-wide" style="min-width:1182px;--freeze-col1-w:86px" data-testid="product-table">
           <thead>
             <tr>
               <th style="width:86px" class="sticky-col">
@@ -611,14 +611,14 @@ watch(
                 </label>
               </th>
               <th style="width:220px" class="sticky-col-2 sticky-edge">商品</th>
-              <th style="width:110px">分类</th>
-              <th style="width:116px">价格</th>
+              <th style="width:106px">分类</th>
+              <th style="width:114px">价格</th>
               <th style="width:84px">SKU / 库存</th>
-              <th style="width:80px">每人限购</th>
-              <th style="width:114px">状态</th>
-              <th style="width:132px">定时状态</th>
-              <th style="width:78px">更新时间</th>
-              <th style="width:168px" class="th-right">操作</th>
+              <th style="width:78px">每人限购</th>
+              <th style="width:112px">状态</th>
+              <th style="width:126px">定时状态</th>
+              <th style="width:102px">更新时间</th>
+              <th style="width:154px" class="th-right">操作</th>
             </tr>
           </thead>
           <tbody v-if="loading">
@@ -646,7 +646,7 @@ watch(
                   </div>
                   <div class="prod-meta">
                     <div class="cell-name" :title="item.name">{{ item.name }}</div>
-                    <div class="cell-sub num">{{ item.spu_code || '未生成 SPU' }} · {{ item.sku_count }} 个 SKU</div>
+                    <div class="cell-sub num cell-ellipsis" :title="`${item.spu_code || '未生成 SPU'} · ${item.sku_count} 个 SKU`">{{ item.spu_code || '未生成 SPU' }} · {{ item.sku_count }} 个 SKU</div>
                   </div>
                 </div>
               </td>
@@ -687,7 +687,7 @@ watch(
                   </div>
                 </div>
               </td>
-              <td class="muted num" style="font-size:12px">{{ formatShortTime(item.updated_at) }}</td>
+              <td class="muted num update-cell" style="font-size:12px">{{ formatShortTime(item.updated_at) }}</td>
               <td class="td-right">
                 <div class="row-actions">
                   <template v-if="!item.deleted_at">
@@ -770,6 +770,7 @@ watch(
   align-items: end;
 }
 .product-table .cell-name { max-width: 100%; }
+.product-table .update-cell { white-space: nowrap; }
 .select-all-label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .batch-bar {
   display: flex;

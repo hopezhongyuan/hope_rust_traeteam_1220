@@ -31,8 +31,28 @@ async function readLayout(page) {
         lines: Math.round(sr.height / 20),
       };
     });
+    const roleEl = document.querySelector('.side-role');
+    let profile = null;
+    if (roleEl) {
+      const rr = roleEl.getBoundingClientRect();
+      const rcs = getComputedStyle(roleEl);
+      const range = document.createRange();
+      range.selectNodeContents(roleEl);
+      const tr = range.getBoundingClientRect();
+      const lineHeight = parseFloat(rcs.lineHeight);
+      profile = {
+        text: roleEl.textContent.trim(),
+        scrollWidth: roleEl.scrollWidth,
+        clientWidth: roleEl.clientWidth,
+        boxWidth: round(rr.width),
+        textWidth: round(tr.width),
+        whiteSpace: rcs.whiteSpace,
+        clipped: roleEl.scrollWidth > roleEl.clientWidth || tr.right > rr.right + 0.01 || tr.left < rr.left - 0.01 || rr.height > lineHeight + 2,
+      };
+    }
     return {
       vw: window.innerWidth,
+      profile,
       sidebarW: round(document.querySelector('.sidebar').getBoundingClientRect().width),
       mainW: round(document.querySelector('.admin-main').getBoundingClientRect().width),
       contentLeft: round(contentLeft),
@@ -97,6 +117,10 @@ export async function runWidthLayoutE2e(ctx) {
     assert(!m.sidebarOverflow, `${label} 侧栏出现横向溢出`);
     const clipped = m.navs.filter((n) => n.clipped);
     assert(clipped.length === 0, `${label} 一级菜单文字截断或换行：${JSON.stringify(clipped)}`);
+    assert(m.profile && !m.profile.clipped, `${label} 侧栏底部资料区被截断或换行：${JSON.stringify(m.profile)}`);
+    assert(m.profile.whiteSpace === 'nowrap', `${label} 侧栏底部资料区应单行不换行：${m.profile.whiteSpace}`);
+    const maskedPhone = `${ADMIN_PHONE.slice(0, 3)}****${ADMIN_PHONE.slice(-4)}`;
+    assert(m.profile.text.includes(maskedPhone), `${label} 侧栏底部资料区未完整显示脱敏手机号：期望含 ${maskedPhone}，实际「${m.profile.text}」`);
   }
 
   try {
@@ -114,6 +138,78 @@ export async function runWidthLayoutE2e(ctx) {
     await shootAdmin(page, 'width-1440-product.png');
     pass('宽度 1440：左栏 200 / 内容区 1144 / 主区 1240，顶栏页签与内容区对齐且无页面级横向溢出', JSON.stringify({
       sidebar: m1440.sidebarW, main: m1440.mainW, content: m1440.contentW, contentLeft: m1440.contentLeft,
+      profileTextWidth: m1440.profile.textWidth, profileBoxWidth: m1440.profile.boxWidth,
+    }));
+
+    // ---------- 1.1 侧栏资料区反向验证：强制收窄时应判定截断，恢复后完整显示 ----------
+    const profileReverse = await page.evaluate(() => {
+      const el = document.querySelector('.side-role');
+      const measure = () => {
+        const rr = el.getBoundingClientRect();
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const tr = range.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        return {
+          scrollWidth: el.scrollWidth,
+          clientWidth: el.clientWidth,
+          textWidth: Math.round(tr.width * 10) / 10,
+          boxWidth: Math.round(rr.width * 10) / 10,
+          clipped: el.scrollWidth > el.clientWidth || tr.right > rr.right + 0.01 || tr.left < rr.left - 0.01 || rr.height > parseFloat(cs.lineHeight) + 2,
+        };
+      };
+      const original = measure();
+      el.style.maxWidth = '150px';
+      el.style.width = '150px';
+      const narrowed = measure();
+      el.style.maxWidth = '';
+      el.style.width = '';
+      const restored = measure();
+      return { original, narrowed, restored };
+    });
+    assert(!profileReverse.original.clipped, `侧栏资料区正常态不应截断：${JSON.stringify(profileReverse.original)}`);
+    assert(profileReverse.narrowed.clipped, `反向验证失败：强制收窄到旧版 150px 可用宽后截断断言本应失败却通过：${JSON.stringify(profileReverse.narrowed)}`);
+    assert(!profileReverse.restored.clipped, `侧栏资料区恢复后不应截断：${JSON.stringify(profileReverse.restored)}`);
+    pass('侧栏资料区断言反向验证：强制收窄到旧版 150px 可用宽时判定截断，恢复后完整显示', JSON.stringify(profileReverse));
+
+    // ---------- 1.2 1440 商品表细节：副行省略号 + title，更新时间列不折行 ----------
+    const productPolish = await page.evaluate(() => {
+      const table = document.querySelector('[data-testid="product-table"]');
+      const rows = [...table.querySelectorAll('tbody tr[data-product-id]')];
+      const subs = rows.map((tr) => tr.querySelector('td.sticky-col-2 .cell-sub')).filter(Boolean).map((el) => {
+        const cs = getComputedStyle(el);
+        return {
+          text: el.textContent.trim(),
+          title: el.getAttribute('title') || '',
+          overflow: cs.overflow,
+          textOverflow: cs.textOverflow,
+          whiteSpace: cs.whiteSpace,
+        };
+      });
+      const updates = rows.map((tr) => tr.querySelector('td.update-cell')).filter(Boolean).map((td) => {
+        const cs = getComputedStyle(td);
+        const range = document.createRange();
+        range.selectNodeContents(td);
+        const tops = new Set([...range.getClientRects()].map((r) => Math.round(r.top)));
+        return {
+          text: td.textContent.trim(),
+          whiteSpace: cs.whiteSpace,
+          lines: tops.size,
+          scrollWidth: td.scrollWidth,
+          clientWidth: td.clientWidth,
+        };
+      });
+      return { rowCount: rows.length, subs, updates };
+    });
+    assert(productPolish.rowCount > 0, '1440 商品表应有数据行');
+    const badSubs = productPolish.subs.filter((s) => !s.title || s.title !== s.text || s.overflow !== 'hidden' || s.textOverflow !== 'ellipsis' || s.whiteSpace !== 'nowrap');
+    assert(productPolish.subs.length === productPolish.rowCount, `商品表每行都应有副行（SPU · SKU 数）：rows=${productPolish.rowCount} subs=${productPolish.subs.length}`);
+    assert(badSubs.length === 0, `商品表副行应带完整 title 与省略号：${JSON.stringify(badSubs.slice(0, 3))}`);
+    const badUpdates = productPolish.updates.filter((u) => u.whiteSpace !== 'nowrap' || u.lines !== 1 || u.scrollWidth > u.clientWidth + 1);
+    assert(productPolish.updates.length === productPolish.rowCount, `商品表每行都应有更新时间单元格：rows=${productPolish.rowCount} updates=${productPolish.updates.length}`);
+    assert(badUpdates.length === 0, `商品表更新时间列 1440 应单行不折行且不溢出：${JSON.stringify(badUpdates.slice(0, 5))}`);
+    pass(`商品表 1440 细节：${productPolish.subs.length} 行副行省略号 + 完整 title，${productPolish.updates.length} 行更新时间单行不折行`, JSON.stringify({
+      subSample: productPolish.subs[0], updateSample: productPolish.updates[0],
     }));
 
     // ---------- 2. 宽表：1440 商品表在表内横滚并冻结左侧关键列 ----------
