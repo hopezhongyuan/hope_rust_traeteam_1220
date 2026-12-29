@@ -5,7 +5,9 @@ use shop_domain::order::*;
 
 use crate::auth::{request_meta, Principal};
 use crate::error::ApiError;
+use crate::image_urls::{gray_subject, map_json};
 use crate::state::AppState;
+use shop_infra::image_url::ImageUrlPolicy;
 
 fn actor_from_principal(principal: &Principal) -> AdminOrderActor {
     AdminOrderActor {
@@ -25,19 +27,33 @@ fn actor_from_principal(principal: &Principal) -> AdminOrderActor {
 pub async fn list_orders(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Query(query): Query<AdminOrderQuery>,
 ) -> Result<Json<OrderListResponse>, ApiError> {
     let actor = actor_from_principal(&principal);
-    Ok(Json(state.order.admin_list_orders(&actor, query).await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.order.admin_list_orders(&actor, query).await?,
+        ImageUrlPolicy::map_order_list,
+    ))
 }
 
 pub async fn get_order(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Path(reference): Path<String>,
 ) -> Result<Json<OrderDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
-    Ok(Json(state.order.admin_get_order(&actor, &reference).await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.order.admin_get_order(&actor, &reference).await?,
+        ImageUrlPolicy::map_order_detail,
+    ))
 }
 
 pub async fn ship_order(
@@ -49,11 +65,15 @@ pub async fn ship_order(
 ) -> Result<Json<OrderDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .order
             .admin_ship_order(&actor, &meta, &reference, req)
             .await?,
+        ImageUrlPolicy::map_order_detail,
     ))
 }
 
@@ -66,11 +86,15 @@ pub async fn update_shipment(
 ) -> Result<Json<OrderDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .order
             .admin_update_shipment(&actor, &meta, &reference, req)
             .await?,
+        ImageUrlPolicy::map_order_detail,
     ))
 }
 
@@ -83,11 +107,15 @@ pub async fn remark_order(
 ) -> Result<Json<OrderDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .order
             .admin_remark_order(&actor, &meta, &reference, req)
             .await?,
+        ImageUrlPolicy::map_order_detail,
     ))
 }
 
@@ -100,11 +128,15 @@ pub async fn cancel_order(
 ) -> Result<Json<OrderDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .order
             .admin_cancel_order(&actor, &meta, &reference, req)
             .await?,
+        ImageUrlPolicy::map_order_detail,
     ))
 }
 
@@ -124,11 +156,16 @@ pub async fn list_after_sales(
 pub async fn get_after_sale(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Path(reference): Path<String>,
 ) -> Result<Json<AfterSaleDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.order.admin_get_after_sale(&actor, &reference).await?,
+        ImageUrlPolicy::map_after_sale_detail,
     ))
 }
 
@@ -140,11 +177,15 @@ pub async fn approve_after_sale(
 ) -> Result<Json<AfterSaleDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .order
             .admin_approve_after_sale(&actor, &meta, &reference)
             .await?,
+        ImageUrlPolicy::map_after_sale_detail,
     ))
 }
 
@@ -157,11 +198,15 @@ pub async fn reject_after_sale(
 ) -> Result<Json<AfterSaleDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .order
             .admin_reject_after_sale(&actor, &meta, &reference, req)
             .await?,
+        ImageUrlPolicy::map_after_sale_detail,
     ))
 }
 
@@ -173,10 +218,14 @@ pub async fn confirm_return(
 ) -> Result<Json<AfterSaleDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .order
             .admin_confirm_return(&actor, &meta, &reference)
             .await?,
+        ImageUrlPolicy::map_after_sale_detail,
     ))
 }

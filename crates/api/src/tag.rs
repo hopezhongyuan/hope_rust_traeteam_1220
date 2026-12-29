@@ -16,7 +16,9 @@ use shop_domain::tag::{
 
 use crate::auth::{request_meta, Principal};
 use crate::error::ApiError;
+use crate::image_urls::{gray_subject, map_json};
 use crate::state::AppState;
+use shop_infra::image_url::ImageUrlPolicy;
 
 pub fn admin_router() -> Router<AppState> {
     Router::new()
@@ -146,11 +148,15 @@ async fn list_members(
     Query(query): Query<TagMemberQuery>,
 ) -> Result<Json<TagMemberListResponse>, ApiError> {
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .tags
             .admin_list_members(&actor_of(&principal), id, query, &meta)
             .await?,
+        ImageUrlPolicy::map_tag_member_list,
     ))
 }
 

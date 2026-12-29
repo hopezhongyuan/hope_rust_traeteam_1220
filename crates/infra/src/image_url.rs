@@ -4,14 +4,26 @@ use serde_json::Map as JsonMap;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 use shop_domain::asset::AssetItem;
+use shop_domain::cart::{CartItemMutationResponse, CartItemView, CartMergeResponse, CartResponse};
+use shop_domain::distribution::{DistributorDetail, MpTeamResponse};
+use shop_domain::order::{AfterSaleDetail, OrderDetail, OrderListResponse};
 use shop_domain::product::MpProductDetail;
+use shop_domain::tag::TagMemberListResponse;
+use shop_domain::user::{
+    AdminUserDetail, AdminUserListResponse, MpLoginResponse, MpRefreshResponse, MpUserProfile,
+};
 
 use shop_domain::asset::{AssetDetail, AssetListResponse, PickerResponse};
 use shop_domain::decoration::{
     BrandView, InternalPageResponse, MpNavResponse, MpPageResponse, MpShopResponse,
     NavAdminResponse, PageDetail, PagePreviewResponse, PageVersionListResponse, ShopView,
 };
-use shop_domain::marketing::{AdItem, AdListResponse, PopupAdResponse};
+use shop_domain::marketing::{
+    AdItem, AdListResponse, AdminCommentDetail, AdminCommunityItem, AdminCommunityListResponse,
+    AdminTopicDetail, AuthorBrief, CommunityCommentItem, CommunityCommentResponse, CommunityImage,
+    CommunityTopicDetail, CommunityTopicItem, CommunityTopicListResponse,
+    ExchangeProductOptionListResponse, PopupAdResponse,
+};
 use shop_domain::product::{
     CategoryAdminItem, CategoryListResponse, MpCategoryTreeResponse, MpProductListResponse,
     ProductAdminDetail, ProductAdminListResponse,
@@ -19,6 +31,10 @@ use shop_domain::product::{
 
 pub const DEFAULT_LEGACY_PROXY_BASE: &str = "https://test3.aition.xin/oss-file";
 pub const RELATIVE_PROXY_PREFIX: &str = "/oss-file/";
+
+/// OSS 图片处理源文件大小上限：20 MiB = 20 × 1024 × 1024 = 20,971,520 字节。
+/// 方案文档中的“20 MB”统一按 20 MiB 执行。
+pub const OSS_PROCESS_MAX_SOURCE_BYTES: i64 = 20 * 1024 * 1024;
 
 pub const LIST_PROCESS_WEBP: &str =
     "image/auto-orient,1/resize,m_lfit,w_480,h_480,limit_1/format,webp/quality,Q_80";
@@ -139,6 +155,12 @@ fn thumbnail_process(tier: ThumbnailTier, webp: bool) -> &'static str {
         (ThumbnailTier::Detail, true) => DETAIL_PROCESS_WEBP,
         (ThumbnailTier::Detail, false) => DETAIL_PROCESS_FALLBACK,
     }
+}
+
+/// 大小写不敏感识别 `x-oss-process` 参数（含裸参数与 `x-oss-process=...` 形式）。
+fn is_oss_process_param(param: &str) -> bool {
+    let key = param.split_once('=').map_or(param, |(k, _)| k).trim();
+    key.eq_ignore_ascii_case("x-oss-process")
 }
 
 fn split_valid_key_and_tail(rest: &str) -> Option<(&str, &str)> {
@@ -508,16 +530,13 @@ impl ImageUrlPolicy {
         let frag = &raw[frag_pos..];
         if let Some(q_pos) = before_frag.find('?') {
             let query = &before_frag[q_pos + 1..];
-            if query
-                .split('&')
-                .any(|p| p == "x-oss-process" || p.starts_with("x-oss-process="))
-            {
+            if query.split('&').any(is_oss_process_param) {
                 return raw.to_string();
             }
         }
 
         if let Some(b) = bytes {
-            if b > 20 * 1024 * 1024 {
+            if b > OSS_PROCESS_MAX_SOURCE_BYTES {
                 return raw.to_string();
             }
         }
@@ -595,9 +614,7 @@ impl ImageUrlPolicy {
                 let query = &before_frag[q_pos + 1..];
                 let kept: Vec<&str> = query
                     .split('&')
-                    .filter(|p| {
-                        !p.is_empty() && *p != "x-oss-process" && !p.starts_with("x-oss-process=")
-                    })
+                    .filter(|p| !p.is_empty() && !is_oss_process_param(p))
                     .collect();
                 if kept.is_empty() {
                     format!("{base}{frag}")
@@ -673,11 +690,12 @@ impl ImageUrlPolicy {
     fn transform_html_prop(
         &self,
         obj: &mut JsonMap<String, Value>,
+        key: &str,
         tier: Option<ThumbnailTier>,
         subject: Option<&str>,
         storage: bool,
     ) {
-        let Some(Value::String(html)) = obj.get("html") else {
+        let Some(Value::String(html)) = obj.get(key) else {
             return;
         };
         let next = if storage {
@@ -686,7 +704,7 @@ impl ImageUrlPolicy {
             self.map_html_images(html, tier, subject)
         };
         if next != *html {
-            obj.insert("html".to_string(), Value::String(next));
+            obj.insert(key.to_string(), Value::String(next));
         }
     }
 
@@ -712,7 +730,11 @@ impl ImageUrlPolicy {
                 self.transform_url_array(props, "items", "icon_url", None, None, true);
                 self.transform_opt_str(props, "icon_url", None, None, true);
                 self.transform_opt_str(props, "image_url", None, None, true);
-                self.transform_html_prop(props, None, None, true);
+                self.transform_html_prop(props, "html", None, None, true);
+                if ty == "richtext" {
+                    self.transform_html_prop(props, "content", None, None, true);
+                    self.transform_html_prop(props, "text", None, None, true);
+                }
                 continue;
             }
             let detail_tier = with_thumbnails.then_some(ThumbnailTier::Detail);
@@ -735,7 +757,9 @@ impl ImageUrlPolicy {
                     self.transform_url_array(props, "items", "icon_url", list_tier, subject, false);
                 }
                 "richtext" => {
-                    self.transform_html_prop(props, detail_tier, subject, false);
+                    self.transform_html_prop(props, "html", detail_tier, subject, false);
+                    self.transform_html_prop(props, "content", detail_tier, subject, false);
+                    self.transform_html_prop(props, "text", detail_tier, subject, false);
                     self.transform_url_array(props, "images", "url", detail_tier, subject, false);
                 }
                 _ => {}
@@ -765,6 +789,10 @@ impl ImageUrlPolicy {
             if let Some(obj) = item.as_object_mut() {
                 self.transform_opt_str(obj, "icon_url", None, subject, false);
                 self.transform_opt_str(obj, "iconUrl", None, subject, false);
+                self.transform_opt_str(obj, "icon", None, subject, false);
+                if let Some(Value::Object(icon)) = obj.get_mut("icon") {
+                    self.transform_opt_str(icon, "url", None, subject, false);
+                }
             }
         }
     }
@@ -1024,6 +1052,275 @@ impl ImageUrlPolicy {
         let next = self.normalize_asset_url(&item.image_url, subject);
         if next != item.image_url {
             item.image_url = next;
+        }
+    }
+
+    fn map_h1_str(&self, value: &mut String, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        let next = self.normalize_asset_url(value, subject);
+        if next != *value {
+            *value = next;
+        }
+    }
+
+    fn map_cart_item_views(&self, items: &mut [CartItemView], subject: Option<&str>) {
+        for item in items {
+            self.map_h1_str(&mut item.image_url, subject);
+        }
+    }
+
+    pub fn map_cart_response(&self, resp: &mut CartResponse, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_cart_item_views(&mut resp.items, subject);
+        self.map_cart_item_views(&mut resp.valid_items, subject);
+        self.map_cart_item_views(&mut resp.invalid_items, subject);
+    }
+
+    pub fn map_cart_item_mutation(
+        &self,
+        resp: &mut CartItemMutationResponse,
+        subject: Option<&str>,
+    ) {
+        if !self.normalize_active() {
+            return;
+        }
+        if let Some(item) = &mut resp.item {
+            self.map_h1_str(&mut item.image_url, subject);
+        }
+    }
+
+    pub fn map_cart_merge(&self, resp: &mut CartMergeResponse, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_cart_item_views(&mut resp.items, subject);
+        self.map_cart_item_views(&mut resp.valid_items, subject);
+        self.map_cart_item_views(&mut resp.invalid_cart_items, subject);
+    }
+
+    pub fn map_order_list(&self, resp: &mut OrderListResponse, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        for order in &mut resp.items {
+            for item in &mut order.items {
+                self.map_h1_str(&mut item.image_url, subject);
+            }
+        }
+    }
+
+    pub fn map_order_detail(&self, resp: &mut OrderDetail, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        for item in &mut resp.items {
+            self.map_h1_str(&mut item.image_url, subject);
+        }
+    }
+
+    pub fn map_after_sale_detail(&self, resp: &mut AfterSaleDetail, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        for item in &mut resp.items {
+            self.map_h1_str(&mut item.image_url, subject);
+        }
+        for url in &mut resp.evidence_urls {
+            self.map_h1_str(url, subject);
+        }
+    }
+
+    pub fn map_exchange_product_options(
+        &self,
+        resp: &mut ExchangeProductOptionListResponse,
+        subject: Option<&str>,
+    ) {
+        if !self.normalize_active() {
+            return;
+        }
+        for item in &mut resp.items {
+            self.map_h1_opt(&mut item.main_image_url, subject);
+        }
+    }
+
+    fn map_author_brief_inner(&self, author: &mut AuthorBrief, subject: Option<&str>) {
+        self.map_h1_str(&mut author.avatar_url, subject);
+    }
+
+    fn map_community_images_inner(&self, images: &mut [CommunityImage], subject: Option<&str>) {
+        for img in images {
+            self.map_h1_str(&mut img.url, subject);
+        }
+    }
+
+    fn map_community_topic_inner(&self, item: &mut CommunityTopicItem, subject: Option<&str>) {
+        self.map_author_brief_inner(&mut item.author, subject);
+        self.map_community_images_inner(&mut item.images, subject);
+    }
+
+    fn map_community_comment_inner(&self, item: &mut CommunityCommentItem, subject: Option<&str>) {
+        self.map_author_brief_inner(&mut item.author, subject);
+    }
+
+    pub fn map_community_topic_item(&self, item: &mut CommunityTopicItem, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_community_topic_inner(item, subject);
+    }
+
+    pub fn map_community_topic_list(
+        &self,
+        resp: &mut CommunityTopicListResponse,
+        subject: Option<&str>,
+    ) {
+        if !self.normalize_active() {
+            return;
+        }
+        for item in &mut resp.items {
+            self.map_community_topic_inner(item, subject);
+        }
+    }
+
+    pub fn map_community_topic_detail(
+        &self,
+        resp: &mut CommunityTopicDetail,
+        subject: Option<&str>,
+    ) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_community_topic_inner(&mut resp.topic, subject);
+        for comment in &mut resp.comments {
+            self.map_community_comment_inner(comment, subject);
+        }
+    }
+
+    pub fn map_community_comment_response(
+        &self,
+        resp: &mut CommunityCommentResponse,
+        subject: Option<&str>,
+    ) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_community_comment_inner(&mut resp.comment, subject);
+    }
+
+    fn map_admin_community_inner(&self, item: &mut AdminCommunityItem, subject: Option<&str>) {
+        self.map_community_images_inner(&mut item.images, subject);
+        self.map_author_brief_inner(&mut item.author, subject);
+    }
+
+    pub fn map_admin_community_item(&self, item: &mut AdminCommunityItem, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_admin_community_inner(item, subject);
+    }
+
+    pub fn map_admin_community_list(
+        &self,
+        resp: &mut AdminCommunityListResponse,
+        subject: Option<&str>,
+    ) {
+        if !self.normalize_active() {
+            return;
+        }
+        for item in &mut resp.items {
+            self.map_admin_community_inner(item, subject);
+        }
+    }
+
+    pub fn map_admin_topic_detail(&self, resp: &mut AdminTopicDetail, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_admin_community_inner(&mut resp.topic, subject);
+        for comment in &mut resp.comments {
+            self.map_admin_community_inner(comment, subject);
+        }
+    }
+
+    pub fn map_admin_comment_detail(&self, resp: &mut AdminCommentDetail, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_admin_community_inner(&mut resp.comment, subject);
+        self.map_admin_community_inner(&mut resp.topic, subject);
+    }
+
+    pub fn map_mp_user_profile(&self, profile: &mut MpUserProfile, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_h1_str(&mut profile.avatar_url, subject);
+    }
+
+    pub fn map_mp_login_response(&self, resp: &mut MpLoginResponse, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        if let Some(user) = &mut resp.user {
+            self.map_h1_str(&mut user.avatar_url, subject);
+        }
+    }
+
+    pub fn map_mp_refresh_response(&self, resp: &mut MpRefreshResponse, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_h1_str(&mut resp.user.avatar_url, subject);
+    }
+
+    pub fn map_admin_user_list(&self, resp: &mut AdminUserListResponse, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        for item in &mut resp.items {
+            self.map_h1_str(&mut item.avatar_url, subject);
+        }
+    }
+
+    pub fn map_admin_user_detail(&self, resp: &mut AdminUserDetail, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_h1_str(&mut resp.user.avatar_url, subject);
+    }
+
+    pub fn map_distributor_detail(&self, resp: &mut DistributorDetail, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        self.map_h1_opt(&mut resp.avatar_url, subject);
+        for d in &mut resp.direct_downlines {
+            self.map_h1_opt(&mut d.avatar_url, subject);
+        }
+    }
+
+    pub fn map_mp_team(&self, resp: &mut MpTeamResponse, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        for d in &mut resp.direct_downlines {
+            self.map_h1_opt(&mut d.avatar_url, subject);
+        }
+        for d in &mut resp.second_level_downlines {
+            self.map_h1_opt(&mut d.avatar_url, subject);
+        }
+    }
+
+    pub fn map_tag_member_list(&self, resp: &mut TagMemberListResponse, subject: Option<&str>) {
+        if !self.normalize_active() {
+            return;
+        }
+        for item in &mut resp.items {
+            self.map_h1_str(&mut item.avatar_url, subject);
         }
     }
 }
@@ -2025,6 +2322,164 @@ mod tests {
             json!(format!(
                 "<img src=\"{PROXY}/assets/rich.png\"><span>{DIRECT}/assets/keep-direct.png</span>"
             ))
+        );
+    }
+
+    #[test]
+    fn oss_process_param_is_case_insensitive_and_20mib_boundary_explicit() {
+        assert_eq!(OSS_PROCESS_MAX_SOURCE_BYTES, 20_971_520);
+        let p = policy(true, 100, true, true);
+
+        for raw in [
+            format!("{DIRECT}/assets/a.png?X-OSS-PROCESS=image/resize,w_100"),
+            format!("{DIRECT}/assets/a.png?a=1&X-Oss-Process=foo#frag"),
+            format!("{DIRECT}/assets/a.png?X-OSS-PROCESS"),
+        ] {
+            assert_eq!(
+                p.thumbnail_url(&raw, ThumbnailTier::List),
+                raw,
+                "大写/混合大小写 X-OSS-PROCESS 不得重复追加: {raw}"
+            );
+        }
+        let other_param = format!("{DIRECT}/assets/a.png?x-oss-process-extra=1");
+        assert!(p
+            .thumbnail_url(&other_param, ThumbnailTier::List)
+            .contains("&x-oss-process=image/"));
+
+        assert_eq!(
+            p.canonicalize_storage_url(&format!(
+                "{DIRECT}/assets/a.png?X-OSS-PROCESS=foo&v=1&x-Oss-PrOcEsS=bar#f"
+            )),
+            format!("{PROXY}/assets/a.png?v=1#f")
+        );
+
+        let mut at_limit = AssetListResponse {
+            items: vec![AssetItem {
+                bytes: OSS_PROCESS_MAX_SOURCE_BYTES,
+                ..sample_asset_item(format!("{PROXY}/assets/limit.png"))
+            }],
+            total: 1,
+            page: 1,
+            size: 10,
+            has_more: false,
+        };
+        p.map_asset_list(&mut at_limit, Some("user:1"));
+        assert!(at_limit.items[0].thumbnail_url.is_some());
+
+        let mut over_limit = AssetListResponse {
+            items: vec![AssetItem {
+                bytes: OSS_PROCESS_MAX_SOURCE_BYTES + 1,
+                ..sample_asset_item(format!("{PROXY}/assets/over.png"))
+            }],
+            total: 1,
+            page: 1,
+            size: 10,
+            has_more: false,
+        };
+        p.map_asset_list(&mut over_limit, Some("user:1"));
+        assert!(over_limit.items[0].thumbnail_url.is_none());
+
+        let mut decimal_20mb = AssetListResponse {
+            items: vec![AssetItem {
+                bytes: 20_000_001,
+                ..sample_asset_item(format!("{PROXY}/assets/dec.png"))
+            }],
+            total: 1,
+            page: 1,
+            size: 10,
+            has_more: false,
+        };
+        p.map_asset_list(&mut decimal_20mb, Some("user:1"));
+        assert!(
+            decimal_20mb.items[0].thumbnail_url.is_some(),
+            "20 MB 统一按 20 MiB 执行，20,000,001 字节未超 20,971,520"
+        );
+    }
+
+    #[test]
+    fn richtext_aliases_and_nav_icon_forms_canonicalize_and_map() {
+        let dirty_img = format!("{DIRECT}/assets/r.png?X-OSS-Process={DETAIL_PROCESS_WEBP}");
+        let plain = format!("{DIRECT}/assets/plain-text-keep.png");
+        let mut blocks = vec![
+            json!({
+                "type": "richtext",
+                "props": {
+                    "content": format!("<p>正文 {plain}</p><img src=\"{dirty_img}\">")
+                }
+            }),
+            json!({
+                "type": "richtext",
+                "props": {
+                    "text": format!("<img src=\"{dirty_img}\">")
+                }
+            }),
+            json!({
+                "type": "richtext",
+                "props": {
+                    "html": format!("<img src=\"{dirty_img}\">"),
+                    "content": format!("<img src=\"{dirty_img}\">"),
+                    "text": format!("<img src=\"{dirty_img}\">")
+                }
+            }),
+        ];
+        policy(true, 100, true, true).canonicalize_storage_blocks(&mut blocks);
+        let serialized = serde_json::to_string(&blocks).unwrap();
+        assert!(
+            !serialized.to_ascii_lowercase().contains("x-oss-process"),
+            "别名回正不得残留任何大小写的 x-oss-process: {serialized}"
+        );
+        assert!(blocks[0]["props"]["content"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("<img src=\"{PROXY}/assets/r.png\"")));
+        assert!(blocks[0]["props"]["content"]
+            .as_str()
+            .unwrap()
+            .contains(&format!("正文 {plain}")));
+        assert_eq!(
+            blocks[1]["props"]["text"],
+            json!(format!("<img src=\"{PROXY}/assets/r.png\">"))
+        );
+        for key in ["html", "content", "text"] {
+            assert_eq!(
+                blocks[2]["props"][key],
+                json!(format!("<img src=\"{PROXY}/assets/r.png\">")),
+                "{key}"
+            );
+        }
+
+        let mut page_blocks = vec![json!({
+            "type": "richtext",
+            "props": { "content": format!("<img src=\"{PROXY}/assets/r.png\">") }
+        })];
+        policy(true, 100, false, false).transform_blocks(
+            &mut page_blocks,
+            Some("user:1"),
+            false,
+            false,
+        );
+        assert_eq!(
+            page_blocks[0]["props"]["content"],
+            json!(format!("<img src=\"{DIRECT}/assets/r.png\">"))
+        );
+
+        let mut nav = MpNavResponse {
+            items: vec![
+                json!({ "text": "A", "icon": format!("{PROXY}/assets/nav-a.png") }),
+                json!({ "text": "B", "icon": { "url": format!("{PROXY}/assets/nav-b.png") } }),
+            ],
+            fallback: false,
+            hidden_count: 0,
+            published_at: None,
+        };
+        policy(true, 100, false, false).map_mp_nav(&mut nav, Some("user:1"));
+        assert_eq!(
+            nav.items[0]["icon"],
+            json!(format!("{DIRECT}/assets/nav-a.png"))
+        );
+        assert_eq!(
+            nav.items[1]["icon"]["url"],
+            json!(format!("{DIRECT}/assets/nav-b.png"))
         );
     }
 }

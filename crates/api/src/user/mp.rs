@@ -6,7 +6,9 @@ use shop_domain::user::*;
 
 use crate::auth::{bearer_token, request_meta, MpUser};
 use crate::error::ApiError;
+use crate::image_urls::{map_json, mp_gray_subject};
 use crate::state::AppState;
+use shop_infra::image_url::ImageUrlPolicy;
 
 pub async fn login(
     State(state): State<AppState>,
@@ -14,7 +16,21 @@ pub async fn login(
     Json(req): Json<MpLoginRequest>,
 ) -> Result<Json<MpLoginResponse>, ApiError> {
     let meta = request_meta(&headers);
-    Ok(Json(state.users.mp_login(req, &meta).await?))
+    let resp = state.users.mp_login(req, &meta).await?;
+    if state.image_urls.is_noop() {
+        return Ok(Json(resp));
+    }
+    let user_id = match &resp.user {
+        Some(u) => state.users.user_id_by_user_no(&u.user_no).await,
+        None => None,
+    };
+    let subject = mp_gray_subject(&state, &headers, user_id).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
+        resp,
+        ImageUrlPolicy::map_mp_login_response,
+    ))
 }
 
 pub async fn refresh(
@@ -29,7 +45,18 @@ pub async fn refresh(
         ))
     })?;
     let meta = request_meta(&headers);
-    Ok(Json(state.users.mp_refresh(&token, &meta).await?))
+    let resp = state.users.mp_refresh(&token, &meta).await?;
+    if state.image_urls.is_noop() {
+        return Ok(Json(resp));
+    }
+    let user_id = state.users.user_id_by_user_no(&resp.user.user_no).await;
+    let subject = mp_gray_subject(&state, &headers, user_id).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
+        resp,
+        ImageUrlPolicy::map_mp_refresh_response,
+    ))
 }
 
 pub async fn logout(
@@ -43,17 +70,29 @@ pub async fn logout(
 pub async fn me(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
 ) -> Result<Json<MpUserProfile>, ApiError> {
-    Ok(Json(state.users.mp_profile(user.user_id).await?))
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
+        state.users.mp_profile(user.user_id).await?,
+        ImageUrlPolicy::map_mp_user_profile,
+    ))
 }
 
 pub async fn update_profile(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Json(req): Json<MpProfileUpdateRequest>,
 ) -> Result<Json<MpUserProfile>, ApiError> {
-    Ok(Json(
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
         state.users.mp_update_profile(user.user_id, req).await?,
+        ImageUrlPolicy::map_mp_user_profile,
     ))
 }
 

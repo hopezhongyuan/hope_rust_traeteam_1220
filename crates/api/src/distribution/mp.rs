@@ -6,7 +6,9 @@ use shop_domain::distribution::*;
 
 use crate::auth::{request_meta, MpUser};
 use crate::error::ApiError;
+use crate::image_urls::{map_json, mp_gray_subject};
 use crate::state::AppState;
+use shop_infra::image_url::ImageUrlPolicy;
 
 #[derive(Debug, Default, Deserialize)]
 pub struct ShareQuery {
@@ -32,8 +34,15 @@ pub async fn center(
 pub async fn team(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
 ) -> Result<Json<MpTeamResponse>, ApiError> {
-    Ok(Json(state.distribution.mp_team(user.user_id).await?))
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
+        state.distribution.mp_team(user.user_id).await?,
+        ImageUrlPolicy::map_mp_team,
+    ))
 }
 
 pub async fn commissions(

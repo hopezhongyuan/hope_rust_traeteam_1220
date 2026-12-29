@@ -6,7 +6,9 @@ use shop_domain::user::*;
 
 use crate::auth::{request_meta, Principal};
 use crate::error::ApiError;
+use crate::image_urls::{gray_subject, map_json};
 use crate::state::AppState;
+use shop_infra::image_url::ImageUrlPolicy;
 
 fn map_disable_user_rejection(rejection: JsonRejection) -> ApiError {
     let text = rejection.body_text();
@@ -59,6 +61,7 @@ fn parse_tag_ids_param(raw_query: &str) -> Vec<i64> {
 pub async fn list_users(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     axum::extract::RawQuery(raw_query): axum::extract::RawQuery,
     Query(mut query): Query<AdminUserListQuery>,
 ) -> Result<Json<AdminUserListResponse>, ApiError> {
@@ -67,7 +70,13 @@ pub async fn list_users(
         .map(parse_tag_ids_param)
         .unwrap_or_default();
     let actor = actor_from_principal(&principal);
-    Ok(Json(state.users.admin_list_users(&actor, query).await?))
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
+        state.users.admin_list_users(&actor, query).await?,
+        ImageUrlPolicy::map_admin_user_list,
+    ))
 }
 
 pub async fn get_user(
@@ -79,11 +88,15 @@ pub async fn get_user(
 ) -> Result<Json<AdminUserDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .users
             .admin_get_user(&actor, id, query.include_phone, &meta)
             .await?,
+        ImageUrlPolicy::map_admin_user_detail,
     ))
 }
 
@@ -121,11 +134,15 @@ pub async fn disable_user(
     let Json(req) = payload.map_err(map_disable_user_rejection)?;
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .users
             .admin_disable_user(&actor, id, req, &meta)
             .await?,
+        ImageUrlPolicy::map_admin_user_detail,
     ))
 }
 
@@ -137,7 +154,11 @@ pub async fn enable_user(
 ) -> Result<Json<AdminUserDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.users.admin_enable_user(&actor, id, &meta).await?,
+        ImageUrlPolicy::map_admin_user_detail,
     ))
 }

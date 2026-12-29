@@ -8,7 +8,7 @@ use shop_infra::image_url::ImageUrlPolicy;
 
 use crate::auth::MpUser;
 use crate::error::ApiError;
-use crate::image_urls::{gray_subject, map_json};
+use crate::image_urls::{map_json, mp_gray_subject};
 use crate::state::AppState;
 
 // ---------------- 会员中心 ----------------
@@ -128,10 +128,10 @@ pub async fn get_popup_ad(
     user: MpUser,
     headers: HeaderMap,
 ) -> Result<Json<PopupAdResponse>, ApiError> {
-    let subject = gray_subject(&headers, None, Some(user.user_id));
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
     Ok(map_json(
         &state.image_urls,
-        subject.as_deref(),
+        Some(subject.as_str()),
         state.marketing.mp_get_popup_ad(user.user_id).await?,
         ImageUrlPolicy::map_popup_ad,
     ))
@@ -152,61 +152,89 @@ pub async fn close_popup_ad(
 pub async fn list_topics(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Query(query): Query<CommunityTopicQuery>,
 ) -> Result<Json<CommunityTopicListResponse>, ApiError> {
-    Ok(Json(
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
         state.marketing.mp_list_topics(user.user_id, query).await?,
+        ImageUrlPolicy::map_community_topic_list,
     ))
 }
 
 pub async fn my_topics(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Query(query): Query<CommunityTopicQuery>,
 ) -> Result<Json<CommunityTopicListResponse>, ApiError> {
-    Ok(Json(
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
         state
             .marketing
             .mp_list_my_topics(user.user_id, query)
             .await?,
+        ImageUrlPolicy::map_community_topic_list,
     ))
 }
 
 pub async fn get_topic(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Path(id): Path<i64>,
 ) -> Result<Json<CommunityTopicDetail>, ApiError> {
-    Ok(Json(state.marketing.mp_get_topic(user.user_id, id).await?))
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
+        state.marketing.mp_get_topic(user.user_id, id).await?,
+        ImageUrlPolicy::map_community_topic_detail,
+    ))
 }
 
 pub async fn create_topic(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Json(req): Json<CreateTopicRequest>,
 ) -> Result<Json<CommunityTopicItem>, ApiError> {
-    Ok(Json(
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
         state.marketing.mp_create_topic(user.user_id, req).await?,
+        ImageUrlPolicy::map_community_topic_item,
     ))
 }
 
 pub async fn resubmit_topic(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(req): Json<ResubmitTopicRequest>,
 ) -> Result<Json<CommunityTopicItem>, ApiError> {
-    Ok(Json(
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
         state
             .marketing
             .mp_resubmit_topic(user.user_id, id, req)
             .await?,
+        ImageUrlPolicy::map_community_topic_item,
     ))
 }
 
 pub async fn create_comment(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Path(id): Path<i64>,
     Json(req): Json<CreateCommentRequest>,
 ) -> Result<Json<CommunityCommentResponse>, ApiError> {
@@ -214,5 +242,11 @@ pub async fn create_comment(
         .marketing
         .mp_create_comment(user.user_id, id, req)
         .await?;
-    Ok(Json(CommunityCommentResponse { comment }))
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
+        CommunityCommentResponse { comment },
+        ImageUrlPolicy::map_community_comment_response,
+    ))
 }

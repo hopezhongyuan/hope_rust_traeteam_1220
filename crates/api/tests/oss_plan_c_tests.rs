@@ -688,12 +688,25 @@ async fn h1_gray_switch_cache_safety_and_db_immutability() {
     }
     assert_db_unchanged(&env, &fixture).await;
 
-    // 按比例灰度：不同会话分桶比例接近 37%，同一会话重复请求决策稳定。
+    // 按比例灰度：纯策略 2000 个用户主体分桶比例接近 37%；HTTP 端同一真实用户重复请求决策稳定。
+    let p37 = policy(true, 37, false, false);
+    let mut dist_hits = 0usize;
+    for i in 0..2000usize {
+        let subject = format!("user:{}", i + 1);
+        let mapped = p37.normalize_asset_url(&fixture.proxy_url, Some(&subject));
+        if mapped.starts_with(DIRECT) {
+            dist_hits += 1;
+        }
+    }
+    let ratio = dist_hits as f64 / 2000.0;
+    assert!(
+        (0.31..=0.43).contains(&ratio),
+        "37% 灰度命中比例异常: {ratio}"
+    );
+
     let gray_router = env.router_with_image_url_policy(policy(true, 37, false, false));
-    let mut direct_hits = 0usize;
-    let total = 600usize;
-    for i in 0..total {
-        let token = format!("gray-session-{i}");
+    for (openid, phone) in [("gray-u-1", "13811112221"), ("gray-u-2", "13811112222")] {
+        let (token, _) = common::mp_login_user(&env, openid, phone).await;
         let (status, bytes) = raw_req(
             &gray_router,
             Method::GET,
@@ -704,11 +717,6 @@ async fn h1_gray_switch_cache_safety_and_db_immutability() {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        let body: Value = serde_json::from_slice(&bytes).unwrap();
-        let main = body["items"][0]["main_image_url"].as_str().unwrap();
-        if main.starts_with(DIRECT) {
-            direct_hits += 1;
-        }
         let (_, repeat) = raw_req(
             &gray_router,
             Method::GET,
@@ -718,13 +726,8 @@ async fn h1_gray_switch_cache_safety_and_db_immutability() {
             None,
         )
         .await;
-        assert_eq!(bytes, repeat, "同一灰度主体决策必须稳定");
+        assert_eq!(bytes, repeat, "同一灰度用户主体决策必须稳定");
     }
-    let ratio = direct_hits as f64 / total as f64;
-    assert!(
-        (0.28..=0.46).contains(&ratio),
-        "37% 灰度命中比例异常: {ratio}"
-    );
 }
 
 #[tokio::test]
@@ -946,4 +949,1356 @@ async fn thumbnails_webp_fallback_off_and_write_canonicalization() {
     );
 
     assert_db_unchanged(&env, &fixture).await;
+}
+
+async fn req_json(
+    router: &Router,
+    method: Method,
+    uri: &str,
+    bearer: Option<&str>,
+    service_token: bool,
+    body: Option<Value>,
+) -> (StatusCode, Value, Vec<u8>) {
+    let (status, bytes) = raw_req(router, method, uri, bearer, service_token, body).await;
+    let value = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
+    (status, value, bytes)
+}
+
+#[tokio::test]
+async fn d_ossc_01_mp_subject_consistency_across_endpoints() {
+    if !require_env() {
+        return;
+    }
+    let mut env = TestEnv::new().await.unwrap();
+    env.set_memory_decoration_cache();
+    let fixture = seed_fixture(&env).await;
+    let admin_token = env.auth_token(9511, ASSET_SUPER_ADMIN).await;
+
+    // 发布带代理图标的导航，确保 /api/nav 也有可映射的旧代理链接。
+    let nav_body = json!({
+        "items": [
+            { "text": "首页", "icon_url": fixture.proxy_url, "link": { "type": "mine" } },
+            { "text": "社区", "icon_url": fixture.proxy_url, "link": { "type": "community" } }
+        ]
+    });
+    let (status, _, bytes) = req_json(
+        &env.router,
+        Method::PUT,
+        "/admin/nav",
+        Some(&admin_token),
+        false,
+        Some(nav_body),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "save nav failed: {:?}", bytes);
+    let (status, _, bytes) = req_json(
+        &env.router,
+        Method::POST,
+        "/admin/nav/publish",
+        Some(&admin_token),
+        false,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "publish nav failed: {:?}", bytes);
+
+    // 创建启用中的弹窗广告并将 image_url 固定为代理地址。
+    env.assets.add_asset(fixture.asset_id, &fixture.proxy_url);
+    let (status, ad_body, raw) = req_json(
+        &env.router,
+        Method::POST,
+        "/admin/marketing/ads",
+        Some(&admin_token),
+        false,
+        Some(json!({
+            "title": "D-OSSC-01弹窗",
+            "asset_id": fixture.asset_id,
+            "jump_type": "product",
+            "jump_target": fixture.product_id.to_string(),
+            "priority": 10
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "create ad failed: {ad_body}");
+    let ad_id = ad_body["id"].as_i64().unwrap();
+    sqlx::query("UPDATE ad_config SET image_url = $1, status = 'enabled' WHERE id = $2")
+        .bind(&fixture.proxy_url)
+        .bind(ad_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let _ = raw;
+
+    let percent = 43u8;
+    let p43 = policy(true, percent, false, false);
+    let gray_router = env.router_with_image_url_policy(policy(true, percent, false, false));
+    let page_uri = format!("/api/page/{}", fixture.page_id);
+    let product_detail_uri = format!("/mp/products/{}", fixture.product_id);
+    let internal_uri = format!("/internal/decoration/pages/{}", fixture.page_id);
+
+    let mut user_bucket_hits = 0usize;
+    let user_total = 60usize;
+    for i in 0..user_total {
+        let (token, user_id) = common::mp_login_user(
+            &env,
+            &format!("ossc01-user-{i}"),
+            &format!("1392000{:04}", i),
+        )
+        .await;
+        let bearer = Some(token.as_str());
+        let subject = format!("user:{user_id}");
+        let expected_main = p43.normalize_asset_url(&fixture.proxy_url, Some(&subject));
+        let expected_logo = p43.normalize_asset_url(&fixture.logo_proxy_url, Some(&subject));
+        if expected_main.starts_with(DIRECT) {
+            user_bucket_hits += 1;
+        }
+
+        let (s, v, _) = req_json(
+            &gray_router,
+            Method::GET,
+            "/mp/products?page=1&page_size=50",
+            bearer,
+            false,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let item = v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|it| {
+                let u = it["main_image_url"].as_str().unwrap_or("");
+                u == expected_main || u == fixture.proxy_url
+            })
+            .expect("find fixture product in list");
+        assert_eq!(
+            item["main_image_url"],
+            json!(expected_main),
+            "/mp/products user={user_id}"
+        );
+
+        let (s, v, _) = req_json(
+            &gray_router,
+            Method::GET,
+            &product_detail_uri,
+            bearer,
+            false,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            v["main_image_url"],
+            json!(expected_main),
+            "/mp/products/:id user={user_id}"
+        );
+
+        let (s, v, _) = req_json(&gray_router, Method::GET, &page_uri, bearer, false, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            v["blocks"][0]["props"]["images"][0]["url"],
+            json!(expected_main),
+            "/api/page/:id user={user_id}"
+        );
+
+        let (s, v, _) = req_json(&gray_router, Method::GET, "/api/nav", bearer, false, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            v["items"][0]["icon_url"],
+            json!(expected_main),
+            "/api/nav user={user_id}"
+        );
+
+        let (s, v, _) = req_json(&gray_router, Method::GET, "/api/shop", bearer, false, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            v["logo_url"],
+            json!(expected_logo),
+            "/api/shop user={user_id}"
+        );
+
+        // 弹窗广告每人每天展示 1 次，逐用户清理展示记录保证每次都返回广告。
+        sqlx::query("DELETE FROM ad_display WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&env.pool)
+            .await
+            .unwrap();
+        let (s, v, _) = req_json(
+            &gray_router,
+            Method::GET,
+            "/api/popup-ad",
+            bearer,
+            false,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            v["ad"]["image_url"],
+            json!(expected_main),
+            "/api/popup-ad user={user_id}"
+        );
+    }
+    assert!(
+        user_bucket_hits > 0 && user_bucket_hits < user_total,
+        "43% 比例下 60 个用户应同时存在命中与未命中主体: hits={user_bucket_hits}"
+    );
+
+    // 无 Bearer（小程序公开接口不带 token 的现状）与无效/伪造 Bearer 统一退化同一桶。
+    let (s, v_anon_list, _) = req_json(
+        &gray_router,
+        Method::GET,
+        "/mp/products?page=1&page_size=50",
+        None,
+        false,
+        None,
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    let anon_main = v_anon_list["items"][0]["main_image_url"].clone();
+    let (_, v_anon_detail, _) = req_json(
+        &gray_router,
+        Method::GET,
+        &product_detail_uri,
+        None,
+        false,
+        None,
+    )
+    .await;
+    let (_, v_anon_page, _) =
+        req_json(&gray_router, Method::GET, &page_uri, None, false, None).await;
+    let (_, v_anon_shop, _) =
+        req_json(&gray_router, Method::GET, "/api/shop", None, false, None).await;
+    let anon_banner = v_anon_page["blocks"][0]["props"]["images"][0]["url"].clone();
+    let anon_logo = v_anon_shop["logo_url"].clone();
+    let anon_nav =
+        get_json(&gray_router, "/api/nav", None, false).await["items"][0]["icon_url"].clone();
+    let anon_hit = anon_main.as_str().unwrap().starts_with(DIRECT);
+    assert_eq!(
+        v_anon_detail["main_image_url"], anon_main,
+        "无 token 各公开接口同桶"
+    );
+    assert_eq!(anon_banner, anon_main, "无 token 装修与商品同桶");
+    assert_eq!(anon_nav, anon_main, "无 token 导航与商品同桶");
+    assert_eq!(
+        anon_logo.as_str().unwrap().starts_with(DIRECT),
+        anon_hit,
+        "无 token Logo 与商品同桶"
+    );
+
+    for forged in ["forged-bearer-aaa", "forged-bearer-bbb"] {
+        for (uri, label) in [
+            ("/mp/products?page=1&page_size=50", "list"),
+            (product_detail_uri.as_str(), "detail"),
+            (page_uri.as_str(), "page"),
+            ("/api/shop", "shop"),
+            ("/api/nav", "nav"),
+        ] {
+            let (s, v, raw_bytes) =
+                req_json(&gray_router, Method::GET, uri, Some(forged), false, None).await;
+            assert_eq!(
+                s,
+                StatusCode::OK,
+                "公开接口无效 Bearer 不得 401: {}",
+                String::from_utf8_lossy(&raw_bytes)
+            );
+            let got = match label {
+                "list" => v["items"][0]["main_image_url"].clone(),
+                "detail" => v["main_image_url"].clone(),
+                "page" => v["blocks"][0]["props"]["images"][0]["url"].clone(),
+                "shop" => v["logo_url"].clone(),
+                _ => v["items"][0]["icon_url"].clone(),
+            };
+            let expected = if label == "shop" {
+                &anon_logo
+            } else {
+                &anon_main
+            };
+            assert_eq!(
+                &got, expected,
+                "伪造 token {forged} 在 {label} 不得与无 token 分桶不同"
+            );
+        }
+
+        let (s, v, _) = req_json(
+            &gray_router,
+            Method::GET,
+            &internal_uri,
+            Some(forged),
+            true,
+            None,
+        )
+        .await;
+        assert_eq!(s, StatusCode::OK);
+        let snap = &v["snapshot"];
+        let snap_blocks = if snap.is_array() {
+            snap.as_array().unwrap()
+        } else {
+            snap["blocks"].as_array().unwrap()
+        };
+        assert_eq!(
+            snap_blocks[0]["props"]["images"][0]["url"], anon_banner,
+            "内部 x-service-token 出口与无 token 退化桶一致"
+        );
+    }
+}
+
+#[tokio::test]
+async fn d_ossc_02_alias_canonicalization_and_case_insensitive_process() {
+    if !require_env() {
+        return;
+    }
+    let mut env = TestEnv::new().await.unwrap();
+    env.set_memory_decoration_cache();
+    let fixture = seed_fixture(&env).await;
+    let admin_token = env.auth_token(9512, ASSET_SUPER_ADMIN).await;
+    let webp_router = env.router_with_image_url_policy(policy(true, 100, true, true));
+    let off_router = env.router_with_image_url_policy(ImageUrlPolicy::default());
+
+    let dirty_img = format!("{DIRECT}/{LEGACY_KEY}?X-OSS-Process={DETAIL_PROCESS_WEBP}");
+    let blocks = json!([
+        {
+            "type": "richtext",
+            "props": { "content": format!("<p>正文保留 {}</p><img src=\"{dirty_img}\">", fixture.proxy_url) }
+        },
+        {
+            "type": "richtext",
+            "props": { "text": format!("<img src=\"{dirty_img}\">") }
+        },
+        {
+            "type": "richtext",
+            "props": {
+                "html": format!("<img src=\"{dirty_img}\">"),
+                "content": format!("<img src=\"{dirty_img}\">"),
+                "text": format!("<img src=\"{dirty_img}\">")
+            }
+        }
+    ]);
+    let (s, _, raw) = req_json(
+        &webp_router,
+        Method::PATCH,
+        &format!("/admin/pages/{}", fixture.page_id),
+        Some(&admin_token),
+        false,
+        Some(json!({ "blocks": blocks })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{}", String::from_utf8_lossy(&raw));
+
+    let draft_json: Value = sqlx::query_scalar("SELECT draft_json FROM micro_page WHERE id = $1")
+        .bind(fixture.page_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    let draft_blocks = draft_json
+        .as_array()
+        .or_else(|| draft_json["blocks"].as_array())
+        .unwrap();
+    for (idx, block) in draft_blocks.iter().enumerate() {
+        let props = &block["props"];
+        for key in ["html", "content", "text"] {
+            if let Some(val) = props.get(key).and_then(Value::as_str) {
+                assert!(
+                    !val.to_ascii_lowercase().contains("x-oss-process"),
+                    "block[{idx}].props.{key} 残留处理参数: {val}"
+                );
+                assert!(
+                    val.contains(&format!("src=\"{PROXY}/{LEGACY_KEY}\"")),
+                    "block[{idx}].props.{key} img src 未回正代理: {val}"
+                );
+            }
+        }
+    }
+    let content0 = draft_blocks[0]["props"]["content"].as_str().unwrap();
+    assert!(
+        content0.contains(&format!("正文保留 {PROXY}/{LEGACY_KEY}")),
+        "正文纯文本不得被改写: {content0}"
+    );
+
+    let (s, _, raw) = req_json(
+        &webp_router,
+        Method::POST,
+        &format!("/admin/pages/{}/publish", fixture.page_id),
+        Some(&admin_token),
+        false,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "publish page failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    let snapshot: Value = sqlx::query_scalar(
+        "SELECT snapshot FROM page_version WHERE page_id = $1 ORDER BY version_no DESC LIMIT 1",
+    )
+    .bind(fixture.page_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let snap_str = serde_json::to_string(&snapshot).unwrap();
+    assert!(!snap_str.to_ascii_lowercase().contains("x-oss-process"));
+    assert!(!snap_str.contains(&format!("{DIRECT}/{LEGACY_KEY}")));
+
+    let off_page = get_json(
+        &off_router,
+        &format!("/api/page/{}", fixture.page_id),
+        None,
+        false,
+    )
+    .await;
+    let off_page_str = serde_json::to_string(&off_page["blocks"]).unwrap();
+    assert!(!off_page_str.to_ascii_lowercase().contains("x-oss-process"));
+    assert!(
+        !off_page_str.contains(&format!("{DIRECT}/{LEGACY_KEY}")),
+        "关开关后装修页面不得残留直链导致破图: {off_page_str}"
+    );
+
+    let nav_put = json!({
+        "items": [
+            {
+                "text": "社区",
+                "icon": format!("{DIRECT}/assets/2026/12/nav-str.png?X-OSS-PROCESS=image/resize,w_10"),
+                "link": { "type": "community" }
+            },
+            {
+                "text": "购物车",
+                "icon": format!("{DIRECT}/assets/2026/12/nav-obj.png?x-oss-process=image/resize,w_20"),
+                "link": { "type": "cart", "target_id": null }
+            }
+        ]
+    });
+    let (s, _, raw) = req_json(
+        &webp_router,
+        Method::PUT,
+        "/admin/nav",
+        Some(&admin_token),
+        false,
+        Some(nav_put),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "save nav failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    let saved_items: Value = sqlx::query_scalar("SELECT items FROM nav_config ORDER BY id LIMIT 1")
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        saved_items[0]["icon_url"],
+        json!(format!("{PROXY}/assets/2026/12/nav-str.png"))
+    );
+    assert_eq!(
+        saved_items[1]["icon_url"],
+        json!(format!("{PROXY}/assets/2026/12/nav-obj.png"))
+    );
+
+    let nav_publish = json!({
+        "items": [
+            {
+                "text": "社区",
+                "icon": format!("{DIRECT}/assets/2026/12/nav-pub-str.png?X-OSS-Process=x"),
+                "link": { "type": "community" }
+            },
+            {
+                "text": "购物车",
+                "icon": format!("{DIRECT}/assets/2026/12/nav-pub-obj.png?X-OSS-PROCESS=y"),
+                "link": { "type": "cart", "target_id": null }
+            }
+        ]
+    });
+    let (s, _, raw) = req_json(
+        &webp_router,
+        Method::POST,
+        "/admin/nav/publish",
+        Some(&admin_token),
+        false,
+        Some(nav_publish),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "publish nav failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    let published_items: Value =
+        sqlx::query_scalar("SELECT published_items FROM nav_config ORDER BY id LIMIT 1")
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        published_items[0]["icon_url"],
+        json!(format!("{PROXY}/assets/2026/12/nav-pub-str.png"))
+    );
+    assert_eq!(
+        published_items[1]["icon_url"],
+        json!(format!("{PROXY}/assets/2026/12/nav-pub-obj.png"))
+    );
+
+    let off_nav = get_json(&off_router, "/api/nav", None, false).await;
+    let off_nav_str = serde_json::to_string(&off_nav["items"]).unwrap();
+    assert!(!off_nav_str.to_ascii_lowercase().contains("x-oss-process"));
+    assert!(
+        !off_nav_str.contains(DIRECT),
+        "关开关后导航图标不得残留直链或处理参数: {off_nav_str}"
+    );
+    assert!(off_nav_str.contains(&format!("{PROXY}/assets/2026/12/nav-pub-str.png")));
+}
+
+async fn insert_p2_order(
+    env: &TestEnv,
+    order_no: &str,
+    idem: &str,
+    user_id: i64,
+    product_id: i64,
+    sku_id: i64,
+    image_url: &str,
+) -> (i64, i64) {
+    let order_id: i64 = sqlx::query_scalar(
+        "INSERT INTO orders (order_no, user_id, status, item_amount, pay_amount, \
+         create_idempotency_key, paid_at, completed_at, created_at, updated_at) \
+         VALUES ($1, $2, 'completed', 1990, 1990, $3, now(), now(), now(), now()) RETURNING id",
+    )
+    .bind(order_no)
+    .bind(user_id)
+    .bind(idem)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let item_id: i64 = sqlx::query_scalar(
+        "INSERT INTO order_item (order_id, spu_id, sku_id, product_name, sku_code, sku_spec, \
+         unit_price, qty, item_amount, paid_amount, image_url) \
+         VALUES ($1, $2, $3, 'P2商品', 'SKU-P2', '默认', 1990, 1, 1990, 1990, $4) RETURNING id",
+    )
+    .bind(order_id)
+    .bind(product_id)
+    .bind(sku_id)
+    .bind(image_url)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    (order_id, item_id)
+}
+
+async fn assert_gets_byte_identical_and_h1<F>(
+    env: &TestEnv,
+    h1_router: &Router,
+    cases: &[(String, bool, &str)],
+    admin_token: &str,
+    user_token: &str,
+    mut assert_h1: F,
+) where
+    F: FnMut(&str, &Value),
+{
+    let off_router = env.router_with_image_url_policy(ImageUrlPolicy::default());
+    let mut baselines = Vec::new();
+    for (uri, admin, _) in cases {
+        let bearer = if *admin {
+            Some(admin_token)
+        } else {
+            Some(user_token)
+        };
+        let (s, bytes) = raw_req(&off_router, Method::GET, uri, bearer, false, None).await;
+        assert_eq!(s, StatusCode::OK, "baseline GET {uri} failed");
+        baselines.push(bytes);
+    }
+
+    for (uri, admin, label) in cases {
+        let bearer = if *admin {
+            Some(admin_token)
+        } else {
+            Some(user_token)
+        };
+        let (s, v, raw) = req_json(h1_router, Method::GET, uri, bearer, false, None).await;
+        assert_eq!(
+            s,
+            StatusCode::OK,
+            "H1 GET {uri} failed: {}",
+            String::from_utf8_lossy(&raw)
+        );
+        assert_h1(label, &v);
+    }
+
+    for ((uri, admin, _), expected) in cases.iter().zip(baselines.iter()) {
+        let bearer = if *admin {
+            Some(admin_token)
+        } else {
+            Some(user_token)
+        };
+        let (s, bytes) = raw_req(&off_router, Method::GET, uri, bearer, false, None).await;
+        assert_eq!(s, StatusCode::OK);
+        assert_eq!(
+            &bytes, expected,
+            "开关关闭后 P2 出口必须与基线逐字节一致: {uri}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn p2_trade_cart_order_aftersale_h1_and_canonicalization() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let fixture = seed_fixture(&env).await;
+    let admin_token = env.auth_token(9513, ASSET_SUPER_ADMIN).await;
+    let (user_token, user_id) = common::mp_login_user(&env, "p2-trade-u1", "13930000001").await;
+
+    let sku_id: i64 =
+        sqlx::query_scalar("SELECT id FROM sku WHERE product_id = $1 ORDER BY id LIMIT 1")
+            .bind(fixture.product_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO inventory_balance (sku_id, on_hand, locked) VALUES ($1, 100, 0) \
+         ON CONFLICT (sku_id) DO UPDATE SET on_hand = 100",
+    )
+    .bind(sku_id)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query("INSERT INTO cart_item (user_id, sku_id, qty) VALUES ($1, $2, 1)")
+        .bind(user_id)
+        .bind(sku_id)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
+    let (order1_id, order1_item_id) = insert_p2_order(
+        &env,
+        &format!("HP{:016}", 991001),
+        "p2-idem-1",
+        user_id,
+        fixture.product_id,
+        sku_id,
+        &fixture.proxy_url,
+    )
+    .await;
+    let ev_proxy = format!("{PROXY}/assets/2026/12/evidence-p2.png");
+    let ev_direct = format!("{DIRECT}/assets/2026/12/evidence-p2.png");
+    let evidence_json = json!([ev_proxy, "https://external.example.com/keep-evidence.png"]);
+    let as1_id: i64 = sqlx::query_scalar(
+        "INSERT INTO after_sale (after_sale_no, order_id, user_id, type, reason, amount, status, \
+         evidence_urls, item_count) \
+         VALUES ($4, $1, $2, 'refund_only', '商品破损', 1990, 'pending', $3::jsonb, 1) \
+         RETURNING id",
+    )
+    .bind(order1_id)
+    .bind(user_id)
+    .bind(evidence_json.to_string())
+    .bind(format!("AS{:014}", 991001))
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO after_sale_item (after_sale_id, order_item_id, sku_id, qty, refund_amount) \
+         VALUES ($1, $2, $3, 1, 1990)",
+    )
+    .bind(as1_id)
+    .bind(order1_item_id)
+    .bind(sku_id)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    let direct_key = format!("{DIRECT}/{LEGACY_KEY}");
+    let h1_router = env.router_with_image_url_policy(policy(true, 100, false, false));
+
+    let cases = vec![
+        ("/mp/cart?page=1&page_size=20".to_string(), false, "cart"),
+        (
+            "/mp/orders?page=1&page_size=20".to_string(),
+            false,
+            "order_list",
+        ),
+        (format!("/mp/orders/{order1_id}"), false, "order_detail"),
+        (format!("/mp/after-sales/{as1_id}"), false, "as_detail"),
+        (
+            "/admin/orders?page=1&page_size=50".to_string(),
+            true,
+            "order_list",
+        ),
+        (format!("/admin/orders/{order1_id}"), true, "order_detail"),
+        (format!("/admin/after-sales/{as1_id}"), true, "as_detail"),
+    ];
+    let direct_key_c = direct_key.clone();
+    let ev_direct_c = ev_direct.clone();
+    assert_gets_byte_identical_and_h1(
+        &env,
+        &h1_router,
+        &cases,
+        &admin_token,
+        &user_token,
+        move |label, v| match label {
+            "cart" => {
+                let found = v["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["sku_id"].as_i64() == Some(sku_id))
+                    .expect("cart item present");
+                assert_eq!(
+                    found["image_url"],
+                    json!(direct_key_c),
+                    "cart image_url 未映射"
+                );
+            }
+            "order_list" => {
+                let found = v["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["id"].as_i64() == Some(order1_id))
+                    .expect("order in list");
+                assert_eq!(found["items"][0]["image_url"], json!(direct_key_c));
+            }
+            "order_detail" => {
+                assert_eq!(v["items"][0]["image_url"], json!(direct_key_c));
+            }
+            "as_detail" => {
+                assert_eq!(v["items"][0]["image_url"], json!(direct_key_c));
+                assert_eq!(
+                    v["evidence_urls"][0],
+                    json!(ev_direct_c),
+                    "凭证 URL 应 H1 映射"
+                );
+                assert_eq!(
+                    v["evidence_urls"][1],
+                    json!("https://external.example.com/keep-evidence.png"),
+                    "外部凭证链接不改"
+                );
+            }
+            other => panic!("unexpected label {other}"),
+        },
+    )
+    .await;
+
+    // 写接口出口在 H1 开启时同样映射，且回写 H1 直链不会落库固化。
+    let (s, add_resp, raw) = req_json(
+        &h1_router,
+        Method::POST,
+        "/mp/cart/items",
+        Some(&user_token),
+        false,
+        Some(json!({ "sku_id": sku_id, "qty": 1 })),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "cart add failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    assert_eq!(add_resp["item"]["image_url"], json!(direct_key));
+
+    let (s, upd_resp, _) = req_json(
+        &h1_router,
+        Method::PATCH,
+        &format!("/mp/cart/items/{sku_id}"),
+        Some(&user_token),
+        false,
+        Some(json!({ "qty": 2 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(upd_resp["item"]["image_url"], json!(direct_key));
+
+    let (s, merge_resp, raw) = req_json(
+        &h1_router,
+        Method::POST,
+        "/mp/cart/merge",
+        Some(&user_token),
+        false,
+        Some(json!({
+            "batch_id": "p2-h1-merge-batch-01",
+            "items": [{ "sku_id": sku_id, "qty": 1 }]
+        })),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "cart merge failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    let merged_item = ["items", "valid_items", "invalid_cart_items"]
+        .iter()
+        .filter_map(|k| merge_resp[k].as_array())
+        .flatten()
+        .find(|it| it["sku_id"].as_i64() == Some(sku_id))
+        .expect("merged item present");
+    assert_eq!(merged_item["image_url"], json!(direct_key));
+
+    let off_router = env.router_with_image_url_policy(ImageUrlPolicy::default());
+    let (s, off_upd, _) = req_json(
+        &off_router,
+        Method::PATCH,
+        &format!("/mp/cart/items/{sku_id}"),
+        Some(&user_token),
+        false,
+        Some(json!({ "qty": 3 })),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK);
+    assert_eq!(off_upd["item"]["image_url"], json!(fixture.proxy_url));
+
+    // 售后申请回传 H1 直链凭证（带大写处理参数）：写库前回正为代理原图，出口映射无处理参数。
+    let (order2_id, order2_item_id) = insert_p2_order(
+        &env,
+        &format!("HP{:016}", 991002),
+        "p2-idem-2",
+        user_id,
+        fixture.product_id,
+        sku_id,
+        &fixture.proxy_url,
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO payment (order_id, transaction_id, pay_amount, status, idempotency_key, paid_at) \
+         VALUES ($1, $2, 1990, 'success', 'pay:p2-2', now())",
+    )
+    .bind(order2_id)
+    .bind(format!("{:028}", 991002))
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let dirty_ev = format!("{DIRECT}/assets/2026/12/ev-apply.png?X-OSS-PROCESS=image/resize,w_100");
+    let (s, as_created, raw) = req_json(
+        &h1_router,
+        Method::POST,
+        &format!("/mp/orders/{order2_id}/after-sales"),
+        Some(&user_token),
+        false,
+        Some(json!({
+            "type": "refund_only",
+            "reason": "商品破损",
+            "evidence_urls": [dirty_ev],
+            "items": [{ "order_item_id": order2_item_id, "qty": 1, "refund_amount": 1990 }]
+        })),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "create after sale failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    let as2_id = as_created["id"].as_i64().unwrap();
+    assert_eq!(
+        as_created["evidence_urls"][0],
+        json!(format!("{DIRECT}/assets/2026/12/ev-apply.png"))
+    );
+    let db_ev2: Value = sqlx::query_scalar("SELECT evidence_urls FROM after_sale WHERE id = $1")
+        .bind(as2_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        db_ev2,
+        json!([format!("{PROXY}/assets/2026/12/ev-apply.png")]),
+        "写库凭证必须回正为无参数代理链接"
+    );
+
+    let (order3_id, order3_item_id) = insert_p2_order(
+        &env,
+        &format!("HP{:016}", 991003),
+        "p2-idem-3",
+        user_id,
+        fixture.product_id,
+        sku_id,
+        &fixture.proxy_url,
+    )
+    .await;
+    sqlx::query(
+        "INSERT INTO payment (order_id, transaction_id, pay_amount, status, idempotency_key, paid_at) \
+         VALUES ($1, $2, 1990, 'success', 'pay:p2-3', now())",
+    )
+    .bind(order3_id)
+    .bind(format!("{:028}", 991003))
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let off_ev_input = format!("{DIRECT}/assets/2026/12/ev-apply-off.png?x-oss-process=keep");
+    let (s, _, raw) = req_json(
+        &off_router,
+        Method::POST,
+        &format!("/mp/orders/{order3_id}/after-sales"),
+        Some(&user_token),
+        false,
+        Some(json!({
+            "type": "refund_only",
+            "reason": "商品破损",
+            "evidence_urls": [off_ev_input],
+            "items": [{ "order_item_id": order3_item_id, "qty": 1, "refund_amount": 1990 }]
+        })),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "off create after sale failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    let off_db_evs: Vec<String> =
+        sqlx::query_scalar("SELECT evidence_urls::text FROM after_sale WHERE order_id = $1")
+            .bind(order3_id)
+            .fetch_all(&env.pool)
+            .await
+            .unwrap();
+    assert!(
+        off_db_evs[0].contains(&off_ev_input),
+        "开关关闭时凭证写库不做改写: {off_db_evs:?}"
+    );
+}
+
+#[tokio::test]
+async fn p2_community_user_dist_tag_exchange_h1_and_byte_identical() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let fixture = seed_fixture(&env).await;
+    let admin_token = env.auth_token(9514, ASSET_SUPER_ADMIN).await;
+
+    let (token_a, uid_a) = common::mp_login_user(&env, "p2-user-a", "13940000001").await;
+    let (token_b, uid_b) = common::mp_login_user(&env, "p2-user-b", "13940000002").await;
+    let avatar_a_proxy = format!("{PROXY}/assets/2026/12/avatar-a.png");
+    let avatar_b_proxy = format!("{PROXY}/assets/2026/12/avatar-b.png");
+    let avatar_a_direct = format!("{DIRECT}/assets/2026/12/avatar-a.png");
+    let avatar_b_direct = format!("{DIRECT}/assets/2026/12/avatar-b.png");
+    for (uid, av) in [(uid_a, &avatar_a_proxy), (uid_b, &avatar_b_proxy)] {
+        sqlx::query("UPDATE \"user\" SET avatar_url = $1 WHERE id = $2")
+            .bind(av)
+            .bind(uid)
+            .execute(&env.pool)
+            .await
+            .unwrap();
+    }
+
+    // 分销员 A + 下线 B。
+    let dist_code: String =
+        sqlx::query_scalar("SELECT 'D' || lpad(nextval('dist_code_seq')::text, 6, '0')")
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    let dist_a_id: i64 = sqlx::query_scalar(
+        "INSERT INTO distributor (user_id, dist_code, status, bound_at, created_at, updated_at) \
+         VALUES ($1, $2, 'active', now(), now(), now()) RETURNING id",
+    )
+    .bind(uid_a)
+    .bind(&dist_code)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO distributor_relation (user_id, parent_id, depth, source) \
+         VALUES ($1, $2, 1, 'link')",
+    )
+    .bind(uid_b)
+    .bind(dist_a_id)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    // 给种子商品 SKU 补充可用库存（兑换商品选项要求 on_hand - locked > 0）。
+    let sku_id: i64 =
+        sqlx::query_scalar("SELECT id FROM sku WHERE product_id = $1 ORDER BY id LIMIT 1")
+            .bind(fixture.product_id)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    sqlx::query(
+        "INSERT INTO inventory_balance (sku_id, on_hand, locked) VALUES ($1, 100, 0) \
+         ON CONFLICT (sku_id) DO UPDATE SET on_hand = 100",
+    )
+    .bind(sku_id)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    // 标签与成员。
+    let tag_id: i64 = sqlx::query_scalar(
+        "INSERT INTO user_tag (name, layer, status, created_at, updated_at) \
+         VALUES ('P2头像标签', 'manual', 'enabled', now(), now()) RETURNING id",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO user_tag_member (user_id, tag_id, source, matched_at) \
+         VALUES ($1, $2, 'manual', now())",
+    )
+    .bind(uid_a)
+    .bind(tag_id)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    // 社区主题与评论（用默认策略 env.router 种子，保证落库原值）。
+    env.assets.add_asset(fixture.asset_id, &fixture.proxy_url);
+    let (s, topic_created, raw) = req_json(
+        &env.router,
+        Method::POST,
+        "/api/community/topics",
+        Some(&token_a),
+        false,
+        Some(json!({
+            "title": "P2社区主题",
+            "content": "社区图片与作者头像出口验证",
+            "asset_ids": [fixture.asset_id]
+        })),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "create topic failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    let topic_id = topic_created["id"].as_i64().unwrap();
+    assert_eq!(
+        topic_created["images"][0]["url"],
+        json!(fixture.proxy_url),
+        "种子主题图片落库应为代理原值"
+    );
+
+    let (s, _approved_topic, raw) = req_json(
+        &env.router,
+        Method::POST,
+        &format!("/admin/marketing/community/topics/{topic_id}/approve"),
+        Some(&admin_token),
+        false,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "approve topic failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+
+    let (s, comment_created, raw) = req_json(
+        &env.router,
+        Method::POST,
+        &format!("/api/community/topics/{topic_id}/comments"),
+        Some(&token_a),
+        false,
+        Some(json!({ "content": "主题不错，图片清晰" })),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "create comment failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    let comment_id = comment_created["comment"]["id"].as_i64().unwrap();
+
+    let (s, _approved_comment, raw) = req_json(
+        &env.router,
+        Method::POST,
+        &format!("/admin/marketing/community/comments/{comment_id}/approve"),
+        Some(&admin_token),
+        false,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "approve comment failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+
+    let direct_key = format!("{DIRECT}/{LEGACY_KEY}");
+    let h1_router = env.router_with_image_url_policy(policy(true, 100, false, false));
+
+    let cases = vec![
+        ("/mp/me".to_string(), false, "mp_me"),
+        ("/mp/distribution/team".to_string(), false, "mp_team"),
+        (
+            "/api/community/topics?page=1&page_size=20".to_string(),
+            false,
+            "mp_topic_list",
+        ),
+        (
+            format!("/api/community/topics/{topic_id}"),
+            false,
+            "mp_topic_detail",
+        ),
+        (
+            "/api/community/my/topics?page=1&page_size=20".to_string(),
+            false,
+            "my_topics",
+        ),
+        (
+            "/admin/users?page=1&page_size=50".to_string(),
+            true,
+            "admin_users",
+        ),
+        (format!("/admin/users/{uid_a}"), true, "admin_user_detail"),
+        (
+            format!("/admin/tags/{tag_id}/members?page=1&page_size=20"),
+            true,
+            "tag_members",
+        ),
+        (
+            format!("/admin/distribution/distributors/{dist_a_id}"),
+            true,
+            "admin_dist_detail",
+        ),
+        (
+            "/admin/marketing/exchange-goods/products?page=1&page_size=50".to_string(),
+            true,
+            "exchange_options",
+        ),
+        (
+            "/admin/marketing/community/items?page=1&page_size=50".to_string(),
+            true,
+            "admin_comm_list",
+        ),
+        (
+            format!("/admin/marketing/community/topics/{topic_id}"),
+            true,
+            "admin_topic_detail",
+        ),
+        (
+            format!("/admin/marketing/community/comments/{comment_id}"),
+            true,
+            "admin_comment_detail",
+        ),
+    ];
+
+    let avatar_a_d = avatar_a_direct.clone();
+    let avatar_b_d = avatar_b_direct.clone();
+    let direct_key_c = direct_key.clone();
+    assert_gets_byte_identical_and_h1(
+        &env,
+        &h1_router,
+        &cases,
+        &admin_token,
+        &token_a,
+        move |label, v| match label {
+            "mp_me" | "admin_user_detail" => {
+                assert_eq!(v["avatar_url"], json!(avatar_a_d), "{label} avatar_url");
+            }
+            "mp_team" => {
+                let d = v["direct_downlines"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["user_id"].as_i64() == Some(uid_b))
+                    .expect("downline B");
+                assert_eq!(d["avatar_url"], json!(avatar_b_d), "mp team 下线头像");
+            }
+            "mp_topic_list" | "my_topics" => {
+                let t = v["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["id"].as_i64() == Some(topic_id))
+                    .expect("topic in list");
+                assert_eq!(t["images"][0]["url"], json!(direct_key_c), "{label} images");
+                assert_eq!(
+                    t["author"]["avatar_url"],
+                    json!(avatar_a_d),
+                    "{label} author avatar"
+                );
+            }
+            "mp_topic_detail" => {
+                assert_eq!(
+                    v["images"][0]["url"],
+                    json!(direct_key_c),
+                    "topic detail images"
+                );
+                assert_eq!(v["author"]["avatar_url"], json!(avatar_a_d));
+                let c = v["comments"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["id"].as_i64() == Some(comment_id))
+                    .expect("approved comment in detail");
+                assert_eq!(
+                    c["author"]["avatar_url"],
+                    json!(avatar_a_d),
+                    "topic detail 评论者头像"
+                );
+            }
+            "admin_users" => {
+                let u = v["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["id"].as_i64() == Some(uid_a))
+                    .expect("user A in admin list");
+                assert_eq!(u["avatar_url"], json!(avatar_a_d));
+            }
+            "tag_members" => {
+                let m = v["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["user_id"].as_i64() == Some(uid_a))
+                    .expect("tag member A");
+                assert_eq!(m["avatar_url"], json!(avatar_a_d));
+            }
+            "admin_dist_detail" => {
+                assert_eq!(v["avatar_url"], json!(avatar_a_d), "分销员本人头像");
+                let d = v["direct_downlines"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["user_id"].as_i64() == Some(uid_b))
+                    .expect("dist downline B");
+                assert_eq!(d["avatar_url"], json!(avatar_b_d), "分销员下级头像");
+            }
+            "exchange_options" => {
+                let p = v["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["product_id"].as_i64() == Some(fixture.product_id))
+                    .expect("exchange option product");
+                assert_eq!(p["main_image_url"], json!(direct_key_c), "兑换商品选项主图");
+            }
+            "admin_comm_list" => {
+                let t = v["items"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| {
+                        it["id"].as_i64() == Some(topic_id) && it["target_type"] == json!("topic")
+                    })
+                    .expect("topic in admin community list");
+                assert_eq!(t["images"][0]["url"], json!(direct_key_c));
+                assert_eq!(t["author"]["avatar_url"], json!(avatar_a_d));
+            }
+            "admin_topic_detail" => {
+                assert_eq!(v["images"][0]["url"], json!(direct_key_c));
+                assert_eq!(v["author"]["avatar_url"], json!(avatar_a_d));
+                let c = v["comments"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .find(|it| it["id"].as_i64() == Some(comment_id))
+                    .expect("comment in admin topic detail");
+                assert_eq!(c["author"]["avatar_url"], json!(avatar_a_d));
+            }
+            "admin_comment_detail" => {
+                assert_eq!(v["author"]["avatar_url"], json!(avatar_a_d));
+                assert_eq!(v["topic"]["images"][0]["url"], json!(direct_key_c));
+                assert_eq!(v["topic"]["author"]["avatar_url"], json!(avatar_a_d));
+            }
+            other => panic!("unexpected label {other}"),
+        },
+    )
+    .await;
+
+    // create_comment 写出口映射（开关开启时）。
+    let (s, created_c, raw) = req_json(
+        &h1_router,
+        Method::POST,
+        &format!("/api/community/topics/{topic_id}/comments"),
+        Some(&token_b),
+        false,
+        Some(json!({ "content": "B 来评论" })),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "create comment B failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    assert_eq!(
+        created_c["comment"]["author"]["avatar_url"],
+        json!(avatar_b_direct)
+    );
+
+    // review 私有函数返回的 AdminCommunityItem（approve/reject/hide 6 个写出口）也需映射。
+    let (s, reviewed, raw) = req_json(
+        &h1_router,
+        Method::POST,
+        &format!("/admin/marketing/community/topics/{topic_id}/hide"),
+        Some(&admin_token),
+        false,
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "hide topic failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    assert_eq!(reviewed["images"][0]["url"], json!(direct_key));
+    assert_eq!(reviewed["author"]["avatar_url"], json!(avatar_a_direct));
+
+    // login 响应 user.avatar_url（已有头像的用户重复登录同一 openid 仍映射 H1 直链）。
+    let login_ts = chrono::Utc::now().timestamp();
+    let (s, login_resp, raw) = req_json(
+        &h1_router,
+        Method::POST,
+        "/mp/auth/login",
+        None,
+        false,
+        Some(json!({
+            "code": format!("mock-login:{login_ts}:p2-user-a:login-{login_ts}"),
+            "phone_code": format!("mock-phone:{login_ts}:13940000001:login-{login_ts}"),
+            "agreed_terms": true,
+            "agreed_privacy": true,
+            "agreement_version": "v1"
+        })),
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "login failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    assert_eq!(login_resp["user"]["avatar_url"], json!(avatar_a_direct));
+
+    // refresh 响应 user.avatar_url 在开启/关闭开关下分别正确（不同用户避免令牌轮换影响）。
+    let (s, refreshed, raw) = req_json(
+        &h1_router,
+        Method::POST,
+        "/mp/auth/refresh",
+        Some(&token_b),
+        false,
+        None,
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "refresh failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    assert_eq!(refreshed["user"]["avatar_url"], json!(avatar_b_direct));
+
+    let (s, refreshed_off, raw) = req_json(
+        &env.router_with_image_url_policy(ImageUrlPolicy::default()),
+        Method::POST,
+        "/mp/auth/refresh",
+        Some(&token_a),
+        false,
+        None,
+    )
+    .await;
+    assert_eq!(
+        s,
+        StatusCode::OK,
+        "off refresh failed: {}",
+        String::from_utf8_lossy(&raw)
+    );
+    assert_eq!(refreshed_off["user"]["avatar_url"], json!(avatar_a_proxy));
 }

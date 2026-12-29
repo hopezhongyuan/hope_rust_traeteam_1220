@@ -5,7 +5,9 @@ use shop_domain::distribution::*;
 
 use crate::auth::{request_meta, Principal};
 use crate::error::ApiError;
+use crate::image_urls::{gray_subject, map_json};
 use crate::state::AppState;
+use shop_infra::image_url::ImageUrlPolicy;
 
 fn actor_from_principal(principal: &Principal) -> AdminDistributionActor {
     AdminDistributionActor {
@@ -85,14 +87,19 @@ pub async fn list_distributors(
 pub async fn get_distributor(
     State(state): State<AppState>,
     principal: Principal,
+    headers: HeaderMap,
     Path(reference): Path<String>,
 ) -> Result<Json<DistributorDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .distribution
             .admin_get_distributor(&actor, &reference)
             .await?,
+        ImageUrlPolicy::map_distributor_detail,
     ))
 }
 
@@ -111,11 +118,15 @@ pub async fn enable_distributor(
             reason: None,
             note: None,
         });
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .distribution
             .admin_set_distributor_status(&actor, &meta, &reference, true, req)
             .await?,
+        ImageUrlPolicy::map_distributor_detail,
     ))
 }
 
@@ -134,11 +145,15 @@ pub async fn disable_distributor(
             reason: None,
             note: None,
         });
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .distribution
             .admin_set_distributor_status(&actor, &meta, &reference, false, req)
             .await?,
+        ImageUrlPolicy::map_distributor_detail,
     ))
 }
 
@@ -157,11 +172,15 @@ pub async fn unbind_distributor(
             reason: None,
             note: None,
         });
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .distribution
             .admin_unbind_distributor(&actor, &meta, &reference, req)
             .await?,
+        ImageUrlPolicy::map_distributor_detail,
     ))
 }
 

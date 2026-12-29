@@ -7,7 +7,7 @@ use shop_domain::decoration::*;
 
 use crate::auth::{bearer_token, request_meta, MpUser};
 use crate::error::ApiError;
-use crate::image_urls::{gray_subject, map_json};
+use crate::image_urls::{map_json, mp_gray_subject};
 use crate::state::AppState;
 use shop_infra::image_url::ImageUrlPolicy;
 
@@ -16,10 +16,10 @@ pub async fn get_page(
     headers: HeaderMap,
     Path(id): Path<String>,
 ) -> Result<Json<MpPageResponse>, ApiError> {
-    let subject = gray_subject(&headers, None, None);
+    let subject = mp_gray_subject(&state, &headers, None).await;
     Ok(map_json(
         &state.image_urls,
-        subject.as_deref(),
+        Some(subject.as_str()),
         state.decoration.mp_get_page(&id).await?,
         ImageUrlPolicy::map_mp_page,
     ))
@@ -29,10 +29,10 @@ pub async fn get_nav(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<MpNavResponse>, ApiError> {
-    let subject = gray_subject(&headers, None, None);
+    let subject = mp_gray_subject(&state, &headers, None).await;
     Ok(map_json(
         &state.image_urls,
-        subject.as_deref(),
+        Some(subject.as_str()),
         state.decoration.mp_get_nav().await?,
         ImageUrlPolicy::map_mp_nav,
     ))
@@ -46,10 +46,10 @@ pub async fn get_shop(
     State(state): State<AppState>,
     headers: HeaderMap,
 ) -> Result<Json<MpShopResponse>, ApiError> {
-    let subject = gray_subject(&headers, None, None);
+    let subject = mp_gray_subject(&state, &headers, None).await;
     Ok(map_json(
         &state.image_urls,
-        subject.as_deref(),
+        Some(subject.as_str()),
         state.decoration.mp_get_shop().await?,
         ImageUrlPolicy::map_mp_shop,
     ))

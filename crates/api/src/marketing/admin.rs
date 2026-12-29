@@ -206,11 +206,15 @@ pub async fn list_exchange_product_options(
 ) -> Result<Json<ExchangeProductOptionListResponse>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .marketing
             .admin_search_exchange_products(&actor, &meta, query)
             .await?,
+        ImageUrlPolicy::map_exchange_product_options,
     ))
 }
 
@@ -482,11 +486,15 @@ pub async fn list_community_items(
 ) -> Result<Json<AdminCommunityListResponse>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .marketing
             .admin_list_community(&actor, &meta, query)
             .await?,
+        ImageUrlPolicy::map_admin_community_list,
     ))
 }
 
@@ -498,8 +506,12 @@ pub async fn get_community_topic(
 ) -> Result<Json<AdminTopicDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.marketing.admin_get_topic(&actor, &meta, id).await?,
+        ImageUrlPolicy::map_admin_topic_detail,
     ))
 }
 
@@ -511,8 +523,12 @@ pub async fn get_community_comment(
 ) -> Result<Json<AdminCommentDetail>, ApiError> {
     let actor = actor_from_principal(&principal);
     let meta = request_meta(&headers);
-    Ok(Json(
+    let subject = gray_subject(&headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state.marketing.admin_get_comment(&actor, &meta, id).await?,
+        ImageUrlPolicy::map_admin_comment_detail,
     ))
 }
 
@@ -637,10 +653,14 @@ async fn review(
 ) -> Result<Json<AdminCommunityItem>, ApiError> {
     let actor = actor_from_principal(principal);
     let meta = request_meta(headers);
-    Ok(Json(
+    let subject = gray_subject(headers, Some(principal.operator_id), None);
+    Ok(map_json(
+        &state.image_urls,
+        subject.as_deref(),
         state
             .marketing
             .admin_review_community(&actor, &meta, target_type, id, action, reason)
             .await?,
+        ImageUrlPolicy::map_admin_community_item,
     ))
 }

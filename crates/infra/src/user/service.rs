@@ -411,6 +411,15 @@ impl UserService {
         &self.pool
     }
 
+    pub async fn user_id_by_user_no(&self, user_no: &str) -> Option<i64> {
+        sqlx::query_scalar::<_, i64>("SELECT id FROM \"user\" WHERE user_no = $1")
+            .bind(user_no)
+            .fetch_optional(&self.pool)
+            .await
+            .ok()
+            .flatten()
+    }
+
     // ---------------- C 端鉴权 ----------------
 
     pub async fn authenticate_session(&self, token: &str) -> Result<MpSessionUser, AppError> {

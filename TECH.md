@@ -2456,22 +2456,41 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
   - 防伪：精确前缀比较天然拒绝 `test3.aition.xin.evil.com` 后缀域名、`https://user@test3...` userinfo、其他域名路径里嵌 URL 等伪装；相对 `/oss-file/` 同时支持。外部域名、data URI、静态资源路径、已直链 URL 原样返回（重复调用幂等）。
   - query 与 fragment 原字节保留（包括 HTML 中的 `&amp;` 原编码），不做多余编码改写。
 - 灰度分桶：SHA-256(`"hope-oss-h1-gray-v1\0"` + subject) 前 8 字节大端 `u64 % 10000 < percent * 100`。
-  - HTTP 出口分桶主体（`crates/api/src/image_urls.rs::gray_subject`）优先级：后台操作员 `operator:{operator_id}` > 小程序已鉴权用户 `user:{user_id}`（如 `/api/popup-ad`）> 请求 `Authorization: Bearer` token（`token:{token}`，仅参与哈希、不记日志、不额外查库鉴权）> 请求上下文客户端 IP（`ip:{ip}`）> `"anonymous"`。
-  - 纯函数 `subject = None` 时按 object key 哈希（同 key 不同 query 决策一致）。同一主体跨所有出口、跨商品/素材/Logo/装修共享同一分桶结论；按请求映射、不缓存映射结果，天然支持按用户/设备灰度。
+  - **分桶主体口径（05 复验 D-OSSC-01 修复后的实际可保证语义）**：分桶键只允许四类，**已移除原 `token:{token}` 原始令牌字符串分桶**（同一用户换 token、token 过期或不同接口是否携带 token 不再分裂到不同桶）：
+    1. 后台管理出口（`Principal` 已认证）：`operator:{operator_id}`（与 C 端 `user:{user_id}` 属不同身份域）。
+    2. 已由提取器/入参解析到登录 C 端用户的出口（`MpUser` 已认证会话或已知 `user_id`，统一经 `mp_gray_subject` 构造）：一律 `user:{user_id}`，零额外查库。覆盖 `/api/popup-ad`、购物车、订单售后、社区、个人中心、分销团队等。
+    3. 公开 C 端接口的可选身份解析（`/mp/products`、`/mp/products/{id}`、`/mp/categories`、`/api/page/{id}`、`/api/nav`、`/api/shop`，调 `mp_gray_subject(..., None)`）：当图片策略非 `is_noop()` 且请求带 `Authorization: Bearer` 时，经 `UserService::authenticate_session` 解析有效 C 端会话 → `user:{user_id}`（与 `/api/popup-ad` 同桶）；无效/过期/注销 token **不报错、不返回 401**，继续走第 4 条退化。`is_noop()` 时不做会话解析与 DB 查询（出口本身也不改写）。
+    4. 未解析到登录用户的退化键：统一为请求上下文客户端 IP `ip:{ip}` 或 `"anonymous"`（无 IP 上下文时）。内部接口 `GET /internal/decoration/pages/{id}`（`x-service-token`）无用户身份，也走同一退化规则。
+  - **选择原因与口径边界**：原实现公开接口只按 `token:{token}` 分桶而 `/api/popup-ad` 按 `user:{id}`，同一用户同比例下出现相反结果。修正后：**同一身份解析结果（`user:{id}` 或同一退化 IP/anonymous）下，所有出口在同比例下分桶 100% 一致**。小程序当前对 `/mp/products` 等公开接口不带 token，设计上无法获得用户身份，只能落入退化 IP/anonymous 桶；这与登录后解析出的 `user:{id}` 桶属于**身份解析结果不同**，不承诺跨“未携带身份 ↔ 已解析登录身份”切换命中结果不变；但多个未解析请求（无 Bearer、不同伪造/过期 Bearer、内部服务调用）在同一 IP/anonymous 退化桶下彼此完全一致。同步修正原 `gray_subject` 单测与集成灰度分布测试（纯策略按 `user:{id}` 校验 37% 分布，HTTP 层用真实 C 端登录用户测稳定性与跨出口一致性）。
+  - 纯函数 `subject = None` 时按 object key 哈希（同 key 不同 query 决策一致）。按请求映射、不缓存映射结果。
 - 实现位置与缓存安全：`AppState.image_urls` 在启动时从环境读取一次（`ImageUrlPolicy`），API handler 在调用 Service **之后**、返回 `Json` 之前对响应 DTO 原地映射；`policy.is_noop()` 时 `map_json` 直接返回原 DTO 不触碰任何字段，且 `AssetItem.thumbnail_url` 标记 `skip_serializing_if = "Option::is_none"`，保证默认/开关关闭时序列化字节与现网一致。
   - 不改 `OssGateway::public_url`、不改 `resolve_assets_on`/`AssetInfo` 内部值：`asset_id` 引用解析仍返回数据库 `asset.url` 原值，商品/装修/店铺/广告保存快照继续使用原始代理 URL，不会把某一次灰度命中的直链写进库或破坏比例灰度。
   - 装修 Redis/内存缓存保存的是 Service 原始快照，出口映射在缓存读取之后执行；关闭开关或调整比例立即生效（重启进程换环境变量后），即使缓存中已有条目也不会输出脏直链，无需清缓存。
 - 覆盖字段与出口：
   - 商品：`main_image_url`、`image_urls`、`detail_html`。覆盖 `/mp/products`、`/mp/products/{id}`、后台 `/admin/products` 与商品详情/保存/上下架响应（后台可编辑 `ProductAdminDetail` 仅做 H1 映射，不拼缩略图参数，避免污染编辑表单）。
-  - `detail_html` / 富文本：自研字节扫描仅改写 `<img>` 标签首个 `src` 属性（兼容单双引号、`=` 两侧空白、大小写、无引号值），保留标签其余字节与实体；跳过 `<!-- -->` 注释和 `script/style/textarea/title` 原文块；不改正文纯文本、`href`、`data-src` 等非目标字符串。
+  - `detail_html` / 富文本：自研字节扫描仅改写 `<img>` 标签首个 `src` 属性（兼容单双引号、`=` 两侧空白、大小写、无引号值），保留标签其余字节与实体；跳过 `<!-- -->` 注释和 `script/style/textarea/title` 原文块；不改正文纯文本、`href`、`data-src` 等非目标字符串。装修 richtext 读出口覆盖 `props.html` 及合法别名 `props.content`/`props.text`。
   - 素材 `asset.url`：`/admin/assets` 列表、`/admin/assets/{id}`、上传完成与更新响应、`/admin/assets/picker` 的 `items[].asset.url` 与 `selected[].url`；`asset.url` 仅 H1 映射，绝不带 `x-oss-process`。
   - Logo：`/api/shop`（`MpShopResponse.logo_url`）、`/admin/shop`（`ShopView.logo_url`）、`/admin/brand`（`BrandView.logo_url`）。
-  - 装修 `snapshot` / `blocks`：C 端 `/api/page/{id}`（`blocks`）、内部 `/internal/decoration/pages/{id}`（`snapshot`）、后台预览 `/admin/pages/{id}/preview`、版本列表 `versions[].snapshot`、后台页面详情 `blocks`/`draft_json`。块内只处理图片字段：banner/image `images[].url`、goods `items[].main_image_url`、category `items[].icon_url`、richtext `html` 的 `<img src>` 与 `images[].url`；不碰 `link`、`text`、`product_ids` 等普通字段。
-  - 方案文档 §5.3 同步的关联图片字段：分类图（`/mp/categories` `image_url`、后台分类 `image_url` 仅 H1）、导航图标（`MpNavResponse`/`NavAdminResponse` 的 `icon_url`/`iconUrl` 仅 H1）、营销弹窗/广告 `image_url`（`/api/popup-ad` 与后台广告 CRUD/列表/启停接口仅 H1）。
-- 写库前回正（防灰度期表单回写固化直链）：在 `!policy.is_noop()`（任一特性开启）时，商品/分类/店铺/导航/装修写接口在入库前对存储 URL 调用 `canonicalize_storage_*`：
-  - 仅对本存储直链基址或旧代理基址的 URL 生效（外部域名原样不动），剥离 `x-oss-process` query 参数并保留其他 query/fragment；
+  - 装修 `snapshot` / `blocks`：C 端 `/api/page/{id}`（`blocks`）、内部 `/internal/decoration/pages/{id}`（`snapshot`）、后台预览 `/admin/pages/{id}/preview`、版本列表 `versions[].snapshot`、后台页面详情 `blocks`/`draft_json`。块内处理图片字段：banner/image `images[].url`、goods `items[].main_image_url`、category `items[].icon_url`、richtext `html`/`content`/`text` 的 `<img src>` 与 `images[].url`；不碰 `link`、`product_ids` 等普通字段。
+  - 方案文档 §5.3 同步的关联图片字段：分类图（`/mp/categories` `image_url`、后台分类 `image_url` 仅 H1）、导航图标（`MpNavResponse`/`NavAdminResponse` 的 `icon_url`/`iconUrl`/字符串 `icon`/`icon.url` 仅 H1）、营销弹窗/广告 `image_url`（`/api/popup-ad` 与后台广告 CRUD/列表/启停接口仅 H1）。
+  - **P2 补齐出口（05 复验后新增；以下全部只做 H1 纯映射，仅 `normalize_active()` 时改写、不拼缩略图参数；外部头像/外部凭证链接不改；开关关闭输出与基线逐字节一致）**：
+    - 购物车（MP，`user:{id}`）：`GET /mp/cart`（`items`/`valid_items`/`invalid_items`）、`POST /mp/cart/items`、`PATCH /mp/cart/items/{sku_id}`（`item`）、`POST /mp/cart/merge`（`items`/`valid_items`/`invalid_cart_items`）中 `CartItemView.image_url`。
+    - 订单与售后（MP `user:{id}`，Admin `operator:{id}`）：
+      - 订单项图 `image_url`：`OrderListResponse.items[].items[].image_url`（MP `GET /mp/orders`、Admin `GET /admin/orders`）与 `OrderDetail.items[].image_url`（MP `POST /mp/orders`、`GET /mp/orders/{ref}`、`cancel`、`confirm`；Admin `get_order`、`ship_order`、`update_shipment`、`remark_order`、`cancel_order` 等返回 `OrderDetail` 的出口）。
+      - 售后凭证与项图：`AfterSaleDetail.items[].image_url` 与 `AfterSaleDetail.evidence_urls`（MP `create_after_sale`、`get_after_sale`、`cancel_after_sale`；Admin `get_after_sale`、`approve_after_sale`、`reject_after_sale`、`confirm_return`）。`AfterSaleListResponse` 无图片字段不映射。
+    - 兑换商品选项：Admin `GET /admin/marketing/exchange-goods/products`（`ExchangeProductOptionListResponse.items[].main_image_url`）。
+    - 社区主题图片与头像：MP `list_topics`、`my_topics`、`get_topic`、`create_topic`、`resubmit_topic`（`images[].url`、`author.avatar_url`，详情另含 `comments[].author.avatar_url`）、`create_comment`（`CommunityCommentResponse.comment.author.avatar_url`）；Admin `list_community_items`（`AdminCommunityListResponse.items`）、`get_community_topic`（`AdminTopicDetail` 扁平主题 + `comments`）、`get_community_comment`（`AdminCommentDetail` 的 `comment` 以 `#[serde(flatten)]` 平铺在顶层、`topic` 为嵌套字段）以及审核通过/拒绝/隐藏主题与评论共 6 个 `review` 出口（统一在私有 `review` 内映射 `AdminCommunityItem.images[].url`、`author.avatar_url`）。
+    - 用户头像：MP `GET /mp/me`、`PATCH|PUT /mp/me/profile`（`MpUserProfile.avatar_url`）、`POST /mp/auth/login`（`MpLoginResponse.user.avatar_url`）、`POST /mp/auth/refresh`（`MpRefreshResponse.user.avatar_url`）。`login`/`refresh` 仅在 `!policy.is_noop()` 且响应含用户资料时按 `user_no` 只读查一次 `user.id`（`UserService::user_id_by_user_no`）构造 `user:{id}` 分桶键，失败退化为 IP/anonymous 且不阻断登录；`is_noop()` 零额外查询。Admin `GET /admin/users`、`GET /admin/users/{id}`、`POST /admin/users/{id}/disable`、`POST /admin/users/{id}/enable`（`AdminUserItem.avatar_url` / `AdminUserDetail` 扁平字段）。`mp_update_profile` 本就不接收 `avatar_url` 入参（只收 `avatar_object_key`），无头像 URL 写库污染。
+    - 分销头像：MP `GET /mp/distribution/team`（`MpTeamResponse.direct_downlines` 与 `second_level_downlines` 的 `MpDownlineItem.avatar_url`）；Admin `get_distributor`、`enable_distributor`、`disable_distributor`、`unbind_distributor`（`DistributorDetail.avatar_url` 与 `direct_downlines[].avatar_url`）。`DistributorListItem` 无头像字段，列表不映射。
+    - 标签成员头像：Admin `GET /admin/tags/{id}/members`（`TagMemberListResponse.items[].avatar_url`）。
+- 写库前回正（防灰度期表单回写固化直链）：在 `!policy.is_noop()`（任一特性开启）时，商品/分类/店铺/导航/装修/售后申请写接口在入库前对存储 URL 调用 `canonicalize_storage_*`：
+  - 仅对本存储直链基址或旧代理基址的 URL 生效（外部域名原样不动基址），剥离 `x-oss-process` query 参数（**大小写不敏感**）并保留其他 query/fragment；
   - 当 H1 开关开启（`normalize_enabled=true`）且 URL 属于 `<direct_base>/<key>` 时回正为 `<legacy_proxy_base>/<key>`（防管理员在 H1 开启期间编辑保存把出口直链固化到 `detail_html` / `blocks`）；若仅开缩略图而 H1 关闭，则只剥离自身存储 URL 上的 `x-oss-process`，保留直链本身不改为代理；
   - 富文本与 blocks 同样只回正图片 `src`/URL 字段，不改正文纯文本与外部 URL。
+  - **D-OSSC-02 别名回正覆盖**：保留归一化现有落库字段结构（`normalize_richtext` 仍写 `html` 并保留原输入 `content`/`text`，`normalize_nav_items` 仍只落规范 `icon_url`），让回正在归一化之前覆盖全部合法输入别名：
+    - `canonicalize_storage_blocks`（`save_page` 写库前）：`richtext` 的 `props.html`、`props.content`、`props.text` 三个键都经 `canonicalize_storage_html` 处理 `<img src>`。因回正先于 `normalize_richtext` 执行，从 `content`/`text` 派生的 `html` 和保留的 `content`/`text` 别名落库时均为无参代理值，关开关或桶回私有不会破图。
+    - `canonicalize_nav_items`（`save_nav`/`publish_nav` 写库前）：覆盖 `icon_url`、`iconUrl`、字符串 `icon` 以及对象 `icon.url`（防御性）。字符串 `icon` 在复制进规范 `icon_url` 前已被回正。开关关闭时 `canonicalize_nav_items`/`canonicalize_blocks` 直接返回，入参逐字节不动。
+    - 售后凭证 `create_after_sale`：入参 `AfterSaleCreateRequest.evidence_urls` 在非 `is_noop()` 时逐条经 `canonicalize_storage_url` 回正（`canonicalize_url_list`）再落库为干净代理原图，出口再按 H1 灰度映射；开关关闭时写库入参不改写。
 
 ### 30.4 两档缩略图参数、拼接规则与前端展示
 
@@ -2485,11 +2504,12 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 - 参数顺序与 PNG：`format,webp` 必须排在 `quality` 前；原生 PNG 不响应 `quality`，先转 WebP 后 `Q_80`/`Q_82` 作用于 WebP 输出，无需也不允许对 `.png` 改变参数顺序或去掉 `format`。
 - 拼接条件与幂等：
   - 仅当 `OSS_THUMBNAIL_ENABLED=true` 且 URL 以 `<direct_base_url>/` 开头且非代理基址时追加；代理 `/oss-file/` 链接（含未命中 H1 灰度而保持代理的链接）与外部域名 URL 不拼参数。因此 H1 未命中灰度的用户直接拿到干净代理原图，符合阶段 A→B 顺序与回滚要求。
-  - 已含 `x-oss-process=` 查询参数的 URL 原样返回（幂等，不叠加）；原 URL 有非空 query 时用 `&` 连接，query 以 `?`/`&` 结尾时直接拼接；`#fragment` 始终保留在最后。
-  - 已知素材元数据超 OSS 图片处理限制时不处理并返回未加参数的直链：`bytes > 20 MiB`、宽或高 `> 30,000`（回退档上限）、总像素 `> 250,000,000`；WebP 档另限制宽或高 `> 16,383`。
+  - 已含 `x-oss-process` 查询参数的 URL 原样返回（幂等，不叠加）。参数名识别大小写不敏感（`x-oss-process`、`X-OSS-PROCESS`、`X-Oss-Process` 均识别），裸参数 `?x-oss-process` 与带值 `x-oss-process=...` 均识别；`x-oss-process-extra` 等其他参数不误判（统一函数 `is_oss_process_param`：`param.split_once('=').map_or(param, |(k,_)| k).trim().eq_ignore_ascii_case("x-oss-process")`，写库回正剥离参数复用同一函数）。原 URL 有非空 query 时用 `&` 连接；`#fragment` 始终保留在最后。
+  - 已知素材元数据超 OSS 图片处理限制时不处理并返回未加参数的直链：`bytes > OSS_PROCESS_MAX_SOURCE_BYTES`、宽或高 `> 30,000`（回退档上限）、总像素 `> 250,000,000`；WebP 档另限制宽或高 `> 16,383`。
+  - **字节阈值口径统一（05 复验 P2 修正）**：`pub const OSS_PROCESS_MAX_SOURCE_BYTES: i64 = 20 * 1024 * 1024`（**20 MiB = 20,971,520 字节**）。方案设计文档《OSS_PLAN_C_DESIGN_AND_ROLLBACK.md》中写的“20 MB”统一按 **20 MiB（20,971,520 字节）**执行，不使用十进制 20,000,000 字节（因此 `20,000,001` 字节未超限仍处理，`20,971,521` 字节不处理）。代码与本文档口径一致；冻结的设计文档外部文件不改动，在此登记口径映射。
 - 场景分配：
   - 列表档：小程序 `/mp/products` 的 `main_image_url`、后台 `/admin/products` 的 `main_image_url`（纯列表展示字段，不回写表单）、`/mp/categories` `image_url`、装修 `goods` 的 `items[].main_image_url` 与 `category` 的 `items[].icon_url`。
-  - 详情档：小程序 `/mp/products/{id}` 的 `main_image_url`、`image_urls`、`detail_html` `<img src>`、装修 `banner`/`image` `images[].url`、装修 `richtext` `html` `<img>` 与 `images[].url`。
+  - 详情档：小程序 `/mp/products/{id}` 的 `main_image_url`、`image_urls`、`detail_html` `<img src>`、装修 `banner`/`image` `images[].url`、装修 `richtext` 的 `html`/`content`/`text` `<img>` 与 `images[].url`。P2 新补出口（购物车、订单售后与凭证、兑换商品选项、社区、各类头像）只走 H1 映射，不拼缩略图参数。
   - 后台素材中心/选择器列表：不改 `AssetItem.url`（保持原图与选择值），仅在有可用直链缩略图时下发可选字段 `thumbnail_url`；前端新增 `assetThumbSrc`（`thumbnail_url || url`）用于 `AssetCenterView` 卡片/表格/移动条与 `AssetPickerDialog` 宫格/已选条 `<img>` 展示。`AssetPreviewModal`、选择确认 `selected` 的 `url` 与富文本插入 `url` 仍用原图地址（无 `x-oss-process`）。
 - 风险与回退注意（继承方案 §6.2/§9.1）：小程序 `<rich-text>` 内节点无 `webp` 属性，详情富文本 WebP 档上线前应在灰度窗口观察；需快速规避时设 `OSS_THUMBNAIL_WEBP_ENABLED=false`（详情富文本立即转为不带 `format` 的回退档）或 `OSS_THUMBNAIL_ENABLED=false`。微信后台 `downloadFile` 合法域名（含 OSS 直链域名）需运维另行配置后才可在真机全量生效，本任务未改微信配置。
 
@@ -2500,7 +2520,7 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 1. H1 灰度放量：
    - 先确认 `OSS_PUBLIC_BASE_URL` 设为 OSS 直链基址（例如 `https://<bucket>.oss-cn-<region>.aliyuncs.com`）；若仍为代理 `.../oss-file`，H1 映射结果与源地址相同。
    - 部署时保持默认 `ASSET_URL_NORMALIZE_ENABLED=false`、`ASSET_URL_NORMALIZE_PERCENT=0`。
-   - 小流量：`ASSET_URL_NORMALIZE_ENABLED=true`、`ASSET_URL_NORMALIZE_PERCENT=5`（或 `10`）重启；指定测试后台账号/小程序会话（按分桶主体命中）或逐步调整 `ASSET_URL_NORMALIZE_PERCENT=10 → 30 → 50 → 100` 验证。同一测试账号/设备在同比例下结果稳定，可固定复测。
+   - 小流量：`ASSET_URL_NORMALIZE_ENABLED=true`、`ASSET_URL_NORMALIZE_PERCENT=5`（或 `10`）重启；指定测试后台账号（`operator:{id}`）或小程序用户（`user:{id}`，公开接口携带该用户有效 Bearer 亦可稳定命中 `user:{id}` 桶）验证，或逐步调整 `ASSET_URL_NORMALIZE_PERCENT=10 → 30 → 50 → 100` 验证。同一分桶主体在同比例下结果稳定，可固定复测。
    - `ASSET_URL_NORMALIZE_PERCENT` 运行态若误填非 `0-100` 整数，安全回退为 `0%`（不放量）。
 2. H1 回滚（恢复代理链接）：
    - 快速恢复全部已落库代理链接：`ASSET_URL_NORMALIZE_ENABLED=false`（可同时显式置 `ASSET_URL_NORMALIZE_PERCENT=0`）重启；所有出口立即恢复代理 URL（包括已写入缓存的装修页面，因缓存内是原代理值）。也可先将 `ASSET_URL_NORMALIZE_PERCENT=0` 立即降灰到 0% 而不改开关。
@@ -2529,3 +2549,28 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
   - `npm test`（Vitest）：38 个测试文件全部通过，**269 passed / 0 failed**（含新增 `assetThumbSrc` 单测 1 项）。
   - `MINIPROGRAM_API_BASE_URL=https://api.example.com npm run build`：exit 0，`scanned 209 files, violations=0`。
 - 工具与未验证边界：`cargo-audit` / SBOM 扫描工具本沙箱未安装（`Cargo.lock` 未变、无新增依赖，未在本地执行依赖漏洞扫描，交由 CI）。真实 OSS 桶权限/P 策略、Caddy 生产配置与 `/oss-file/` 代理行为、OSS 直链域名公网连通与微信 `downloadFile` 合法域名、真机 `<rich-text>` WebP 渲染、线上部署均**未执行、未验证**（本任务测试使用 `FakeOss` + 本地 PostgreSQL，验证出口 URL 映射与参数拼接及 DB/缓存行为，不代表 OSS 公网对象 HTTP 200 已实测）。本轮由实现角色自测，尚未经质量负责人独立验收放行；发布需另行批准。
+
+#### 30.6.1 05 复验缺陷修复轮证据（D-OSSC-01、D-OSSC-02 与三项 P2，基于首轮 `b56ad44`）
+
+- 本轮只改后端 Rust 代码、`TECH.md` 测试与契约说明；**前端代码零改动、`Cargo.toml`/`Cargo.lock` 零改动、迁移零改动**，默认关闭行为不变，未改 OSS 桶/微信配置、未部署。
+- TDD RED→GREEN（提交前实测）：
+  - RED 阶段（先写测试、仅补常量声明使可编译，未改行为逻辑）：
+    - `cargo test -p shop-infra --lib image_url`：新增 2 个单测失败（exit 101），大写 `X-OSS-PROCESS` 重复追加且 `content`/`text`/`icon` 未回正/未映射。
+    - `cargo test -p shop-api --lib image_urls`：新增 2 个单测失败（exit 101），`gray_subject` 仍产出 `token:...` 桶、`icon` 字符串/`icon.url` 未回正。
+    - `cargo test -p shop-api --test oss_plan_c_tests`：原 3 项通过、新增 4 个集成用例全部因目标缺陷断言失败（exit 101）：① 同一真实用户带 Bearer 请求 `/mp/products`（`token:{token}` 桶未命中保持代理）与 `/api/page/{id}` 等结果不一致；② `richtext` 仅传 `content` 时 `props.html`/`props.content` 落库残留 `?X-OSS-Process=...` 直链；③ `GET /mp/cart` 开启 H1 后 `image_url` 仍为代理值；④ `GET /mp/me` 开启 H1 后 `avatar_url` 仍为代理值。
+  - GREEN 阶段（实现后）：`cargo test -p shop-infra --lib image_url`（17 passed）、`cargo test -p shop-api --lib image_urls`（3 passed）、`cargo test -p shop-api --test oss_plan_c_tests`（7 passed，0 failed）全部 exit 0；随后全量工作区测试 exit 0。
+- 本轮后端门禁（本地 PostgreSQL 17.12，`DATABASE_URL`/`MIGRATION_DATABASE_URL`/`TEST_DATABASE_URL` 均已设置，全部 exit 0）：
+  - `cargo fmt --all -- --check`：exit 0。
+  - `cargo clippy --workspace --all-targets --locked -- -D warnings`：exit 0，0 warning。
+  - `cargo test --workspace --locked`：exit 0，日志 **36 段 `test result: ok`**（30 个含用例测试目标 + 6 个 0 用例目标），合计 **690 passed / 0 failed / 0 ignored**（首轮 681 + 本轮净增 9）。
+  - 前端门禁：本轮未修改任何前端文件（`git status` 仅含 Rust 与 `TECH.md`），未触发前端 typecheck/lint/test 改动门禁。
+- 本轮新增 Rust 测试 **9 项**（净增 9，同时改写了 `h1_gray_switch_cache_safety_and_db_immutability` 中 600 个假 token 的灰度分布段为 2,000 个 `user:{id}` 主体纯策略分布 + 2 个真实登录用户重复请求稳定性）：
+  - 单元新增 **5 项**：
+    - `crates/infra/src/image_url.rs` 2 项：`oss_process_param_is_case_insensitive_and_20mib_boundary_explicit`（`X-OSS-PROCESS`/混合大小写/裸参数幂等不追加、不误判 `x-oss-process-extra`、回正剥离大小写混合参数、20 MiB=20,971,520 边界与 20,000,001 字节按 MiB 口径处理）、`richtext_aliases_and_nav_icon_forms_canonicalize_and_map`（`html`/`content`/`text` 回正无参数代理且纯文本不改、非存储读出口 `content` 映射、导航字符串 `icon` 与 `icon.url` 映射）。
+    - `crates/api/src/image_urls.rs` 3 项：`gray_subject_never_buckets_by_raw_bearer_token`（带 Bearer 也不产生 `token:` 桶，operator/user 优先级正确）、`canonicalize_nav_items_covers_icon_aliases_and_off_is_unchanged`（`icon_url`/`iconUrl`/字符串 `icon`/`icon.url` 回正与剥离、外部链接不动、关开关逐字节一致）、`canonicalize_url_list_strips_case_insensitive_process_and_off_keeps_bytes`。
+  - 集成新增 **4 项**（`crates/api/tests/oss_plan_c_tests.rs`，真实 PostgreSQL + FakeOss）：
+    - `d_ossc_01_mp_subject_consistency_across_endpoints`：60 个真实 C 端登录用户在 43% 比例下带 Bearer 请求 `/mp/products`、`/mp/products/{id}`、`/api/page/{id}`、`/api/nav`、`/api/shop`、`/api/popup-ad` 6 个出口结果与各自 `user:{user_id}` 期望决策 100% 一致（同时存在命中与未命中用户）；无 Bearer 与两种不同伪造 Bearer 在全部公开接口（含 Logo/导航）及内部 `x-service-token` 接口上结果逐值一致且状态均为 200。
+    - `d_ossc_02_alias_canonicalization_and_case_insensitive_process`：H1+WebP 缩略图开启下，仅传 `content`、仅传 `text`、三键混传的 richtext 带 `X-OSS-Process` 直链回写，DB `draft_json`、发布快照 `snapshot` 全部回正为无参代理 `<img src>`、纯文本保留；关开关读取 `/api/page/{id}` 无直链与处理参数残留；导航字符串 `icon` 在保存与发布两条链路落库 `icon_url` 均为无参代理，关开关 `/api/nav` 干净。
+    - `p2_trade_cart_order_aftersale_h1_and_canonicalization`：购物车（列表/新增/修改/合并）、订单列表与详情、售后详情 `image_url` 与 `evidence_urls` 在 MP+Admin 出口的 H1 映射与外部凭证不动；全部 GET 出口在开关关闭时与基线逐字节一致；`create_after_sale` 提交带 `X-OSS-PROCESS` 的 H1 直链凭证在开启时落库回正为代理原图且出口无参数，关闭时落库原样不改写。
+    - `p2_community_user_dist_tag_exchange_h1_and_byte_identical`：社区主题图与作者/评论者头像（MP 列表/我的/详情/创建评论、Admin 列表/主题详情/评论详情及 `review` 隐藏主题出口）、兑换商品选项主图、用户/分销/标签头像共 13 个 GET 出口在 H1 100% 映射正确、外部值不动、开关关闭逐字节回基线；另覆盖 `login`/`refresh` 响应头像映射与关闭对照。
+- 本轮未验证边界：公开接口携带伪造/过期 token 时回退 IP 桶的行为已在 HTTP 层实测（200 + 桶一致），但未在线上真实 Redis/DB 负载下评估开启 H1 后公开接口 `authenticate_session` 带来的额外一次会话查询开销（仅当请求携带 Bearer 且策略开启时发生，无 Bearer 与策略关闭零额外查询；`authenticate_session` 成功时会更新 `user_session.last_seen_at`）；其余外部边界同首轮（真实 OSS 公网回源、微信合法域名、真机、生产部署未执行，需 05 定向复验与运维独立批准）。

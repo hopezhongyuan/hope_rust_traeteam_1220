@@ -1,35 +1,53 @@
 //! 11 购物车 API：`/mp/cart` 系列接口（全部要求小程序登录态，归属登录 user_id）。
 
 use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
 use axum::Json;
 use serde_json::Value;
 use shop_domain::cart::*;
 use shop_domain::product::AppError;
+use shop_infra::image_url::ImageUrlPolicy;
 
 use crate::auth::MpUser;
 use crate::error::ApiError;
+use crate::image_urls::{map_json, mp_gray_subject};
 use crate::state::AppState;
 
 pub async fn get_cart(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Query(query): Query<CartListQuery>,
 ) -> Result<Json<CartResponse>, ApiError> {
-    Ok(Json(state.cart.list(user.user_id, query).await?))
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
+        state.cart.list(user.user_id, query).await?,
+        ImageUrlPolicy::map_cart_response,
+    ))
 }
 
 pub async fn add_item(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Result<Json<CartItemMutationResponse>, ApiError> {
     let cmd = parse_cart_add(&body)?;
-    Ok(Json(state.cart.add_item(user.user_id, cmd).await?))
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
+        state.cart.add_item(user.user_id, cmd).await?,
+        ImageUrlPolicy::map_cart_item_mutation,
+    ))
 }
 
 pub async fn update_item(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Path(sku_id): Path<i64>,
     Json(body): Json<Value>,
 ) -> Result<Json<CartItemMutationResponse>, ApiError> {
@@ -40,8 +58,12 @@ pub async fn update_item(
         )));
     }
     let cmd = parse_cart_update(&body)?;
-    Ok(Json(
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
         state.cart.update_item(user.user_id, sku_id, cmd).await?,
+        ImageUrlPolicy::map_cart_item_mutation,
     ))
 }
 
@@ -111,8 +133,15 @@ pub async fn select_all(
 pub async fn merge(
     State(state): State<AppState>,
     user: MpUser,
+    headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Result<Json<CartMergeResponse>, ApiError> {
     let cmd = parse_cart_merge(&body)?;
-    Ok(Json(state.cart.merge(user.user_id, cmd).await?))
+    let subject = mp_gray_subject(&state, &headers, Some(user.user_id)).await;
+    Ok(map_json(
+        &state.image_urls,
+        Some(subject.as_str()),
+        state.cart.merge(user.user_id, cmd).await?,
+        ImageUrlPolicy::map_cart_merge,
+    ))
 }
