@@ -110,6 +110,7 @@ async function loadPicker(showSkeleton = true): Promise<void> {
           selected_ids: workingIds.length ? workingIds.join(',') : undefined,
           page: page.value,
           size: pageSize,
+          compact: true,
         });
         if (seq !== requestSeq) return;
         items.value = res.items;
@@ -311,6 +312,7 @@ async function confirmSelection(): Promise<void> {
       selected_ids: currentSelectedIds.value.join(','),
       page: 1,
       size: 1,
+      compact: true,
     });
     emit('confirm', res.selected);
   } catch (err) {

@@ -634,6 +634,8 @@ pub struct PickerQuery {
     pub size: Option<u32>,
     #[serde(default)]
     pub page_size: Option<u32>,
+    #[serde(default)]
+    pub compact: Option<bool>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
