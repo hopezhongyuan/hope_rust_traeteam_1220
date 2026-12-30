@@ -285,7 +285,7 @@ cargo test --workspace
 | 方法 | 路径 | 权限 | 说明 |
 | --- | --- | --- | --- |
 | GET | `/admin/inventory/balances` | `inventory:read` | 库存台账；`keyword`（商品名/SPU/SKU 编码，`%`/`_` 字面转义）、`category_id`（含一级下二级）、`stock_status`（`all`/`in_stock`/`zero_stock`/`low_stock`，阈值固定 10）、`page`、`page_size`；返回 `items/total/has_more/summary`，可用 = 在库 − 锁定，未建余额行的 SKU 展示 0/零库存；汇总含 SKU 数、在库/锁定/可用总量、低库存数、零库存数；`summary` 为进程内单槽缓存（TTL 10 秒、惰性到期、不主动失效，缓存期内最长滞后约 10s），`items/total/has_more` 实时 |
-| GET | `/admin/inventory/ledger` | `inventory:read` | 库存流水；`sku_id`、`biz_type`、`doc_no`、`from`、`to`、`page`、`page_size`；始终限制 `created_at >= now - 730 天`，分页排序 `created_at DESC, id DESC`（新索引 `idx_inventory_ledger_created_id`），`total`/流水 COUNT 实时；查询窗口早于保留期时返回 `retention_notice = "仅保留近 2 年"` |
+| GET | `/admin/inventory/ledger` | `inventory:read` | 库存流水；`sku_id`、`biz_type`、`doc_no`、`from`、`to`、`page`、`page_size`；始终限制 `created_at >= now - 730 天`，分页排序 `created_at DESC, id DESC`（分页 SELECT 采用内层 `(id, created_at)` 窄列定位 + 外层主键回表延迟关联，配索引 `idx_inventory_ledger_created_id`），`total`/流水 COUNT 实时；查询窗口早于保留期时返回 `retention_notice = "仅保留近 2 年"` |
 | GET | `/admin/inventory/in` | `inventory:read` | 入库单列表；`doc_no`、`status`、`source_type`、`from`、`to`、分页 |
 | POST | `/admin/inventory/in` | `inventory:in` | 新建入库草稿；自动生成 `RK+YYYYMMDD+3 位`；明细至少 1 行、数量 1–99999、同单 SKU 不重复；校验 SKU 未删除 |
 | GET | `/admin/inventory/in/{id}` | `inventory:read` | 入库单详情 |
