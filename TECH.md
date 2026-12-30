@@ -479,6 +479,19 @@ cargo test --workspace
   - 仅失败的 2 项为 Windows 既有 `env_clear()` 缺 `SystemRoot` 触发 Winsock `os error 10106`（`无法加载或初始化请求的服务提供程序`）的已知失败，未做任何临时补丁隐藏：① `reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`（`payment_recovery_tests.rs:1325`，CLI 子进程 `env_clear()` 后连库报 10106）；② `plt_x_production_missing_env_and_db_fails_startup`（`platform_tests.rs:1957`，子进程 `stderr` `Os { code: 10106 }`）。
 - 同机干扰与复跑如实记录：同机另有 `perf-2-1`（`wt\target-perf-2-1`）及 `verify-05` 等任务并发构建/测试。本次已做隔离与错峰约束：独立 `CARGO_TARGET_DIR=wt\target-perf-2-6`（不共享其他任务 target 目录）、`-j` 经 `CARGO_BUILD_JOBS=2` 限流、`--test-threads=4`，且全程仅做低负载单次字节测量（无并发压测）。**仍发生过一次环境级干扰**：首次全量测试运行期间，同机并发构建使 C 盘可用空间降至 0 字节，Docker Desktop 后端崩溃退出，导致 `perf26-pg` 连接断开（`expected to read 5 bytes, got 0 bytes at EOF`）及 `order_tests`/`oss_plan_c_tests` 等无关用例成批失败。该轮结果作废；待 Docker Desktop 自动恢复（引擎 `29.10.1`）后重启 `perf26-pg`/`perf26-redis`（PG WAL 崩溃恢复成功，迁移 21 条与合成数据 230 active/10 deleted 完整未变），清理残留测试 schema 并改用更低磁盘的构建配置（`DEBUG=0`、`STRIP=debuginfo`、`INCREMENTAL=false`，实测 target 峰值 <2 GB）后**完整复跑**全量测试，得上述 706 通过 / 2 失败（仅 2 个既有 Windows 用例），并已做改前/改后快照跨轮次复测确认字节结论不受该次中断影响。
 
+#### 10.5.4 前端 `admin-web` 接入（04 多端前端工程师，2026-12-30）
+
+- **改动范围**：`admin-web/src/components/assets/AssetPickerDialog.vue` 两处 `assetApi.picker` 调用——`loadPicker` 列表加载（已有 `size: pageSize`）与 `confirmSelection` 确认校验（`size: 1` 带 `selected_ids`）——均增加 `compact: true`；`admin-web/src/api/types.ts` 的 `AssetPickerQuery` 增加可选 `compact?: boolean`（`admin-web/src/utils/asset.ts` 未定义 picker 查询参数类型，无需改动）。未改其它页面、未改后端、未改默认行为。
+- **字段消费核对**：弹窗模板与脚本对 picker 响应仅读取 `id, name, url, ext, bytes, width, height, status, selected, selectable, unselectable_reason` 及可选 `thumbnail_url`（缩略图经 `assetThumbSrc` 取 `thumbnail_url || url`）；未读取 `size_warning`、`group_name`、`object_key`、`ref_count`、`mime` 或时间字段。`size_warning` 仅出现在 `handleUploaded`，读取的是上传完成接口直接返回的 `AssetDetail`，不来自 picker 响应。
+- **布尔序列化**：`admin-web/src/api/client.ts` 以 `params.set(key, String(value))` 序列化查询参数，布尔 `true` 输出小写 `compact=true`，符合后端仅接受小写 `true`/`false` 的解析边界。
+- **本机自检命令与结果**（复用已有依赖：将主工作树根 `node_modules` 复制到本工作树，未重新 `npm install`；C 盘可用约 48 GB）：
+  - `node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p admin-web/tsconfig.json`：EXIT=0。
+  - `node node_modules/vitest/vitest.mjs run admin-web/src`：21 个测试文件 / 137 个用例全部通过。
+  - `node ..\node_modules\vite\bin\vite.js build`（`admin-web`）：EXIT=0（仅有既有 >500 kB chunk 体积告警）。
+  - `node node_modules/eslint/bin/eslint.js admin-web/src/components/assets/AssetPickerDialog.vue admin-web/src/api/types.ts`：EXIT=0。
+  - e2e 未执行：无该弹窗专用组件测试；仓库 `e2e/` 脚本（`verify.mjs`、`decoration06-verify.mjs` 等）需运行中的后端、PostgreSQL 与浏览器环境，本次未启动，不能记为通过。
+- **边界**：未推送、未合并 `local/develop`、未改动 `wt\perf-2-1` 与主工作树。
+
 ## 11. 09 设置模块实现与全线鉴权改造
 
 ### 11.1 数据表与迁移

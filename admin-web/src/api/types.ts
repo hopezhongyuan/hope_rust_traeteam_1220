@@ -833,4 +833,5 @@ export interface AssetPickerQuery {
   selected_ids?: string;
   page?: number;
   size?: number;
+  compact?: boolean;
 }
