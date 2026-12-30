@@ -557,15 +557,15 @@ impl SettingsService {
         })
     }
 
-    /// 事务外执行 Argon2id 校验：全局最多 `LOGIN_VERIFY_PERMITS` 个并发，排队超过
-    /// `LOGIN_VERIFY_WAIT_MS` 返回 429 `LOGIN_BUSY`；校验放到 `spawn_blocking` 避免阻塞
-    /// 异步工作线程。名额随阻塞任务结束归还（成功、失败、panic、请求取消均不泄漏）。
+    /// 事务外执行 Argon2id 校验：名额由调用方在**任何查库之前**取得并移入阻塞任务，
+    /// 校验放到 `spawn_blocking` 避免阻塞异步工作线程；名额随阻塞任务结束归还
+    /// （成功、失败、panic、请求取消均不泄漏）。
     async fn verify_password_guarded(
         &self,
         password: String,
         password_hash: String,
+        permit: tokio::sync::OwnedSemaphorePermit,
     ) -> Result<bool, AppError> {
-        let permit = login_guard::global_gate().acquire().await?;
         tokio::task::spawn_blocking(move || {
             let _permit = permit;
             verify_password(&password, &password_hash)
@@ -582,6 +582,11 @@ impl SettingsService {
         req: LoginRequest,
         meta: &RequestMeta,
     ) -> Result<LoginResponse, AppError> {
+        // 闸门准入前移到任何查库之前：饱和期「不存在 / 停用 / 锁定未到期 / 正常」四个分支
+        // 一律返回 429 LOGIN_BUSY，不产生任何 SQL、不写审计、不计失败次数；
+        // 排队窗口内拿到名额才继续，语义与非饱和期完全一致。
+        let permit = login_guard::global_gate().acquire().await?;
+
         let phone = normalize_phone(&req.phone);
         let phone_hash = hash_phone(&phone);
 
@@ -678,10 +683,10 @@ impl SettingsService {
         }
         tx.commit().await.map_err(db_error)?;
 
-        // 事务外校验：此时不持有连接，也不持有 admin_user 行锁。
+        // 事务外校验：此时不持有连接，也不持有 admin_user 行锁；名额移入阻塞任务，校验结束即归还。
         let verified_hash = user.password_hash.clone();
         let verified = self
-            .verify_password_guarded(req.password, verified_hash.clone())
+            .verify_password_guarded(req.password, verified_hash.clone(), permit)
             .await?;
 
         // 事务二：重新 FOR UPDATE 读同一行，重新校验状态、password_hash 是否与刚才校验的一致、
