@@ -1750,8 +1750,48 @@ mod perf_batch2_tests {
         InventoryBalanceQuery, InventoryLedgerItem, InventoryLedgerListResponse,
         InventoryLedgerQuery, LEDGER_RETENTION_DAYS,
     };
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
     use sqlx::{Postgres, QueryBuilder};
+    use std::str::FromStr;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+
+    /// 查询 pg_stat_statements 扩展实际所在 schema 并返回带双引号限定的视图名。
+    /// 不能用 to_regclass('pg_stat_statements')：TestEnv 连接的 search_path 被设为独立测试 schema，
+    /// 未把 public 放入 search_path 时会把已安装的扩展误判为不存在。
+    async fn pg_stat_statements_qualified_view(pool: &sqlx::PgPool) -> Option<String> {
+        let schema: Option<String> = sqlx::query_scalar(
+            "SELECT n.nspname FROM pg_catalog.pg_extension e \
+             JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace \
+             WHERE e.extname = 'pg_stat_statements'",
+        )
+        .fetch_optional(pool)
+        .await
+        .expect("query pg_catalog.pg_extension for pg_stat_statements");
+        schema.map(|s| format!("\"{}\".pg_stat_statements", s.replace('"', "\"\"")))
+    }
+
+    struct P22FixedClock;
+
+    impl shop_domain::product::Clock for P22FixedClock {
+        fn now(&self) -> DateTime<Utc> {
+            fixed_now()
+        }
+    }
+
+    async fn wait_pool_idle(pool: &sqlx::PgPool, expected: usize, ctx: &str) {
+        for _ in 0..100 {
+            if pool.num_idle() == expected {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            pool.num_idle(),
+            expected,
+            "pool num_idle did not reach expected value for {ctx}"
+        );
+    }
 
     fn summary_key(
         s: &shop_domain::inventory::InventorySummary,
@@ -2122,20 +2162,27 @@ mod perf_batch2_tests {
         }
         assert!(!filtered_items.is_empty());
 
-        // Confirm actual emitted SQL in pg_stat_statements uses deferred join inner narrow ORDER BY + LIMIT and outer sort
-        let sql_matches: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*)::bigint FROM public.pg_stat_statements \
-             WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) \
-               AND query LIKE '%SELECT l.id, l.created_at%FROM inventory_ledger l%ORDER BY l.created_at DESC, l.id DESC LIMIT%' \
-               AND query LIKE '%AS page JOIN inventory_ledger l ON l.id = page.id%LEFT JOIN sku s ON s.id = l.sku_id%ORDER BY l.created_at DESC, l.id DESC%'",
-        )
-        .fetch_one(&env.pool)
-        .await
-        .unwrap();
-        assert!(
-            sql_matches >= 1,
-            "expected deferred join ORDER BY SQL observed in pg_stat_statements"
-        );
+        // Confirm actual emitted SQL in pg_stat_statements uses deferred join inner narrow ORDER BY + LIMIT and outer sort.
+        // pg_stat_statements 未安装（如未预加载/未 CREATE EXTENSION 的 CI 环境）时跳过该断言并输出说明，不报 42P01。
+        if let Some(pss_view) = pg_stat_statements_qualified_view(&env.pool).await {
+            let sql_matches: i64 = sqlx::query_scalar(&format!(
+                "SELECT COUNT(*)::bigint FROM {pss_view} \
+                 WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+                   AND query LIKE '%SELECT l.id, l.created_at%FROM inventory_ledger l%ORDER BY l.created_at DESC, l.id DESC LIMIT%' \
+                   AND query LIKE '%AS page JOIN inventory_ledger l ON l.id = page.id%LEFT JOIN sku s ON s.id = l.sku_id%ORDER BY l.created_at DESC, l.id DESC%'"
+            ))
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+            assert!(
+                sql_matches >= 1,
+                "expected deferred join ORDER BY SQL observed in pg_stat_statements"
+            );
+        } else {
+            eprintln!(
+                "SKIP pg_stat_statements SQL assertion in perf21_ledger_same_microsecond_order_and_ground_truth_across_pages: pg_stat_statements extension is not installed"
+            );
+        }
 
         // Also assert index exists on this test schema after TestEnv migrations and old indexes retained
         let index_names: Vec<String> = sqlx::query_scalar(
@@ -2411,6 +2458,230 @@ mod perf_batch2_tests {
         assert_eq!(first.on_hand_total, 77);
         assert_eq!(first.sku_count, 1);
 
+        env.cleanup().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn perf21_summary_cache_releases_page_conn_and_never_holds_conn_on_hit() {
+        if !require_env() {
+            return;
+        }
+        let env = TestEnv::new().await.unwrap();
+        let (_pid, skus) =
+            create_inventory_product(&env, "P21 池连接汇总", None, &["P21-P1", "P21-P2"]).await;
+        seed_inventory(&env, skus[0], 40).await;
+        seed_inventory(&env, skus[1], 60).await;
+
+        let schema: String = sqlx::query_scalar("SELECT current_schema()")
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+        let url = std::env::var("TEST_DATABASE_URL")
+            .or_else(|_| std::env::var("DATABASE_URL"))
+            .unwrap();
+        let acq_counter = Arc::new(AtomicUsize::new(0));
+
+        let schema_for_connect = schema.clone();
+        let counter_for_hook = acq_counter.clone();
+        let small_pool = PgPoolOptions::new()
+            .max_connections(4)
+            .min_connections(4)
+            .test_before_acquire(false)
+            .acquire_timeout(std::time::Duration::from_secs(3))
+            .after_connect(move |conn, _meta| {
+                let sql = format!("SET search_path TO \"{schema_for_connect}\"");
+                Box::pin(async move {
+                    sqlx::query(&sql).execute(&mut *conn).await?;
+                    Ok(())
+                })
+            })
+            .before_acquire(move |_conn, _meta| {
+                let c = counter_for_hook.clone();
+                Box::pin(async move {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    Ok(true)
+                })
+            })
+            .connect_with(PgConnectOptions::from_str(&url).unwrap())
+            .await
+            .unwrap();
+
+        // 预热池到 4 条已建立的空闲连接，确保后续每次 acquire 均命中空闲连接并经 before_acquire 计数。
+        let mut prewarmed = Vec::new();
+        for _ in 0..4 {
+            prewarmed.push(small_pool.acquire().await.unwrap());
+        }
+        assert_eq!(small_pool.num_idle(), 0);
+        assert_eq!(small_pool.size(), 4);
+        drop(prewarmed);
+        wait_pool_idle(&small_pool, 4, "after prewarm release").await;
+
+        let op_log: Arc<dyn shop_domain::product::OperationLogGateway> = env.operation_log.clone();
+        let svc = Arc::new(shop_infra::inventory::InventoryService::new(
+            small_pool.clone(),
+            op_log.clone(),
+            Arc::new(P22FixedClock),
+        ));
+        let default_q = InventoryBalanceQuery {
+            page: Some(1),
+            page_size: Some(20),
+            ..Default::default()
+        };
+
+        // 1) 冷缓存 32 并发：summary 单飞只回源 1 次（loader 内 acquire 1 次连接），加 32 次 COUNT/items acquire = 33 次；
+        //    若未在 get_or_load 前释放分页连接，冷回源计数与连接占用模式将不同（旧实现为 32 次 acquire 且等待者持有连接）。
+        acq_counter.store(0, Ordering::SeqCst);
+        let barrier = Arc::new(tokio::sync::Barrier::new(33));
+        let mut cold_handles = Vec::new();
+        for _ in 0..32 {
+            let s = svc.clone();
+            let b = barrier.clone();
+            let q = default_q.clone();
+            cold_handles.push(tokio::spawn(async move {
+                b.wait().await;
+                s.list_balances(q).await.unwrap()
+            }));
+        }
+        barrier.wait().await;
+        let mut cold_summaries = Vec::new();
+        for h in cold_handles {
+            let r = tokio::time::timeout(std::time::Duration::from_secs(10), h)
+                .await
+                .expect("cold list_balances task timed out")
+                .unwrap();
+            assert_eq!(r.total, 2);
+            assert_eq!(r.items.len(), 2);
+            assert_eq!(r.summary.sku_count, 2);
+            assert_eq!(r.summary.on_hand_total, 100);
+            cold_summaries.push(r.summary);
+        }
+        assert!(cold_summaries
+            .windows(2)
+            .all(|w| summary_key(&w[0]) == summary_key(&w[1])));
+        assert_eq!(
+            acq_counter.load(Ordering::SeqCst),
+            33,
+            "cold burst must acquire pool connections 32 times for live COUNT/items plus exactly 1 single-flight summary loader"
+        );
+        assert_eq!(small_pool.size(), 4);
+        wait_pool_idle(&small_pool, 4, "after cold burst release").await;
+
+        // 2) 热缓存命中 32 并发（不同筛选参数共享全局 summary）：仅 32 次 COUNT/items acquire，summary loader 0 次 acquire，
+        //    且各请求 items/total 仍按自身过滤条件实时返回。
+        acq_counter.store(0, Ordering::SeqCst);
+        let warm_barrier = Arc::new(tokio::sync::Barrier::new(33));
+        let mut warm_handles = Vec::new();
+        for i in 0..32 {
+            let s = svc.clone();
+            let b = warm_barrier.clone();
+            warm_handles.push(tokio::spawn(async move {
+                b.wait().await;
+                let q = if i % 2 == 0 {
+                    InventoryBalanceQuery {
+                        page: Some(1),
+                        page_size: Some(20),
+                        ..Default::default()
+                    }
+                } else {
+                    InventoryBalanceQuery {
+                        keyword: Some("P21-P1".into()),
+                        page: Some(1),
+                        page_size: Some(20),
+                        ..Default::default()
+                    }
+                };
+                let expect_filtered = i % 2 != 0;
+                let r = s.list_balances(q).await.unwrap();
+                (r, expect_filtered)
+            }));
+        }
+        warm_barrier.wait().await;
+        for h in warm_handles {
+            let (r, expect_filtered) = tokio::time::timeout(std::time::Duration::from_secs(10), h)
+                .await
+                .expect("warm list_balances task timed out")
+                .unwrap();
+            assert_eq!(r.summary.on_hand_total, 100);
+            assert_eq!(r.summary.sku_count, 2);
+            if expect_filtered {
+                assert_eq!(r.total, 1);
+                assert_eq!(r.items.len(), 1);
+                assert_eq!(r.items[0].sku_id, skus[0]);
+            } else {
+                assert_eq!(r.total, 2);
+                assert_eq!(r.items.len(), 2);
+            }
+        }
+        assert_eq!(
+            acq_counter.load(Ordering::SeqCst),
+            32,
+            "warm cache hits must not acquire a summary loader connection"
+        );
+
+        // 3) 缓存期内直改库：items 实时变化、summary 仍为缓存值，且本次命中仅 acquire 1 次连接。
+        sqlx::query("UPDATE inventory_balance SET on_hand = on_hand + 11 WHERE sku_id = $1")
+            .bind(skus[0])
+            .execute(&env.pool)
+            .await
+            .unwrap();
+        acq_counter.store(0, Ordering::SeqCst);
+        let live_r = svc.list_balances(default_q.clone()).await.unwrap();
+        assert_eq!(acq_counter.load(Ordering::SeqCst), 1);
+        let item0 = live_r.items.iter().find(|i| i.sku_id == skus[0]).unwrap();
+        assert_eq!(item0.on_hand, 51);
+        assert_eq!(live_r.summary.on_hand_total, 100);
+
+        // 4) max_connections=1 极窄池冷启动并发不死锁：分页连接先释放，loader 再 acquire 同一条连接。
+        let schema_for_single = schema.clone();
+        let single_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .min_connections(1)
+            .acquire_timeout(std::time::Duration::from_secs(5))
+            .after_connect(move |conn, _meta| {
+                let sql = format!("SET search_path TO \"{schema_for_single}\"");
+                Box::pin(async move {
+                    sqlx::query(&sql).execute(&mut *conn).await?;
+                    Ok(())
+                })
+            })
+            .connect_with(PgConnectOptions::from_str(&url).unwrap())
+            .await
+            .unwrap();
+        let svc_single = Arc::new(shop_infra::inventory::InventoryService::new(
+            single_pool.clone(),
+            op_log,
+            Arc::new(P22FixedClock),
+        ));
+        let single_barrier = Arc::new(tokio::sync::Barrier::new(17));
+        let mut single_handles = Vec::new();
+        for _ in 0..16 {
+            let s = svc_single.clone();
+            let b = single_barrier.clone();
+            let q = default_q.clone();
+            single_handles.push(tokio::spawn(async move {
+                b.wait().await;
+                s.list_balances(q).await.unwrap()
+            }));
+        }
+        single_barrier.wait().await;
+        let mut single_totals = Vec::new();
+        for h in single_handles {
+            let r = tokio::time::timeout(std::time::Duration::from_secs(10), h)
+                .await
+                .expect("single-connection pool cold task timed out (possible deadlock)")
+                .unwrap();
+            assert_eq!(r.total, 2);
+            single_totals.push(r.summary.on_hand_total);
+        }
+        assert!(single_totals.iter().all(|v| *v == single_totals[0]));
+        assert_eq!(
+            single_totals[0], 111,
+            "fresh summary reflects current DB truth"
+        );
+        wait_pool_idle(&single_pool, 1, "after single-pool burst release").await;
+
+        single_pool.close().await;
+        small_pool.close().await;
         env.cleanup().await;
     }
 }

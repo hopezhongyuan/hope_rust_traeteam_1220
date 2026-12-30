@@ -14,6 +14,7 @@ pub(crate) const SUMMARY_CACHE_TTL: StdDuration = StdDuration::from_secs(10);
 
 /// 全局 summary 单槽进程内缓存（容量 1，TTL 10 秒）：
 /// - `refresh_lock`（tokio Mutex）保证缓存未命中/过期时并发请求单飞回源，拿锁后双重检查；
+/// - 缓存槽 `std::sync::Mutex` 中毒时通过 `into_inner` 恢复继续使用（不跨 `.await` 持锁，不会因单次 panic 导致后续请求全部 panic）；
 /// - 纯 TTL 到期惰性失效（库存写操作不主动失效、进程重启自然清空），缓存期内 summary 可能滞后，
 ///   `items`/`total`/分页仍每次实时查询；
 /// - 回源失败直接返回错误，不写入缓存、也不返回已过期旧值。
@@ -57,12 +58,12 @@ impl SummaryCache {
         }
         // 仅回源成功才写入；Err 由 `?` 直接抛出，槽位保持不变（本路径槽位原本无新鲜值）
         let value = loader().await?;
-        *self.slot.lock().expect("summary cache mutex poisoned") = Some((now, value.clone()));
+        *self.slot.lock().unwrap_or_else(|e| e.into_inner()) = Some((now, value.clone()));
         Ok(value)
     }
 
     fn fresh_at(&self, now: Instant) -> Option<InventorySummary> {
-        let guard = self.slot.lock().expect("summary cache mutex poisoned");
+        let guard = self.slot.lock().unwrap_or_else(|e| e.into_inner());
         let (stored_at, value) = guard.as_ref()?;
         if now.saturating_duration_since(*stored_at) < SUMMARY_CACHE_TTL {
             Some(value.clone())
@@ -229,9 +230,15 @@ impl InventoryService {
             })
             .collect::<Vec<_>>();
 
+        // 释放 COUNT/items 连接后再进入 summary 缓存：命中或等待单飞锁期间不占用池连接，
+        // 仅未命中且持有单飞锁的回源请求在 loader 内临时 acquire 连接回源并写槽。
+        drop(conn);
         let summary = self
             .summary_cache
-            .get_or_load(|| Self::load_summary(&mut conn))
+            .get_or_load(|| async {
+                let mut summary_conn = self.pool.acquire().await.map_err(Self::db_error)?;
+                Self::load_summary(&mut summary_conn).await
+            })
             .await?;
         let has_more = offset + (items.len() as i64) < total;
         Ok(InventoryBalanceListResponse {
@@ -338,8 +345,11 @@ impl InventoryService {
              LEFT JOIN product p ON p.id = s.product_id \
              ORDER BY l.created_at DESC, l.id DESC",
             );
+        // 分页 SELECT 不走 sqlx 预备语句缓存（每次未命名语句执行 custom plan），消除 generic plan
+        // 退化导致首页/过滤场景大范围扫描与重排的风险；COUNT 保持默认预备语句缓存不变。
         let rows = select_qb
             .build_query_as::<LedgerJoinRow>()
+            .persistent(false)
             .fetch_all(&mut *conn)
             .await
             .map_err(Self::db_error)?;
@@ -838,5 +848,116 @@ mod perf_batch2_summary_cache_tests {
         assert_eq!(b_after_expiry.sku_count, 2);
         assert_eq!(calls_b.load(Ordering::SeqCst), 1);
         assert_eq!(calls_a.load(Ordering::SeqCst), 1);
+    }
+
+    fn poison_slot(cache: &Arc<SummaryCache>) {
+        let cache_inner = cache.clone();
+        let h = std::thread::spawn(move || {
+            let _guard = cache_inner.slot.lock().unwrap_or_else(|e| e.into_inner());
+            panic!("inject panic while holding summary slot mutex");
+        });
+        assert!(h.join().is_err(), "poison thread must panic and be joined");
+        assert!(cache.slot.is_poisoned(), "slot mutex must be poisoned");
+    }
+
+    #[tokio::test]
+    async fn perf21_summary_cache_poisoned_slot_loads_hits_errors_and_recovers() {
+        let cache = Arc::new(SummaryCache::new());
+        let t0 = Instant::now();
+        poison_slot(&cache);
+
+        // 冷启动 loader 在毒锁槽位上正常回源并写槽
+        let calls = AtomicUsize::new(0);
+        let v1 = cache
+            .get_or_load_at(t0, || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async { Ok(summary_with_tag(42)) }
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v1), summary_tuple(&summary_with_tag(42)));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // 仍在毒锁状态下的 TTL 内命中直接返回，不调用 loader、不 panic
+        let v2 = cache
+            .get_or_load_at(t0 + StdDuration::from_secs(1), || async {
+                panic!("loader must not run on fresh cache hit")
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v2), summary_tuple(&summary_with_tag(42)));
+
+        // 过期后 loader 失败仍返回 Err、不供旧值；下一次成功回源恢复
+        let r_err = cache
+            .get_or_load_at(t0 + SUMMARY_CACHE_TTL, || async {
+                Err(AppError::internal("injected summary error after poison"))
+            })
+            .await;
+        assert!(r_err.is_err());
+        let v3 = cache
+            .get_or_load_at(
+                t0 + SUMMARY_CACHE_TTL + StdDuration::from_millis(1),
+                || async { Ok(summary_with_tag(43)) },
+            )
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v3), summary_tuple(&summary_with_tag(43)));
+    }
+
+    #[tokio::test]
+    async fn perf21_summary_cache_poisoned_slot_recovers_preexisting_cached_value() {
+        let cache = Arc::new(SummaryCache::new());
+        let t0 = Instant::now();
+        let v0 = cache
+            .get_or_load_at(t0, || async { Ok(summary_with_tag(99)) })
+            .await
+            .unwrap();
+        assert_eq!(v0.sku_count, 99);
+
+        poison_slot(&cache);
+
+        // 毒锁保护槽内原有数据经 into_inner 恢复，TTL 内可直接读出
+        let v1 = cache
+            .get_or_load_at(t0 + StdDuration::from_secs(2), || async {
+                panic!("loader must not run when preexisting cached value is fresh")
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v1), summary_tuple(&summary_with_tag(99)));
+    }
+
+    #[tokio::test]
+    async fn perf21_summary_cache_loader_pool_acquire_error_not_cached_and_recovers() {
+        let cache = SummaryCache::new();
+        let closed_pool = sqlx::postgres::PgPoolOptions::new()
+            .max_connections(1)
+            .connect_lazy("postgres://postgres:postgres@127.0.0.1:1/unused")
+            .unwrap();
+        closed_pool.close().await;
+
+        let r = cache
+            .get_or_load(|| async {
+                let mut c = closed_pool
+                    .acquire()
+                    .await
+                    .map_err(InventoryService::db_error)?;
+                InventoryService::load_summary(&mut c).await
+            })
+            .await;
+        assert!(
+            r.is_err(),
+            "pool acquire failure inside loader must propagate Err"
+        );
+        assert!(
+            cache.fresh_at(Instant::now()).is_none(),
+            "failed loader must not write cache slot"
+        );
+
+        // 下次请求再次回源成功后可正常写入并命中（模拟连接恢复）
+        let v = cache
+            .get_or_load(|| async { Ok(summary_with_tag(77)) })
+            .await
+            .unwrap();
+        assert_eq!(v.sku_count, 77);
     }
 }
