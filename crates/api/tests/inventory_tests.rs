@@ -1952,7 +1952,7 @@ mod perf_batch2_tests {
 
         // Group A: 23 rows sharing exact microsecond timestamp `base_ts`, explicit non-monotonic ids
         // so insertion order != id DESC within tie group.
-        let tie_ts = vec![base_ts, base_ts + ChronoDuration::microseconds(1)];
+        let tie_ts = [base_ts, base_ts + ChronoDuration::microseconds(1)];
         let mut seq_id: i64 = 700_000_000;
         for (gi, ts) in tie_ts.iter().enumerate() {
             let count = if gi == 0 { 23 } else { 19 };
@@ -2122,18 +2122,19 @@ mod perf_batch2_tests {
         }
         assert!(!filtered_items.is_empty());
 
-        // Confirm actual emitted SQL in pg_stat_statements uses the new ORDER BY clause
+        // Confirm actual emitted SQL in pg_stat_statements uses deferred join inner narrow ORDER BY + LIMIT and outer sort
         let sql_matches: i64 = sqlx::query_scalar(
             "SELECT COUNT(*)::bigint FROM public.pg_stat_statements \
              WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) \
-               AND query LIKE '%FROM inventory_ledger l%ORDER BY l.created_at DESC, l.id DESC LIMIT%'",
+               AND query LIKE '%SELECT l.id, l.created_at%FROM inventory_ledger l%ORDER BY l.created_at DESC, l.id DESC LIMIT%' \
+               AND query LIKE '%AS page JOIN inventory_ledger l ON l.id = page.id%LEFT JOIN sku s ON s.id = l.sku_id%ORDER BY l.created_at DESC, l.id DESC%'",
         )
         .fetch_one(&env.pool)
         .await
         .unwrap();
         assert!(
             sql_matches >= 1,
-            "expected new ORDER BY SQL observed in pg_stat_statements"
+            "expected deferred join ORDER BY SQL observed in pg_stat_statements"
         );
 
         // Also assert index exists on this test schema after TestEnv migrations and old indexes retained

@@ -313,15 +313,15 @@ impl InventoryService {
             .map_err(Self::db_error)?;
 
         let offset = ((page - 1) as i64) * (page_size as i64);
+        // 延迟关联：内层仅取 (id, created_at) 完成过滤、排序与分页定位，外层按主键 id 回表并保留原 LEFT JOIN，
+        // 避免大 OFFSET 下对前 OFFSET+page_size 行先做 sku/product JOIN 再丢弃及宽行排序外排；输出字段与顺序不变。
         let mut select_qb = QueryBuilder::<Postgres>::new(
             "SELECT l.id, l.sku_id, s.code AS sku_code, p.name AS product_name, s.spec_text, \
                     l.biz_type, l.change_qty, l.on_hand_before, l.on_hand_after, \
                     l.locked_before, l.locked_after, l.doc_type, l.doc_no, \
                     l.idempotency_key, l.operator_id, l.operator_name, l.created_at \
-             FROM inventory_ledger l \
-             LEFT JOIN sku s ON s.id = l.sku_id \
-             LEFT JOIN product p ON p.id = s.product_id \
-             WHERE l.created_at >= ",
+             FROM ( \
+                 SELECT l.id, l.created_at FROM inventory_ledger l WHERE l.created_at >= ",
         );
         select_qb.push_bind(cutoff);
         Self::push_ledger_filters(&mut select_qb, &query)?;
@@ -329,7 +329,15 @@ impl InventoryService {
             .push(" ORDER BY l.created_at DESC, l.id DESC LIMIT ")
             .push_bind(page_size as i64)
             .push(" OFFSET ")
-            .push_bind(offset);
+            .push_bind(offset)
+            .push(
+                " \
+             ) AS page \
+             JOIN inventory_ledger l ON l.id = page.id \
+             LEFT JOIN sku s ON s.id = l.sku_id \
+             LEFT JOIN product p ON p.id = s.product_id \
+             ORDER BY l.created_at DESC, l.id DESC",
+            );
         let rows = select_qb
             .build_query_as::<LedgerJoinRow>()
             .fetch_all(&mut *conn)
