@@ -8,8 +8,11 @@ mod etl;
 mod export;
 mod model;
 mod queries;
+mod singleflight;
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
+use std::time::Duration as StdDuration;
 
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
@@ -19,6 +22,8 @@ use shop_domain::product::{AppError, Clock, ErrorKind, OperationLogEntry, Operat
 use shop_domain::settings::RequestMeta;
 
 use crate::cache::analytics_cache_from_env;
+
+use singleflight::{SingleFlight, WAIT_MARGIN_MS};
 
 pub use model::BatchRow;
 
@@ -106,6 +111,10 @@ pub struct AnalyticsService {
     pub(crate) cal_version: String,
     pub(crate) query_timeout_ms: u64,
     pub(crate) export_signing_secret: String,
+    /// 2-4：进程内同键在途请求登记（单实例合并，不跨实例、不落缓存）。
+    pub(crate) flights: SingleFlight,
+    /// 2-4：回源计数钩子（`compute_*_inner` 实际调用次数）。
+    pub(crate) compute_probe: Arc<AtomicU64>,
 }
 
 impl AnalyticsService {
@@ -119,11 +128,38 @@ impl AnalyticsService {
             cal_version: deps.cal_version,
             query_timeout_ms: deps.query_timeout_ms,
             export_signing_secret: deps.export_signing_secret,
+            flights: SingleFlight::default(),
+            compute_probe: Arc::new(AtomicU64::new(0)),
         }
     }
 
     pub fn now(&self) -> DateTime<Utc> {
         self.clock.now()
+    }
+
+    /// 2-4：注入回源计数钩子（测试用）；生产默认使用实例内计数器。
+    pub fn with_compute_probe(mut self, probe: Arc<AtomicU64>) -> Self {
+        self.compute_probe = probe;
+        self
+    }
+
+    /// 2-4：回源计数口径 = `compute_*_inner` 实际调用次数（不含授权 / scope / freshness 等每请求既有查询）。
+    pub fn compute_calls(&self) -> u64 {
+        self.compute_probe.load(Ordering::SeqCst)
+    }
+
+    /// 2-4：当前在途登记条数（测试断言无泄漏用）。
+    pub fn in_flight_len(&self) -> usize {
+        self.flights.len()
+    }
+
+    pub(crate) fn probe_compute(&self) {
+        self.compute_probe.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// 2-4：等待方在途等待上限 = 查询超时 + 200ms；超时后等待方自行回源，不返回空数据或旧值。
+    pub(crate) fn wait_timeout(&self) -> StdDuration {
+        StdDuration::from_millis(self.query_timeout_ms.saturating_add(WAIT_MARGIN_MS))
     }
 
     pub(crate) fn db_error(err: sqlx::Error) -> AppError {
@@ -343,4 +379,68 @@ pub(crate) fn parse_page(page: Option<u32>, page_size: Option<u32>) -> (u32, u32
         .unwrap_or(DEFAULT_PAGE_SIZE)
         .clamp(1, MAX_PAGE_SIZE);
     (page, page_size)
+}
+
+/// 2-4：合并键 = 现有 cache key 原文 + actor 维度（`role_id` / `operator_id` / `is_super`）。
+///
+/// - 复用现有 cache key 可保证接口 + 全部归一化参数 + effective scope 一个不漏；
+/// - 追加 actor 后比 cache key 更严格：不同角色即使 effective scope 相同也不共享在途结果；
+/// - cache key 与 TTL 保持现状；纯历史区间（无 cache key）返回 `None`，不合并。
+pub(crate) fn merge_key_for(
+    cache_key: Option<&str>,
+    actor: &AdminAnalyticsActor,
+) -> Option<String> {
+    cache_key.map(|key| {
+        format!(
+            "{key}|actor:{}:{}:{}",
+            actor.role_id, actor.operator_id, actor.is_super
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn actor(role_id: i64, operator_id: i64, is_super: bool) -> AdminAnalyticsActor {
+        AdminAnalyticsActor {
+            operator_id,
+            operator_name: "op".to_string(),
+            role_id,
+            role_name: "role".to_string(),
+            is_super,
+            can_read: true,
+            can_export: false,
+            can_role_write: false,
+        }
+    }
+
+    #[test]
+    fn merge_key_keeps_cache_key_prefix_and_isolates_actor() {
+        let cache_key = "anl:overview:v1:2026-12-19:2026-12-19:all::0:true";
+        let base = merge_key_for(Some(cache_key), &actor(1, 700, false)).unwrap();
+        assert!(
+            base.starts_with(cache_key),
+            "合并键必须以现有 cache key 为前缀"
+        );
+        assert_ne!(
+            base,
+            merge_key_for(Some(cache_key), &actor(2, 700, false)).unwrap(),
+            "不同 role_id 不得共享"
+        );
+        assert_ne!(
+            base,
+            merge_key_for(Some(cache_key), &actor(1, 701, false)).unwrap(),
+            "不同 operator_id 不得共享"
+        );
+        assert_ne!(
+            base,
+            merge_key_for(Some(cache_key), &actor(1, 700, true)).unwrap(),
+            "超管与普通角色不得共享"
+        );
+        assert!(
+            merge_key_for(None, &actor(1, 700, false)).is_none(),
+            "纯历史区间不合并"
+        );
+    }
 }

@@ -1540,6 +1540,23 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 新增 domain 单元测试 7 项（`shop-domain::analytics::tests`）：`shanghai_day_bounds_are_fixed_utc_plus_eight`、`natural_month_boundaries_work_across_year`、`range_validation_rejects_reversed_and_overlong`、`rate_and_average_rounding_is_half_up`、`proportional_allocation_preserves_total`、`expected_latest_stat_date_respects_0230_boundary`、`scope_filter_json_roundtrip`。
 - 自检命令（2026-12-25，本地 PostgreSQL 17.12 `127.0.0.1:55440` 独立库）：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets -- -D warnings` 通过；`cargo test --workspace` 全量 **457 项**全部通过（既有 425 项零回退 + 07 集成 25 项 + 07 domain 单测 7 项）；e2e（全新隔离库 `hope_e2e07` 迁移 + 种子超管 + `seed-demo` + 05 素材 + 本地 OSS 替身 + `WECHAT_ADAPTER/PAY/COMMISSION/DISTRIBUTION_WECHAT=mock` + `MARKETING_ADAPTER=internal`，后端二进制为本次含 07 的构建）`npm run test:e2e` **186 项**全部通过（pass=186, fail=0，零回退；含 07 数据分析前端 35 项，其中 ANL-E-02 已实测仅 `analytics:read` 访问导出列表返回真实 403）。未改冻结文档、未触碰 1224/1221、未发布、未自验放行。
 
+### 17.8 分析缓存与同键在途请求合并（性能 2-4）
+
+- 现状（本次未改动其语义）：`AnalyticsCache`（`get/set/del`，字符串值）+ `CACHE_TTL_SECONDS = 300`；仅当区间含今天时生成 `anl:{endpoint}:{cal_version}:{start}:{end}:{scope.kind}:{scope.category_ids}:{scope.operator_id|0}:{各接口归一化参数}`；命中只置 `freshness.cache.hit = true` 直接返回；未命中执行 `tokio::time::timeout(ANALYTICS_QUERY_TIMEOUT_MS, compute_*_inner)`，成功写缓存，失败/超时走既有降级（`degraded_overview` / `empty:true`）。`admin_meta` 与导出接口不参与该缓存。
+- 合并键（仅进程内，不写入 Redis、不落库）：`merge_key = "{现有 cache key 原文}|actor:{role_id}:{operator_id}:{is_super}"`。复用现有 cache key 保证接口 + 全部归一化参数 + effective scope 不遗漏；追加 actor 后比 cache key 更严格，不同角色即使 effective scope 相同也不共享在途结果。**cache key 与 TTL 保持现状不变**；纯历史区间（无 cache key）不合并、不落缓存。
+- 合并范围：仅 overview / goods / category / distributors / users 五条含今天的缓存读路径。授权（`require_read`）、scope 解析（`authorize_scope`）、拒绝日志与参数校验仍**每请求各自执行**，不合并。
+- 状态机：登记表 `SingleFlight`（`std::sync::Mutex<HashMap<String, Arc<Flight>>>`，锁内不 await，PoisonError 用 `into_inner` 兜底）。领跑者持 `LeaderGuard`，结束顺序为「先按 `Arc::ptr_eq` 精确移除登记，再用 `watch` 广播 `Done(Arc<Result<T, AppError>>)`」；等待方 `timeout(query_timeout_ms + 200ms, wait_terminal)`：
+  - `Done` → 复用同一 `Arc` 结果（不写缓存、不改 `freshness.cache.hit`，与领跑者逐字节一致）；
+  - `Abandoned`（领跑者 panic / 被取消 / 未发布即结束）→ 最多接管 1 次，超出后直接自行回源（防活锁与登记膨胀）；
+  - 超时 → 自行回源（走原有 timeout + 既有降级逻辑），**不返回空数据或旧值**。
+- 错误与降级语义（口径不变）：回源超时/失败仍按既有降级返回（`degraded_overview` / `empty:true`），等待方拿到**同一份降级响应**；回源报错（如 `build_freshness` 失败）时所有等待方拿到**同一错误码与响应体**（`AppError: Clone`，共享 `Arc`），不写缓存、不返回旧值；不新增错误路径、不改响应字段与文案。
+- 领跑者异常：`LeaderGuard::drop` 在 panic / 被取消 / 提前返回时广播 `Abandoned` 并清理登记，保证不永久挂住、后续请求可重新回源；`AnalyticsService::in_flight_len()` 供测试断言无泄漏。
+- Redis 不可用 / 缓存读失败：`cache_get` 仍 `warn` + 返回 `None` 降级直查；合并层不依赖 Redis，不新增失败模式，响应与错误处理与改前逐字节一致。
+- 单实例边界：登记在 `AnalyticsService` 实例内（`AppState` 持 `Arc<AnalyticsService>`），多实例各自合并；不引入分布式锁、不跨实例协调。
+- 回源计数口径：`AnalyticsService::compute_calls()` 统计 `compute_{overview,goods,category,distributors,users}_inner` 的实际调用次数（= 回源次数），不含授权 / scope / freshness 等每请求既有查询；`with_compute_probe()` 可注入计数器（测试用），不改 `AnalyticsServiceDeps` 字段。
+- 依赖：workspace `tokio` 增加 `sync` feature（`watch`）；与 2-2 的同名改动合并时保留一处。
+- 明确不做：stale-if-error / 过期旧值兜底、分布式锁、缓存 key 或 TTL 变更、新增迁移、接口响应字段与文案变更。
+
 ## 18. 压测过载修复（连接池重入、支付-库存一致性、无主锁定与营销入账补偿）
 
 ### 18.1 根因

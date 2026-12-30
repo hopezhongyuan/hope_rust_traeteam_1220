@@ -11,7 +11,8 @@ use shop_domain::product::AppError;
 use shop_domain::settings::RequestMeta;
 
 use super::model::*;
-use super::{parse_page, AnalyticsService};
+use super::singleflight::coalesce;
+use super::{merge_key_for, parse_page, AnalyticsService};
 
 fn scope_code(scope: &ScopeFilter) -> i32 {
     match scope.kind {
@@ -392,72 +393,83 @@ impl AnalyticsService {
                 return Ok(cached);
             }
         }
-        let sort_for_compute = sort.clone();
-        let order_for_compute = order.clone();
-        let compute = self.compute_goods_inner(
-            start,
-            end,
-            &scope,
-            &allowed_expanded,
-            category_filter.as_ref(),
-            keyword.as_deref(),
-            &sort_for_compute,
-            &order_for_compute,
-            page,
-            page_size,
-            now,
-            today,
-        );
-        let result = if self.query_timeout_ms == 0 {
-            Err(())
-        } else {
-            tokio::time::timeout(StdDuration::from_millis(self.query_timeout_ms), compute)
-                .await
-                .map_err(|_| ())
-                .and_then(|res| res.map_err(|_| ()))
-        };
-        match result {
-            Ok(response) => {
-                if let Some(key) = cache_key.as_ref() {
-                    self.cache_set(key, &response).await;
+        // 2-4：同键在途请求合并。合并键含 actor；cache key / TTL / 降级口径保持不变。
+        let origin = || async {
+            let sort_for_compute = sort.clone();
+            let order_for_compute = order.clone();
+            let compute = self.compute_goods_inner(
+                start,
+                end,
+                &scope,
+                &allowed_expanded,
+                category_filter.as_ref(),
+                keyword.as_deref(),
+                &sort_for_compute,
+                &order_for_compute,
+                page,
+                page_size,
+                now,
+                today,
+            );
+            let result = if self.query_timeout_ms == 0 {
+                Err(())
+            } else {
+                tokio::time::timeout(StdDuration::from_millis(self.query_timeout_ms), compute)
+                    .await
+                    .map_err(|_| ())
+                    .and_then(|res| res.map_err(|_| ()))
+            };
+            match result {
+                Ok(response) => {
+                    if let Some(key) = cache_key.as_ref() {
+                        self.cache_set(key, &response).await;
+                    }
+                    Ok(response)
                 }
-                Ok(response)
+                Err(()) => {
+                    let freshness = self
+                        .build_freshness(start, end, &scope, now, false, None)
+                        .await?;
+                    let (scope_kind, scope_label, scope_locked, scope_categories) =
+                        Self::scope_response_fields(&scope);
+                    Ok(GoodsListResponse {
+                        scope: scope_kind,
+                        scope_label,
+                        scope_locked,
+                        scope_category_ids: scope_categories,
+                        range: RangeView {
+                            start,
+                            end,
+                            days: (end - start).num_days() + 1,
+                        },
+                        items: Vec::new(),
+                        total: 0,
+                        page,
+                        page_size,
+                        has_more: false,
+                        sort: sort.clone(),
+                        order: order.clone(),
+                        empty: true,
+                        freshness,
+                        degraded: true,
+                        degradation_tip: Some(format!(
+                            "查询耗时超过 {} 秒，已降级为简化结果，请收窄时间范围后重试",
+                            self.query_timeout_ms as f64 / 1000.0
+                        )),
+                        definitions: metric_definitions(),
+                        note: "商品退款率 = 商品退款额 ÷ 商品销售额（与整体退款率口径不同）；指标可与 03 订单明细对账".to_string(),
+                    })
+                }
             }
-            Err(()) => {
-                let freshness = self
-                    .build_freshness(start, end, &scope, now, false, None)
-                    .await?;
-                let (scope_kind, scope_label, scope_locked, scope_categories) =
-                    Self::scope_response_fields(&scope);
-                Ok(GoodsListResponse {
-                    scope: scope_kind,
-                    scope_label,
-                    scope_locked,
-                    scope_category_ids: scope_categories,
-                    range: RangeView {
-                        start,
-                        end,
-                        days: (end - start).num_days() + 1,
-                    },
-                    items: Vec::new(),
-                    total: 0,
-                    page,
-                    page_size,
-                    has_more: false,
-                    sort,
-                    order,
-                    empty: true,
-                    freshness,
-                    degraded: true,
-                    degradation_tip: Some(format!(
-                        "查询耗时超过 {} 秒，已降级为简化结果，请收窄时间范围后重试",
-                        self.query_timeout_ms as f64 / 1000.0
-                    )),
-                    definitions: metric_definitions(),
-                    note: "商品退款率 = 商品退款额 ÷ 商品销售额（与整体退款率口径不同）；指标可与 03 订单明细对账".to_string(),
-                })
-            }
-        }
+        };
+        let outcome: Result<GoodsListResponse, AppError> =
+            match merge_key_for(cache_key.as_deref(), actor) {
+                Some(merge_key) => {
+                    coalesce(&self.flights, &merge_key, self.wait_timeout(), origin).await
+                }
+                None => origin().await,
+            };
+        outcome
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -476,6 +488,7 @@ impl AnalyticsService {
         now: DateTime<Utc>,
         today: NaiveDate,
     ) -> Result<GoodsListResponse, AppError> {
+        self.probe_compute();
         let freshness = self
             .build_freshness(start, end, scope, now, false, Some(now))
             .await?;
@@ -720,80 +733,91 @@ impl AnalyticsService {
                 return Ok(cached);
             }
         }
-        let sort_for_compute = sort.clone();
-        let order_for_compute = order.clone();
-        let compute = self.compute_category_inner(
-            start,
-            end,
-            &scope,
-            &nodes,
-            &children,
-            &parent_of,
-            allowed_expanded.as_ref(),
-            level,
-            query.parent_id,
-            keyword.as_deref(),
-            &sort_for_compute,
-            &order_for_compute,
-            page,
-            page_size,
-            now,
-            today,
-        );
-        let result = if self.query_timeout_ms == 0 {
-            Err(())
-        } else {
-            tokio::time::timeout(StdDuration::from_millis(self.query_timeout_ms), compute)
-                .await
-                .map_err(|_| ())
-                .and_then(|res| res.map_err(|_| ()))
-        };
-        match result {
-            Ok(response) => {
-                if let Some(key) = cache_key.as_ref() {
-                    self.cache_set(key, &response).await;
+        // 2-4：同键在途请求合并。合并键含 actor；cache key / TTL / 降级口径保持不变。
+        let origin = || async {
+            let sort_for_compute = sort.clone();
+            let order_for_compute = order.clone();
+            let compute = self.compute_category_inner(
+                start,
+                end,
+                &scope,
+                &nodes,
+                &children,
+                &parent_of,
+                allowed_expanded.as_ref(),
+                level,
+                query.parent_id,
+                keyword.as_deref(),
+                &sort_for_compute,
+                &order_for_compute,
+                page,
+                page_size,
+                now,
+                today,
+            );
+            let result = if self.query_timeout_ms == 0 {
+                Err(())
+            } else {
+                tokio::time::timeout(StdDuration::from_millis(self.query_timeout_ms), compute)
+                    .await
+                    .map_err(|_| ())
+                    .and_then(|res| res.map_err(|_| ()))
+            };
+            match result {
+                Ok(response) => {
+                    if let Some(key) = cache_key.as_ref() {
+                        self.cache_set(key, &response).await;
+                    }
+                    Ok(response)
                 }
-                Ok(response)
+                Err(()) => {
+                    let freshness = self
+                        .build_freshness(start, end, &scope, now, false, None)
+                        .await?;
+                    let (scope_kind, scope_label, scope_locked, scope_categories) =
+                        Self::scope_response_fields(&scope);
+                    Ok(CategoryListResponse {
+                        scope: scope_kind,
+                        scope_label,
+                        scope_locked,
+                        scope_category_ids: scope_categories,
+                        range: RangeView {
+                            start,
+                            end,
+                            days: (end - start).num_days() + 1,
+                        },
+                        level,
+                        parent_id: query.parent_id,
+                        items: Vec::new(),
+                        total: 0,
+                        page,
+                        page_size,
+                        has_more: false,
+                        sort: sort.clone(),
+                        order: order.clone(),
+                        empty: true,
+                        freshness,
+                        degraded: true,
+                        degradation_tip: Some(format!(
+                            "查询耗时超过 {} 秒，已降级为简化结果，请收窄时间范围后重试",
+                            self.query_timeout_ms as f64 / 1000.0
+                        )),
+                        definitions: metric_definitions(),
+                        note:
+                            "分类销售额含子分类合计且不重复计算；分类退款率 = 分类退款额 ÷ 分类销售额"
+                                .to_string(),
+                    })
+                }
             }
-            Err(()) => {
-                let freshness = self
-                    .build_freshness(start, end, &scope, now, false, None)
-                    .await?;
-                let (scope_kind, scope_label, scope_locked, scope_categories) =
-                    Self::scope_response_fields(&scope);
-                Ok(CategoryListResponse {
-                    scope: scope_kind,
-                    scope_label,
-                    scope_locked,
-                    scope_category_ids: scope_categories,
-                    range: RangeView {
-                        start,
-                        end,
-                        days: (end - start).num_days() + 1,
-                    },
-                    level,
-                    parent_id: query.parent_id,
-                    items: Vec::new(),
-                    total: 0,
-                    page,
-                    page_size,
-                    has_more: false,
-                    sort,
-                    order,
-                    empty: true,
-                    freshness,
-                    degraded: true,
-                    degradation_tip: Some(format!(
-                        "查询耗时超过 {} 秒，已降级为简化结果，请收窄时间范围后重试",
-                        self.query_timeout_ms as f64 / 1000.0
-                    )),
-                    definitions: metric_definitions(),
-                    note:
-                        "分类销售额含子分类合计且不重复计算；分类退款率 = 分类退款额 ÷ 分类销售额"
-                            .to_string(),
-                })
-            }
-        }
+        };
+        let outcome: Result<CategoryListResponse, AppError> =
+            match merge_key_for(cache_key.as_deref(), actor) {
+                Some(merge_key) => {
+                    coalesce(&self.flights, &merge_key, self.wait_timeout(), origin).await
+                }
+                None => origin().await,
+            };
+        outcome
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -816,6 +840,7 @@ impl AnalyticsService {
         now: DateTime<Utc>,
         today: NaiveDate,
     ) -> Result<CategoryListResponse, AppError> {
+        self.probe_compute();
         let freshness = self
             .build_freshness(start, end, scope, now, false, Some(now))
             .await?;
@@ -1105,79 +1130,90 @@ impl AnalyticsService {
                 return Ok(cached);
             }
         }
-        let compute = self.compute_distributors_inner(
-            start,
-            end,
-            &scope,
-            keyword.as_deref(),
-            top_limit,
-            page,
-            page_size,
-            now,
-            today,
-        );
-        let result = if self.query_timeout_ms == 0 {
-            Err(())
-        } else {
-            tokio::time::timeout(StdDuration::from_millis(self.query_timeout_ms), compute)
-                .await
-                .map_err(|_| ())
-                .and_then(|res| res.map_err(|_| ()))
-        };
-        match result {
-            Ok(response) => {
-                if let Some(key) = cache_key.as_ref() {
-                    self.cache_set(key, &response).await;
+        // 2-4：同键在途请求合并。合并键含 actor；cache key / TTL / 降级口径保持不变。
+        let origin = || async {
+            let compute = self.compute_distributors_inner(
+                start,
+                end,
+                &scope,
+                keyword.as_deref(),
+                top_limit,
+                page,
+                page_size,
+                now,
+                today,
+            );
+            let result = if self.query_timeout_ms == 0 {
+                Err(())
+            } else {
+                tokio::time::timeout(StdDuration::from_millis(self.query_timeout_ms), compute)
+                    .await
+                    .map_err(|_| ())
+                    .and_then(|res| res.map_err(|_| ()))
+            };
+            match result {
+                Ok(response) => {
+                    if let Some(key) = cache_key.as_ref() {
+                        self.cache_set(key, &response).await;
+                    }
+                    Ok(response)
                 }
-                Ok(response)
+                Err(()) => {
+                    let freshness = self
+                        .build_freshness(start, end, &scope, now, false, None)
+                        .await?;
+                    let (scope_kind, scope_label, scope_locked, scope_categories) =
+                        Self::scope_response_fields(&scope);
+                    Ok(DistributorListResponse {
+                        scope: scope_kind,
+                        scope_label,
+                        scope_locked,
+                        scope_category_ids: scope_categories,
+                        range: RangeView {
+                            start,
+                            end,
+                            days: (end - start).num_days() + 1,
+                        },
+                        summary: DistributorSummary {
+                            distributor_total: 0,
+                            distributor_new: 0,
+                            commission_l1: 0,
+                            commission_l2: 0,
+                            commission_total: 0,
+                            settled_amount: 0,
+                            pending_amount: 0,
+                            pending_offset: 0,
+                            reversal_amount: 0,
+                            orders: 0,
+                        },
+                        top: Vec::new(),
+                        items: Vec::new(),
+                        trend: Vec::new(),
+                        total: 0,
+                        page,
+                        page_size,
+                        has_more: false,
+                        empty: true,
+                        freshness,
+                        degraded: true,
+                        degradation_tip: Some(format!(
+                            "查询耗时超过 {} 秒，已降级为简化结果，请收窄时间范围后重试",
+                            self.query_timeout_ms as f64 / 1000.0
+                        )),
+                        definitions: metric_definitions(),
+                        note: "佣金支出 = 已入账 + 待结算；退款回冲单列；待抵扣不重复计入；与 04 余额口径一致".to_string(),
+                    })
+                }
             }
-            Err(()) => {
-                let freshness = self
-                    .build_freshness(start, end, &scope, now, false, None)
-                    .await?;
-                let (scope_kind, scope_label, scope_locked, scope_categories) =
-                    Self::scope_response_fields(&scope);
-                Ok(DistributorListResponse {
-                    scope: scope_kind,
-                    scope_label,
-                    scope_locked,
-                    scope_category_ids: scope_categories,
-                    range: RangeView {
-                        start,
-                        end,
-                        days: (end - start).num_days() + 1,
-                    },
-                    summary: DistributorSummary {
-                        distributor_total: 0,
-                        distributor_new: 0,
-                        commission_l1: 0,
-                        commission_l2: 0,
-                        commission_total: 0,
-                        settled_amount: 0,
-                        pending_amount: 0,
-                        pending_offset: 0,
-                        reversal_amount: 0,
-                        orders: 0,
-                    },
-                    top: Vec::new(),
-                    items: Vec::new(),
-                    trend: Vec::new(),
-                    total: 0,
-                    page,
-                    page_size,
-                    has_more: false,
-                    empty: true,
-                    freshness,
-                    degraded: true,
-                    degradation_tip: Some(format!(
-                        "查询耗时超过 {} 秒，已降级为简化结果，请收窄时间范围后重试",
-                        self.query_timeout_ms as f64 / 1000.0
-                    )),
-                    definitions: metric_definitions(),
-                    note: "佣金支出 = 已入账 + 待结算；退款回冲单列；待抵扣不重复计入；与 04 余额口径一致".to_string(),
-                })
-            }
-        }
+        };
+        let outcome: Result<DistributorListResponse, AppError> =
+            match merge_key_for(cache_key.as_deref(), actor) {
+                Some(merge_key) => {
+                    coalesce(&self.flights, &merge_key, self.wait_timeout(), origin).await
+                }
+                None => origin().await,
+            };
+        outcome
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -1193,6 +1229,7 @@ impl AnalyticsService {
         now: DateTime<Utc>,
         today: NaiveDate,
     ) -> Result<DistributorListResponse, AppError> {
+        self.probe_compute();
         let freshness = self
             .build_freshness(start, end, scope, now, false, Some(now))
             .await?;
@@ -1516,79 +1553,91 @@ impl AnalyticsService {
                 return Ok(cached);
             }
         }
-        let compute = self.compute_users_inner(start, end, &scope, now, today);
-        let result = if self.query_timeout_ms == 0 {
-            Err(())
-        } else {
-            tokio::time::timeout(StdDuration::from_millis(self.query_timeout_ms), compute)
-                .await
-                .map_err(|_| ())
-                .and_then(|res| res.map_err(|_| ()))
-        };
-        match result {
-            Ok(response) => {
-                if let Some(key) = cache_key.as_ref() {
-                    self.cache_set(key, &response).await;
+        // 2-4：同键在途请求合并。合并键含 actor；cache key / TTL / 降级口径保持不变。
+        let origin = || async {
+            let compute = self.compute_users_inner(start, end, &scope, now, today);
+            let result = if self.query_timeout_ms == 0 {
+                Err(())
+            } else {
+                tokio::time::timeout(StdDuration::from_millis(self.query_timeout_ms), compute)
+                    .await
+                    .map_err(|_| ())
+                    .and_then(|res| res.map_err(|_| ()))
+            };
+            match result {
+                Ok(response) => {
+                    if let Some(key) = cache_key.as_ref() {
+                        self.cache_set(key, &response).await;
+                    }
+                    Ok(response)
                 }
-                Ok(response)
+                Err(()) => {
+                    let freshness = self
+                        .build_freshness(start, end, &scope, now, false, None)
+                        .await?;
+                    let (scope_kind, scope_label, scope_locked, scope_categories) =
+                        Self::scope_response_fields(&scope);
+                    Ok(UserAnalyticsResponse {
+                        scope: scope_kind,
+                        scope_label,
+                        scope_locked,
+                        scope_category_ids: scope_categories,
+                        range: RangeView {
+                            start,
+                            end,
+                            days: (end - start).num_days() + 1,
+                        },
+                        summary: UserSummary {
+                            new_users: 0,
+                            paying_users: 0,
+                            new_customers: 0,
+                            old_customers: 0,
+                            repeat_users: 0,
+                            repeat_rate_bps: None,
+                            paid_orders: 0,
+                            gmv: 0,
+                            avg_order_amount: None,
+                            new_orders: 0,
+                            old_orders: 0,
+                            new_gmv: 0,
+                            old_gmv: 0,
+                            new_avg_order_amount: None,
+                            old_avg_order_amount: None,
+                            new_gmv_ratio_bps: None,
+                            old_gmv_ratio_bps: None,
+                        },
+                        composition: UserComposition {
+                            by: "gmv".to_string(),
+                            new_gmv: 0,
+                            old_gmv: 0,
+                            new_ratio_bps: None,
+                            old_ratio_bps: None,
+                        },
+                        segments: Vec::new(),
+                        new_users_trend: Vec::new(),
+                        freshness,
+                        reconciliation_with_user_table: false,
+                        degraded: true,
+                        degradation_tip: Some(format!(
+                            "查询耗时超过 {} 秒，已降级为简化结果，请收窄时间范围后重试",
+                            self.query_timeout_ms as f64 / 1000.0
+                        )),
+                        definitions: metric_definitions(),
+                        note:
+                            "新客=期内首次支付成功；复购=期内支付满2次；注册未支付不计入新客与转化"
+                                .to_string(),
+                    })
+                }
             }
-            Err(()) => {
-                let freshness = self
-                    .build_freshness(start, end, &scope, now, false, None)
-                    .await?;
-                let (scope_kind, scope_label, scope_locked, scope_categories) =
-                    Self::scope_response_fields(&scope);
-                Ok(UserAnalyticsResponse {
-                    scope: scope_kind,
-                    scope_label,
-                    scope_locked,
-                    scope_category_ids: scope_categories,
-                    range: RangeView {
-                        start,
-                        end,
-                        days: (end - start).num_days() + 1,
-                    },
-                    summary: UserSummary {
-                        new_users: 0,
-                        paying_users: 0,
-                        new_customers: 0,
-                        old_customers: 0,
-                        repeat_users: 0,
-                        repeat_rate_bps: None,
-                        paid_orders: 0,
-                        gmv: 0,
-                        avg_order_amount: None,
-                        new_orders: 0,
-                        old_orders: 0,
-                        new_gmv: 0,
-                        old_gmv: 0,
-                        new_avg_order_amount: None,
-                        old_avg_order_amount: None,
-                        new_gmv_ratio_bps: None,
-                        old_gmv_ratio_bps: None,
-                    },
-                    composition: UserComposition {
-                        by: "gmv".to_string(),
-                        new_gmv: 0,
-                        old_gmv: 0,
-                        new_ratio_bps: None,
-                        old_ratio_bps: None,
-                    },
-                    segments: Vec::new(),
-                    new_users_trend: Vec::new(),
-                    freshness,
-                    reconciliation_with_user_table: false,
-                    degraded: true,
-                    degradation_tip: Some(format!(
-                        "查询耗时超过 {} 秒，已降级为简化结果，请收窄时间范围后重试",
-                        self.query_timeout_ms as f64 / 1000.0
-                    )),
-                    definitions: metric_definitions(),
-                    note: "新客=期内首次支付成功；复购=期内支付满2次；注册未支付不计入新客与转化"
-                        .to_string(),
-                })
-            }
-        }
+        };
+        let outcome: Result<UserAnalyticsResponse, AppError> =
+            match merge_key_for(cache_key.as_deref(), actor) {
+                Some(merge_key) => {
+                    coalesce(&self.flights, &merge_key, self.wait_timeout(), origin).await
+                }
+                None => origin().await,
+            };
+        outcome
     }
 
     async fn compute_users_inner(
@@ -1599,6 +1648,7 @@ impl AnalyticsService {
         now: DateTime<Utc>,
         today: NaiveDate,
     ) -> Result<UserAnalyticsResponse, AppError> {
+        self.probe_compute();
         let freshness = self
             .build_freshness(start, end, scope, now, false, Some(now))
             .await?;

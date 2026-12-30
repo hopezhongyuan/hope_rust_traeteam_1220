@@ -5544,3 +5544,295 @@ async fn analytics_migration_up_down_is_reversible() {
     assert_eq!(status, StatusCode::OK, "overview after re-up: {body}");
     assert_eq!(body["metrics"]["gmv"].as_i64(), Some(100));
 }
+
+// ---------------- 性能 2-4：分析接口同键在途请求合并（single-flight） ----------------
+
+/// 抹掉 `freshness.cache` 中随请求路径变化的字段，用于跨「合并 / 缓存命中」比较口径。
+fn normalize_freshness_cache(value: &Value) -> Value {
+    let mut cloned = value.clone();
+    if let Some(freshness) = cloned.get_mut("freshness") {
+        if let Some(cache) = freshness.get_mut("cache") {
+            if let Some(map) = cache.as_object_mut() {
+                map.insert("hit".to_string(), Value::Null);
+                map.insert("refreshed_at".to_string(), Value::Null);
+            }
+        }
+    }
+    cloned
+}
+
+/// 并发发起 `times` 个完全相同的 GET，返回状态码与原始响应字节。
+async fn burst_get(
+    env: &TestEnv,
+    token: &str,
+    uri: &str,
+    times: usize,
+) -> Vec<(StatusCode, Vec<u8>)> {
+    let router = env.router.clone();
+    let mut handles = Vec::with_capacity(times);
+    for _ in 0..times {
+        let router = router.clone();
+        let token = token.to_string();
+        let uri = uri.to_string();
+        handles.push(tokio::spawn(async move {
+            let req = Request::builder()
+                .method(Method::GET)
+                .uri(uri)
+                .header("authorization", format!("Bearer {token}"))
+                .body(Body::empty())
+                .unwrap();
+            let resp = router.oneshot(req).await.unwrap();
+            let status = resp.status();
+            let bytes = resp
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec();
+            (status, bytes)
+        }));
+    }
+    let mut out = Vec::with_capacity(times);
+    for handle in handles {
+        out.push(handle.await.unwrap());
+    }
+    out
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn anl_perf_2_4_t1_64_concurrent_same_params_single_compute() {
+    let Some(env) = setup_env().await else { return };
+    env.analytics_cache.clear();
+    let token = env.auth_token(OP, READ).await;
+    let uri = "/admin/analytics/overview?start=2026-12-19&end=2026-12-19";
+    let before = env.analytics.compute_calls();
+
+    let responses = burst_get(&env, &token, uri, 64).await;
+
+    assert_eq!(
+        env.analytics.compute_calls() - before,
+        1,
+        "冷缓存 64 并发同参只允许 1 次回源（改前 64）"
+    );
+    assert_eq!(env.analytics.in_flight_len(), 0, "在途登记必须清空");
+
+    let mut miss_bytes: Option<Vec<u8>> = None;
+    for (status, bytes) in &responses {
+        assert_eq!(*status, StatusCode::OK);
+        let value: Value = serde_json::from_slice(bytes).unwrap();
+        if value["freshness"]["cache"]["hit"] == Value::Bool(false) {
+            match &miss_bytes {
+                None => miss_bytes = Some(bytes.clone()),
+                Some(first) => {
+                    assert_eq!(first, bytes, "合并等待方与领跑者响应必须逐字节一致")
+                }
+            }
+        }
+    }
+    assert!(miss_bytes.is_some(), "至少应有 1 个未命中（合并）响应");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn anl_perf_2_4_t2_64_concurrent_8_param_groups() {
+    let Some(env) = setup_env().await else { return };
+    let uris: Vec<String> = (0..8)
+        .map(|i| {
+            format!(
+                "/admin/analytics/goods?start=2026-12-19&end=2026-12-19&page=1&page_size={}",
+                10 + i * 5
+            )
+        })
+        .collect();
+    let token = env.auth_token(OP, READ).await;
+
+    // 先各自单独请求，记录每组基线。
+    let mut solo: Vec<Value> = Vec::with_capacity(uris.len());
+    for uri in &uris {
+        let (status, body) = get(&env, OP, READ, uri).await;
+        assert_eq!(status, StatusCode::OK, "solo failed: {body}");
+        solo.push(body);
+    }
+
+    env.analytics_cache.clear();
+    let before = env.analytics.compute_calls();
+
+    let router = env.router.clone();
+    let mut handles = Vec::with_capacity(uris.len() * 8);
+    for uri in &uris {
+        for _ in 0..8 {
+            let router = router.clone();
+            let token = token.clone();
+            let uri = uri.clone();
+            handles.push(tokio::spawn(async move {
+                let req = Request::builder()
+                    .method(Method::GET)
+                    .uri(uri.clone())
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(Body::empty())
+                    .unwrap();
+                let resp = router.oneshot(req).await.unwrap();
+                let status = resp.status();
+                let bytes = resp
+                    .into_body()
+                    .collect()
+                    .await
+                    .unwrap()
+                    .to_bytes()
+                    .to_vec();
+                (uri, status, bytes)
+            }));
+        }
+    }
+
+    for handle in handles {
+        let (uri, status, bytes) = handle.await.unwrap();
+        assert_eq!(status, StatusCode::OK);
+        let group = uris.iter().position(|item| item == &uri).unwrap();
+        let value: Value = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(
+            normalize_freshness_cache(&value),
+            normalize_freshness_cache(&solo[group]),
+            "各组结果必须与单独请求一致，且不得跨组串数据：{uri}"
+        );
+    }
+    assert_eq!(
+        env.analytics.compute_calls() - before,
+        8,
+        "8 组不同参数只允许 8 次回源"
+    );
+    assert_eq!(env.analytics.in_flight_len(), 0);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn anl_perf_2_4_t3_scoped_actor_not_shared() {
+    let Some(env) = setup_env().await else { return };
+    insert_category_node(&env, 9001, "服饰", 1, None).await;
+    insert_category_node(&env, 9002, "外套", 2, Some(9001)).await;
+    let cat_op = 702i64;
+    set_role_scope(&env, cat_op, READ, "category", vec![9002]).await;
+    env.analytics_cache.clear();
+
+    let token_all = env.auth_token(OP, READ).await;
+    let token_cat = env.auth_token(cat_op, READ).await;
+    let uri = "/admin/analytics/overview?start=2026-12-19&end=2026-12-19".to_string();
+    let before = env.analytics.compute_calls();
+
+    let router_a = env.router.clone();
+    let router_b = env.router.clone();
+    let uri_a = uri.clone();
+    let uri_b = uri.clone();
+    let a = tokio::spawn(async move {
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri(uri_a)
+            .header("authorization", format!("Bearer {token_all}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = router_a.oneshot(req).await.unwrap();
+        let status = resp.status();
+        let bytes = resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec();
+        (status, bytes)
+    });
+    let b = tokio::spawn(async move {
+        let req = Request::builder()
+            .method(Method::GET)
+            .uri(uri_b)
+            .header("authorization", format!("Bearer {token_cat}"))
+            .body(Body::empty())
+            .unwrap();
+        let resp = router_b.oneshot(req).await.unwrap();
+        let status = resp.status();
+        let bytes = resp
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec();
+        (status, bytes)
+    });
+
+    let (status_a, bytes_a) = a.await.unwrap();
+    let (status_b, bytes_b) = b.await.unwrap();
+    assert_eq!(status_a, StatusCode::OK);
+    assert_eq!(status_b, StatusCode::OK);
+    let body_a: Value = serde_json::from_slice(&bytes_a).unwrap();
+    let body_b: Value = serde_json::from_slice(&bytes_b).unwrap();
+    assert_eq!(body_a["scope"], "all");
+    assert_eq!(body_b["scope"], "category");
+    assert_eq!(
+        env.analytics.compute_calls() - before,
+        2,
+        "不同 actor / 数据范围不得共享在途结果"
+    );
+    assert_eq!(env.analytics.in_flight_len(), 0);
+}
+
+#[tokio::test]
+async fn anl_perf_2_4_t8_cache_hit_path_no_regression() {
+    let Some(env) = setup_env().await else { return };
+    env.analytics_cache.clear();
+    let uri = "/admin/analytics/overview?start=2026-12-19&end=2026-12-19";
+
+    let (status, first) = get(&env, OP, READ, uri).await;
+    assert_eq!(status, StatusCode::OK, "first overview failed: {first}");
+    assert_eq!(first["freshness"]["cache"]["hit"], false);
+    assert_eq!(first["freshness"]["cache"]["ttl_seconds"], 300);
+    let after_first = env.analytics.compute_calls();
+    let sets_after_first = env.analytics_cache.sets();
+    assert_eq!(sets_after_first, 1, "仅领跑者写一次缓存");
+
+    for _ in 0..5 {
+        let (status, body) = get(&env, OP, READ, uri).await;
+        assert_eq!(status, StatusCode::OK, "cached overview failed: {body}");
+        assert_eq!(body["freshness"]["cache"]["hit"], true, "命中必须直接返回");
+        assert_eq!(body["freshness"]["cache"]["ttl_seconds"], 300);
+        assert_eq!(body["metrics"], first["metrics"], "命中口径不得变化");
+    }
+
+    assert_eq!(
+        env.analytics.compute_calls(),
+        after_first,
+        "命中路径不得触发回源"
+    );
+    assert_eq!(env.analytics.in_flight_len(), 0);
+    assert_eq!(
+        env.analytics_cache.sets(),
+        sets_after_first,
+        "命中路径不得重复写缓存"
+    );
+}
+
+#[tokio::test]
+async fn anl_perf_2_4_t9_history_range_not_merged_or_cached() {
+    let Some(env) = setup_env().await else { return };
+    env.analytics_cache.clear();
+    // 区间不含今天：现状不读不写缓存，因此也不合并。
+    let uri = "/admin/analytics/overview?start=2026-12-01&end=2026-12-10";
+    let before = env.analytics.compute_calls();
+    let sets_before = env.analytics_cache.sets();
+
+    for _ in 0..3 {
+        let (status, body) = get(&env, OP, READ, uri).await;
+        assert_eq!(status, StatusCode::OK, "history overview failed: {body}");
+    }
+
+    assert_eq!(
+        env.analytics.compute_calls() - before,
+        3,
+        "纯历史区间不合并"
+    );
+    assert_eq!(
+        env.analytics_cache.sets(),
+        sets_before,
+        "纯历史区间不得落缓存"
+    );
+    assert_eq!(env.analytics.in_flight_len(), 0);
+}
