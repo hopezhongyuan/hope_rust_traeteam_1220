@@ -362,7 +362,7 @@ cargo test --workspace
 | POST | `/admin/assets/batch-delete` | `asset:manage` | 批量软删：任一素材被引用整批取消失败，返回 409 与阻塞列表 |
 | POST | `/admin/assets/{id}/restore` | `asset:manage` | 本期不提供恢复：始终 404 `ASSET_RESTORE_DISABLED`，数据保持软删 |
 | POST | `/admin/assets/{id}/purge` | 超管（`super_admin`/`*`） | 仅超管可清理软删满 30 天记录与 OSS 对象；非超管 403 `SUPER_ADMIN_REQUIRED`；非软删 409 `ASSET_NOT_DELETED`；未满 30 天 409 `PURGE_NOT_DUE` |
-| GET | `/admin/assets/picker` | `asset:read` | 选择器查询：`mode=single|multiple`（默认 multiple）、`limit`（single 固定 1；multiple 默认 9，1–50）、`ext`/`group_id`/`keyword`/`width`/`height`、`selected_ids`（逗号分隔，按选择顺序）、分页；仅返回 active；软删素材不出现在列表，`selected_ids` 含软删返回 409 `ASSET_DELETED`；超上限 `SELECTION_LIMIT`；返回 `selected`（按顺序的 `asset_id/url/name/ext/width/height`）、`limit_reached`、每项 `selected/selectable/unselectable_reason` |
+| GET | `/admin/assets/picker` | `asset:read` | 选择器查询：`mode=single|multiple`（默认 multiple）、`limit`（single 固定 1；multiple 默认 9，1–50）、`ext`/`group_id`/`keyword`/`width`/`height`、`selected_ids`（逗号分隔，按选择顺序）、分页；仅返回 active；软删素材不出现在列表，`selected_ids` 含软删返回 409 `ASSET_DELETED`；超上限 `SELECTION_LIMIT`；返回 `selected`（按顺序的 `asset_id/url/name/ext/width/height`）、`limit_reached`、每项 `selected/selectable/unselectable_reason`；可选 `compact`（布尔 `true`/`false`，缺省或 `false` 时响应与默认逐字节一致；`compact=true` 仅精简 `items` 每项键集，契约与实测见 §10.5） |
 
 内部引用接口：
 
@@ -407,6 +407,90 @@ cargo test --workspace
 
 - 本地 PostgreSQL 17.12：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`MIGRATION_DATABASE_URL=... cargo run --bin migrate`、`cargo test --workspace` 通过。
 - 测试计数：11 单元（domain 9 + infra 2）+ 126 PostgreSQL 集成 = 137；其中 05 `asset_tests` 36 项 + `asset_gateway_tests` 7 项 + 单元 5 项，§8 12 正常 / 19 异常覆盖与 D1–D4 整改测试见 [QUALITY.md](QUALITY.md) §8。
+
+### 10.5 选择器 `compact` 可选投影（性能第二批 2-6 / D7-A，2026-12-30）
+
+- **参数与默认值契约**：`PickerQuery` 新增可选查询参数 `compact: Option<bool>`（`#[serde(default)]`，缺省为 `None`）。`compact` 缺省或 `compact=false` 时走原 `Json<PickerResponse>` 分支，响应体字节与改动前**逐字节一致**；`compact=true` 时在 `ImageUrlPolicy::map_picker` 之后用私有借用结构 `CompactPickerResponse` / `CompactPickerItem` 投影，复用 `resp.selected` 原类型序列化。
+- **布尔解析边界（前端 04 接入必读）**：与 Axum `Query` 既有 `Option<bool>`（如 `deleted`/`include_deleted`）一致，只接受小写字面量 `true`/`false`；实测 `compact=1`、`compact=0`、`compact=TRUE`、`compact=`（空串）均返回 400 文本 `Failed to deserialize query string: compact: provided string was not \`true\` or \`false\``（86 字节）。前端接入须传 `compact=true` 或不传该参数。
+- **`compact=true` 键集合**：
+  - `items` 每条固定 11 键：`id, name, url, ext, bytes, width, height, status, selected, selectable, unselectable_reason`；当且仅当该条默认项含非空 `thumbnail_url` 时多 1 键 `thumbnail_url`（12 键，`skip_serializing_if = "Option::is_none"`），且 `thumbnail_url` 与默认项值完全一致；默认项为 22 键（无缩略图）/23 键（含缩略图）不变。
+  - `selected` 完全复用默认序列化，键集合与数组内容不变：6 键 `asset_id, url, name, ext, width, height`，含 `thumbnail_url` 时 7 键。
+  - 顶层 10 键不变：`mode, limit, selected_count, limit_reached, items, selected, total, page, size, has_more`，除 `items` 外各字段值与默认逐项相等；`items` 内每条 11/12 字段值也与默认对应项逐项相等、顺序一致。
+- **不变边界**：不改 SQL（`AssetService::picker` 查询/筛选/排序原样不动，只在 API handler 响应层投影）；不改 `limit`/`selected_ids`/`size`/`page`/`mode` 校验与 `404 ASSET_NOT_FOUND`、`409 ASSET_DELETED`、`400 SELECTION_LIMIT`/`VALIDATION_ERROR` 语义（实测这些错误响应在缺省、`compact=false`、`compact=true` 下三者逐字节一致）；无数据库迁移；未改 `admin-web`；未改 `local/develop`、`wt\perf-batch1`、`wt\perf-2-1`，未推送。
+- **gzip / zstd 网关层只读检查结论**：本机后端应用未开启响应压缩（`crates/api/src/lib.rs` 无 `CompressionLayer`；`cargo tree -i tower-http -e features` 实测 `tower-http` 仅经 `reqwest` `follow-redirect` 特性引入，`compression-gzip`/`compression-zstd` 等压缩特性均未启用）。仓库受控文件内无 Caddyfile、无 Nginx 配置（`git ls-files` 与全库检索均无），`TECH.md` 仅在文案提到 Caddy `/oss-file/` 路由限制并在 §30.6 明确「Caddy 生产配置与 `/oss-file/` 代理行为…未执行、未验证」；本机无运行中的 Caddy/Nginx 进程，直连后端专用端口实测属**本地无网关层**（生产 Caddy 部署层是否存在 gzip/zstd 配置无法从本仓库证实，未做生产外发实测）。实测结果：带 `Accept-Encoding: gzip` 与不带时，响应均无 `Content-Encoding`（值为空），实测 HTTP 响应体传输字节与 JSON 原始字节相等（未将离线压缩估算值当传输字节结果）。
+
+#### 10.5.1 零代码基线与改后实测字节表（真实本机 HTTP 响应）
+
+- 隔离环境：容器 `perf26-pg`（`postgres:17`，`127.0.0.1:55443`）、`perf26-redis`（`redis:7-alpine`，`127.0.0.1:56383`），库 `hope_perf26`（全量 21 个基线迁移，`public` 内合成 230 条 active + 10 条 deleted 素材，`asset.url` 默认存 `https://test3.aition.xin/oss-file/<object_key>`），后端运行账号为 DML 权限专用角色 `hope_app`，迁移用独立 `postgres` 账户执行 `migrate` 二进制。
+- 测量方式：基线代码（`origin/main` `234b71d`）编译 `shop-api` 备份为 `bin-baseline`，改后编译为 `bin-after`，在**同一数据库、同一批素材行、同一参数**上先后启动直连 HTTP 服务（默认缩略图关端口 `18086`；H1 `ASSET_URL_NORMALIZE_PERCENT=100` + `OSS_THUMBNAIL_ENABLED=true` 使 `url` 映射直链且 `thumbnail_url` 命中的端口 `18087`），用 `http.client` 关闭自动 `Accept-Encoding` 发送精确请求头，每场景请求两次校验字节完全一致；`sel` 为 `selected_ids` 条数（取最新 active 素材前 5/9 条），不传 `limit` 与 `mode`（故 `mode=multiple`、默认 `limit=9`，`sel=9` 时 `limit_reached=true`、本页未选项带 `"已达上限"`）。
+
+**缩略图默认关闭（`items` 默认 22 键 / `compact=true` 11 键，`selected` 6 键）**
+
+| 参数场景 | 默认 JSON 原始字节 | 默认带 `Accept-Encoding: gzip` 实测传输字节 | `compact=true` JSON 原始字节 | `compact=true` 带 `Accept-Encoding: gzip` 实测传输字节 | 减少字节 | 降幅 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 无参数默认（等价 `size=24`, sel=0） | 13784 | 13784 | 6714 | 6714 | 7070 | 51.29% |
+| `size=10`, sel=0 | 5811 | 5811 | 2870 | 2870 | 2941 | 50.61% |
+| `size=10`, sel=5 | 6722 | 6722 | 3781 | 3781 | 2941 | 43.75% |
+| `size=10`, sel=9 | 7463 | 7463 | 4522 | 4522 | 2941 | 39.41% |
+| `size=24`, sel=0 | 13784 | 13784 | 6714 | 6714 | 7070 | 51.29% |
+| `size=24`, sel=5 | 14695 | 14695 | 7625 | 7625 | 7070 | 48.11% |
+| `size=24`, sel=9 | 15590 | 15590 | 8520 | 8520 | 7070 | 45.35% |
+| `size=1 + selected_ids`, sel=1 | 878 | 878 | 589 | 589 | 289 | 32.92% |
+| `size=1 + selected_ids`, sel=5 | 1614 | 1614 | 1325 | 1325 | 289 | 17.91% |
+| `size=1 + selected_ids`, sel=9 | 2347 | 2347 | 2058 | 2058 | 289 | 12.31% |
+
+**缩略图开关命中（H1 100% + 缩略图开：`items` 默认 23 键 / `compact=true` 12 键，`selected` 7 键）**
+
+| 参数场景 | 默认 JSON 原始字节 | 默认带 `Accept-Encoding: gzip` 实测传输字节 | `compact=true` JSON 原始字节 | `compact=true` 带 `Accept-Encoding: gzip` 实测传输字节 | 减少字节 | 降幅 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 无参数默认（等价 `size=24`, sel=0） | 18904 | 18904 | 11834 | 11834 | 7070 | 37.40% |
+| `size=10`, sel=0 | 7944 | 7944 | 5003 | 5003 | 2941 | 37.02% |
+| `size=10`, sel=5 | 9922 | 9922 | 6981 | 6981 | 2941 | 29.64% |
+| `size=10`, sel=9 | 11516 | 11516 | 8575 | 8575 | 2941 | 25.54% |
+| `size=24`, sel=0 | 18904 | 18904 | 11834 | 11834 | 7070 | 37.40% |
+| `size=24`, sel=5 | 20882 | 20882 | 13812 | 13812 | 7070 | 33.86% |
+| `size=24`, sel=9 | 22630 | 22630 | 15560 | 15560 | 7070 | 31.24% |
+| `size=1 + selected_ids`, sel=1 | 1304 | 1304 | 1015 | 1015 | 289 | 22.16% |
+| `size=1 + selected_ids`, sel=5 | 2894 | 2894 | 2605 | 2605 | 289 | 9.99% |
+| `size=1 + selected_ids`, sel=9 | 4480 | 4480 | 4191 | 4191 | 289 | 6.45% |
+
+- 实测规律：节省字节只随 `size`（`items` 条数）变化（`size=10` 每页少 10×~294B ≈ 2941 B，`size=24` 少 7070 B，`size=1` 少 289 B），与 `sel` 无关，因为 `selected` 数组按契约原样保留；因此 `size` 小且 `sel` 大时百分比降幅自然较低（`selected` 占比高）。本地未压缩响应下「减少字节」在开启 `Accept-Encoding: gzip` 后原样保留（传输仍不压缩）；若未来网关开启压缩，压缩后差值须按线上网关实测。
+
+#### 10.5.2 默认路径逐字节相等证据（快照与错误响应）
+
+- 基线自一致性：基线二进制两次独立进程启动在缩略图关/开各 50 个快照文件互比，50/50 与 50/50 全部逐字节相等（0 差异）；基线代码对 `compact=true`/`compact=false` 参数忽略，快照与不带 `compact` 默认响应逐字节相等。
+- 改前 vs 改后（同一 DB 同一数据集）：缩略图关、缩略图开两组各对比默认路径快照 `default`、`default_gzip_hdr`、`compact_false` 共 30 个 `.bin` 文件，合计 **60/60 逐字节相等（0 差异）**；SHA-256 全部一致。
+- 错误与参数边界：404 `ASSET_NOT_FOUND`、409 `ASSET_DELETED`、`limit=0/51`、`size=0/101`、`page=0`、非法 `mode`、`SELECTION_LIMIT` 共 9 类错误 × 3 种 `compact` 取值（缺省/`false`/`true`），加 `mode=single`（`compact` 缺省/`false`）在缩略图关/开各 31 项检查，合计 **62/62 响应状态码与响应体 SHA-256 全部与改前一致（0 差异）**。
+- 键集合断言：集成测试 `crates/api/tests/picker_compact_tests.rs`（4 项）+ `admin.rs` 单元测试（3 项）与上述 HTTP 快照对比脚本双重断言 `compact=true` 键集合（关 11/12、开 12、selected 6/7、顶层 10），`selected` 键集合与数组值与默认完全一致；`compact=true` 单项 11 键断言同时覆盖 `unselectable_reason` 为 `null` 与 `"已达上限"` 两种情况（`skip_serializing_if` 未加在该字段上，`unselectable_reason` 始终保留键位）。
+- 快照与机器可读证据（工作树外，不入库）：`C:\My_Project_Leo\TraeStage3\wt\evidence-2-6\`（`snap-before*`、`snap-after*` 原始 `.bin` 与 `measurements.json`、`errors-before.json`/`errors-after.json`、`comparison-report.json`、`final-byte-verify.json`、`tdd-red.log`、`tdd-green-unit.log`、`tdd-green-int.log`、`clippy-final.log`、`cargo-test-workspace-final.log`）。
+- 跨轮次复跑复核：Docker 恢复后对基线二进制与改后二进制在同库顺序重测（`snap-before-final*` / `snap-after-final*`），基线改前改后与崩溃前基线默认响应均 `baseline_same_across_runs=true`，默认路径 30+30 个文件再次 0 差异，`compact=true` 各场景字节数与上表完全一致（`final-byte-verify.json`）。
+
+#### 10.5.3 静态检查、测试统计与运行环境干扰记录（2026-12-30）
+
+- 代码提交（不含文档）：`814f6ba`（分支 `perf/2-6-asset-picker-compact`，基线 `origin/main` = `234b71dc23f9057e24c686961197fe2d623fba9f`）。
+- TDD 过程：先加 `PickerQuery.compact` 字段并写集成测试（未实现投影）→ RED 失败 2 项（`picker_compact_thumb_off_key_sets_and_default_byte_identical`、`picker_compact_thumb_and_h1_key_sets_11_12_6_7`，断言 `compact=true` 未变小，EXIT=101，见 `tdd-red.log`）；实现后转绿。
+- 最终提交代码静态检查（本机 ARM64 Windows，MSVC/LLVM 路径 `C:\My_Project_Leo\TraeStage3\llvm\SourceDir\LLVM\bin` 入 PATH，`cargo` 1.101.0）：
+  - `cargo fmt --all -- --check`：EXIT=0（通过）。
+  - `cargo clippy --workspace --all-targets --locked -- -D warnings`：EXIT=0（0 warning，`clippy-final.log`）。
+- 隔离库全量测试命令：`TEST_DATABASE_URL`/`DATABASE_URL`/`MIGRATION_DATABASE_URL` 均指向 `postgres://postgres:***@127.0.0.1:55443/hope_perf26`（专用隔离容器 `perf26-pg`，`max_locks_per_transaction=256`、`max_connections=300`，未修改仓库测试代码），执行 `cargo test --workspace --locked --no-fail-fast -- --test-threads=4`（`CARGO_BUILD_JOBS=2`）：
+  - 单元测试（各 crate lib 单元测试）：**150 通过 / 0 失败**（含新增 `asset::admin::tests` 3 项）。
+  - 集成测试：**556 通过 / 2 失败**（含新增 `picker_compact_tests.rs` 4 项全部通过；既有 `asset_tests` 37/37 通过）。
+  - doc-tests：0。全量合计：**706 通过 / 2 失败**（EXIT=101，`cargo-test-workspace-final.log`）。
+  - 仅失败的 2 项为 Windows 既有 `env_clear()` 缺 `SystemRoot` 触发 Winsock `os error 10106`（`无法加载或初始化请求的服务提供程序`）的已知失败，未做任何临时补丁隐藏：① `reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`（`payment_recovery_tests.rs:1325`，CLI 子进程 `env_clear()` 后连库报 10106）；② `plt_x_production_missing_env_and_db_fails_startup`（`platform_tests.rs:1957`，子进程 `stderr` `Os { code: 10106 }`）。
+- 同机干扰与复跑如实记录：同机另有 `perf-2-1`（`wt\target-perf-2-1`）及 `verify-05` 等任务并发构建/测试。本次已做隔离与错峰约束：独立 `CARGO_TARGET_DIR=wt\target-perf-2-6`（不共享其他任务 target 目录）、`-j` 经 `CARGO_BUILD_JOBS=2` 限流、`--test-threads=4`，且全程仅做低负载单次字节测量（无并发压测）。**仍发生过一次环境级干扰**：首次全量测试运行期间，同机并发构建使 C 盘可用空间降至 0 字节，Docker Desktop 后端崩溃退出，导致 `perf26-pg` 连接断开（`expected to read 5 bytes, got 0 bytes at EOF`）及 `order_tests`/`oss_plan_c_tests` 等无关用例成批失败。该轮结果作废；待 Docker Desktop 自动恢复（引擎 `29.10.1`）后重启 `perf26-pg`/`perf26-redis`（PG WAL 崩溃恢复成功，迁移 21 条与合成数据 230 active/10 deleted 完整未变），清理残留测试 schema 并改用更低磁盘的构建配置（`DEBUG=0`、`STRIP=debuginfo`、`INCREMENTAL=false`，实测 target 峰值 <2 GB）后**完整复跑**全量测试，得上述 706 通过 / 2 失败（仅 2 个既有 Windows 用例），并已做改前/改后快照跨轮次复测确认字节结论不受该次中断影响。
+
+#### 10.5.4 前端 `admin-web` 接入（04 多端前端工程师，2026-12-30）
+
+- **改动范围**：`admin-web/src/components/assets/AssetPickerDialog.vue` 两处 `assetApi.picker` 调用——`loadPicker` 列表加载（已有 `size: pageSize`）与 `confirmSelection` 确认校验（`size: 1` 带 `selected_ids`）——均增加 `compact: true`；`admin-web/src/api/types.ts` 的 `AssetPickerQuery` 增加可选 `compact?: boolean`（`admin-web/src/utils/asset.ts` 未定义 picker 查询参数类型，无需改动）。未改其它页面、未改后端、未改默认行为。
+- **字段消费核对**：弹窗模板与脚本对 picker 响应仅读取 `id, name, url, ext, bytes, width, height, status, selected, selectable, unselectable_reason` 及可选 `thumbnail_url`（缩略图经 `assetThumbSrc` 取 `thumbnail_url || url`）；未读取 `size_warning`、`group_name`、`object_key`、`ref_count`、`mime` 或时间字段。`size_warning` 仅出现在 `handleUploaded`，读取的是上传完成接口直接返回的 `AssetDetail`，不来自 picker 响应。
+- **布尔序列化**：`admin-web/src/api/client.ts` 以 `params.set(key, String(value))` 序列化查询参数，布尔 `true` 输出小写 `compact=true`，符合后端仅接受小写 `true`/`false` 的解析边界。
+- **本机自检命令与结果**（复用已有依赖：将主工作树根 `node_modules` 复制到本工作树，未重新 `npm install`；C 盘可用约 48 GB）：
+  - `node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p admin-web/tsconfig.json`：EXIT=0。
+  - `node node_modules/vitest/vitest.mjs run admin-web/src`：21 个测试文件 / 137 个用例全部通过。
+  - `node ..\node_modules\vite\bin\vite.js build`（`admin-web`）：EXIT=0（仅有既有 >500 kB chunk 体积告警）。
+  - `node node_modules/eslint/bin/eslint.js admin-web/src/components/assets/AssetPickerDialog.vue admin-web/src/api/types.ts`：EXIT=0。
+  - e2e 未执行：无该弹窗专用组件测试；仓库 `e2e/` 脚本（`verify.mjs`、`decoration06-verify.mjs` 等）需运行中的后端、PostgreSQL 与浏览器环境，本次未启动，不能记为通过。
+- **边界**：未推送、未合并 `local/develop`、未改动 `wt\perf-2-1` 与主工作树。
 
 ## 11. 09 设置模块实现与全线鉴权改造
 
