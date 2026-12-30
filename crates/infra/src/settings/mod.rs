@@ -2,6 +2,7 @@
 
 pub mod crypto;
 pub mod gateway;
+pub mod login_guard;
 #[allow(clippy::module_inception)]
 pub mod service;
 
@@ -10,4 +11,5 @@ pub use crypto::{
     phone_key_from_str, sha256_hex, verify_password,
 };
 pub use gateway::SqlOperationLogGateway;
+pub use login_guard::{LoginVerifyGate, LOGIN_VERIFY_PERMITS, LOGIN_VERIFY_WAIT_MS};
 pub use service::SettingsService;
