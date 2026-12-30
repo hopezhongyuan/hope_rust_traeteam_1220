@@ -2146,6 +2146,7 @@ mod perf_batch2_tests {
         .unwrap();
         for expected in [
             "idx_inventory_ledger_created_id",
+            "idx_inventory_ledger_sku_created_id",
             "idx_ledger_created",
             "idx_ledger_sku_created",
             "idx_inventory_ledger_biz_time",
