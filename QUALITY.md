@@ -2722,3 +2722,88 @@ C:\My_Project_Leo\TraeStage3\wt\verify-05\target-harness-head\debug\verify05-har
 C:\My_Project_Leo\TraeStage3\wt\verify-05\target-harness-head\debug\verify05-harness.exe sessions
 ```
 - **交付**：本节仅修改 `QUALITY.md` 并在本分支本地提交；不修改业务代码与迁移、不推送、不建 PR。
+
+## 21 2026-12-30 性能优化第二批 2-6 素材选择器瘦身（D7-A）独立验收（基线 `origin/main` `234b71d`；待验 HEAD `8ee00d3`；独立容器/独立库/独立构建/自写探针）
+
+> 验收角色：05 独立质量与安全。未改业务代码、未改 TECH/PROGRESS、未推送、未合并 `local/develop`。本节全部结论均来自本轮独立实测，不引用 03/04 的自检结论代替实测；与本包文档的原始证据对账差异见 D-2-6-QA-01。
+
+### 21.1 结论
+
+- **通过（代码与前端），附 1 项低危文档缺陷 D-2-6-QA-01（不阻断代码行为，须更正 `TECH.md` §10.5.1 缩略图开表 7 行数值后合并）**。无高/中危缺陷、无安全或契约破坏、无默认路径字节变化。
+- **范围**：`git log origin/main..HEAD` 共 3 个提交（`814f6ba` 后端+测试、`e72cad9` TECH/PROGRESS、`8ee00d3` 前端）；`git diff origin/main...HEAD --stat` 仅 7 个文件（`PROGRESS.md`、`TECH.md`、`admin-web/src/api/types.ts`、`admin-web/src/components/assets/AssetPickerDialog.vue`、`crates/api/src/asset/admin.rs`、`crates/api/tests/picker_compact_tests.rs`（新增）、`crates/domain/src/asset.rs`），无夹带；未改 `migrations/`、`crates/infra/`、其它页面与 `admin.rs` 之外的 handler；`crates/infra/src/asset/service.rs` 的 `picker` 查询/校验原样未动。
+- **默认路径**：`origin/main` 独立构建 vs HEAD 独立构建，在同一隔离库、同一数据集、同一参数下 4 组（数据集 A/B × 缩略图关/开）共 **120/120** 个响应体文件（`default`、`default_gzip_hdr`、`compact_false`）SHA-256 与字节数完全一致；`compact` 缺省与 `compact=false` 逐字节相等。
+- **`compact=true` 契约**：顶层 10 键键名与顺序不变；`items` 11 键（缩略图关）/12 键（命中缩略图）；`selected` 与默认数组完全相等（关 6 键/开 7 键）；除 `items` 外顶层字段一致；`items` 公共键值逐项一致；`thumbnail_url` 关闭时键不存在；`unselectable_reason` 为 `null` 时键位保留；`mode=single` 同样满足。
+- **错误与校验**：9 类错误 × 缺省/`false`/`true` × 基线与改后共 6 份响应 SHA-256 全部一致（9/9 × 4 组 = 36/36）；`compact` 只接受小写 `true`/`false`，`1`/`TRUE`/`True`/空串/`0`/`False`/`yes`/`%20true` 均 400 固定文本；未认证 401 三种取值一致。
+- **前端**：两处 `assetApi.picker` 均传 `compact: true`，`AssetPickerQuery` 增加可选 `compact?: boolean`；实测 `apiRequest` 序列化为 `...&compact=true`（小写、逗号保留）；独立检索弹窗未读取任何被裁字段（`size_warning` 仅在 `handleUploaded` 读取上传详情 `AssetDetail`；`group_id` 仅作筛选查询参数）。
+- **字节收益**：数据集 A 缩略图关表 10 行与 03 报告逐行一致（`size=24` `13,784→6,714`、`size=10` `5,811/6,722/7,463→2,870/3,781/4,522`、`size=1+selected_ids` `878/1,614/2,347→589/1,325/2,058`）；缩略图开表仅 sel=0 行一致，sel>0 的 7 行 `TECH.md` 数值错误（与其自有原始快照及本复核实测均不符，见 D-2-6-QA-01）。本机未开 gzip，仓库无网关配置，压缩后收益记未验证。
+- **质量门**：`cargo fmt --all -- --check` EXIT=0；`cargo clippy --workspace --all-targets --locked -- -D warnings` EXIT=0；全量测试 **706 通过 / 2 失败**（单元 150/0，集成 556/2；新增 `asset::admin::tests` 3/3、`picker_compact_tests` 4/4 全过；2 失败为既有 Windows `env_clear` 用例，照实列于 21.4）；前端 `vue-tsc --noEmit` EXIT=0、`vitest run admin-web/src` 21 文件 **137/137** 通过、`vite build` EXIT=0、改动的 2 个前端文件 `eslint` EXIT=0。
+- **磁盘**：开始前 C 盘可用 51,875,422,208 字节（48.31 GiB）≥15 GB；前端复用工作树既有 `node_modules`，未新装依赖；后端为排除 03 构建产物影响另建私有 target 独立编译基线与改后（测试期间磁盘始终充足，无环境中断）。
+- **推送与 PR 条件**：代码层具备本地提交/推送/建 PR 条件；因分支内 `TECH.md` 有 D-2-6-QA-01 低危文档数据错误，建议由 03 更正后再合并（不构成代码阻断）。本轮未推送、未建 PR。
+
+### 21.2 分级缺陷与观察项
+
+- **D-2-6-QA-01（低危，文档数据错误，非阻断代码）**：`TECH.md` §10.5.1「缩略图开关命中」表 10 行中 7 行（`size=10 sel=5/9`、`size=24 sel=5/9`、`size=1+selected_ids sel=1/5/9`）的默认字节、`compact=true` 字节与降幅与本复核实测及 03 自有原始快照 `C:\My_Project_Leo\TraeStage3\wt\evidence-2-6\snap-after-thumb-final\measurements.json` 均不一致（表格数值整体偏小；「减少字节」列与实测差值一致为 2941/7070/289）。实测正确值：`size=10 sel5` `9,922→6,981`（29.64%）、`size=10 sel9` `11,516→8,575`（25.54%）、`size=24 sel5` `20,882→13,812`（33.86%）、`size=24 sel9` `22,630→15,560`（31.24%）、`size=1 sel1` `1,304→1,015`（22.16%）、`size=1 sel5` `2,894→2,605`（9.99%）、`size=1 sel9` `4,480→4,191`（6.45%）；03 表格误写为 `9,058/10,027/20,018/21,055/1,083/2,016/2,931` → `6,117/7,086/12,948/13,985/794/1,727/2,642`。仅文档数值错误，不影响接口行为、默认路径或 `compact` 契约；缩略图关表 10 行与缩略图开 sel=0 行（`7,944→5,003`、`18,904→11,834`）与实测一致。**复现**：`evidence-qa-2-6\comparison-report.json` 的 `A-thumb-on` 场景与 `reconcile-03-raw.json`（03 原始快照 SHA 与本复核实测 30/30 一致）。**处置建议**：03 更正该表 7 行数值与降幅后随 PR 合并。
+- **O-2-6-QA-01（观察，前端类型冗余）**：`admin-web/src/api/types.ts` 的 `PickerItem extends AssetItem` 仍把被裁字段（`group_id/group_name/object_key/mime/ref_count/uploaded_by/size_warning/created_at/updated_at/deleted_at/deleted_by`）声明为必填，而 `compact=true` 响应实际不含这些键；弹窗代码未读取（见 21.3 第 5 条），无运行时影响。后续若其他页面复用 `PickerItem` 读取被裁字段会产生 `undefined`，建议后续收敛类型（非本包必须）。
+- **O-2-6-QA-02（观察，键相对位置）**：`compact=true` 且命中缩略图时，`thumbnail_url` 位于 `items` 键序末尾（`unselectable_reason` 之后），而默认路径位于 `url` 之后；键名与值与默认一致，`TECH.md` §10.5 约定为「11 键 + 额外 `thumbnail_url`」未规定其相对位置，仓库测试也只断言键集合。属已记录契约内的实现选择，不视为缺陷。
+- **O-2-6-QA-03（观察，非法 `compact` 与业务错误组合的优先级）**：`compact=1&selected_ids=<不存在>` 在改后返回 400（Axum `Query` 反序列化先于 handler 业务校验），基线因忽略未知参数返回 404；这是新增参数解析的预期行为，错误文本稳定为 86 字节 `Failed to deserialize query string: compact: provided string was not \`true\` or \`false\``。
+
+### 21.3 独立实测证据
+
+1. **隔离环境**：自建容器 `qa26-pg`（`postgres:17.12`，`127.0.0.1:55444`，`max_locks_per_transaction=256`、`max_connections=300`）、`qa26-redis`（`redis:7-alpine`，`127.0.0.1:56384`）；库 `hope_qa26_api` 用基线 `migrate.exe` 执行 21 条迁移、运行账号 `hope_app` 仅 DML；库 `hope_qa26_test` 供全量集成测试。基线源码用 `git archive 234b71d` 导出后以私有 `CARGO_TARGET_DIR` 编译 `shop-api.exe`/`migrate.exe`，改后用 HEAD `8ee00d3` 同法独立编译（两份二进制字节大小不同：33,058,816 vs 33,070,592）。
+2. **数据集**：数据集 A = 与 03 零代码基线同规格的确定性合成数据（230 active + 10 deleted，id 1–240，固定名称/时间/URL），用于与 03 绝对字节对账；数据集 B = 验收方自造（40 active + 5 deleted，id 501–545，不同名称长度/中文名/尺寸/时间/分组，含超长分组名与边界尺寸），用于排除对单一数据集过拟合。`selected_ids` 池取 `created_at DESC, id DESC LIMIT 9`（与 03 同口径）。
+3. **默认路径逐字节对比**（`qa_measure.py` 以 `http.client.putrequest(..., skip_accept_encoding=True)` 关自动编码，每变体请求两次确认确定性；`qa_compare.py` 比对）：
+   - 4 组（`A-thumb-off`、`A-thumb-on`、`B-thumb-off`、`B-thumb-on`）× 10 场景（`size=10/24 × sel 0/5/9`、`size=1+selected_ids × sel 1/5/9`、无参数默认）× 3 变体（`default`、`default_gzip_hdr`、`compact_false`）= **120/120 文件 SHA-256 与字节数一致**；每组 `default == compact_false`（基线与改后）全部成立；基线对未知参数 `compact=true/false` 与缺省也逐字节一致。
+   - 响应头：`Content-Type: application/json`、`Content-Length` 与字节数相等、无 `Content-Encoding`、无 `Transfer-Encoding`；基线/改后一致。关键 SHA-256 前缀（`size=24 sel=0` 默认）：A 关 `53c1ccb1a83d685d`、A 开 `909e91230d3e0773`、B 关 `2ea896b2ae3f43d8`、B 开 `ff1a08cd001551ae`，基线=改后。
+4. **`compact=true` 契约**：40 个场景×组全部通过（`comparison-report.json` 各场景 `compact_contract_ok=true`）——顶层键序严格为 `mode, limit, selected_count, limit_reached, items, selected, total, page, size, has_more`；`items` 键序严格为 `id, name, url, ext, bytes, width, height, status, selected, selectable, unselectable_reason`（命中缩略图时末尾追加 `thumbnail_url`）；关闭缩略图时 `items` 恒 11 键且无 `thumbnail_url`、`selected` 恒 6 键；开启时 `items` 恒 12 键（全部条目命中）、`selected` 7 键；`selected` 数组与默认解析结果相等；除 `items` 外顶层字段逐项相等；`items` 公共键逐项相等（0 处不一致）；`size=24&selected_ids=<9 个>` 下 `unselectable_reason` 为 `null` 的 9 项键位保留、为 `"已达上限"` 的 15 项值正确；`mode=single`（`compact=true`，2,868 B）同样 11 键、`selected` 与默认相等。
+5. **错误与校验矩阵**（A/B × 缩略图关/开 四组均一致）：
+   - 9 类错误：404 `ASSET_NOT_FOUND`（`selected_ids=999999999`，65 B）、409 `ASSET_DELETED`（`selected_ids=<软删 id>`，57 B）、`limit=0`/`limit=51`（400 `VALIDATION_ERROR`，75 B）、`size=0`/`size=101`（400，81 B）、`page=0`（400，76 B）、`mode=bad`（400，89 B）、`SELECTION_LIMIT`（`limit=2&selected_ids=3 个`，400，98 B）。每组每类 6 份响应（基线/改后 × 缺省/false/true）SHA-256 全等，状态码与 `code` 全部符合预期（**36/36**）。
+   - `compact` 解析（改后，`size=10`/`selected_ids=999999999`/`limit=0` 三种基参）：`compact=true` 与小写 `false` 正常；`1`、`TRUE`、`True`、空串、`0`、`False`、`yes`、`%20true` 全部 400 `text/plain; charset=utf-8` 86 字节同一文本（`Failed to deserialize query string: compact: provided string was not \`true\` or \`false\``）；未认证三种取值均 401 同一 66 字节响应；`mode=single` 200 且缺省/false 与基线逐字节一致。
+   - 鉴权边界未变：`picker` 仍先 `principal.require(PERM_ASSET_READ)`，未认证 401；`compact` 不改变权限判定。
+6. **前端**：独立 grep 确认 `admin-web/src/components/assets/AssetPickerDialog.vue` 仅两处调用 `assetApi.picker`（`loadPicker` 第 104–114 行、`confirmSelection` 第 309–316 行）均带 `compact: true`；无其他页面/组件调用 picker。弹窗读取字段仅 `id/name/url/ext/bytes/width/height/status/selected/selectable/unselectable_reason` 与 `thumbnail_url`（经 `assetThumbSrc`=`thumbnail_url || url`）；全部被裁字段中仅 `size_warning` 出现在 `handleUploaded`（第 293 行，来自上传完成 `AssetDetail`，不是 picker 响应）；`group_id` 仅用于 `loadPicker` 查询参数。类型 `AssetPickerQuery`（第 825–837 行）新增 `compact?: boolean`。序列化实测：`tsx` 调真实 `apiRequest` 拦截 `fetch`，输出 `/admin/assets/picker?mode=multiple&limit=9&selected_ids=1,2,3,4,5&page=1&size=10&compact=true` 与 `...&page=1&size=1&compact=true`。
+7. **字节收益对账**：数据集 A（缩略图关）与 `TECH.md` §10.5.1 表逐行一致：无参数/`size=24 sel0` 13,784→6,714（-51.29%）、`size=10 sel0/5/9` 5,811/6,722/7,463 → 2,870/3,781/4,522、`size=24 sel5/9` 14,695/15,590 → 7,625/8,520、`size=1 sel1/5/9` 878/1,614/2,347 → 589/1,325/2,058；节省字节只随 `size` 变化（每项约 294 B；`size=10` 省 2,941、`size=24` 省 7,070、`size=1` 省 289），与 `sel` 无关。数据集 B 同样：`size=10` 省 2,975、`size=24` 省 7,110、`size=1` 省 281（不同名称长度导致绝对值不同，规律一致）。缩略图开：sel=0 行 `7,944→5,003`、`18,904→11,834` 一致，sel>0 差异见 D-2-6-QA-01。与 03 原始快照对账：`default/compact_false/compact_true` × 10 场景 × 缩略图关/开共 **60/60 SHA-256 一致**（`reconcile-03-raw.json`）。
+8. **gzip / 网关**：带 `Accept-Encoding: gzip` 请求（默认与 `compact=true`）响应均无 `Content-Encoding`，传输字节与 JSON 原始字节相等（如 13,784 B、6,714 B）；`crates/` 无 `CompressionLayer`；`cargo tree -p shop-api -i tower-http -e features --locked` 实测 `tower-http` 仅由 `reqwest` `follow-redirect` 引入（特性仅 `follow-redirect`/`futures-util`/`tower`，无任何 compression 特性）；`git ls-files` 无 Caddyfile/Nginx/Traefik 等网关配置。**压缩后收益未验证**（须线上网关实测）。
+9. **质量门明细**（证据 `evidence-qa-2-6\logs\`）：
+   - `fmt.log`：`cargo fmt --all -- --check` EXIT=0。
+   - `clippy.log`：`cargo clippy --workspace --all-targets --locked -- -D warnings` EXIT=0（`Finished dev profile`，0 warning）。
+   - `cargo-test.log`：`cargo test --workspace --locked --no-fail-fast -- --test-threads=4`（`TEST_DATABASE_URL`/`DATABASE_URL`/`MIGRATION_DATABASE_URL` 指向 `hope_qa26_test`）EXIT=101；按二进制汇总 **单元 150 通过/0 失败、集成 556 通过/2 失败、doc 0，合计 706 通过/2 失败**；新增 `asset::admin::tests` 3 项与 `picker_compact_tests` 4 项全部通过，`asset_tests` 37/37 通过。
+   - 2 个失败（既有 Windows 环境用例，文件不在本包 diff 内，未打临时补丁掩盖）：① `reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`（`crates/api/tests/payment_recovery_tests.rs:1325`，CLI 子进程 `env_clear()` 后连库 `os error 10106 无法加载或初始化请求的服务提供程序`）；② `plt_x_production_missing_env_and_db_fails_startup`（`crates/api/tests/platform_tests.rs:1957`，子进程 stderr `Os { code: 10106 }`）。
+   - 前端：`fe-vue-tsc.log` EXIT=0；`fe-vitest-admin.log` 21 个测试文件 / 137 用例通过；`fe-build-admin.log` EXIT=0（仅既有 >500 kB chunk 告警）；`fe-eslint.log` 两改动文件 EXIT=0；`fe-serialize-probe.log` 见上。
+10. **交付**：本节仅修改 `QUALITY.md` 并在本分支本地提交；不修改业务代码/测试/文档其它条目，不推送、不建 PR。
+
+### 21.4 未测项与边界（不记为通过）
+
+- **压缩后收益未验证**：本机后端无 gzip/zstd 压缩层、仓库无网关配置、未接触生产 Caddy/Nginx；仅确认本机直连响应无压缩、`Accept-Encoding: gzip` 下传输字节=原始字节，gzip 后相对收益须在真实网关环境实测。
+- **e2e / 浏览器交互未运行**：仓库 `e2e/` 需要运行中的完整后端、DB 与浏览器环境，本轮未起；前端仅做类型检查、既有 137 项单测、构建、eslint 与真实 `apiRequest` 序列化探针；弹窗在真实浏览器中配合 `compact=true` 的端到端点击/翻页/确认流程未做浏览器级实测。
+- **真实 OSS / 缩略图链路未验证**：缩略图开场景通过环境变量 `ASSET_URL_NORMALIZE_ENABLED=true`+`ASSET_URL_NORMALIZE_PERCENT=100`+`OSS_THUMBNAIL_ENABLED=true`（`OSS_PUBLIC_BASE_URL=https://rust-b2c.oss-cn-beijing.aliyuncs.com`）在本地生成映射，未访问真实 OSS/CDN，未验证图片实际可加载。
+- **生产部署/回滚/合并未做**：未推送、未建 PR、未合并 `local/develop`；生产配置、网关压缩策略与发布流程须另行审批与验证。
+- **高并发/压测未做**：本轮仅单请求确定性字节测量，不是性能压测（吞吐/P95/P99/长稳不在本包范围）。
+- **其他页面复用 `PickerItem` 读被裁字段的场景未验证**：独立检索当前仅 `AssetPickerDialog.vue` 调用 picker；未来新增调用方须遵守 `compact` 字段白名单或关闭 `compact`（见 O-2-6-QA-01）。
+- **基线测试未重跑**：2 个 Windows 既有失败仅核对失败文件不在本包 diff、失败原因为 `env_clear` 子进程 Winsock 10106，未在 `origin/main` 上重跑测试复现（第一批已登记同两项失败）。
+
+### 21.5 证据路径与复现命令
+
+- **独立证据目录（工作树外，不入库）**：`C:\My_Project_Leo\TraeStage3\wt\evidence-qa-2-6\`
+  - 探针与脚本：`seed_dataset_a.sql`、`seed_dataset_b.sql`、`qa_measure.py`、`qa_compare.py`、`invoke_measure.ps1`、`fe_serialize_probe.mts`。
+  - 原始响应：`snap\A-baseline-off`、`A-after-off`、`A-baseline-on`、`A-after-on`、`B-baseline-off`、`B-after-off`、`B-baseline-on`、`B-after-on`（各含 `.bin` 快照与 `manifest.json`）。
+  - 汇总：`comparison-report.json`、`reconcile-03-raw.json`；日志：`logs\build-baseline.log`、`build-after.log`、`fmt.log`、`clippy.log`、`cargo-test.log`、`cargo-test.exit.txt`、`fe-vue-tsc.log`、`fe-vitest-admin.log`、`fe-build-admin.log`、`fe-eslint.log`、`fe-serialize-probe.log`、`*-19086/19087.out/err/measure.log`。
+- **复现命令摘要**（PowerShell，工作树外脚本目录）：
+```powershell
+# 隔离库（独立于 03 的 perf26 容器）
+docker run -d --name qa26-pg -e POSTGRES_PASSWORD=qa26pass -e POSTGRES_DB=hope_qa26 -p 127.0.0.1:55444:5432 postgres:17.12 -c max_locks_per_transaction=256 -c max_connections=300
+$env:MIGRATION_DATABASE_URL='postgres://postgres:qa26pass@127.0.0.1:55444/hope_qa26_api'
+& 'C:\My_Project_Leo\TraeStage3\wt\target-qa-2-6-base\debug\migrate.exe'
+Get-Content -Raw -Encoding UTF8 .\seed_dataset_a.sql | docker exec -i qa26-pg psql -U postgres -d hope_qa26_api -v ON_ERROR_STOP=1
+# 基线 vs 改后 抓快照（缩略图关 19086 / 开 19087 加 -ThumbOn）
+.\invoke_measure.ps1 -Exe '...\target-qa-2-6-base\debug\shop-api.exe' -Port 19086 -Label baseline -Out ...\snap\A-baseline-off
+.\invoke_measure.ps1 -Exe '...\target-qa-2-6-after\debug\shop-api.exe' -Port 19086 -Label after -Out ...\snap\A-after-off
+python qa_compare.py
+# 质量门（在 C:\My_Project_Leo\TraeStage3\wt\perf-2-6）
+$env:TEST_DATABASE_URL='postgres://postgres:qa26pass@127.0.0.1:55444/hope_qa26_test'
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+cargo test --workspace --locked --no-fail-fast -- --test-threads=4
+node node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p admin-web/tsconfig.json
+node node_modules/vitest/vitest.mjs run admin-web/src
+cd admin-web; node ..\node_modules\vite\bin\vite.js build
+```
+- **清理**：验收结束后删除本轮私有 `wt\target-qa-2-6-base`、`wt\target-qa-2-6-after`、`wt\qa-2-6-baseline-src` 及自建 `qa26-pg`/`qa26-redis` 容器；证据目录与工作树 `QUALITY.md` 提交保留。
