@@ -105,10 +105,7 @@ mod tests {
 
         drop(held);
         assert_eq!(gate.semaphore().available_permits(), LOGIN_VERIFY_PERMITS);
-        let permit = gate
-            .acquire()
-            .await
-            .expect("permit returned after release");
+        let permit = gate.acquire().await.expect("permit returned after release");
         drop(permit);
     }
 
