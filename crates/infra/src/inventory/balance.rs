@@ -1,10 +1,76 @@
+use std::sync::Mutex;
+use std::time::{Duration as StdDuration, Instant};
+
 use chrono::Duration;
 use shop_domain::inventory::*;
 use shop_domain::product::AppError;
 use sqlx::{Postgres, QueryBuilder};
+use tokio::sync::Mutex as TokioMutex;
 
 use super::model::{BalanceListRow, LedgerJoinRow};
 use super::service::InventoryService;
+
+pub(crate) const SUMMARY_CACHE_TTL: StdDuration = StdDuration::from_secs(10);
+
+/// 全局 summary 单槽进程内缓存（容量 1，TTL 10 秒）：
+/// - `refresh_lock`（tokio Mutex）保证缓存未命中/过期时并发请求单飞回源，拿锁后双重检查；
+/// - 纯 TTL 到期惰性失效（库存写操作不主动失效、进程重启自然清空），缓存期内 summary 可能滞后，
+///   `items`/`total`/分页仍每次实时查询；
+/// - 回源失败直接返回错误，不写入缓存、也不返回已过期旧值。
+pub(crate) struct SummaryCache {
+    slot: Mutex<Option<(Instant, InventorySummary)>>,
+    refresh_lock: TokioMutex<()>,
+}
+
+impl SummaryCache {
+    pub(crate) fn new() -> Self {
+        Self {
+            slot: Mutex::new(None),
+            refresh_lock: TokioMutex::new(()),
+        }
+    }
+
+    pub(crate) async fn get_or_load<F, Fut>(&self, loader: F) -> Result<InventorySummary, AppError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<InventorySummary, AppError>>,
+    {
+        self.get_or_load_at(Instant::now(), loader).await
+    }
+
+    async fn get_or_load_at<F, Fut>(
+        &self,
+        now: Instant,
+        loader: F,
+    ) -> Result<InventorySummary, AppError>
+    where
+        F: FnOnce() -> Fut,
+        Fut: std::future::Future<Output = Result<InventorySummary, AppError>>,
+    {
+        if let Some(cached) = self.fresh_at(now) {
+            return Ok(cached);
+        }
+        let _refresh_guard = self.refresh_lock.lock().await;
+        // 双重检查：等待单飞锁期间可能已有其它请求写入新鲜值
+        if let Some(cached) = self.fresh_at(now) {
+            return Ok(cached);
+        }
+        // 仅回源成功才写入；Err 由 `?` 直接抛出，槽位保持不变（本路径槽位原本无新鲜值）
+        let value = loader().await?;
+        *self.slot.lock().expect("summary cache mutex poisoned") = Some((now, value.clone()));
+        Ok(value)
+    }
+
+    fn fresh_at(&self, now: Instant) -> Option<InventorySummary> {
+        let guard = self.slot.lock().expect("summary cache mutex poisoned");
+        let (stored_at, value) = guard.as_ref()?;
+        if now.saturating_duration_since(*stored_at) < SUMMARY_CACHE_TTL {
+            Some(value.clone())
+        } else {
+            None
+        }
+    }
+}
 
 impl InventoryService {
     /// 返回 COUNT 查询所需的 JOIN 开关 `(join_p, join_c, join_b)`。
@@ -163,7 +229,10 @@ impl InventoryService {
             })
             .collect::<Vec<_>>();
 
-        let summary = Self::load_summary(&mut conn).await?;
+        let summary = self
+            .summary_cache
+            .get_or_load(|| Self::load_summary(&mut conn))
+            .await?;
         let has_more = offset + (items.len() as i64) < total;
         Ok(InventoryBalanceListResponse {
             items,
@@ -257,7 +326,7 @@ impl InventoryService {
         select_qb.push_bind(cutoff);
         Self::push_ledger_filters(&mut select_qb, &query)?;
         select_qb
-            .push(" ORDER BY l.id DESC LIMIT ")
+            .push(" ORDER BY l.created_at DESC, l.id DESC LIMIT ")
             .push_bind(page_size as i64)
             .push(" OFFSET ")
             .push_bind(offset);
@@ -469,5 +538,297 @@ mod perf_batch1_balance_tests {
             err.message,
             "stock_status 只能为 all / in_stock / zero_stock / low_stock"
         );
+    }
+}
+
+#[cfg(test)]
+mod perf_batch2_summary_cache_tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    use tokio::sync::Barrier;
+
+    fn summary_tuple(s: &InventorySummary) -> (i64, i64, i64, i64, i64, i64, i32) {
+        (
+            s.sku_count,
+            s.on_hand_total,
+            s.locked_total,
+            s.available_total,
+            s.low_stock_count,
+            s.zero_stock_count,
+            s.low_stock_threshold,
+        )
+    }
+    fn summary_with_tag(tag: i64) -> InventorySummary {
+        InventorySummary {
+            sku_count: tag,
+            on_hand_total: tag * 100,
+            locked_total: tag * 10,
+            available_total: tag * 90,
+            low_stock_count: tag % 5,
+            zero_stock_count: tag % 3,
+            low_stock_threshold: LOW_STOCK_THRESHOLD,
+        }
+    }
+
+    #[tokio::test]
+    async fn perf21_summary_cache_ttl_exact_10s_boundary() {
+        let cache = SummaryCache::new();
+        let t0 = Instant::now();
+        let calls = AtomicUsize::new(0);
+
+        let v = cache
+            .get_or_load_at(t0, || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async { Ok(summary_with_tag(1)) }
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v), summary_tuple(&summary_with_tag(1)));
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        for offset in [
+            StdDuration::from_secs(0),
+            StdDuration::from_secs(5),
+            SUMMARY_CACHE_TTL - StdDuration::from_nanos(1),
+        ] {
+            let v = cache
+                .get_or_load_at(t0 + offset, || {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    async { Ok(summary_with_tag(99)) }
+                })
+                .await
+                .unwrap();
+            assert_eq!(
+                summary_tuple(&v),
+                summary_tuple(&summary_with_tag(1)),
+                "must hit cache before 10s"
+            );
+            assert_eq!(calls.load(Ordering::SeqCst), 1);
+        }
+
+        // Exactly at t0 + 10s the entry expires and reloads
+        let v = cache
+            .get_or_load_at(t0 + SUMMARY_CACHE_TTL, || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async { Ok(summary_with_tag(2)) }
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v), summary_tuple(&summary_with_tag(2)));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // Fresh 10s window is anchored at second store
+        let v = cache
+            .get_or_load_at(
+                t0 + StdDuration::from_secs(20) - StdDuration::from_nanos(1),
+                || {
+                    calls.fetch_add(1, Ordering::SeqCst);
+                    async { Ok(summary_with_tag(99)) }
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v), summary_tuple(&summary_with_tag(2)));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        let v = cache
+            .get_or_load_at(t0 + StdDuration::from_secs(20), || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async { Ok(summary_with_tag(3)) }
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v), summary_tuple(&summary_with_tag(3)));
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn perf21_summary_cache_32_concurrent_cold_start_calls_loader_once() {
+        let cache = Arc::new(SummaryCache::new());
+        let calls = Arc::new(AtomicUsize::new(0));
+        let barrier = Arc::new(Barrier::new(33));
+        let mut handles = Vec::new();
+        for _ in 0..32 {
+            let cache = cache.clone();
+            let calls = calls.clone();
+            let barrier = barrier.clone();
+            handles.push(tokio::spawn(async move {
+                barrier.wait().await;
+                cache
+                    .get_or_load(|| async {
+                        calls.fetch_add(1, Ordering::SeqCst);
+                        tokio::time::sleep(StdDuration::from_millis(80)).await;
+                        Ok(summary_with_tag(7))
+                    })
+                    .await
+                    .unwrap()
+            }));
+        }
+        barrier.wait().await;
+        let mut results = Vec::new();
+        for h in handles {
+            results.push(h.await.unwrap());
+        }
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "cold start must single-flight"
+        );
+        assert!(results
+            .iter()
+            .all(|s| summary_tuple(s) == summary_tuple(&summary_with_tag(7))));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn perf21_summary_cache_double_checked_locking_staggered_arrivals_during_refresh() {
+        let cache = Arc::new(SummaryCache::new());
+        let calls = Arc::new(AtomicUsize::new(0));
+
+        let c1 = cache.clone();
+        let k1 = calls.clone();
+        let first = tokio::spawn(async move {
+            c1.get_or_load(|| async move {
+                k1.fetch_add(1, Ordering::SeqCst);
+                tokio::time::sleep(StdDuration::from_millis(120)).await;
+                Ok(summary_with_tag(11))
+            })
+            .await
+            .unwrap()
+        });
+
+        tokio::time::sleep(StdDuration::from_millis(20)).await;
+        let mut handles = vec![first];
+        for _ in 0..31 {
+            let c = cache.clone();
+            let k = calls.clone();
+            handles.push(tokio::spawn(async move {
+                c.get_or_load(|| async move {
+                    k.fetch_add(1, Ordering::SeqCst);
+                    Ok(summary_with_tag(99))
+                })
+                .await
+                .unwrap()
+            }));
+        }
+        for h in handles {
+            assert_eq!(
+                summary_tuple(&h.await.unwrap()),
+                summary_tuple(&summary_with_tag(11))
+            );
+        }
+        assert_eq!(
+            calls.load(Ordering::SeqCst),
+            1,
+            "double-check must prevent queued callers from reloading"
+        );
+    }
+
+    #[tokio::test]
+    async fn perf21_summary_cache_loader_error_not_cached_and_not_stale_fallback() {
+        let cache = SummaryCache::new();
+        let t0 = Instant::now();
+        let calls = AtomicUsize::new(0);
+
+        // Cold failure: Err returned, nothing stored
+        let r1 = cache
+            .get_or_load_at(t0, || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async { Err(AppError::internal("injected summary db error")) }
+            })
+            .await;
+        assert!(r1.is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+
+        // Immediately retried: loader runs again (failure was not cached); stored at t_ok1
+        let t_ok1 = t0 + StdDuration::from_millis(10);
+        let v = cache
+            .get_or_load_at(t_ok1, || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async { Ok(summary_with_tag(5)) }
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v), summary_tuple(&summary_with_tag(5)));
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+
+        // Expiry failure at t_ok1 + 10s: Err returned (does not serve stale summary)
+        let t_expired = t_ok1 + SUMMARY_CACHE_TTL;
+        let r_expired = cache
+            .get_or_load_at(t_expired, || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async { Err(AppError::internal("injected summary db error on refresh")) }
+            })
+            .await;
+        assert!(
+            r_expired.is_err(),
+            "expired entry must not be served as fresh"
+        );
+        assert_eq!(calls.load(Ordering::SeqCst), 3);
+
+        // Next call after failure reloads again and caches the success
+        let t_ok2 = t_expired + StdDuration::from_millis(50);
+        let v2 = cache
+            .get_or_load_at(t_ok2, || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async { Ok(summary_with_tag(6)) }
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v2), summary_tuple(&summary_with_tag(6)));
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+
+        // Cached success now serves hits
+        let v3 = cache
+            .get_or_load_at(t_ok2 + StdDuration::from_secs(1), || {
+                calls.fetch_add(1, Ordering::SeqCst);
+                async { Err(AppError::internal("should not be called")) }
+            })
+            .await
+            .unwrap();
+        assert_eq!(summary_tuple(&v3), summary_tuple(&summary_with_tag(6)));
+        assert_eq!(calls.load(Ordering::SeqCst), 4);
+    }
+
+    #[tokio::test]
+    async fn perf21_summary_cache_single_slot_replaces_global_summary_regardless_of_query_context()
+    {
+        // Single slot: two different "query contexts" share one slot; only one entry retained.
+        let cache = SummaryCache::new();
+        let t0 = Instant::now();
+        let calls_a = AtomicUsize::new(0);
+        let calls_b = AtomicUsize::new(0);
+
+        let a = cache
+            .get_or_load_at(t0, || {
+                calls_a.fetch_add(1, Ordering::SeqCst);
+                async { Ok(summary_with_tag(1)) }
+            })
+            .await
+            .unwrap();
+        assert_eq!(a.sku_count, 1);
+
+        // Different filter context (simulated by loader_b) still hits the same single slot
+        let b_within_ttl = cache
+            .get_or_load_at(t0 + StdDuration::from_secs(3), || {
+                calls_b.fetch_add(1, Ordering::SeqCst);
+                async { Ok(summary_with_tag(2)) }
+            })
+            .await
+            .unwrap();
+        assert_eq!(b_within_ttl.sku_count, 1);
+        assert_eq!(calls_b.load(Ordering::SeqCst), 0);
+
+        // After expiry slot is replaced (capacity 1) by loader_b's value
+        let b_after_expiry = cache
+            .get_or_load_at(t0 + SUMMARY_CACHE_TTL, || {
+                calls_b.fetch_add(1, Ordering::SeqCst);
+                async { Ok(summary_with_tag(2)) }
+            })
+            .await
+            .unwrap();
+        assert_eq!(b_after_expiry.sku_count, 2);
+        assert_eq!(calls_b.load(Ordering::SeqCst), 1);
+        assert_eq!(calls_a.load(Ordering::SeqCst), 1);
     }
 }
