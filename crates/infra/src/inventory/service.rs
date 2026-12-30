@@ -13,6 +13,7 @@ pub struct InventoryService {
     pub(crate) pool: PgPool,
     pub(crate) operation_log: Arc<dyn OperationLogGateway>,
     pub(crate) clock: Arc<dyn Clock>,
+    pub(crate) summary_cache: super::balance::SummaryCache,
 }
 
 pub(crate) struct NewLedger<'a> {
@@ -41,6 +42,7 @@ impl InventoryService {
             pool,
             operation_log,
             clock,
+            summary_cache: super::balance::SummaryCache::new(),
         }
     }
 

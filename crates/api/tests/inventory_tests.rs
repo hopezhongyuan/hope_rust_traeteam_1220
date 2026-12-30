@@ -1742,3 +1742,946 @@ async fn inventory_migration_down_then_up_reversible() {
     assert_eq!(tables.len(), 10);
     env.cleanup().await;
 }
+
+mod perf_batch2_tests {
+    use super::*;
+    use chrono::{DateTime, Duration as ChronoDuration, SecondsFormat, Utc};
+    use shop_domain::inventory::{
+        InventoryBalanceQuery, InventoryLedgerItem, InventoryLedgerListResponse,
+        InventoryLedgerQuery, LEDGER_RETENTION_DAYS,
+    };
+    use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
+    use sqlx::{Postgres, QueryBuilder};
+    use std::str::FromStr;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+
+    /// 查询 pg_stat_statements 扩展实际所在 schema 并返回带双引号限定的视图名。
+    /// 不能用 to_regclass('pg_stat_statements')：TestEnv 连接的 search_path 被设为独立测试 schema，
+    /// 未把 public 放入 search_path 时会把已安装的扩展误判为不存在。
+    async fn pg_stat_statements_qualified_view(pool: &sqlx::PgPool) -> Option<String> {
+        let schema: Option<String> = sqlx::query_scalar(
+            "SELECT n.nspname FROM pg_catalog.pg_extension e \
+             JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace \
+             WHERE e.extname = 'pg_stat_statements'",
+        )
+        .fetch_optional(pool)
+        .await
+        .expect("query pg_catalog.pg_extension for pg_stat_statements");
+        schema.map(|s| format!("\"{}\".pg_stat_statements", s.replace('"', "\"\"")))
+    }
+
+    struct P22FixedClock;
+
+    impl shop_domain::product::Clock for P22FixedClock {
+        fn now(&self) -> DateTime<Utc> {
+            fixed_now()
+        }
+    }
+
+    async fn wait_pool_idle(pool: &sqlx::PgPool, expected: usize, ctx: &str) {
+        for _ in 0..100 {
+            if pool.num_idle() == expected {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert_eq!(
+            pool.num_idle(),
+            expected,
+            "pool num_idle did not reach expected value for {ctx}"
+        );
+    }
+
+    fn summary_key(
+        s: &shop_domain::inventory::InventorySummary,
+    ) -> (i64, i64, i64, i64, i64, i64, i32) {
+        (
+            s.sku_count,
+            s.on_hand_total,
+            s.locked_total,
+            s.available_total,
+            s.low_stock_count,
+            s.zero_stock_count,
+            s.low_stock_threshold,
+        )
+    }
+    #[derive(Debug, sqlx::FromRow)]
+    struct GtLedger {
+        id: i64,
+        sku_id: i64,
+        sku_code: Option<String>,
+        product_name: Option<String>,
+        spec_text: Option<String>,
+        biz_type: String,
+        change_qty: i32,
+        on_hand_before: i32,
+        on_hand_after: i32,
+        locked_before: i32,
+        locked_after: i32,
+        doc_type: String,
+        doc_no: String,
+        idempotency_key: String,
+        operator_id: Option<i64>,
+        operator_name: String,
+        created_at: DateTime<Utc>,
+    }
+
+    fn assert_gt_eq(item: &InventoryLedgerItem, g: &GtLedger) {
+        assert_eq!(item.id, g.id);
+        assert_eq!(item.sku_id, g.sku_id);
+        assert_eq!(item.sku_code, g.sku_code);
+        assert_eq!(item.product_name, g.product_name);
+        assert_eq!(item.spec_text, g.spec_text);
+        assert_eq!(item.biz_type, g.biz_type);
+        assert_eq!(item.change_qty, g.change_qty);
+        assert_eq!(item.on_hand_before, g.on_hand_before);
+        assert_eq!(item.on_hand_after, g.on_hand_after);
+        assert_eq!(item.locked_before, g.locked_before);
+        assert_eq!(item.locked_after, g.locked_after);
+        assert_eq!(item.doc_type, g.doc_type);
+        assert_eq!(item.doc_no, g.doc_no);
+        assert_eq!(item.idempotency_key, g.idempotency_key);
+        assert_eq!(item.operator_id, g.operator_id);
+        assert_eq!(item.operator_name, g.operator_name);
+        assert_eq!(item.created_at, g.created_at);
+    }
+
+    fn push_gt_filters(qb: &mut QueryBuilder<'_, Postgres>, q: &InventoryLedgerQuery) {
+        if let Some(sku_id) = q.sku_id {
+            qb.push(" AND l.sku_id = ").push_bind(sku_id);
+        }
+        if let Some(bt) = q
+            .biz_type
+            .as_deref()
+            .map(str::trim)
+            .filter(|v| !v.is_empty())
+        {
+            qb.push(" AND l.biz_type = ").push_bind(bt.to_string());
+        }
+        if let Some(from) = q.from {
+            qb.push(" AND l.created_at >= ").push_bind(from);
+        }
+        if let Some(to) = q.to {
+            qb.push(" AND l.created_at <= ").push_bind(to);
+        }
+    }
+
+    async fn gt_count(pool: &sqlx::PgPool, cutoff: DateTime<Utc>, q: &InventoryLedgerQuery) -> i64 {
+        let mut qb = QueryBuilder::<Postgres>::new(
+            "SELECT COUNT(*) FROM inventory_ledger l WHERE l.created_at >= ",
+        );
+        qb.push_bind(cutoff);
+        push_gt_filters(&mut qb, q);
+        qb.build_query_scalar::<i64>()
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    }
+
+    async fn gt_select(
+        pool: &sqlx::PgPool,
+        cutoff: DateTime<Utc>,
+        q: &InventoryLedgerQuery,
+        order_by: &str,
+    ) -> Vec<GtLedger> {
+        let mut qb = QueryBuilder::<Postgres>::new(
+            "SELECT l.id, l.sku_id, s.code AS sku_code, p.name AS product_name, s.spec_text, \
+                    l.biz_type, l.change_qty, l.on_hand_before, l.on_hand_after, \
+                    l.locked_before, l.locked_after, l.doc_type, l.doc_no, \
+                    l.idempotency_key, l.operator_id, l.operator_name, l.created_at \
+             FROM inventory_ledger l \
+             LEFT JOIN sku s ON s.id = l.sku_id \
+             LEFT JOIN product p ON p.id = s.product_id \
+             WHERE l.created_at >= ",
+        );
+        qb.push_bind(cutoff);
+        push_gt_filters(&mut qb, q);
+        let page = q.page.unwrap_or(1) as i64;
+        let ps = q.page_size.unwrap_or(20) as i64;
+        qb.push(format!(" ORDER BY {order_by} LIMIT "))
+            .push_bind(ps)
+            .push(" OFFSET ")
+            .push_bind((page - 1) * ps);
+        qb.build_query_as::<GtLedger>()
+            .fetch_all(pool)
+            .await
+            .unwrap()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    async fn insert_raw_ledger(
+        pool: &sqlx::PgPool,
+        explicit_id: Option<i64>,
+        sku_id: i64,
+        biz_type: &str,
+        created_at: DateTime<Utc>,
+        tag: &str,
+    ) {
+        if let Some(id) = explicit_id {
+            sqlx::query(
+                "INSERT INTO inventory_ledger \
+                 (id, sku_id, biz_type, change_qty, on_hand_before, on_hand_after, locked_before, locked_after, \
+                  doc_type, doc_no, idempotency_key, operator_id, operator_name, created_at) \
+                 VALUES ($1, $2, $3, 1, 100, 101, 0, 0, 'manual', $4, $5, 1, 'tester', $6)",
+            )
+            .bind(id)
+            .bind(sku_id)
+            .bind(biz_type)
+            .bind(format!("DOC-{tag}"))
+            .bind(format!("idem-{tag}"))
+            .bind(created_at)
+            .execute(pool)
+            .await
+            .unwrap();
+        } else {
+            sqlx::query(
+                "INSERT INTO inventory_ledger \
+                 (sku_id, biz_type, change_qty, on_hand_before, on_hand_after, locked_before, locked_after, \
+                  doc_type, doc_no, idempotency_key, operator_id, operator_name, created_at) \
+                 VALUES ($1, $2, 1, 100, 101, 0, 0, 'manual', $3, $4, 1, 'tester', $5)",
+            )
+            .bind(sku_id)
+            .bind(biz_type)
+            .bind(format!("DOC-{tag}"))
+            .bind(format!("idem-{tag}"))
+            .bind(created_at)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+    }
+
+    fn ledger_uri(q: &InventoryLedgerQuery) -> String {
+        let mut parts = vec![
+            format!("page={}", q.page.unwrap_or(1)),
+            format!("page_size={}", q.page_size.unwrap_or(20)),
+        ];
+        if let Some(sku) = q.sku_id {
+            parts.push(format!("sku_id={sku}"));
+        }
+        if let Some(bt) = &q.biz_type {
+            parts.push(format!("biz_type={bt}"));
+        }
+        if let Some(from) = q.from {
+            parts.push(format!(
+                "from={}",
+                from.to_rfc3339_opts(SecondsFormat::Micros, true)
+            ));
+        }
+        if let Some(to) = q.to {
+            parts.push(format!(
+                "to={}",
+                to.to_rfc3339_opts(SecondsFormat::Micros, true)
+            ));
+        }
+        format!("/admin/inventory/ledger?{}", parts.join("&"))
+    }
+
+    #[tokio::test]
+    async fn perf21_ledger_same_microsecond_order_and_ground_truth_across_pages() {
+        if !require_env() {
+            return;
+        }
+        let env = TestEnv::new().await.unwrap();
+        let (_pid, skus) =
+            create_inventory_product(&env, "P21 排序商品", None, &["P21-A", "P21-B"]).await;
+        seed_inventory(&env, skus[0], 50).await;
+        let base_ts = fixed_now() - ChronoDuration::hours(1);
+        let biz_cycle = ["in", "out", "lock", "gain", "loss"];
+
+        // Group A: 23 rows sharing exact microsecond timestamp `base_ts`, explicit non-monotonic ids
+        // so insertion order != id DESC within tie group.
+        let tie_ts = [base_ts, base_ts + ChronoDuration::microseconds(1)];
+        let mut seq_id: i64 = 700_000_000;
+        for (gi, ts) in tie_ts.iter().enumerate() {
+            let count = if gi == 0 { 23 } else { 19 };
+            for k in 0..count {
+                seq_id += 37; // step by non-1 id to make id order differ from insertion order
+                let sku = skus[k % skus.len()];
+                let bt = biz_cycle[(k + gi) % biz_cycle.len()];
+                insert_raw_ledger(
+                    &env.pool,
+                    Some(seq_id),
+                    sku,
+                    bt,
+                    *ts,
+                    &format!("tie-{gi}-{k}"),
+                )
+                .await;
+            }
+        }
+        // Plus rows with sequence-generated ids at base_ts - 1us and base_ts + 2us
+        for k in 0..5 {
+            insert_raw_ledger(
+                &env.pool,
+                None,
+                skus[0],
+                "in",
+                base_ts - ChronoDuration::microseconds(1),
+                &format!("pre-{k}"),
+            )
+            .await;
+            insert_raw_ledger(
+                &env.pool,
+                None,
+                skus[1],
+                "out",
+                base_ts + ChronoDuration::microseconds(2),
+                &format!("post-{k}"),
+            )
+            .await;
+        }
+
+        let cutoff = fixed_now() - ChronoDuration::days(LEDGER_RETENTION_DAYS);
+        let ps = 7u32; // small page size cutting straight through 23-row and 19-row tie groups
+        let total_pages = 9; // covers beyond-last page too
+
+        let mut all_items: Vec<InventoryLedgerItem> = Vec::new();
+        let mut old_order_all_ids: Vec<i64> = Vec::new();
+        let mut filtered_items: Vec<InventoryLedgerItem> = Vec::new();
+
+        for page in 1..=total_pages {
+            let q = InventoryLedgerQuery {
+                page: Some(page),
+                page_size: Some(ps),
+                ..Default::default()
+            };
+            let resp: InventoryLedgerListResponse =
+                env.inventory_service.list_ledger(q.clone()).await.unwrap();
+            let (status, http_body) = inv_read(&env, &ledger_uri(&q)).await;
+            assert_eq!(status, StatusCode::OK, "{http_body}");
+            assert_eq!(http_body, serde_json::to_value(&resp).unwrap());
+            assert!(http_body.get("retention_notice").is_none());
+
+            let gt_total = gt_count(&env.pool, cutoff, &q).await;
+            assert_eq!(resp.total, gt_total);
+            assert_eq!(resp.page, page);
+            assert_eq!(resp.page_size, ps);
+            let offset = (page as i64 - 1) * ps as i64;
+            assert_eq!(
+                resp.has_more,
+                (offset + resp.items.len() as i64) < resp.total
+            );
+
+            let gt_rows = gt_select(&env.pool, cutoff, &q, "l.created_at DESC, l.id DESC").await;
+            assert_eq!(resp.items.len(), gt_rows.len());
+            for (item, g) in resp.items.iter().zip(gt_rows.iter()) {
+                assert_gt_eq(item, g);
+            }
+
+            let old_gt = gt_select(&env.pool, cutoff, &q, "l.id DESC").await;
+            for r in &old_gt {
+                old_order_all_ids.push(r.id);
+            }
+            all_items.extend(resp.items.clone());
+        }
+
+        // Unique, complete across pages (1 seed + 23 + 19 tie rows + 5 + 5 adjacent timestamp rows)
+        assert_eq!(all_items.len() as i64, 53);
+        let unique: std::collections::HashSet<i64> = all_items.iter().map(|i| i.id).collect();
+        assert_eq!(unique.len(), all_items.len());
+
+        // Overall order matches (created_at DESC, id DESC), and test data genuinely distinguishes it from old id DESC
+        for w in all_items.windows(2) {
+            assert!(w[0].created_at >= w[1].created_at);
+            if w[0].created_at == w[1].created_at {
+                assert!(w[0].id > w[1].id);
+            }
+        }
+        let new_ids: Vec<i64> = all_items.iter().map(|i| i.id).collect();
+        assert_ne!(
+            new_ids, old_order_all_ids,
+            "test fixture must include id/timestamp discordance to distinguish orderings"
+        );
+
+        // Key requirement: within each exact-microsecond group, relative order is IDENTICAL to old ORDER BY id DESC
+        let mut idx = 0;
+        while idx < all_items.len() {
+            let ts = all_items[idx].created_at;
+            let start = idx;
+            while idx < all_items.len() && all_items[idx].created_at == ts {
+                idx += 1;
+            }
+            let group_ids: Vec<i64> = all_items[start..idx].iter().map(|i| i.id).collect();
+            let old_group_ids: Vec<i64> = sqlx::query_scalar(
+                "SELECT id FROM inventory_ledger l WHERE created_at = $1 ORDER BY l.id DESC",
+            )
+            .bind(ts)
+            .fetch_all(&env.pool)
+            .await
+            .unwrap();
+            assert_eq!(
+                group_ids, old_group_ids,
+                "same-microsecond order must equal pre-change ORDER BY id DESC"
+            );
+        }
+
+        // Filtered ground truth: sku + biz_type + from/to
+        for filter in [
+            InventoryLedgerQuery {
+                sku_id: Some(skus[0]),
+                page: Some(2),
+                page_size: Some(4),
+                ..Default::default()
+            },
+            InventoryLedgerQuery {
+                biz_type: Some("lock".into()),
+                page: Some(1),
+                page_size: Some(6),
+                ..Default::default()
+            },
+            InventoryLedgerQuery {
+                from: Some(base_ts),
+                to: Some(base_ts + ChronoDuration::microseconds(1)),
+                page: Some(1),
+                page_size: Some(5),
+                ..Default::default()
+            },
+        ] {
+            let resp = env
+                .inventory_service
+                .list_ledger(filter.clone())
+                .await
+                .unwrap();
+            let gt_total = gt_count(&env.pool, cutoff, &filter).await;
+            let gt_rows =
+                gt_select(&env.pool, cutoff, &filter, "l.created_at DESC, l.id DESC").await;
+            assert_eq!(resp.total, gt_total);
+            let offset =
+                (filter.page.unwrap_or(1) as i64 - 1) * filter.page_size.unwrap_or(20) as i64;
+            assert_eq!(
+                resp.has_more,
+                (offset + resp.items.len() as i64) < resp.total
+            );
+            assert_eq!(resp.items.len(), gt_rows.len());
+            for (i, g) in resp.items.iter().zip(gt_rows.iter()) {
+                assert_gt_eq(i, g);
+            }
+            filtered_items.extend(resp.items);
+        }
+        assert!(!filtered_items.is_empty());
+
+        // Confirm actual emitted SQL in pg_stat_statements uses deferred join inner narrow ORDER BY + LIMIT and outer sort.
+        // pg_stat_statements 未安装（如未预加载/未 CREATE EXTENSION 的 CI 环境）时跳过该断言并输出说明，不报 42P01。
+        if let Some(pss_view) = pg_stat_statements_qualified_view(&env.pool).await {
+            let sql_matches: i64 = sqlx::query_scalar(&format!(
+                "SELECT COUNT(*)::bigint FROM {pss_view} \
+                 WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+                   AND query LIKE '%SELECT l.id, l.created_at%FROM inventory_ledger l%ORDER BY l.created_at DESC, l.id DESC LIMIT%' \
+                   AND query LIKE '%AS page JOIN inventory_ledger l ON l.id = page.id%LEFT JOIN sku s ON s.id = l.sku_id%ORDER BY l.created_at DESC, l.id DESC%'"
+            ))
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+            assert!(
+                sql_matches >= 1,
+                "expected deferred join ORDER BY SQL observed in pg_stat_statements"
+            );
+        } else {
+            eprintln!(
+                "SKIP pg_stat_statements SQL assertion in perf21_ledger_same_microsecond_order_and_ground_truth_across_pages: pg_stat_statements extension is not installed"
+            );
+        }
+
+        // Also assert index exists on this test schema after TestEnv migrations and old indexes retained
+        let index_names: Vec<String> = sqlx::query_scalar(
+            "SELECT indexname FROM pg_indexes WHERE schemaname = current_schema() AND tablename = 'inventory_ledger'",
+        )
+        .fetch_all(&env.pool)
+        .await
+        .unwrap();
+        for expected in [
+            "idx_inventory_ledger_created_id",
+            "idx_inventory_ledger_sku_created_id",
+            "idx_ledger_created",
+            "idx_ledger_sku_created",
+            "idx_inventory_ledger_biz_time",
+            "idx_ledger_doc",
+        ] {
+            assert!(
+                index_names.iter().any(|n| n == expected),
+                "missing index {expected} in {index_names:?}"
+            );
+        }
+
+        env.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn perf21_retention_notice_trigger_and_text_unchanged() {
+        if !require_env() {
+            return;
+        }
+        let env = TestEnv::new().await.unwrap();
+        let (_pid, skus) =
+            create_inventory_product(&env, "P21 保留期商品", None, &["P21-R1"]).await;
+        seed_inventory(&env, skus[0], 10).await;
+        let cutoff = fixed_now() - ChronoDuration::days(LEDGER_RETENTION_DAYS);
+        insert_raw_ledger(
+            &env.pool,
+            None,
+            skus[0],
+            "in",
+            cutoff + ChronoDuration::seconds(5),
+            "inside",
+        )
+        .await;
+        insert_raw_ledger(
+            &env.pool,
+            None,
+            skus[0],
+            "in",
+            cutoff - ChronoDuration::days(1),
+            "outside",
+        )
+        .await;
+
+        let cases = [
+            // (from, to, expected_notice)
+            (None, None, false),
+            (Some(cutoff), None, false),
+            (Some(cutoff - ChronoDuration::microseconds(1)), None, true),
+            (None, Some(cutoff), false),
+            (None, Some(cutoff - ChronoDuration::seconds(1)), true),
+            (
+                Some(cutoff - ChronoDuration::days(5)),
+                Some(fixed_now()),
+                true,
+            ),
+        ];
+        for (from, to, expected) in cases {
+            let q = InventoryLedgerQuery {
+                from,
+                to,
+                page: Some(1),
+                page_size: Some(20),
+                ..Default::default()
+            };
+            let (status, body) = inv_read(&env, &ledger_uri(&q)).await;
+            assert_eq!(status, StatusCode::OK, "{body}");
+            if expected {
+                assert_eq!(
+                    body["retention_notice"], "仅保留近 2 年",
+                    "case from={from:?} to={to:?}"
+                );
+            } else {
+                assert!(
+                    body.get("retention_notice").is_none(),
+                    "no notice expected for {from:?}/{to:?}, got {body}"
+                );
+            }
+            // 保留期外数据永不返回
+            let gt = gt_count(&env.pool, cutoff, &q).await;
+            assert_eq!(body["total"], gt);
+            for it in body["items"].as_array().unwrap() {
+                assert!(it["doc_no"].as_str().unwrap() != "DOC-outside");
+            }
+        }
+        let (status, empty_body) = inv_read(
+            &env,
+            &format!(
+                "/admin/inventory/ledger?to={}",
+                (cutoff - ChronoDuration::seconds(1)).to_rfc3339_opts(SecondsFormat::Micros, true)
+            ),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(empty_body["total"], 0);
+        assert_eq!(empty_body["items"].as_array().unwrap().len(), 0);
+        assert!(!empty_body["has_more"].as_bool().unwrap());
+
+        env.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn perf21_summary_cache_lags_items_total_live_and_expires_after_10s() {
+        if !require_env() {
+            return;
+        }
+        let env = TestEnv::new().await.unwrap();
+        let (_pid, skus) =
+            create_inventory_product(&env, "P21 汇总商品", None, &["P21-SA", "P21-SB"]).await;
+        seed_inventory(&env, skus[0], 100).await;
+        seed_inventory(&env, skus[1], 100).await;
+
+        let ground_truth_summary = |pool: sqlx::PgPool| async move {
+            sqlx::query_as::<_, (i64, i64, i64)>(
+                "SELECT COUNT(*)::bigint, \
+                        COALESCE(SUM(COALESCE(b.on_hand, 0)), 0)::bigint, \
+                        COALESCE(SUM(COALESCE(b.on_hand, 0) - COALESCE(b.locked, 0)), 0)::bigint \
+                 FROM sku s LEFT JOIN inventory_balance b ON b.sku_id = s.id \
+                 WHERE s.deleted_at IS NULL",
+            )
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        };
+
+        let default_q = InventoryBalanceQuery {
+            page: Some(1),
+            page_size: Some(20),
+            ..Default::default()
+        };
+        let r1 = env
+            .inventory_service
+            .list_balances(default_q.clone())
+            .await
+            .unwrap();
+        let gt0 = ground_truth_summary(env.pool.clone()).await;
+        assert_eq!(
+            (
+                r1.summary.sku_count,
+                r1.summary.on_hand_total,
+                r1.summary.available_total
+            ),
+            gt0
+        );
+        assert_eq!(r1.total, 2);
+
+        // 直接改库（绕过服务）：on_hand + 500，缓存期内 summary 不变但 items 实时
+        sqlx::query("UPDATE inventory_balance SET on_hand = on_hand + 500 WHERE sku_id = $1")
+            .bind(skus[0])
+            .execute(&env.pool)
+            .await
+            .unwrap();
+
+        let r2 = env
+            .inventory_service
+            .list_balances(default_q.clone())
+            .await
+            .unwrap();
+        assert_eq!(
+            summary_key(&r2.summary),
+            summary_key(&r1.summary),
+            "summary must be cached within TTL"
+        );
+        let item_a = r2.items.iter().find(|i| i.sku_id == skus[0]).unwrap();
+        assert_eq!(item_a.on_hand, 600);
+        assert_eq!(item_a.available, 600);
+
+        // 新增 SKU 入库 -> total 实时 +1，summary.sku_count 仍旧值
+        let (_pid2, skus2) =
+            create_inventory_product(&env, "P21 汇总新增商品", None, &["P21-SC"]).await;
+        seed_inventory(&env, skus2[0], 10).await;
+        let r3 = env
+            .inventory_service
+            .list_balances(default_q.clone())
+            .await
+            .unwrap();
+        assert_eq!(r3.total, 3, "total must be live while summary cached");
+        assert_eq!(
+            r3.summary.sku_count, r1.summary.sku_count,
+            "summary sku_count still cached"
+        );
+
+        // 不同过滤参数共享同一个全局 summary 单槽缓存
+        let filter_q = InventoryBalanceQuery {
+            stock_status: Some("in_stock".into()),
+            keyword: Some("P21-SA".into()),
+            page: Some(1),
+            page_size: Some(1),
+            ..Default::default()
+        };
+        let r4 = env
+            .inventory_service
+            .list_balances(filter_q.clone())
+            .await
+            .unwrap();
+        assert_eq!(r4.items.len(), 1);
+        assert_eq!(r4.items[0].sku_id, skus[0]);
+        assert_eq!(r4.items[0].on_hand, 600);
+        assert_eq!(r4.total, 1);
+        assert_eq!(summary_key(&r4.summary), summary_key(&r1.summary));
+
+        // 真实墙钟跨越 10 秒 TTL 后 summary 回源刷新为最新真值
+        tokio::time::sleep(std::time::Duration::from_millis(10150)).await;
+        let r5 = env
+            .inventory_service
+            .list_balances(filter_q.clone())
+            .await
+            .unwrap();
+        let gt_after = ground_truth_summary(env.pool.clone()).await;
+        assert_eq!(
+            (
+                r5.summary.sku_count,
+                r5.summary.on_hand_total,
+                r5.summary.available_total
+            ),
+            gt_after,
+            "summary must refresh from DB after 10s TTL"
+        );
+        assert!(r5.summary.on_hand_total > r1.summary.on_hand_total);
+
+        env.cleanup().await;
+    }
+
+    #[tokio::test]
+    async fn perf21_summary_cache_concurrent_requests_consistent_and_single_flight_helper() {
+        if !require_env() {
+            return;
+        }
+        let env = TestEnv::new().await.unwrap();
+        let (_pid, skus) = create_inventory_product(&env, "P21 并发汇总", None, &["P21-C1"]).await;
+        seed_inventory(&env, skus[0], 77).await;
+
+        let svc: Arc<_> = env.inventory_service.clone();
+        let barrier = Arc::new(tokio::sync::Barrier::new(33));
+        let mut handles = Vec::new();
+        for _ in 0..32 {
+            let s = svc.clone();
+            let b = barrier.clone();
+            handles.push(tokio::spawn(async move {
+                b.wait().await;
+                s.list_balances(InventoryBalanceQuery {
+                    page: Some(1),
+                    page_size: Some(20),
+                    ..Default::default()
+                })
+                .await
+                .unwrap()
+            }));
+        }
+        barrier.wait().await;
+        let mut summaries = Vec::new();
+        for h in handles {
+            let r = h.await.unwrap();
+            assert_eq!(r.total, 1);
+            assert_eq!(r.items.len(), 1);
+            assert_eq!(r.items[0].on_hand, 77);
+            summaries.push(r.summary);
+        }
+        assert!(summaries
+            .windows(2)
+            .all(|w| summary_key(&w[0]) == summary_key(&w[1])));
+        let first = &summaries[0];
+        assert_eq!(first.on_hand_total, 77);
+        assert_eq!(first.sku_count, 1);
+
+        env.cleanup().await;
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+    async fn perf21_summary_cache_releases_page_conn_and_never_holds_conn_on_hit() {
+        if !require_env() {
+            return;
+        }
+        let env = TestEnv::new().await.unwrap();
+        let (_pid, skus) =
+            create_inventory_product(&env, "P21 池连接汇总", None, &["P21-P1", "P21-P2"]).await;
+        seed_inventory(&env, skus[0], 40).await;
+        seed_inventory(&env, skus[1], 60).await;
+
+        let schema: String = sqlx::query_scalar("SELECT current_schema()")
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+        let url = std::env::var("TEST_DATABASE_URL")
+            .or_else(|_| std::env::var("DATABASE_URL"))
+            .unwrap();
+        let acq_counter = Arc::new(AtomicUsize::new(0));
+
+        let schema_for_connect = schema.clone();
+        let counter_for_hook = acq_counter.clone();
+        let small_pool = PgPoolOptions::new()
+            .max_connections(4)
+            .min_connections(4)
+            .test_before_acquire(false)
+            .acquire_timeout(std::time::Duration::from_secs(3))
+            .after_connect(move |conn, _meta| {
+                let sql = format!("SET search_path TO \"{schema_for_connect}\"");
+                Box::pin(async move {
+                    sqlx::query(&sql).execute(&mut *conn).await?;
+                    Ok(())
+                })
+            })
+            .before_acquire(move |_conn, _meta| {
+                let c = counter_for_hook.clone();
+                Box::pin(async move {
+                    c.fetch_add(1, Ordering::SeqCst);
+                    Ok(true)
+                })
+            })
+            .connect_with(PgConnectOptions::from_str(&url).unwrap())
+            .await
+            .unwrap();
+
+        // 预热池到 4 条已建立的空闲连接，确保后续每次 acquire 均命中空闲连接并经 before_acquire 计数。
+        let mut prewarmed = Vec::new();
+        for _ in 0..4 {
+            prewarmed.push(small_pool.acquire().await.unwrap());
+        }
+        assert_eq!(small_pool.num_idle(), 0);
+        assert_eq!(small_pool.size(), 4);
+        drop(prewarmed);
+        wait_pool_idle(&small_pool, 4, "after prewarm release").await;
+
+        let op_log: Arc<dyn shop_domain::product::OperationLogGateway> = env.operation_log.clone();
+        let svc = Arc::new(shop_infra::inventory::InventoryService::new(
+            small_pool.clone(),
+            op_log.clone(),
+            Arc::new(P22FixedClock),
+        ));
+        let default_q = InventoryBalanceQuery {
+            page: Some(1),
+            page_size: Some(20),
+            ..Default::default()
+        };
+
+        // 1) 冷缓存 32 并发：summary 单飞只回源 1 次（loader 内 acquire 1 次连接），加 32 次 COUNT/items acquire = 33 次；
+        //    若未在 get_or_load 前释放分页连接，冷回源计数与连接占用模式将不同（旧实现为 32 次 acquire 且等待者持有连接）。
+        acq_counter.store(0, Ordering::SeqCst);
+        let barrier = Arc::new(tokio::sync::Barrier::new(33));
+        let mut cold_handles = Vec::new();
+        for _ in 0..32 {
+            let s = svc.clone();
+            let b = barrier.clone();
+            let q = default_q.clone();
+            cold_handles.push(tokio::spawn(async move {
+                b.wait().await;
+                s.list_balances(q).await.unwrap()
+            }));
+        }
+        barrier.wait().await;
+        let mut cold_summaries = Vec::new();
+        for h in cold_handles {
+            let r = tokio::time::timeout(std::time::Duration::from_secs(10), h)
+                .await
+                .expect("cold list_balances task timed out")
+                .unwrap();
+            assert_eq!(r.total, 2);
+            assert_eq!(r.items.len(), 2);
+            assert_eq!(r.summary.sku_count, 2);
+            assert_eq!(r.summary.on_hand_total, 100);
+            cold_summaries.push(r.summary);
+        }
+        assert!(cold_summaries
+            .windows(2)
+            .all(|w| summary_key(&w[0]) == summary_key(&w[1])));
+        assert_eq!(
+            acq_counter.load(Ordering::SeqCst),
+            33,
+            "cold burst must acquire pool connections 32 times for live COUNT/items plus exactly 1 single-flight summary loader"
+        );
+        assert_eq!(small_pool.size(), 4);
+        wait_pool_idle(&small_pool, 4, "after cold burst release").await;
+
+        // 2) 热缓存命中 32 并发（不同筛选参数共享全局 summary）：仅 32 次 COUNT/items acquire，summary loader 0 次 acquire，
+        //    且各请求 items/total 仍按自身过滤条件实时返回。
+        acq_counter.store(0, Ordering::SeqCst);
+        let warm_barrier = Arc::new(tokio::sync::Barrier::new(33));
+        let mut warm_handles = Vec::new();
+        for i in 0..32 {
+            let s = svc.clone();
+            let b = warm_barrier.clone();
+            warm_handles.push(tokio::spawn(async move {
+                b.wait().await;
+                let q = if i % 2 == 0 {
+                    InventoryBalanceQuery {
+                        page: Some(1),
+                        page_size: Some(20),
+                        ..Default::default()
+                    }
+                } else {
+                    InventoryBalanceQuery {
+                        keyword: Some("P21-P1".into()),
+                        page: Some(1),
+                        page_size: Some(20),
+                        ..Default::default()
+                    }
+                };
+                let expect_filtered = i % 2 != 0;
+                let r = s.list_balances(q).await.unwrap();
+                (r, expect_filtered)
+            }));
+        }
+        warm_barrier.wait().await;
+        for h in warm_handles {
+            let (r, expect_filtered) = tokio::time::timeout(std::time::Duration::from_secs(10), h)
+                .await
+                .expect("warm list_balances task timed out")
+                .unwrap();
+            assert_eq!(r.summary.on_hand_total, 100);
+            assert_eq!(r.summary.sku_count, 2);
+            if expect_filtered {
+                assert_eq!(r.total, 1);
+                assert_eq!(r.items.len(), 1);
+                assert_eq!(r.items[0].sku_id, skus[0]);
+            } else {
+                assert_eq!(r.total, 2);
+                assert_eq!(r.items.len(), 2);
+            }
+        }
+        assert_eq!(
+            acq_counter.load(Ordering::SeqCst),
+            32,
+            "warm cache hits must not acquire a summary loader connection"
+        );
+
+        // 3) 缓存期内直改库：items 实时变化、summary 仍为缓存值，且本次命中仅 acquire 1 次连接。
+        sqlx::query("UPDATE inventory_balance SET on_hand = on_hand + 11 WHERE sku_id = $1")
+            .bind(skus[0])
+            .execute(&env.pool)
+            .await
+            .unwrap();
+        acq_counter.store(0, Ordering::SeqCst);
+        let live_r = svc.list_balances(default_q.clone()).await.unwrap();
+        assert_eq!(acq_counter.load(Ordering::SeqCst), 1);
+        let item0 = live_r.items.iter().find(|i| i.sku_id == skus[0]).unwrap();
+        assert_eq!(item0.on_hand, 51);
+        assert_eq!(live_r.summary.on_hand_total, 100);
+
+        // 4) max_connections=1 极窄池冷启动并发不死锁：分页连接先释放，loader 再 acquire 同一条连接。
+        let schema_for_single = schema.clone();
+        let single_pool = PgPoolOptions::new()
+            .max_connections(1)
+            .min_connections(1)
+            .acquire_timeout(std::time::Duration::from_secs(5))
+            .after_connect(move |conn, _meta| {
+                let sql = format!("SET search_path TO \"{schema_for_single}\"");
+                Box::pin(async move {
+                    sqlx::query(&sql).execute(&mut *conn).await?;
+                    Ok(())
+                })
+            })
+            .connect_with(PgConnectOptions::from_str(&url).unwrap())
+            .await
+            .unwrap();
+        let svc_single = Arc::new(shop_infra::inventory::InventoryService::new(
+            single_pool.clone(),
+            op_log,
+            Arc::new(P22FixedClock),
+        ));
+        let single_barrier = Arc::new(tokio::sync::Barrier::new(17));
+        let mut single_handles = Vec::new();
+        for _ in 0..16 {
+            let s = svc_single.clone();
+            let b = single_barrier.clone();
+            let q = default_q.clone();
+            single_handles.push(tokio::spawn(async move {
+                b.wait().await;
+                s.list_balances(q).await.unwrap()
+            }));
+        }
+        single_barrier.wait().await;
+        let mut single_totals = Vec::new();
+        for h in single_handles {
+            let r = tokio::time::timeout(std::time::Duration::from_secs(10), h)
+                .await
+                .expect("single-connection pool cold task timed out (possible deadlock)")
+                .unwrap();
+            assert_eq!(r.total, 2);
+            single_totals.push(r.summary.on_hand_total);
+        }
+        assert!(single_totals.iter().all(|v| *v == single_totals[0]));
+        assert_eq!(
+            single_totals[0], 111,
+            "fresh summary reflects current DB truth"
+        );
+        wait_pool_idle(&single_pool, 1, "after single-pool burst release").await;
+
+        single_pool.close().await;
+        small_pool.close().await;
+        env.cleanup().await;
+    }
+}

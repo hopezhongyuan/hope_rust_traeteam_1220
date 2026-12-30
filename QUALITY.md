@@ -2807,3 +2807,312 @@ node node_modules/vitest/vitest.mjs run admin-web/src
 cd admin-web; node ..\node_modules\vite\bin\vite.js build
 ```
 - **清理**：验收结束后删除本轮私有 `wt\target-qa-2-6-base`、`wt\target-qa-2-6-after`、`wt\qa-2-6-baseline-src` 及自建 `qa26-pg`/`qa26-redis` 容器；证据目录与工作树 `QUALITY.md` 提交保留。
+
+## 22 2026-12-30 性能优化第二批 2-1 独立复核（库存流水排序 + summary 缓存 + 两条索引；基线 `origin/main` `e4d1a569`；被复核 HEAD `8c1f68e`，分支 `perf/2-1-inventory-ledger`，工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-2-1`）
+
+> 本节为**独立复核**：不采信 03 自检数字；自建隔离 PostgreSQL 17.12 容器（`rev21-pg`，端口 55444）、自建非超管账号（`rev_migrator` 迁移 / `rev_app` 运行）、自造数据集、自写 harness（工作树外独立 crate，path 依赖被复核 `crates/infra`）。全程只读被复核工作树（`CARGO_TARGET_DIR` 指向工作树外），未改业务代码、未推送、未合并、未触碰 `local/develop` 与其他工作树；仅按要求向本文件追加本节。D1-A / D3-A 已批准，排序变化按新排序语义与 ground truth 判定，不按"与旧版逐字节相等"判缺陷。
+
+### 22.1 结论（先写）
+
+**有条件通过（Conditional Pass）**：7 项范围核对、2 项正确性、6 项缓存语义、索引命中与收益、迁移与回滚、质量门、安全与边界全部实测完成，**未发现 P0**；发现 **1 项 P1（潜在，auto 稳态未复现）** 与 **4 项 P2**，另有 3 项观察。功能与数据正确性、缓存语义、迁移/回滚、门禁均达标；建议在开 PR 前处理 P2-1（新增测试的未文档化环境前置依赖）并在 TECH 中补记 P1 的触发条件与最坏值。
+
+### 22.2 分项实测证据
+
+#### 22.2.1 范围核对（7/7 通过）
+
+| 项 | 实测 |
+|---|---|
+| diff 文件数 | `git diff origin/main...HEAD` = **10 个**：`PROGRESS.md`、`TECH.md`、`crates/api/tests/inventory_tests.rs`、`crates/infra/src/inventory/balance.rs`、`crates/infra/src/inventory/service.rs`、4 个迁移文件（`20261229120200` / `20261229120300` 的 up+down）、`migrations/README.md`；无夹带 |
+| 提交链 | `origin/main..HEAD` = 7 个提交，全部为 2-1 相关；`HEAD..origin/main` = 6 个提交（2-6 已合并，本分支落后）；merge-base `234b71d` |
+| 工作树/推送 | `git status --porcelain` 为空（干净）；无 upstream；`refs/remotes` 中无 `perf/2-1` 远端引用（**未推送**） |
+| 迁移版本号唯一 | 23 个 up 文件前缀无重复；`20261229120200` / `20261229120300` 在 `origin/main` 不存在（新增） |
+| README 与磁盘 | README 登记行 **23**、去重版本号 **23**；磁盘 **23 up + 23 down**（23 对 23） |
+| up/down 形态 | 两个 up 文件首字节均为 `-- no-transaction`（逐字节校验），单文件单条 DDL；两个 down 文件为单条 `DROP INDEX CONCURRENTLY IF EXISTS ...`，**无** `-- no-transaction` 头 |
+| 旧索引未被删 | 全量迁移后 `inventory_ledger` 上 **8 个索引**（6 旧 + 2 新）：`inventory_ledger_pkey`、`uk_inventory_ledger_idem`、`idx_ledger_sku_created`、`idx_ledger_doc`、`idx_ledger_created`、`idx_inventory_ledger_biz_time` + `idx_inventory_ledger_created_id`、`idx_inventory_ledger_sku_created_id`，全部 `indisvalid=indisready=true` |
+
+#### 22.2.2 正确性（自造数据集；53 场景 + 58 项检查，**0 失败**）
+
+自造 91 行流水（86 行在保留期内、5 行在 cutoff 前 1µs 被排除），刻意构造：同一微秒 30 行 + 12 行（后者时间戳老 1µs 但 id 更大）、id 与 created_at 跨组反向（最新一组用低 id 段 `800000–800019`）、cutoff 精确边界与 cutoff-1µs、`sku_id=999999` 悬空（LEFT JOIN 产生 NULL 的 `sku_code`/`product_name`/`spec_text`）、`doc_no` 含 `%` `_` `!` 元字符、8 种 `biz_type` 全覆盖、`operator_id` 为 NULL、软删除 sku/商品。
+
+- 排序、`total`、`has_more`、`page`/`page_size` 回显、`retention_notice`、17 个字段逐字段与**自写 ground-truth SQL**（单层直接 JOIN，非延迟关联）完全一致；53 个场景含默认 1–5 页与越界页、`page_size` 1/20/100、sku 过滤（含空集与悬空 sku）、8 个 biz_type 各 2 页、空白 biz_type、9 种 `doc_no`（含 `REV%`/`REV_`/`REV!`/`REV%%DOC4`/`REV__DOC5`/`REV!!DOC6`/`REV%_DOC7`/`REV!%DOC8`）、from/to 6 种边界（含 `from=cutoff`、`from=cutoff-1µs`、`to=cutoff`、`to=cutoff-1µs`）、三条件组合、`to` 早于 cutoff 的空集。
+- 分页无重无漏：`page_size` = 1/3/7/20/100 五种全量走页，收集到的 id 序列与一次性 ground-truth 全序**逐元素相等**，无重复；同微秒组内顺序与独立 `ORDER BY id DESC` 一致（确认采用 `created_at DESC, id DESC` 而非旧的 `id DESC`）。
+- 排序变化按预期：新序首 10 为 `[800019 … 800010]`，旧序（`id DESC`）首 10 为 `[900111 … 900102]`，`differs=true`；新旧差异来自分组间 id/时间戳反向，判定为**预期行为**。
+- 校验：`biz_type=bogus` → `field=Some("biz_type")`；`page=0` → `field=Some("page")`；`page_size=101` → `field=Some("page_size")`，均被拒绝。
+
+#### 22.2.3 缓存语义（6/6 通过）
+
+- **恰好 10s 过期 / TTL 内滞后**：首次 `list_balances` 后直接改库（`on_hand +500`、新增 1 个 sku 与余额行）；轮询（150ms）观测到 summary 切换时刻 **10.054s**（区间 [9.9, 10.6] 内），且 **9.5s 时仍为旧值**；TTL 后 summary = ground truth `(6, 860, 10, 850, 1, 0, 10)`。
+- **items / total 实时**：整个 TTL 窗口内 `items[sku1].on_hand=550`、`total` 由 5 变 6，**未出现滞后**。
+- **并发冷启动只回源一次**：全新 service 实例 + `pg_stat_statements_reset()` 后 32 个并发请求，`SUM(COALESCE(b.on_hand,0))` 语句 `calls = 1`，32 份 summary 完全一致。
+- **回源失败不供旧值**：用 RLS 策略函数按 `current_query()` 精确只让 summary 语句 `RAISE EXCEPTION`（items/COUNT 不受影响）——①缓存新鲜时命中**成功**（证明命中路径不回源）；②冷启动 → `Err(kind=Internal, "数据库操作失败")`；③TTL 过期后 → `Err`，**未返回旧值**；④恢复后首次调用即拿到新鲜 summary 且等于 ground truth。
+- **多筛选共享同一 summary**：5 组不同筛选（`in_stock`/`low_stock`/`zero_stock`/两个 keyword）在同一 slot 内返回完全相同的 summary；summary 与筛选无关（全局口径），与 ground truth 一致。
+- **流水 `total`/items 实时**：插入 1 行后 `total` 立即 86 → 87。
+
+#### 22.2.4 索引命中与收益（sqlx 稳态，`plan_cache_mode=auto`，auto_explain 采真实服务语句）
+
+数据集（自造，与 03 不同）：**1,000,000 行**、40 个 sku、热点 `sku_id=8` 共 25,000 行、`created_at` 覆盖 2025-01-29 ~ 2026-12-24（全部在保留期内）、堆约 149MB、关系总计 512.7MB；`VACUUM (ANALYZE)` 后测量。
+
+**计划命中（`auto` 稳态，每场景 25 次真实服务调用后取最后一次计划）**
+
+| 场景 | 内层计划 | 索引 | Sort | Heap Fetches | 计划类型 |
+|---|---|---|---|---|---|
+| `default_first_page` | Index Only Scan | `idx_inventory_ledger_created_id`（新） | 仅外层 20 行 quicksort 28kB | 0 | custom |
+| `default_deep_200k` / `500k` | Index Only Scan | 新 `created_id` | 仅外层 | 0 | custom |
+| `sku_filter_first` | Index Only Scan | `idx_inventory_ledger_sku_created_id`（新） | 仅外层 | 0 | custom |
+| `sku_filter_deep`（offset 9980） | Index Only Scan | 新 `sku_created_id` | 仅外层 | 0 | custom |
+| `biz_type_initial_deep`（offset 50000） | Index Scan + `Filter: biz_type`，`Rows Removed by Filter: 350,141` | 旧 `idx_ledger_created` | 内层 Incremental Sort（1564 组）+ 外层 | — | custom |
+| `from_to_14d_first` / `deep` | Index Only Scan | 新 `created_id` | 仅外层 | 0 | custom |
+| `doc_no_filter` | Index Scan + `Filter: like_escape(...)`，`Rows Removed by Filter: 999,980` | 旧 `idx_ledger_created` | 外层 | — | generic |
+| 对应 COUNT | sku 过滤 COUNT = Index Only Scan on **新** `sku_created_id`（`Buffers: shared hit=224`，25,000 行，Heap Fetches 0）；默认 COUNT = 旧 `idx_ledger_created`（Parallel Index Only Scan）；biz_type COUNT = `idx_inventory_ledger_biz_time`；from_to COUNT = 旧 `idx_ledger_created` | | | | 全部 generic |
+
+**`force_generic_plan` 复核**：所有 SELECT/COUNT 均转为 generic；新索引在 generic 下**仍命中**于 `default_*`、`sku_filter_*`、`from_to_*` 的 SELECT，以及默认 COUNT。**未出现"generic 下新索引不命中"**。
+
+**计时（服务端 `Execution Time` 中位数，ms；A = 删除两条新索引，B = 有新索引；ABBA 四轮）**
+
+| 场景 | A1 | A2 | B1 | B2 | B + `force_generic_plan` |
+|---|---|---|---|---|---|
+| `default_first_page` | 0.071 | 0.078 | 0.071 | 0.088 | **64.351** |
+| `default_deep_200k` | 31.034 | 33.207 | 10.986 | 9.740 | 75.640 |
+| `default_deep_500k` | 146.041 | 150.128 | 27.062 | 25.485 | 92.320 |
+| `sku_filter_first` | 0.119 | 0.158 | 0.070 | 0.100 | 0.095 |
+| `sku_filter_deep` | 36.094 | 36.638 | **0.564** | **0.552** | 0.575 |
+| `biz_type_initial_deep` | 39.557 | 40.411 | 40.200 | 39.872 | 39.744 |
+| `from_to_14d_first` | 0.081 | 0.128 | 0.077 | 0.057 | 0.106 |
+| `from_to_14d_deep` | 1.535 | 1.546 | 0.924 | 0.569 | 1.193 |
+| `doc_no_filter` | 487.151 | 491.741 | 482.396 | 503.509 | 493.140 |
+
+结论：`sku_filter_deep` 约 **64×** 提升（36.1 → 0.56ms），默认深页 200k/500k 约 **2.8×/5.4×**；`biz_type`、时间窗、`doc_no`、各首页**无回归**（差异在 ±3% 内）。
+
+**共享语句混合负载**：同一条 sqlx 预处理语句交替执行首页与 offset=200000 深页各 30 次，两种参数下**均保持 custom 计划且均命中新索引**（无 generic/custom 冲突）。
+
+#### 22.2.5 迁移与回滚（全部以非超管 `rev_migrator`（`rolsuper=f`）执行）
+
+- **空库全量**：3 个隔离库各 23 条台账、全部 `success=true`；仅使用 `MIGRATION_DATABASE_URL`（`DATABASE_URL` 指向错误口令仍成功）。
+- **幂等**：重跑 `migrate` 无变更，台账 23、两条新索引 OID 不变。
+- **增量**：22→23 仅应用 `20261229120300`；21→23 应用两条；台账 23/23、索引齐全。
+- **down（`25001`）**：`Migrator::undo(target=20261229120100)` 报 `DROP INDEX CONCURRENTLY cannot run inside a transaction block`（25001），台账 23、两条索引**完好**；显式 `BEGIN; DROP INDEX CONCURRENTLY ...; COMMIT;` 同样 25001 且索引保留。
+- **autocommit down 后台账陷阱（已复现）**：`psql -f down.sql`（autocommit）删除索引成功，台账仍 23 且含 `20261229120300`；此时重跑 `migrate` **退出码 0 却静默不重建索引**。
+- **runbook 可执行性**：按 TECH §3.1 顺序（先 autocommit down → 确认索引已删 → 再删台账行 → 重跑 migrate）**恢复成功**，索引 `valid+ready` 且 `pg_get_indexdef` 正确；**顺序颠倒**（索引仍在时先删台账行）实测报 `42P07`，`migrate` 退出 1，并留下"台账 22 + 索引仍在"的中间态——文档已警告，实测确认成立。
+- **CIC 耗时（1M 行）**：`20261229120200` = 0.371s，`20261229120300` = 0.679s（台账 `execution_time`）。
+
+#### 22.2.6 质量门独立复跑（隔离库 `rev21_it`）
+
+- `cargo fmt --all -- --check` → **EXIT 0**（1.69s）
+- `cargo clippy --workspace --all-targets --locked -- -D warnings` → **EXIT 0**（43.86s）
+- `cargo test --workspace --locked --offline --no-fail-fast -- --test-threads=4` → **707 passed / 3 failed**（170.9s）
+  - 失败 1：`inventory_tests::perf_batch2_tests::perf21_ledger_same_microsecond_order_and_ground_truth_across_pages` —— `42P01 relation "public.pg_stat_statements" does not exist`（详见 P2-1）
+  - 失败 2/3：`payment_recovery_tests::reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`、`platform_tests::plt_x_production_missing_env_and_db_fails_startup` —— 均为 **Windows `env_clear`/Winsock `os error 10106`**
+- **基线对照**（`git archive origin/main e4d1a569` 独立副本、独立库 `rev21_base`）：`inventory_tests` 32 passed / 0 failed（无 `perf21_*` 用例）、`payment_recovery_tests` 10/1、`platform_tests` 44/1，**两个失败与本分支完全同名同因**。在测试库补 `CREATE EXTENSION pg_stat_statements` 后，本分支 `inventory_tests` **36/36 通过**。因此"仅剩基线那 2 个 Windows `env_clear` 失败"**成立**（前提是测试库装有该扩展）。
+
+#### 22.2.7 安全与边界
+
+- **逐对象鉴权**：`list_ledger` / `list_balances` 处理器均 `principal.require(PERM_INVENTORY_READ)`，本批未改动（不在 diff 内）。
+- **SQL 参数化**：`push_ledger_filters` / `push_balance_where` 的全部用户输入（`sku_id`、`biz_type`、`doc_no`、`keyword`、`from`/`to`、`LIMIT`/`OFFSET`）均走 `push_bind`；唯一字符串拼接为常量 `ESCAPE '!'`；LIKE 元字符 `%` `_` `!` 已转义（实测 8 种元字符组合全部正确）。
+- **缓存污染**：summary 为全局口径、与筛选无关；`InventoryService` 在 `AppState::new` 中单例创建，缓存为进程级单槽；实测 5 组筛选共享同一 slot 且等于全局 ground truth，无跨筛选污染；本库无多租户维度，不存在跨租户污染面。
+- **敏感日志**：diff 未新增任何日志语句；改动路径上仅保留既有 `tracing::error!(error = %err, "database error")`。
+- **panic 面**：`SummaryCache` 的 `slot` 为 `std::sync::Mutex` + `expect("summary cache mutex poisoned")`（见 P2-3）；刷新锁为 `tokio::Mutex`，仅在回源期间持有。
+
+### 22.3 缺陷、观察与风险分级
+
+**P0：无。**
+
+**P1（潜在风险，`plan_cache_mode=auto` 稳态未复现）— 延迟关联在 generic plan 下外层回表退化为全表 Hash Join**
+
+- 现象：`force_generic_plan` 下默认（无筛选）流水 SELECT 的计划变为 `Sort → Hash Left Join → Seq Scan on inventory_ledger l (actual rows=1000000)` + `Index Only Scan on idx_inventory_ledger_created_id`；因 generic 无法估计 `LIMIT/OFFSET` 的页大小，内层子查询估计行数失真，外层回表被规划为整表扫描 + 哈希。
+- 实测最坏值：首页 **0.071ms（custom）→ 64.351ms（generic）**，约 900×；深页 200k 10.986 → 75.640ms、500k 27.062 → 92.320ms。
+- 与改前形态对比（自建等价单层 SQL，`force_generic_plan`）：改前首页 **0.183ms**（`Limit → Nested Loop → Index Scan Backward on inventory_ledger_pkey`，无排序、无全表扫描），改后 64.351ms。**即在 generic 计划下本批对"默认首页"是显著劣化**。
+- 未复现的证据：`auto` 稳态下每场景 25 次、以及"首页 + 深页共享同一条 sqlx 语句"混合负载 60 次，**全部保持 custom**；generic 成本（约 3.0 万）高于观测到的最大 custom 成本（offset 500k 时 2.27 万），翻转条件未满足。
+- 触发条件（推算）：`choose_custom_plan` 以 `total_custom_cost / num_custom_plans` 与 generic 成本比较，需长期以极深页为主（1M 行下 offset 约 ≥68 万）才可能翻转；且 sqlx 语句缓存按连接独立，池内各连接状态可能不一致。
+- 建议（不在本轮修复）：在 TECH 中记录该 generic 计划形态与最坏值；评估对默认流水查询设置 `force_custom_plan`、或让内层子查询在 generic 下仍可给出小行数估计、或为该语句单独使用短连接。
+
+**P2-1 — 新增集成测试硬依赖 `pg_stat_statements`，属未文档化环境前置**
+
+- `crates/api/tests/inventory_tests.rs:2126-2138` 直接 `SELECT ... FROM public.pg_stat_statements` 并断言命中延迟关联 SQL。测试库未装扩展时以 `42P01` 失败（本复核首轮实测）。
+- 同时需要服务端 `shared_preload_libraries` 含 `pg_stat_statements`（否则视图为空、`sql_matches >= 1` 仍会失败）。
+- 该依赖既不在 `migrations/` 中，也未写入测试前置说明；CI/新环境按现有文档准备测试库会稳定失败。补 `CREATE EXTENSION pg_stat_statements` 后 36/36 通过（已实测）。
+
+**P2-2 — summary 回源期间等待者持有池连接（连接占用放大）**
+
+- `list_balances` 先 `pool.acquire()`，再 `summary_cache.get_or_load(...)`；`refresh_lock` 为 tokio 互斥，回源期间所有并发请求在**已持有池连接**的状态下排队。若回源变慢（大 sku 表/锁等待），会按并发数放大连接占用并可能拖慢其它接口。建议回源使用独立短连接，或在取连接前先做缓存判定。
+
+**P2-3 — `SummaryCache::slot` 使用 `std::sync::Mutex` + `expect("summary cache mutex poisoned")`**
+
+- 临界区虽短（仅 Option 读写/clone，不跨 await），但一旦在临界区内发生 panic（如 OOM），后续**所有**余额请求都会 panic 而非降级。建议改为 `unwrap_or_else(|e| e.into_inner())` 或记录告警后继续。
+
+**P2-4 — "零回表 / `Heap Fetches: 0`" 的表述需限定条件**
+
+- 本复核在**刚 `VACUUM` 且无写入**的静态表上测得全部 Index Only Scan 的 `Heap Fetches: 0`。生产持续写入下，近期修改页的可见性映射未置位，`Heap Fetches` 必然 > 0，收益应按"稳定页零回表 + 热点页少量回表"表述。
+
+**观察（不判缺陷）**
+
+1. **索引体积与写入成本**：1M 行、堆约 149MB 下，两条新索引在"数据装载后 CIC 重建"为 **31.5MB + 40.6MB = 72.1MB（≈堆的 48%）**；与 03 文档 30–45MB 估算量级一致。注：在**空表**上先建索引再批量灌数（本复核首轮即此路径）时实测为 56.4MB + 72.7MB，约 1.8×，说明索引体积对"建索引时机"敏感。
+2. **索引冗余**：`idx_inventory_ledger_created_id (created_at DESC, id DESC)` 是旧 `idx_ledger_created (created_at DESC)` 的超集；本批按要求不删旧索引，后续可评估合并以回收写入与空间成本。
+3. **分支落后基线**：`HEAD..origin/main` = 6 个提交（2-6 已合并）。三点点 diff 干净，但开 PR 前需 rebase 或 merge。
+
+### 22.4 未测项（单列，不计为通过）
+
+- 未做并发/吞吐压测：无并发上限、吞吐、P95/P99 目标与停止条件（本轮仅单语句服务端 `Execution Time` 中位数），不构成压测结论。
+- 未验证多连接池下各连接 plan cache 状态差异（sqlx 语句缓存按连接独立）。
+- 未扫描 >1M 行或更大 offset 下的 generic/custom 翻转阈值，仅按成本推算。
+- 未验证前端/小程序端（本批无前端改动）、Redis、OSS 路径。
+- 未在 Windows 以外平台复跑；两个 `env_clear` 失败仅按基线对照判定为环境既有问题。
+- 未采信、未复现 03 文档中的具体毫秒数字；本节所有数字均为自建隔离库/自造数据集独立实测。
+
+### 22.5 证据路径与复现命令
+
+- **本复核证据目录**：`C:\My_Project_Leo\TraeStage3\wt\evidence\rev-2-1\`（工作树外）
+  - `harness\src\main.rs`、`harness\Cargo.toml`（自写独立 harness：correctness / cache / seedbench / bench / mig / migrun）
+  - `analyze-plans.ps1`（auto_explain 计划块解析）
+  - `logs\correctness.log`、`logs\cache.log`、`logs\seedbench.log`
+  - `logs\plan-auto-withidx.log`、`logs\pglog-plan-auto-withidx.txt`、`logs\plan-analysis-auto-withidx.txt`
+  - `logs\plan-forcegeneric.log`、`logs\pglog-forcegeneric-tail.txt`、`logs\plan-analysis-forcegeneric2.txt`
+  - `logs\time-A1.log`、`time-A2.log`、`time-B1.log`、`time-B2.log`、`time-B-forcegeneric.log`
+  - `logs\mig-undo.log`、`logs\test-branch.log`、`logs\test-rerun3.log`、`logs\test-baseline3.log`
+  - `baseline\`（`git archive origin/main` 独立副本）、`migrations21\`、`migrations22\`（增量迁移目录）
+- **隔离环境**：容器 `rev21-pg`（postgres:17.12，端口 55444，`shared_preload_libraries=pg_stat_statements`，`shared_buffers=256MB`，`work_mem=4MB`，`track_io_timing=on`）、`rev21-redis`（端口 56384）；库 `rev21_it` / `rev21_harness` / `rev21_bench` / `rev21_mig` / `rev21_inc` / `rev21_inc21` / `rev21_base`；账号 `rev_migrator`（非超管，迁移）、`rev_app`（仅 DML，运行）。
+- **复现命令摘要**：
+```powershell
+# 范围
+git -C C:\My_Project_Leo\TraeStage3\wt\perf-2-1 diff --name-status origin/main...HEAD
+# 门禁（工作树外 target；本机需 LLVM clang 在 PATH）
+$env:Path = "$env:USERPROFILE\.cargo\bin;C:\My_Project_Leo\TraeStage3\llvm\SourceDir\LLVM\bin;$env:Path"
+$env:CARGO_TARGET_DIR='C:\My_Project_Leo\TraeStage3\wt\target-rev-2-1'
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+$env:APP_ENV='test'
+$env:TEST_DATABASE_URL='postgres://postgres:revpass@127.0.0.1:55444/rev21_it'   # 需已 CREATE EXTENSION pg_stat_statements
+cargo test --workspace --locked --offline --no-fail-fast -- --test-threads=4
+# harness（正确性 / 缓存 / 迁移 / 计划与计时）
+$h='C:\My_Project_Leo\TraeStage3\wt\target-rev-2-1-harness\debug\rev21.exe'
+& $h correctness 'postgres://rev_migrator:revmig@127.0.0.1:55444/rev21_harness' 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_harness'
+& $h cache        'postgres://rev_migrator:revmig@127.0.0.1:55444/rev21_harness' 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_harness'
+& $h seedbench    'postgres://rev_migrator:revmig@127.0.0.1:55444/rev21_bench'
+& $h bench 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_bench' plan auto 8
+& $h bench 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_bench' time auto 8
+& $h bench 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_bench' time force_generic_plan 8
+& $h mig    'postgres://rev_migrator:revmig@127.0.0.1:55444/rev21_mig' 'C:\My_Project_Leo\TraeStage3\wt\perf-2-1\migrations' 20261229120100
+```
+- **交付**：本节仅向本工作树 `QUALITY.md` 追加章节；未修改业务代码与迁移、未推送、未合并、未建 PR。
+
+## 23 2026-12-30 性能优化第二批 2-1 整改定向复验（被复核 HEAD `dc0039a` = 代码 `dfaca83` + 文档 `dc0039a`；分支 `perf/2-1-inventory-ledger`；工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-2-1`；**§22 为上一轮独立复核，§23 为本轮**）
+
+> 本轮为**定向复验**：对 03 声称的 P1 / P2-1 / P2-2 / P2-3 四项整改逐项自测，不采信其结论。沿用上一轮自建隔离环境（容器 `rev21-pg` PG 17.12 端口 55444、`rev21-redis`；非超管 `rev_migrator` / `rev_app`；库 `rev21_harness` / `rev21_bench`（1,000,000 行、40 sku、热点 `sku_id=8` 25,000 行）/ `rev21_it` / `rev21_noext`；自写 harness 在工作树外独立编译）。全程只读被复核工作树（`CARGO_TARGET_DIR` 指向工作树外），未改业务代码、未推送、未合并、未触碰 `local/develop` 与其他工作树；仅按要求在 §22 之后追加本节。分支落后 `origin/main` 6 个提交，按指示本轮不处理。
+
+### 23.1 结论（先写）
+
+**通过（Pass）**：四项整改**全部独立复验成立**；**无 P0、无 P1**；上一轮 4 项 P2 全部关闭；本轮新增 **1 项 P2（残留风险，仅非默认配置）** 与 2 项观察。门禁 `fmt` / `clippy -D warnings` 全过，全量测试 **712 通过 / 2 失败**，与基线那 2 个 Windows `env_clear` 失败完全一致；`git diff origin/main...HEAD` 仍只含本批 10 个文件。
+
+### 23.2 逐项复验
+
+#### 23.2.1 P1（分页 SELECT 改 `.persistent(false)`）— 已修复，默认 `auto` 下成立
+
+- **代码事实**：`crates/infra/src/inventory/balance.rs:350-355` 对延迟关联分页 SELECT 调用 `.persistent(false)`；流水 `COUNT(*)`（`build_query_scalar()`，第 316-320 行）未加该调用，保持默认语句缓存。
+- **不再缓存 generic**：真实服务 9 场景 × 25 次调用后，`pg_prepared_statements` 中**不存在**任何含 `AS page` 的业务语句（仅命中我自己的诊断查询），而 `SELECT COUNT(*) FROM inventory_ledger%` 形状的缓存语句为 **5 条** → 证明分页 SELECT 走未命名语句、不落缓存，**COUNT 仍缓存**。
+- **默认 `auto` 下每次都是 custom plan**（auto_explain 采真实服务语句，每场景取最后一次计划）：
+
+| 场景 | 内层计划 | 新索引 | Sort | Heap Fetches | 计划类型 |
+|---|---|---|---|---|---|
+| `default_first_page` | Index Only Scan `idx_inventory_ledger_created_id`（actual rows=20） | 是 | 仅外层 20 行 quicksort 28kB | 0 | **custom** |
+| `default_deep_200k` / `500k` | 同上（actual rows=200,020 / 500,020） | 是 | 仅外层 | 0 | **custom** |
+| `sku_filter_first` | Index Only Scan `idx_inventory_ledger_sku_created_id` | 是 | 仅外层 | 0 | **custom** |
+| `sku_filter_deep`（offset 9,980） | 同上（actual rows=10,000） | 是 | 仅外层 | 0 | **custom** |
+| `biz_type_initial_deep` | 旧索引 + 内层 Incremental Sort（1564 组，26kB 内存） | 否 | 2 个，均内存 | — | **custom** |
+| `from_to_14d_first` / `deep` | Index Only Scan 新 `created_id` | 是 | 仅外层 | 0 | **custom** |
+| `doc_no_filter` | 旧 `idx_ledger_created` + `like_escape` 过滤 | 否 | 2 个，均内存 | — | **custom**（上一轮为 generic） |
+| 9 个场景的 COUNT | 全部 generic、全部命中对应索引（默认/sku/时间窗命中新索引）、无 Sort | | | 0 | generic |
+
+- **无全表扫、无磁盘外排**：全部分析段中 `Seq Scan on inventory_ledger` 出现 **0 次**（仅 `sku` 40 行、`product` 1 行的小表 Seq Scan）；`external`/`Disk` 外排 **0 次**，所有 Sort Method 均为 quicksort（≤28kB，Incremental Sort 25–26kB）。
+- **额外 Parse/Describe 与规划开销（同一条实际发出 SQL，`persistent(true)` vs `persistent(false)` 各 30 次取 p50）**：`default_first_page` 0.873 → 0.968ms（Δ **+0.096ms**）；`sku_filter_first` 0.948 → 0.826ms（Δ −0.121ms）；`sku_filter_deep` 2.262 → 1.249ms（Δ −1.013ms）；`default_deep_200k` 9.664 → 8.964ms（Δ −0.700ms）；`default_deep_500k` 21.890 → 21.302ms（Δ −0.588ms）；`biz_type_initial_deep` 40.977 → 40.414ms；`from_to_14d_first` 1.049 → 1.714ms（Δ +0.665ms）；`from_to_14d_deep` 1.273 → 1.426ms（Δ +0.153ms）；`doc_no_filter` 510.487 → 505.887ms。服务端 `Planning Time` 单次采样 0.145–1.512ms。**Δ 全部落在 ±1.1ms 内且多数为负**（未命名路径未更慢），与 03 所称 0.18–0.60ms 量级一致，**判定可接受**。
+- **客户端参考延迟**（真实 `list_ledger`，含 COUNT + 网络，30 次 p50/p95）：`sku_filter_first` 4.798 / 7.490ms、`sku_filter_deep` 5.638 / 7.843ms、`from_to_14d_first` 4.826 / 12.559ms、`from_to_14d_deep` 4.494 / 5.931ms；`default_first_page` 44.436 / 109.019ms、`default_deep_200k` 51.423 / 85.886ms、`default_deep_500k` 64.626 / 108.210ms、`biz_type_initial_deep` 49.121 / 91.466ms、`doc_no_filter` 417.034 / 504.258ms。**默认/深页/doc_no 的客户端耗时由实时 COUNT 主导**（1M 行 COUNT 约 40ms、ILIKE COUNT 约 400ms），非分页 SELECT 回归；与 03 所称"客户端 p50 5–6ms"仅在 sku/时间窗场景一致。
+- **COUNT 无退化**：9 个场景 COUNT 计划与上一轮一致（默认走旧 `idx_ledger_created` 的 Parallel Index Only Scan、sku 走新 `idx_inventory_ledger_sku_created_id` 的 Index Only Scan、biz_type 走 `idx_inventory_ledger_biz_time`），无 Sort，缓存语句数 5。
+- **`TECH.md` 文档**：`TECH.md:265` 已写明 `.persistent(false)` 走未命名语句且不写入 `cache_statement`、默认 `auto` 下每次按绑定参数生成 custom plan，并写明**消除"持久语句切换并缓存 generic 计划后退化到全表 Seq Scan（最坏 64–95ms）或 Bitmap 全扫"的风险**；`TECH.md:269` 另述 `auto` 的成本比较切换条件。本轮实测 64.351 / 75.640 / 92.320ms（上一轮 `force_generic_plan` 下首页/200k/500k）落在文档 64–95ms 区间内。**触发条件与最坏值均已写清**（注：文档区间 64–95ms 比"约 64–70ms"更宽，实测 500k 深页为 92.3ms，以文档区间为准）。
+
+#### 23.2.2 P2-1（测试硬依赖 `pg_stat_statements`）— 已修复
+
+- 代码：`crates/api/tests/inventory_tests.rs:1759-1772` 新增 `pg_stat_statements_qualified_view()`（查 `pg_catalog.pg_extension` 并返回带双引号 schema 限定的视图名，避免测试 schema 的 `search_path` 误判）；`:2165-2185` 改为 `if let Some(view) = ... { 断言 } else { eprintln!("SKIP ...") }`。
+- **未装扩展的独立库**（`rev21_noext`，`pg_extension` 中 `pg_stat_statements` 计数 = 0）：`inventory_tests` **37 passed / 0 failed**，退出码 0，输出含 `SKIP pg_stat_statements SQL assertion in perf21_ledger_same_microsecond_order_and_ground_truth_across_pages: pg_stat_statements extension is not installed`，**无 `42P01`**。
+- **装扩展的库**（`rev21_it`）：同套件 **37 passed / 0 failed**，**无 SKIP 输出**（断言真正执行），且该库 `pg_stat_statements` 中匹配延迟关联内外层结构的语句 **38 条** → `sql_matches >= 1` 确实成立。
+
+#### 23.2.3 P2-2（回源期间不占用池连接）— 已修复（行为可观测部分）
+
+- 代码：`balance.rs:233-242` 在 COUNT/items 完成后 `drop(conn)`，再进入 `summary_cache.get_or_load(...)`；loader 内 `self.pool.acquire()` 临时取连接回源。等待单飞锁的请求不再持有连接。
+- **可观测验证**（`pg_stat_activity` 10ms 采样峰值 + `pg_stat_statements` 回源计数 + 池 `size/num_idle`，32 并发）：
+
+| 场景 | 结果 | 峰值后端数 | summary 回源次数 | 池 size/idle |
+|---|---|---|---|---|
+| `max_connections=1` 冷缓存 | **32/32 成功，0.08s** | 1 | **1** | 1 / 1 |
+| `max_connections=1` 热缓存 | 32/32 成功，0.10s | 1 | **0** | 1 / 1 |
+| `max_connections=4` 冷缓存 | 32/32 成功，0.08s | 4 | **1** | 4 / 4 |
+
+  → **极窄池（1 连接）并发 32 不死锁**（若等待者仍持连接，单连接会被等待者占住而回源者取不到连接 → 必超时）；热缓存命中 **0 次回源**；单飞仍为 1 次；无连接泄漏（`num_idle == size`）。
+- 缓存语义端到端回归（连接释放改动后重跑）：TTL 切换 **10.047s**、9.5s 仍滞后、items/total 全程实时、TTL 后等于 ground truth、5 组筛选共享单槽、32 并发单飞 **1 次**、新鲜命中在 summary 语句被注入失败时仍成功返回缓存、冷启动与过期回源失败均返回 `Err(Internal)` **不供旧值**、恢复后即拿到新鲜值、流水 `total` 实时 86 → 87；**failures=0**。
+
+#### 23.2.4 P2-3（毒锁恢复）— 已修复
+
+- 代码：`balance.rs:61` 与 `:66` 均改为 `self.slot.lock().unwrap_or_else(|e| e.into_inner())`（不再 `expect("...poisoned")`）。
+- **两条单测确实在跑且通过**（`cargo test -p shop-infra --lib`，78 passed / 0 failed）：
+  - `perf21_summary_cache_poisoned_slot_loads_hits_errors_and_recovers` — 毒锁后冷回源成功写槽、TTL 内命中直接返回且**不调用 loader、不 panic**、过期后 loader 失败返回 `Err`（**不供旧值**）、下次成功回源恢复。
+  - `perf21_summary_cache_poisoned_slot_recovers_preexisting_cached_value` — 毒锁后槽内原有值经 `into_inner` 仍可在 TTL 内读出。
+  - 另有 `perf21_summary_cache_loader_pool_acquire_error_not_cached_and_recovers`（回源取连接失败不写缓存且可恢复）同批通过。
+
+#### 23.2.5 回归与范围
+
+- **正确性对拍**：自造 91 行（86 可见）数据集、**53 场景 + 58 项检查、0 失败**（排序/`total`/`has_more`/`page`/`page_size`/`retention_notice`/17 字段与自写 ground truth 逐字段一致；5 种 `page_size` 全量走页无重无漏；同微秒组内顺序等于 `id DESC`；`biz_type`/`page`/`page_size` 校验仍拒绝）。
+- **`fmt`**：`cargo fmt --all -- --check` → **EXIT 0**（1.55s）。**`clippy`**：`cargo clippy --workspace --all-targets --locked -- -D warnings` → **EXIT 0**（26.33s）。
+- **全量测试**（隔离库 `rev21_it`）：**712 passed / 2 failed**（159.93s），与 03 报告一致；2 个失败为 `payment_recovery_tests::reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid` 与 `platform_tests::plt_x_production_missing_env_and_db_fails_startup`，均 `os error 10106`（Windows `env_clear`/Winsock），上一轮已与 `origin/main e4d1a569` 独立副本对照确认同名同因。
+- **范围**：`git diff origin/main...HEAD` 仍为 **10 个文件**（`PROGRESS.md`、`TECH.md`、`crates/api/tests/inventory_tests.rs`、`crates/infra/src/inventory/balance.rs`、`crates/infra/src/inventory/service.rs`、4 个迁移文件、`migrations/README.md`）；`git status` 仅 ` M QUALITY.md`（本节与 §22 未提交）；`ahead=9 / behind=6`；无远端引用（未推送）。
+
+### 23.3 缺陷、观察与风险分级
+
+**P0：无。P1：无（上一轮 P1 已在默认 `auto` 下消除并复验）。上一轮 P2-1/P2-2/P2-3 全部关闭。**
+
+**P2（本轮新增，残留风险，仅非默认配置）— `.persistent(false)` 不能防御显式 `plan_cache_mode = force_generic_plan`**
+
+- 现象：在会话/库/角色级显式设置 `plan_cache_mode = force_generic_plan`（**非默认**）时，未命名语句同样会被强制规划为 generic plan（`plan_cache_mode` 对未命名语句同样生效），默认（无筛选）流水 SELECT 再次退化为 `Seq Scan on inventory_ledger (cost=0.00..28182.00 rows=1000000, actual rows=1000000)` + Hash Join。
+- 实测：`default_first_page` / `default_deep_200k` / `default_deep_500k` 三个场景出现全表扫；客户端 p50 由 `auto` 的 44.436 / 51.423 / 64.626ms 升至 **98.051 / 106.211 / 118.085ms**（含 COUNT）；`sku_filter_*`、`from_to_*` 不受影响（4.5–5.4ms）。
+- 结论：整改达成"默认 `auto` 下不再缓存 generic plan"的目标；但 `TECH.md:265` 的表述"消除…退化到全表 Seq Scan（最坏 64–95ms）"仅覆盖**缓存 generic** 路径，未覆盖显式 `force_generic_plan` 路径。建议在 TECH 补一句"若运维在库/角色级设置 `force_generic_plan`，该退化仍会出现"，并考虑在部署基线中明确禁止对该库设置该 GUC。
+
+**观察（不判缺陷）**
+
+1. `biz_type_initial_deep` 与 `doc_no_filter` 仍不走两条新索引（与上一轮一致），分别依赖旧索引 + 内层内存 Incremental Sort / 全表过滤；本批不要求其命中新索引，实测未出现回归。
+2. 客户端 p50 在默认/深页/`doc_no` 场景由实时 `COUNT(*)` 主导（1M 行 COUNT ~40ms、ILIKE COUNT ~400ms）；评估分页 SELECT 收益时应以服务端 `Execution Time` 为口径，避免把 COUNT 波动误读为 SELECT 回归。
+
+### 23.4 未验证项（单列，不计为通过）
+
+- **未做连接 acquire 计数直接插桩**：P2-2 的"热命中不额外取连接"由代码事实（`drop(conn)` 后再进缓存）+ 行为证据（`max_connections=1` 冷/热均 32/32 成功、0.08–0.10s、热命中 0 回源、峰值后端数 1、`num_idle == size`）间接证明；未在不改被复核代码的前提下拿到逐次 acquire 计数。
+- 未复现 03 的"25 场景三方对拍（改前二进制 vs 改后 JSON）0 差异"；本轮以自写 ground truth 的 53 场景 / 58 项检查 0 失败作为独立正确性证据。
+- 未做并发/吞吐压测（无并发上限、吞吐、P95/P99 目标与停止条件）；客户端 p50/p95 仅作参考。
+- 未验证多连接池下各连接状态差异；未扫描 >1M 行或更大 offset；未验证前端/小程序/Redis/OSS 路径；未在非 Windows 平台复跑。
+- 未处理分支落后 `origin/main` 6 个提交（按指示由 06 在开 PR 前整合）。
+
+### 23.5 证据路径与复现命令
+
+- **本轮证据**（`C:\My_Project_Leo\TraeStage3\wt\evidence\rev-2-1\`，工作树外）：
+  - `logs\r2-correctness.log`（53 场景 / 58 检查 / 0 失败）、`logs\r2-cache.log`（缓存语义回归，failures=0）、`logs\r2-conn.log`（连接占用三场景）
+  - `logs\r2-plan.log`、`logs\r2-pglog-tail.txt`、`logs\r2-plan-analysis.txt`（`auto` 稳态计划）
+  - `logs\r2-pglog-fg-tail.txt`、`logs\r2-plan-fg-analysis.txt`（`force_generic_plan` 残留风险）
+  - `logs\r2-time.log`（客户端 p50/p95 + 缓存语句数）、`logs\r2-overhead.log`（persistent vs 未命名开销）
+  - `logs\r2-test-noext.log`（未装扩展 37/0 + SKIP）、`logs\r2-test-ext.log`（装扩展 37/0 无 SKIP）、`logs\r2-infra-unit.log`（毒锁单测）、`logs\r2-test-full.log`（712/2）
+  - `analyze-plans2.ps1`（`REV22MARK` 版计划解析）、`harness\src\main.rs`（新增 `conn` / `bench2` 子命令）
+- **复现命令摘要**：
+```powershell
+$env:Path = "$env:USERPROFILE\.cargo\bin;C:\My_Project_Leo\TraeStage3\llvm\SourceDir\LLVM\bin;$env:Path"
+$env:CARGO_TARGET_DIR='C:\My_Project_Leo\TraeStage3\wt\target-rev-2-1'
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+$env:APP_ENV='test'
+$env:TEST_DATABASE_URL='postgres://postgres:revpass@127.0.0.1:55444/rev21_it'        # 装扩展
+cargo test --workspace --locked --offline --no-fail-fast -- --test-threads=4
+$env:TEST_DATABASE_URL='postgres://postgres:revpass@127.0.0.1:55444/rev21_noext'     # 不装扩展
+cargo test -p shop-api --locked --offline --test inventory_tests -- --nocapture
+cargo test -p shop-infra --locked --offline --lib -- --nocapture
+$h='C:\My_Project_Leo\TraeStage3\wt\target-rev-2-1-harness\debug\rev21.exe'
+& $h correctness 'postgres://rev_migrator:revmig@127.0.0.1:55444/rev21_harness' 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_harness'
+& $h cache        'postgres://rev_migrator:revmig@127.0.0.1:55444/rev21_harness' 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_harness'
+& $h conn         'postgres://rev_migrator:revmig@127.0.0.1:55444/rev21_harness' 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_harness'
+& $h bench2 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_bench' plan auto 8
+& $h bench2 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_bench' time auto 8
+& $h bench2 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_bench' overhead auto 8
+& $h bench2 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_bench' plan force_generic_plan 8
+```
+- **交付**：本节仅在 §22 之后向本工作树 `QUALITY.md` 追加章节；未修改业务代码与迁移、未推送、未合并、未建 PR。
