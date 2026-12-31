@@ -4369,3 +4369,155 @@ async fn mkt_ad_concurrent_pool_five_shared_asset_500ms_extreme_delay_keeps_data
     assert_eq!(wrong_image, 0, "成功广告的素材与 URL 一致");
     env.cleanup().await;
 }
+
+#[tokio::test]
+async fn mkt_coupon_read_permission_b_lite_matrix() {
+    let env = match setup_env().await {
+        Some(env) => env,
+        None => return,
+    };
+    // 写接口仍由 marketing:coupon 创建
+    let created = create_coupon_ok(&env, fixed_coupon_body("B-lite权限券", 500, 5000, 10)).await;
+    let id = created["id"].as_i64().unwrap();
+
+    // 1) 仅 decoration:edit（以及同时带 decoration:read）：可读列表与详情；写接口仍 403
+    for perms in ["decoration:edit", "decoration:read,decoration:edit"] {
+        let (status, list) = request(
+            &env,
+            Method::GET,
+            "/admin/marketing/coupons?keyword=B-lite",
+            Some((720, perms)),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "list with [{perms}]: {list}");
+        assert!(list["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["id"] == id));
+        let (status, detail) = request(
+            &env,
+            Method::GET,
+            &format!("/admin/marketing/coupons/{id}"),
+            Some((720, perms)),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "detail with [{perms}]: {detail}");
+        assert_eq!(detail["id"], id);
+        assert_eq!(detail["name"], "B-lite权限券");
+        let (status, denied) = request(
+            &env,
+            Method::POST,
+            "/admin/marketing/coupons",
+            Some((720, perms)),
+            Some(fixed_coupon_body("越权B-lite券", 100, 0, 5)),
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+        assert_eq!(denied["code"], "FORBIDDEN");
+        let (status, denied) = request(
+            &env,
+            Method::POST,
+            &format!("/admin/marketing/coupons/{id}/disable"),
+            Some((720, perms)),
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+        assert_eq!(denied["code"], "FORBIDDEN");
+    }
+
+    // 2) 两者都无（空 / 仅 decoration:read / 仅 marketing:config）：列表与详情仍 403，且写失败日志
+    for perms in ["", "decoration:read", MKT_CONFIG] {
+        let (status, denied) = request(
+            &env,
+            Method::GET,
+            "/admin/marketing/coupons",
+            Some((721, perms)),
+            None,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "list with [{perms}]: {denied}"
+        );
+        assert_eq!(denied["code"], "FORBIDDEN");
+        let (status, denied) = request(
+            &env,
+            Method::GET,
+            &format!("/admin/marketing/coupons/{id}"),
+            Some((721, perms)),
+            None,
+        )
+        .await;
+        assert_eq!(
+            status,
+            StatusCode::FORBIDDEN,
+            "detail with [{perms}]: {denied}"
+        );
+        assert_eq!(denied["code"], "FORBIDDEN");
+    }
+    let denied_logs: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM operation_log WHERE module = 'marketing' \
+         AND action IN ('coupon.list', 'coupon.read') AND result = 0 AND error_code = 'FORBIDDEN'",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(denied_logs, 6, "无权限的 3 组 × 2 个读接口各写一条失败日志");
+
+    // 3) 仅 marketing:read：读行为不变（列表/详情 200），写接口仍 403
+    let (status, list) = request(
+        &env,
+        Method::GET,
+        "/admin/marketing/coupons",
+        Some((722, MKT_READ)),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let (status, detail) = request(
+        &env,
+        Method::GET,
+        &format!("/admin/marketing/coupons/{id}"),
+        Some((722, MKT_READ)),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    let (status, denied) = request(
+        &env,
+        Method::POST,
+        &format!("/admin/marketing/coupons/{id}/disable"),
+        Some((722, MKT_READ)),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+
+    // 4) 写接口不受影响：marketing:coupon 正常停用/启用
+    let (status, res) = request(
+        &env,
+        Method::POST,
+        &format!("/admin/marketing/coupons/{id}/disable"),
+        Some((723, MKT_COUPON)),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    assert_eq!(res["status"], "disabled");
+    let (status, res) = request(
+        &env,
+        Method::POST,
+        &format!("/admin/marketing/coupons/{id}/enable"),
+        Some((723, MKT_COUPON)),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    assert_eq!(res["status"], "enabled");
+    env.cleanup().await;
+}

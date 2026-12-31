@@ -222,6 +222,21 @@ impl MarketingService {
             .await;
         Err(AppError::forbidden())
     }
+
+    /// 券模板只读鉴权（B-lite）：marketing:read 或 decoration:edit 任一即可；拒绝写失败日志并返回 403。
+    pub(crate) async fn require_coupon_read(
+        &self,
+        actor: &AdminMarketingActor,
+        action: &'static str,
+        meta: &RequestMeta,
+    ) -> Result<(), AppError> {
+        if can_read_coupon_templates(actor) {
+            return Ok(());
+        }
+        self.write_denied_log(actor, action, "coupon_template", None, None, meta)
+            .await;
+        Err(AppError::forbidden())
+    }
 }
 
 pub(crate) fn truncate_chars(value: &str, max: usize) -> String {
