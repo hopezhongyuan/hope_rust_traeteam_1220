@@ -80,7 +80,8 @@ impl ProductService {
     ///   `push_mp_filters` 在其 `FROM product p` 之后、闭合括号之前调用；
     /// - `sellable`：只在候选商品范围内求可售最低价——`sku.deleted_at IS NULL AND
     ///   sku.price_cents IS NOT NULL`、JOIN `inventory_balance` 且 `(on_hand - locked) > 0`、
-    ///   `GROUP BY product_id` 取 `MIN(price_cents)`（命中部分索引 `idx_sku_active_product_price`）；
+    ///   `GROUP BY product_id` 取 `MIN(price_cents)`（本批不新增索引，sku 侧走既有
+    ///   `idx_sku_product` 或顺序扫描，具体计划以实测 EXPLAIN 为准）；
     /// - `page_ids`：`COALESCE(sellable_min, price_min_cents)` 三级排序 + LIMIT/OFFSET 取本页 id。
     ///
     /// 排序键与 Rust 分支严格等价：`COALESCE(可售最低价, price_min_cents)` ASC/DESC NULLS LAST、
