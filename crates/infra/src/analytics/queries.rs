@@ -10,7 +10,8 @@ use shop_domain::product::AppError;
 use shop_domain::settings::RequestMeta;
 
 use super::model::*;
-use super::AnalyticsService;
+use super::singleflight::coalesce;
+use super::{merge_key_for, AnalyticsService};
 
 pub(crate) struct ScopeBinds<'a> {
     pub scope: &'a ScopeFilter,
@@ -1010,39 +1011,50 @@ impl AnalyticsService {
                 return Ok(cached);
             }
         }
-        let result = if self.query_timeout_ms == 0 {
-            Err(())
-        } else {
-            tokio::time::timeout(
-                std::time::Duration::from_millis(self.query_timeout_ms),
-                self.compute_overview_inner(
-                    start,
-                    end,
-                    &scope,
-                    compare_enabled,
-                    now,
-                    today,
-                    false,
-                    None,
-                ),
-            )
-            .await
-            .map_err(|_| ())
-            .and_then(|res| {
-                res.map_err(|err| {
-                    tracing::error!(error = %err, "analytics overview failed");
+        // 2-4：同键在途请求合并。合并键含 actor；cache key / TTL / 降级口径保持不变。
+        let origin = || async {
+            let result = if self.query_timeout_ms == 0 {
+                Err(())
+            } else {
+                tokio::time::timeout(
+                    std::time::Duration::from_millis(self.query_timeout_ms),
+                    self.compute_overview_inner(
+                        start,
+                        end,
+                        &scope,
+                        compare_enabled,
+                        now,
+                        today,
+                        false,
+                        None,
+                    ),
+                )
+                .await
+                .map_err(|_| ())
+                .and_then(|res| {
+                    res.map_err(|err| {
+                        tracing::error!(error = %err, "analytics overview failed");
+                    })
                 })
-            })
-        };
-        match result {
-            Ok(response) => {
-                if let Some(key) = cache_key.as_ref() {
-                    self.cache_set(key, &response).await;
+            };
+            match result {
+                Ok(response) => {
+                    if let Some(key) = cache_key.as_ref() {
+                        self.cache_set(key, &response).await;
+                    }
+                    Ok(response)
                 }
-                Ok(response)
+                Err(()) => self.degraded_overview(start, end, &scope, now, today).await,
             }
-            Err(()) => self.degraded_overview(start, end, &scope, now, today).await,
-        }
+        };
+        let outcome: Result<OverviewResponse, AppError> =
+            match merge_key_for(cache_key.as_deref(), actor) {
+                Some(merge_key) => {
+                    coalesce(&self.flights, &merge_key, self.wait_timeout(), origin).await
+                }
+                None => origin().await,
+            };
+        outcome
     }
 
     async fn degraded_overview(
@@ -1137,6 +1149,7 @@ impl AnalyticsService {
         cache_hit: bool,
         cache_refreshed_at: Option<DateTime<Utc>>,
     ) -> Result<OverviewResponse, AppError> {
+        self.probe_compute();
         let freshness = self
             .build_freshness(
                 start,
