@@ -147,6 +147,22 @@ async function save() {
   } finally { saving.value = false; }
 }
 
+async function copyCouponId(id: number): Promise<void> {
+  const text = String(id);
+  try {
+    await navigator.clipboard.writeText(text);
+    showToast(`已复制模板 ID：#${id}`);
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand('copy');
+    ta.remove();
+    showToast(`已复制模板 ID：#${id}`);
+  }
+}
+
 async function toggleStatus(item: CouponTemplateItem) {
   if (busyId.value) return;
   busyId.value = item.id;
@@ -184,12 +200,13 @@ async function toggleStatus(item: CouponTemplateItem) {
       </div>
       <div v-if="loadError && items.length" class="mkt-warn-box" data-testid="coupon-refresh-error">操作或刷新提示：{{ loadError }} <button class="btn-link" @click="loadList">重试</button></div>
       <div class="tbl-wrap">
-        <table class="tbl tbl-wide" style="min-width:1070px" data-testid="coupon-table">
-          <thead><tr><th style="width:176px" class="sticky-col sticky-edge">券名称</th><th style="width:82px">类型</th><th style="width:112px">面额 / 门槛</th><th style="width:180px">有效期</th><th style="width:156px">已发 / 上限（剩余）</th><th style="width:136px">未用 / 已用 / 过期</th><th style="width:88px">状态</th><th style="width:140px" class="th-right">操作</th></tr></thead>
-          <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="8" :message="loadError" :has-filters="hasFilters" empty-text="暂无优惠券模板" @retry="loadList" @reset="resetFilters" />
+        <table class="tbl tbl-wide" style="min-width:1180px" data-testid="coupon-table">
+          <thead><tr><th style="width:176px" class="sticky-col sticky-edge">券名称</th><th style="width:110px">模板 ID</th><th style="width:82px">类型</th><th style="width:112px">面额 / 门槛</th><th style="width:180px">有效期</th><th style="width:156px">已发 / 上限（剩余）</th><th style="width:136px">未用 / 已用 / 过期</th><th style="width:88px">状态</th><th style="width:140px" class="th-right">操作</th></tr></thead>
+          <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无优惠券模板" @retry="loadList" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-coupon-id="item.id" :data-testid="`coupon-row-${item.id}`">
               <td class="sticky-col sticky-edge"><b class="cell-ellipsis" :title="item.name">{{ item.name }}</b><div class="hint">每人限领 {{ item.per_user_limit }} 张</div></td>
+              <td><div style="display:flex;align-items:center;gap:8px"><span class="num" :data-testid="`coupon-id-${item.id}`">#{{ item.id }}</span><button type="button" class="btn-link" :data-testid="`coupon-copy-id-${item.id}`" @click="copyCouponId(item.id)">复制</button></div></td>
               <td>{{ item.type === 'no_threshold' || item.threshold === 0 ? '无门槛' : '满减券' }}</td>
               <td><span class="num">{{ formatMoney(item.amount) }}</span><div class="hint num">门槛 {{ formatMoney(item.threshold) }}</div></td>
               <td><div class="num cell-ellipsis" style="font-size:12px" :title="couponValidityText(item, formatBeijingDateTime)">{{ couponValidityText(item, formatBeijingDateTime) }}</div></td>
@@ -217,6 +234,13 @@ async function toggleStatus(item: CouponTemplateItem) {
       <div class="dialog" style="width:620px">
         <div class="dialog-head"><div><div class="dialog-title">{{ editItem ? '编辑优惠券' : '新建优惠券' }}</div><div class="dialog-sub">门槛为 0 自动归为无门槛券；高于 0 归为满减券。</div></div><button type="button" class="dialog-close" @click="editOpen = false">×</button></div>
         <div class="dialog-body">
+          <div class="field">
+            <label>模板 ID</label>
+            <div style="display:flex;align-items:center;gap:8px" data-testid="coupon-edit-id-row">
+              <span class="num" data-testid="coupon-edit-id">{{ editItem ? `#${editItem.id}` : '保存后自动生成' }}</span>
+              <button v-if="editItem" type="button" class="btn-link" data-testid="coupon-edit-copy-id" @click="copyCouponId(editItem.id)">复制</button>
+            </div>
+          </div>
           <div class="field"><label>券名称 *</label><input v-model="form.name" class="input" maxlength="60" data-testid="coupon-name-input" /></div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
             <div class="field"><label>类型</label><select v-model="form.kind" class="select" data-testid="coupon-type-select" @change="onKindChange"><option value="full_reduction">满减券</option><option value="no_threshold">无门槛券</option></select></div>

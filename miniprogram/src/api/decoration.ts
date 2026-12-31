@@ -14,6 +14,21 @@ export interface MpDecoBlock {
   props: Record<string, any>;
 }
 
+/** 预览/小程序同源券卡（TECH §31.2.3，与服务端 render_blocks props.coupons 对齐）。 */
+export interface MpDecoCouponCard {
+  template_id: number;
+  name: string;
+  type: string;
+  amount: number;
+  threshold: number;
+  valid_type: string;
+  valid_from: string | null;
+  valid_to: string | null;
+  valid_days: number | null;
+  status: string;
+  state: string;
+}
+
 export interface MpThemeData {
   primary_color: string;
   light_color: string;

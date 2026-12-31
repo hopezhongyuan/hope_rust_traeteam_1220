@@ -14,6 +14,33 @@ export interface DecorationLink {
   path?: string;
 }
 
+/** 预览/小程序同源券卡数据（TECH §31.2.3，金额分、时间北京时间 RFC3339）。 */
+export interface DecoCouponCard {
+  template_id: number;
+  name: string;
+  type: string;
+  amount: number;
+  threshold: number;
+  valid_type: string;
+  valid_from: string | null;
+  valid_to: string | null;
+  valid_days: number | null;
+  status: string;
+  state: string;
+}
+
+/** 保存/详情/发布/预览响应中的非阻断警告（TECH §31.2.2，目前仅券未开始/已结束）。 */
+export interface DecorationWarning {
+  code: string;
+  message: string;
+  block_index?: number;
+  block_no?: number;
+  block_type?: string;
+  block_key?: string;
+  coupon_template_id?: number;
+  location: string;
+}
+
 export interface PageSummary {
   id: number;
   name: string;
@@ -37,6 +64,7 @@ export interface PageDetail extends PageSummary {
   draft_json: DecoBlock[];
   updated_by_name: string | null;
   published_by_name: string | null;
+  warnings?: DecorationWarning[];
 }
 
 export interface PageListResponse {
@@ -56,6 +84,7 @@ export interface PagePublishResponse {
   status: string;
   has_unpublished: boolean;
   idempotent: boolean;
+  warnings?: DecorationWarning[];
 }
 
 export interface PageVersionView {
@@ -89,6 +118,7 @@ export interface PagePreviewResponse {
   blocks: DecoBlock[];
   empty: boolean;
   degraded: boolean;
+  warnings?: DecorationWarning[];
 }
 
 export interface NavAdminResponse {

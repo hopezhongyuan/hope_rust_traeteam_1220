@@ -533,11 +533,8 @@ button::after { border: none; }
 
 .dec-mp-rich { padding: 12px 14px; background: #fff; font-size: 13px; color: #1d1d1f; line-height: 1.65; }
 
-.dec-mp-coupon-wrap { background: #fff5f6; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
-.dec-mp-coupon-card { display: flex; align-items: center; justify-content: space-between; border-radius: 12px; padding: 12px 14px; color: #fff; }
-.dec-mp-coupon-title { font-size: 15px; font-weight: 600; }
-.dec-mp-coupon-sub { font-size: 11px; opacity: .9; margin-top: 2px; }
-.dec-mp-coupon-btn { background: rgba(255,255,255,.22); color: #fff; font-size: 12px; padding: 5px 12px; border-radius: 999px; }
+.dec-mp-coupon-wrap { background: #f5f5f7; padding: 10px 12px 2px; display: flex; flex-direction: column; gap: 8px; }
+.dec-mp-coupon-wrap .mk-coupon { margin-top: 0; }
 
 .dec-mp-notice { display: flex; align-items: center; gap: 7px; padding: 9px 12px; background: #fff8f0; color: #7a4a00; font-size: 12px; }
 .dec-mp-notice-icon { width: 16px; height: 16px; flex: 0 0 auto; }

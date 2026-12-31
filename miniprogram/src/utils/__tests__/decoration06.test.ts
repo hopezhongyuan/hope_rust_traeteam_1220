@@ -96,6 +96,56 @@ describe('06 小程序装修与条款纯逻辑', () => {
     expect(nav[1].iconUrl).toBe('/assets/icons/bag.svg');
   });
 
+  it('优惠券区块使用服务端 props.coupons 渲染真实券卡（与后台预览同字段），无券不展示裸 ID', () => {
+    const views = buildBlockViewModels([
+      {
+        key: 'cp',
+        type: 'coupon',
+        props: {
+          coupon_template_ids: [101, 102, 104],
+          coupons: [
+            {
+              template_id: 101, name: '满100减10', type: 'full_reduction', amount: 1000, threshold: 10000,
+              valid_type: 'fixed', valid_from: '2026-12-01T00:00:00+08:00', valid_to: '2027-01-31T23:59:59+08:00',
+              valid_days: null, status: 'enabled', state: 'upcoming',
+            },
+            {
+              template_id: 102, name: '无门槛5元券', type: 'no_threshold', amount: 500, threshold: 0,
+              valid_type: 'relative', valid_from: null, valid_to: null, valid_days: 7, status: 'enabled', state: 'active',
+            },
+            {
+              template_id: 104, name: '停用券', type: 'no_threshold', amount: 200, threshold: 0,
+              valid_type: 'relative', valid_from: null, valid_to: null, valid_days: 1, status: 'disabled', state: 'disabled',
+            },
+          ],
+        },
+      },
+      // 旧缓存无 coupons 字段：回退占位卡，不展示「券模板 #ID」裸 ID
+      { key: 'legacy', type: 'coupon', props: { coupon_template_ids: [201] } },
+      // 新字段 coupons 为空数组（停用过滤后）：整块隐藏
+      { key: 'empty', type: 'coupon', props: { coupon_template_ids: [], coupons: [] } },
+    ]);
+    expect(views.map((v) => v.key)).toEqual(['cp', 'legacy']);
+    const cards = views[0].coupons || [];
+    expect(cards).toHaveLength(2);
+    expect(cards[0]).toMatchObject({
+      id: 101,
+      templateId: 101,
+      name: '满100减10',
+      amountText: '¥10',
+      conditionText: '满 ¥100.00 可用',
+      state: 'upcoming',
+      stateLabel: '未开始',
+    });
+    expect(cards[0].validityText).toContain('2027-01-31 23:59:59');
+    expect(cards[1]).toMatchObject({ id: 102, name: '无门槛5元券', amountText: '¥5', conditionText: '无门槛立减' });
+    expect(cards[1].validityText).toBe('领取后 7 天内有效');
+    const legacy = views[1].coupons || [];
+    expect(legacy).toHaveLength(1);
+    expect(legacy[0].name).toBe('优惠券');
+    expect(JSON.stringify(legacy)).not.toContain('券模板 #');
+  });
+
   it('登录版本参数与 403 TERMS_NOT_ACCEPTED 识别（DEC-E-09）', () => {
     expect(buildAgreementVersionParam('v4', 'v2')).toBe('terms-v4/privacy-v2');
     expect(buildAgreementVersionParam('', '')).toBe('terms-v3/privacy-v2');

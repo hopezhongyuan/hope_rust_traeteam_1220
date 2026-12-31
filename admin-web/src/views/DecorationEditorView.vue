@@ -1,21 +1,24 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import Icon from '../components/Icon.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
 import BlockPreviewCard, { type GoodsDisplayItem } from '../components/decoration/BlockPreviewCard.vue';
 import MpTabBarPreview from '../components/decoration/MpTabBarPreview.vue';
 import CategoryPickerDialog from '../components/decoration/CategoryPickerDialog.vue';
+import CouponPickerDialog from '../components/decoration/CouponPickerDialog.vue';
 import LinkTargetInput from '../components/decoration/LinkTargetInput.vue';
 import ProductPickerDialog from '../components/decoration/ProductPickerDialog.vue';
 import PublishPageDialog from '../components/decoration/PublishPageDialog.vue';
 import VersionsDialog from '../components/decoration/VersionsDialog.vue';
 import { api } from '../api/endpoints';
+import { marketingApi, type CouponTemplateItem } from '../api/marketing';
 import type { CategoryAdminItem, PickerSelected, ProductAdminListItem } from '../api/types';
 import {
   decorationApi,
   type BlockType,
   type DecoBlock,
   type DecorationLink,
+  type DecorationWarning,
   type PageDetail,
   type PagePublishResponse,
   type PageSummary,
@@ -34,13 +37,23 @@ import {
   blockSummary,
   blockTypeLabel,
   cloneBlocks,
+  couponAmountText,
+  couponConditionText,
+  couponStateChipClass,
+  couponStateLabel,
+  couponValidityLabel,
   describeDecorationError,
+  extractCouponIssue,
   insertBlockAtEnd,
+  missingCouponCard,
   moveItemInArray,
   pageStatusChipClass,
   pageStatusLabel,
   removeAtIndex,
   sanitizeRichHtml,
+  toCouponCard,
+  type CouponLookupCard,
+  type CouponValidationIssue,
 } from '../utils/decoration';
 
 const pageId = computed(() => Number(route.query.id));
@@ -56,7 +69,13 @@ const shopName = ref('HOPE 严选');
 const onlineNav = ref<{ items: Record<string, any>[]; fallback?: boolean } | null>(null);
 
 const goodsLookup = reactive<Record<number, GoodsDisplayItem>>({});
+const couponLookup = reactive<Record<number, CouponLookupCard>>({});
 const categoryGoodsCache = reactive<Record<number, GoodsDisplayItem[]>>({});
+
+// 券校验提示：阻断项（保存/发布错误定位）、黄色警告（未开始/已结束）、定位高亮
+const saveIssue = ref<CouponValidationIssue | null>(null);
+const couponWarnings = ref<DecorationWarning[]>([]);
+const couponHighlight = ref<{ blockIndex: number; couponId: number } | null>(null);
 
 const selectedBlock = computed<DecoBlock | null>(() => blocks.value[selectedIndex.value] || null);
 const canEdit = computed(() => session.hasPermission('decoration:edit'));
@@ -119,6 +138,7 @@ watch([pageName, blocks], () => {
   scheduleAutosave();
 }, { deep: true });
 watch(selectedIndex, () => {
+  if (couponHighlight.value && couponHighlight.value.blockIndex !== selectedIndex.value) couponHighlight.value = null;
   // 切换区块触发立即自动保存（DEC-PAGE-10）
   if (localDirty.value) {
     clearSaveTimer();
@@ -150,6 +170,7 @@ async function performSave(fromAuto: boolean): Promise<void> {
 
   saveState.value = 'saving';
   saveError.value = '';
+  saveIssue.value = null;
   const snapshotBlocks = cloneBlocks(blocks.value);
   try {
     const res = await decorationApi.updatePage(pageId.value, {
@@ -171,13 +192,17 @@ async function performSave(fromAuto: boolean): Promise<void> {
       saveState.value = 'dirty';
       scheduleAutosave();
     }
-    detail.value = { ...detail.value, name: res.name, status: res.status, has_unpublished: res.has_unpublished, published_version_no: res.published_version_no, updated_at: res.updated_at };
+    couponWarnings.value = Array.isArray(res.warnings) ? res.warnings : [];
+    saveIssue.value = null;
+    detail.value = { ...detail.value, name: res.name, status: res.status, has_unpublished: res.has_unpublished, published_version_no: res.published_version_no, updated_at: res.updated_at, warnings: couponWarnings.value };
     lastSavedAt.value = formatBeijingDateTime(new Date().toISOString());
     void resolveMissingGoods();
+    void resolveMissingCoupons();
   } catch (err) {
     saveState.value = 'error';
     localDirty.value = true;
     saveError.value = describeDecorationError(err, '草稿保存失败').banner;
+    saveIssue.value = extractCouponIssue(err);
     writeLocalBackup();
     throw err;
   }
@@ -221,6 +246,8 @@ async function loadDetail(initial = true): Promise<void> {
     lastSavedAt.value = formatBeijingDateTime(res.updated_at);
     selectedIndex.value = Math.min(selectedIndex.value, Math.max(0, blocks.value.length - 1));
     recoveredLocal.value = false;
+    saveIssue.value = null;
+    couponWarnings.value = Array.isArray(res.warnings) ? res.warnings : [];
 
     // 检查上次断网/失败遗留的本地未保存备份（DEC-E-21）
     try {
@@ -241,6 +268,7 @@ async function loadDetail(initial = true): Promise<void> {
     } catch { /* ignore malformed backup */ }
 
     void resolveMissingGoods();
+    void resolveMissingCoupons();
   } catch (err) {
     loadError.value = describeDecorationError(err, '加载页面详情失败').banner;
   } finally {
@@ -296,6 +324,27 @@ async function resolveMissingGoods(): Promise<void> {
   }
 }
 
+/** 补齐草稿券区块引用的券模板信息（券名/面额/门槛/有效期/启停），用于编辑回显与发布预检。 */
+async function resolveMissingCoupons(): Promise<void> {
+  const ids = new Set<number>();
+  for (const b of blocks.value) {
+    if (b.type !== 'coupon') continue;
+    for (const raw of b.props.coupon_template_ids || []) {
+      const id = Number(raw);
+      if (Number.isInteger(id) && id > 0 && !couponLookup[id]) ids.add(id);
+    }
+  }
+  for (const id of [...ids].slice(0, 30)) {
+    try {
+      const item = await marketingApi.coupon(id);
+      couponLookup[id] = toCouponCard(item);
+    } catch (err) {
+      if ((err as { status?: number })?.status === 404) couponLookup[id] = missingCouponCard(id);
+      // 403（缺少 marketing:read）或网络异常：不标记为缺失，保存/发布仍由服务端校验
+    }
+  }
+}
+
 function blockForCanvas(b: DecoBlock): DecoBlock {
   if (b.type === 'goods' && b.props.mode === 'category' && !b.props.items) {
     return { ...b, props: { ...b.props, items: categoryGoodsCache[Number(b.props.category_id)] || [] } };
@@ -326,9 +375,15 @@ function confirmAddBlock(): void {
   blockLibOpen.value = false;
 }
 
+function clearCouponIssue(): void {
+  saveIssue.value = null;
+  couponHighlight.value = null;
+}
+
 function moveBlock(index: number, delta: -1 | 1): void {
   const next = moveItemInArray(blocks.value, index, delta);
   if (!next) return;
+  clearCouponIssue();
   blocks.value = next;
   selectedIndex.value = index + delta;
 }
@@ -340,6 +395,7 @@ function duplicateBlock(index: number): void {
   }
   const src = blocks.value[index];
   const copy: DecoBlock = { ...JSON.parse(JSON.stringify(src)), key: `${src.key || 'blk'}_copy_${Date.now().toString(36)}` };
+  clearCouponIssue();
   const next = [...blocks.value];
   next.splice(index + 1, 0, copy);
   blocks.value = next;
@@ -352,6 +408,7 @@ const deleteBlockTarget = computed(() => (deleteBlockIndex.value !== null ? bloc
 function confirmDeleteBlock(): void {
   const idx = deleteBlockIndex.value;
   if (idx === null) return;
+  clearCouponIssue();
   blocks.value = removeAtIndex(blocks.value, idx);
   selectedIndex.value = Math.max(0, Math.min(idx, blocks.value.length - 1));
   deleteBlockIndex.value = null;
@@ -521,31 +578,88 @@ function insertRichTag(tag: 'strong' | 'h3' | 'ul'): void {
   }
 }
 
-// ---------------- 优惠券 ID 编辑 ----------------
+// ---------------- 优惠券选择器（按名称搜索，最多 6 张） ----------------
 
-const couponIdInput = ref('');
-const couponError = ref('');
+const couponPickerOpen = ref(false);
 
-function addCouponIds(): void {
-  if (!selectedBlock.value) return;
-  couponError.value = '';
-  const parts = couponIdInput.value.split(/[,，\s]+/).map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n > 0);
-  const next = [...(selectedBlock.value.props.coupon_template_ids || [])];
-  for (const id of parts) if (!next.includes(id)) next.push(id);
-  if (next.length > MAX_COUPONS) {
-    couponError.value = `优惠券区块最多 ${MAX_COUPONS} 张（400 COUPON_LIMIT），未添加超出部分`;
-    return;
-  }
-  selectedBlock.value.props = { ...selectedBlock.value.props, coupon_template_ids: next };
-  couponIdInput.value = '';
+const selectedCouponIds = computed<number[]>(() => {
+  const raw = selectedBlock.value?.type === 'coupon' ? selectedBlock.value.props.coupon_template_ids : [];
+  return Array.isArray(raw)
+    ? raw.map((v: unknown) => Number(v)).filter((n: number, i: number, arr: number[]) => Number.isInteger(n) && n > 0 && arr.indexOf(n) === i)
+    : [];
+});
+
+function couponDisplayName(id: number): string {
+  const card = couponLookup[id];
+  if (!card) return '优惠券（券信息加载中…）';
+  if (card.missing) return `已失效券模板 #${id}`;
+  return card.name || '未命名券';
 }
 
-function removeCouponId(id: number): void {
+function couponDisplayMeta(id: number): string {
+  const card = couponLookup[id];
+  if (!card) return '正在读取券面信息…';
+  if (card.missing) return '券模板不存在或已删除，请移除后再保存/发布';
+  return `面额 ${couponAmountText(card.amount)} · 门槛 ${couponConditionText(card.threshold)} · 有效期 ${couponValidityLabel(card)}`;
+}
+
+function couponDisplayState(id: number): string {
+  const card = couponLookup[id];
+  if (!card) return '';
+  if (card.missing) return 'missing';
+  if (card.status === 'disabled') return 'disabled';
+  return card.state || '';
+}
+
+function isCouponHighlighted(id: number): boolean {
+  if (couponHighlight.value && couponHighlight.value.blockIndex === selectedIndex.value && couponHighlight.value.couponId === id) return true;
+  return Boolean(saveIssue.value && saveIssue.value.blockIndex === selectedIndex.value && saveIssue.value.couponTemplateId === id);
+}
+
+function onCouponsPicked(items: CouponTemplateItem[]): void {
+  if (!selectedBlock.value || selectedBlock.value.type !== 'coupon') return;
+  const ids: number[] = [];
+  for (const it of items) {
+    const id = Number(it?.id);
+    if (!Number.isInteger(id) || id <= 0 || ids.includes(id)) continue;
+    if (ids.length >= MAX_COUPONS) break;
+    ids.push(id);
+    if (it.name) couponLookup[id] = toCouponCard(it);
+  }
+  clearCouponIssue();
+  selectedBlock.value.props = { ...selectedBlock.value.props, coupon_template_ids: ids };
+  couponPickerOpen.value = false;
+  void resolveMissingCoupons();
+}
+
+function removeCoupon(id: number): void {
   if (!selectedBlock.value) return;
+  clearCouponIssue();
   selectedBlock.value.props = {
     ...selectedBlock.value.props,
-    coupon_template_ids: (selectedBlock.value.props.coupon_template_ids || []).filter((v: number) => v !== id),
+    coupon_template_ids: (selectedBlock.value.props.coupon_template_ids || []).filter((v: number) => Number(v) !== id),
   };
+}
+
+/** 定位到指定区块与券：切换选中区块并在属性面板高亮/滚动到该券。 */
+function locateCoupon(blockIndex: number, couponId?: number): void {
+  if (!Number.isInteger(blockIndex) || blockIndex < 0 || blockIndex >= blocks.value.length) return;
+  selectedIndex.value = blockIndex;
+  couponHighlight.value = couponId && couponId > 0 ? { blockIndex, couponId } : null;
+  void nextTick(() => {
+    if (typeof document === 'undefined') return;
+    const sel = couponId && couponId > 0 ? `[data-testid="coupon-picked-${couponId}"]` : '[data-testid="prop-panel"]';
+    document.querySelector(sel)?.scrollIntoView({ block: 'nearest' });
+  });
+}
+
+function onPublishLocate(blockIndex: number, couponTemplateId?: number): void {
+  publishOpen.value = false;
+  locateCoupon(blockIndex, couponTemplateId);
+}
+
+function blockHasWarning(idx: number): boolean {
+  return couponWarnings.value.some((w) => w.block_index === idx);
 }
 
 function updateNoticeLink(link: DecorationLink | null): void {
@@ -567,6 +681,8 @@ const publishOpen = ref(false);
 
 function onPublished(res: PagePublishResponse, navPublished: boolean): void {
   showToast(res.idempotent ? `内容无变化，线上仍为 v${res.version_no}` : `已直接发布 v${res.version_no}${navPublished ? '，底部导航同步生效' : ''}，小程序立即生效`);
+  couponWarnings.value = Array.isArray(res.warnings) ? res.warnings : [];
+  clearCouponIssue();
   void loadDetail(false);
   void loadAuxiliary();
 }
@@ -574,6 +690,7 @@ function onPublished(res: PagePublishResponse, navPublished: boolean): void {
 function onRolledback(res: PagePublishResponse): void {
   showToast(`已回滚并生成新版本 v${res.version_no}，立即生效`);
   clearLocalBackup();
+  clearCouponIssue();
   void loadDetail(false);
 }
 
@@ -594,6 +711,12 @@ onMounted(async () => {
       for (const p of r.items) goodsLookup[p.id] = p;
     }).catch(() => {}),
   ]);
+  // 从预览/发布校验定位跳转：?id=..&block=区块0基下标&coupon=券ID
+  const blockParam = Number(route.query.block);
+  if (Number.isInteger(blockParam) && blockParam >= 0 && blockParam < blocks.value.length) {
+    const couponParam = Number(route.query.coupon);
+    locateCoupon(blockParam, Number.isInteger(couponParam) && couponParam > 0 ? couponParam : undefined);
+  }
 });
 
 onBeforeUnmount(() => {
@@ -653,9 +776,37 @@ onBeforeUnmount(() => {
         <Icon name="alert" :size="14" />
         <div style="flex:1">
           <b>草稿未保存</b>：{{ saveError }}。本地修改已保留在当前编辑器与本地缓存中，线上版本未变化。
+          <div v-if="saveIssue && saveIssue.blockIndex >= 0" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap" data-testid="save-error-issue">
+            <span class="num" data-testid="save-error-location">{{ saveIssue.location }}</span>
+            <button type="button" class="btn btn-sm btn-secondary" data-testid="save-error-locate" @click="locateCoupon(saveIssue.blockIndex, saveIssue.couponTemplateId)">定位到区块与券</button>
+          </div>
           <div style="margin-top:8px;display:flex;gap:8px">
             <button type="button" class="btn btn-sm btn-secondary" data-testid="autosave-retry-btn" @click="manualSave">重试保存草稿</button>
             <button v-if="recoveredLocal" type="button" class="btn btn-sm btn-secondary" @click="discardLocalRecovered">放弃本地未同步修改</button>
+          </div>
+        </div>
+      </div>
+
+      <div v-if="couponWarnings.length" class="dec-alert dec-alert-warn" data-testid="coupon-warning-banner">
+        <Icon name="alert" :size="14" />
+        <div style="flex:1">
+          <b>优惠券提示（不阻断保存/发布）</b>
+          <div
+            v-for="(w, idx) in couponWarnings"
+            :key="`${w.code}-${w.block_index}-${w.coupon_template_id}-${idx}`"
+            style="margin-top:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap"
+            data-testid="coupon-warning-item"
+          >
+            <span>{{ w.message || w.location }}</span>
+            <button
+              v-if="w.block_index !== undefined"
+              type="button"
+              class="btn-link"
+              data-testid="coupon-warning-locate"
+              @click="locateCoupon(w.block_index, w.coupon_template_id)"
+            >
+              定位到区块与券
+            </button>
           </div>
         </div>
       </div>
@@ -672,7 +823,7 @@ onBeforeUnmount(() => {
                 v-for="(b, idx) in blocks"
                 :key="b.key || idx"
                 class="dec-struct-item"
-                :class="{ 'is-active': selectedIndex === idx }"
+                :class="{ 'is-active': selectedIndex === idx, 'is-warning': blockHasWarning(idx), 'is-error': Boolean(saveIssue && saveIssue.blockIndex === idx) }"
                 :data-block-index="idx"
                 :data-block-type="b.type"
                 data-testid="structure-item"
@@ -714,7 +865,7 @@ onBeforeUnmount(() => {
                   @click="selectedIndex = idx"
                 >
                   <span class="dec-canvas-index">{{ idx }} {{ blockTypeLabel(b.type) }}</span>
-                  <BlockPreviewCard :block="blockForCanvas(b)" :theme-color="theme?.primary_color || '#0071E3'" :theme-light="theme?.light_color || '#0D85FF'" :goods-lookup="goodsLookup" :editor-mode="true" />
+                  <BlockPreviewCard :block="blockForCanvas(b)" :theme-color="theme?.primary_color || '#0071E3'" :theme-light="theme?.light_color || '#0D85FF'" :goods-lookup="goodsLookup" :coupon-lookup="couponLookup" :editor-mode="true" />
                 </div>
                 <div v-if="!blocks.length" class="state-block" style="padding:60px 20px">
                   <div style="font-size:13px;font-weight:600">空白微页面</div>
@@ -892,19 +1043,32 @@ onBeforeUnmount(() => {
               <!-- 优惠券 -->
               <template v-else-if="selectedBlock.type === 'coupon'">
                 <div class="field">
-                  <label>券模板 ID（最多 {{ MAX_COUPONS }} 张，当前 {{ (selectedBlock.props.coupon_template_ids || []).length }} 张）</label>
-                  <div style="display:flex;gap:6px">
-                    <input v-model="couponIdInput" class="input num" placeholder="多个 ID 用逗号分隔，如 101, 102" data-testid="coupon-add-input" @keyup.enter="addCouponIds" />
-                    <button type="button" class="btn btn-secondary" data-testid="coupon-add-btn" @click="addCouponIds">添加</button>
-                  </div>
-                  <div v-if="couponError" class="field-error" data-testid="coupon-error">{{ couponError }}</div>
-                  <div class="dec-chip-list">
-                    <div v-for="cid in selectedBlock.props.coupon_template_ids || []" :key="cid" class="dec-chip-row">
-                      <span>券模板 #{{ cid }}</span>
-                      <button type="button" class="btn-link" style="color:var(--red)" @click="removeCouponId(cid)">移除</button>
+                  <label>优惠券（最多 {{ MAX_COUPONS }} 张，已选 {{ selectedCouponIds.length }} 张）</label>
+                  <button type="button" class="btn btn-secondary" data-testid="coupon-open-picker" :disabled="!canEdit" @click="couponPickerOpen = true">选择优惠券（按名称搜索）</button>
+                  <div class="dec-chip-list" data-testid="coupon-selected-list">
+                    <div
+                      v-for="cid in selectedCouponIds"
+                      :key="cid"
+                      class="dec-coupon-picked"
+                      :class="{ 'is-error': isCouponHighlighted(cid) }"
+                      :data-coupon-id="cid"
+                      :data-testid="`coupon-picked-${cid}`"
+                    >
+                      <div class="dec-coupon-picked-main">
+                        <div class="dec-coupon-picked-name" data-testid="coupon-picked-name">{{ couponDisplayName(cid) }}</div>
+                        <div class="dec-coupon-picked-meta">{{ couponDisplayMeta(cid) }}</div>
+                      </div>
+                      <span v-if="couponDisplayState(cid)" class="chip" :class="couponStateChipClass(couponDisplayState(cid))" data-testid="coupon-picked-state">{{ couponStateLabel(couponDisplayState(cid)) }}</span>
+                      <button type="button" class="btn-link" style="color:var(--red)" :disabled="!canEdit" :data-testid="`coupon-remove-${cid}`" @click="removeCoupon(cid)">移除</button>
                     </div>
                   </div>
-                  <div class="field-hint">仅引用 10 已启用券模板；券停用或 10 未联通时小程序端整块隐藏（DEC-E-15），不影响其它区块。</div>
+                  <div class="field-hint">引用营销券模板；停用或未联通时小程序端隐藏。</div>
+                  <details class="dec-tech-details" data-testid="coupon-tech-details">
+                    <summary>技术详情</summary>
+                    <div class="dec-tech-details-body">
+                      DEC-E-15：优惠券区块引用 10 营销券模板；停用的券不展示，过滤后为空时小程序端整块隐藏并 degraded=true，不影响其它区块。保存/发布时引用不存在（404 COUPON_TEMPLATE_NOT_FOUND）或已停用（400 COUPON_DISABLED）会按「第 N 个区块 · 优惠券 → #ID」阻断并可定位；未开始/已结束仅黄色警告不阻断。
+                    </div>
+                  </details>
                 </div>
               </template>
 
@@ -1003,6 +1167,14 @@ onBeforeUnmount(() => {
     />
     <ProductPickerDialog :open="productPickerOpen" :selected-ids="selectedBlock?.type === 'goods' ? (selectedBlock.props.product_ids || []) : []" :max="30" @close="productPickerOpen = false" @confirm="onProductsPicked" />
     <CategoryPickerDialog :open="categoryPickerOpen" :selected-ids="selectedBlock?.type === 'category' ? (selectedBlock.props.items || []).map((it: Record<string, any>) => Number(it.category_id)) : []" :max="MAX_CATEGORY_ITEMS" @close="categoryPickerOpen = false" @confirm="onCategoriesPicked" />
+    <CouponPickerDialog
+      :open="couponPickerOpen"
+      :selected-ids="selectedBlock?.type === 'coupon' ? selectedCouponIds : []"
+      :max="MAX_COUPONS"
+      :lookup="couponLookup"
+      @close="couponPickerOpen = false"
+      @confirm="onCouponsPicked"
+    />
     <VersionsDialog :open="versionsOpen" :page-id="detail?.id || null" :can-publish="canPublish" @close="versionsOpen = false" @rolledback="onRolledback" />
     <PublishPageDialog
       :open="publishOpen"
@@ -1010,9 +1182,12 @@ onBeforeUnmount(() => {
       :blocks="blocks"
       :can-publish="canPublish"
       :flush-draft="flushDraftForPublish"
+      :coupon-lookup="couponLookup"
+      :warnings="couponWarnings"
       @close="publishOpen = false"
       @published="onPublished"
       @summary-synced="onSummarySynced"
+      @locate="onPublishLocate"
     />
   </section>
 </template>
