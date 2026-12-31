@@ -1547,8 +1547,9 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 - 合并范围：仅 overview / goods / category / distributors / users 五条含今天的缓存读路径。授权（`require_read`）、scope 解析（`authorize_scope`）、拒绝日志与参数校验仍**每请求各自执行**，不合并。
 - 状态机：登记表 `SingleFlight`（`std::sync::Mutex<HashMap<String, Arc<Flight>>>`，锁内不 await，PoisonError 用 `into_inner` 兜底）。领跑者持 `LeaderGuard`，结束顺序为「先按 `Arc::ptr_eq` 精确移除登记，再用 `watch` 广播 `Done(Arc<Result<T, AppError>>)`」；等待方 `timeout(query_timeout_ms + 200ms, wait_terminal)`：
   - `Done` → 复用同一 `Arc` 结果（不写缓存、不改 `freshness.cache.hit`，与领跑者逐字节一致）；
-  - `Abandoned`（领跑者 panic / 被取消 / 未发布即结束）→ 最多接管 1 次，超出后直接自行回源（防活锁与登记膨胀）；
-  - 超时 → 自行回源（走原有 timeout + 既有降级逻辑），**不返回空数据或旧值**。
+  - `Abandoned`（领跑者 panic / 被取消 / 未发布即结束）→ 允许接管（重新登记）最多 1 次，接管上限用尽后直接自行回源（防活锁与登记膨胀）；
+  - **等待超时 → 立即自行 `compute()` 回源，不重新登记、不再开始下一轮等待**（走原有 timeout + 既有降级逻辑），**不返回空数据或旧值**。
+- P1 整改（05 复核 QUALITY.md §26）：原实现把「等待超时」与「领跑者放弃」并入同一接管分支，超时后重新 `acquire` 又成为等待方，实测多等一整轮（`wait_timeout=200ms` 时回源起点 409ms ≈ 2×）。现已按终态分流：超时立即自行回源且不重新登记，仅 `Abandoned` 走接管（上限 1）。新增单轮等待回归用例 `analytics::singleflight::tests::waiter_timeout_computes_after_single_wait_round`（`wait_timeout=200ms` 实测回源起点整改后 215ms ≈ 1×，断言 < 1.5×）。
 - 错误与降级语义（口径不变）：回源超时/失败仍按既有降级返回（`degraded_overview` / `empty:true`），等待方拿到**同一份降级响应**；回源报错（如 `build_freshness` 失败）时所有等待方拿到**同一错误码与响应体**（`AppError: Clone`，共享 `Arc`），不写缓存、不返回旧值；不新增错误路径、不改响应字段与文案。
 - 领跑者异常：`LeaderGuard::drop` 在 panic / 被取消 / 提前返回时广播 `Abandoned` 并清理登记，保证不永久挂住、后续请求可重新回源；`AnalyticsService::in_flight_len()` 供测试断言无泄漏。
 - Redis 不可用 / 缓存读失败：`cache_get` 仍 `warn` + 返回 `None` 降级直查；合并层不依赖 Redis，不新增失败模式，响应与错误处理与改前逐字节一致。

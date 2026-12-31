@@ -17,7 +17,7 @@ use std::time::Duration;
 use shop_domain::product::AppError;
 use tokio::sync::watch;
 
-/// 等待方最多接管次数：领跑者放弃或等待超时后重新登记一次，超出后直接自行回源，避免活锁。
+/// 等待方最多接管次数：仅领跑者放弃（`Abandoned`）后重新登记一次，超出后直接自行回源，避免活锁。
 const MAX_TAKEOVERS: usize = 1;
 
 /// 等待方在途等待的额外余量（毫秒）：等待上限 = 查询超时 + 200ms。
@@ -141,7 +141,8 @@ async fn wait_terminal(rx: &mut watch::Receiver<FlightState>) -> FlightState {
 /// 同键在途合并入口。
 ///
 /// - 领跑者执行 `compute`（原有回源块，含既有降级），并把**同一份结果**共享给等待方；
-/// - 等待方在 `wait_timeout` 内等待，超时或领跑者放弃后最多接管 `MAX_TAKEOVERS` 次，
+/// - 等待方在 `wait_timeout` 内等待：**等待超时立即自行 `compute()` 回源且不重新登记**，
+///   不再开始下一轮等待；仅领跑者放弃（`Abandoned`）时最多接管 `MAX_TAKEOVERS` 次，
 ///   超出后直接自行回源（走原有降级逻辑），**不返回空数据或旧值**；
 /// - 领跑者 panic / 被取消时由 `LeaderGuard::drop` 释放等待方并清理登记。
 pub(crate) async fn coalesce<T, F, Fut>(
@@ -168,15 +169,24 @@ where
             Role::Waiter(flight, mut rx) => {
                 let outcome = tokio::time::timeout(wait_timeout, wait_terminal(&mut rx)).await;
                 drop(flight);
-                if let Ok(FlightState::Done(shared)) = outcome {
-                    if let Ok(arc) = shared.downcast::<Result<T, AppError>>() {
-                        return (*arc).clone();
+                match outcome {
+                    Ok(FlightState::Done(shared)) => {
+                        if let Ok(arc) = shared.downcast::<Result<T, AppError>>() {
+                            return (*arc).clone();
+                        }
+                        // 类型不符（当前合并键不会发生）：直接自行回源，不再等待。
+                        return compute().await;
+                    }
+                    // 等待超时：立即自行回源，不重新登记、不再等下一轮。
+                    Err(_) | Ok(FlightState::Pending) => return compute().await,
+                    // 仅领跑者放弃时允许接管，上限 MAX_TAKEOVERS。
+                    Ok(FlightState::Abandoned) => {
+                        if takeovers >= MAX_TAKEOVERS {
+                            return compute().await;
+                        }
+                        takeovers += 1;
                     }
                 }
-                if takeovers >= MAX_TAKEOVERS {
-                    return compute().await;
-                }
-                takeovers += 1;
             }
         }
     }
@@ -185,7 +195,7 @@ where
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering as AtomicOrdering};
+    use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering as AtomicOrdering};
 
     #[derive(Debug, Clone, PartialEq, Eq)]
     struct Payload {
@@ -365,6 +375,55 @@ mod tests {
         assert_eq!(out.value, 3, "超时后必须自行回源，不得返回空数据或旧值");
         assert_eq!(calls.load(AtomicOrdering::SeqCst), 1);
         assert_eq!(flights.len(), 1, "等待方自行回源不登记，条目仍属原领跑者");
+        drop(leader_guard);
+        assert_eq!(flights.len(), 0);
+    }
+
+    /// P1 回归：等待超时后必须立即自行回源（单轮等待），不得重新登记再等一整轮。
+    #[tokio::test]
+    async fn waiter_timeout_computes_after_single_wait_round() {
+        let flights = SingleFlight::default();
+        let wait_timeout = Duration::from_millis(200);
+        // 手工占住一个永不完成的领跑者，等待方必然超时。
+        let leader_guard = match flights.acquire("k") {
+            Role::Leader(guard) => guard,
+            Role::Waiter(..) => panic!("expected leader"),
+        };
+        let calls = Arc::new(AtomicUsize::new(0));
+        let compute_at_ms = Arc::new(AtomicU64::new(u64::MAX));
+        let started = std::time::Instant::now();
+
+        let out = coalesce(&flights, "k", wait_timeout, || {
+            let calls = calls.clone();
+            let compute_at_ms = compute_at_ms.clone();
+            async move {
+                compute_at_ms.store(started.elapsed().as_millis() as u64, AtomicOrdering::SeqCst);
+                calls.fetch_add(1, AtomicOrdering::SeqCst);
+                payload(9)
+            }
+        })
+        .await
+        .unwrap();
+
+        let compute_at = compute_at_ms.load(AtomicOrdering::SeqCst);
+        let wait_ms = wait_timeout.as_millis() as u64;
+        println!("waiter_timeout_compute_at_ms={compute_at} wait_timeout_ms={wait_ms}");
+        // 单轮：回源起点 ≈ 1×wait_timeout；旧实现重新登记再等一轮 ≈ 2×wait_timeout。
+        assert!(
+            compute_at < wait_ms * 3 / 2,
+            "等待超时后应立即自行回源（单轮等待），实际回源起点 {compute_at}ms，wait_timeout={wait_ms}ms"
+        );
+        assert!(
+            compute_at + 5 >= wait_ms,
+            "回源起点不得早于等待超时：{compute_at}ms / wait_timeout={wait_ms}ms"
+        );
+        assert_eq!(out.value, 9, "超时后必须自行回源并返回自己的计算结果");
+        assert_eq!(calls.load(AtomicOrdering::SeqCst), 1);
+        assert_eq!(
+            flights.len(),
+            1,
+            "超时后自行回源不重新登记，条目仍属原领跑者"
+        );
         drop(leader_guard);
         assert_eq!(flights.len(), 0);
     }
