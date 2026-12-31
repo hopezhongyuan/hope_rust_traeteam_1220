@@ -416,6 +416,14 @@ export function buildPublishChecks(blocks: DecoBlock[], navCount?: number, coupo
     ok: notices.every((b) => String(b.props.text || '').trim().length > 0 && String(b.props.text || '').length <= 200),
     detail: notices.length ? `${notices.length} 条公告` : '无公告区块（跳过）',
   });
+  const linkIssues = findInvalidBlockLinks(blocks);
+  checks.push({
+    key: 'link',
+    label: '跳转目标（类型非空时必须选择具体目标）',
+    ok: linkIssues.length === 0,
+    detail: linkIssues.length ? linkIssues[0].message : '全部跳转目标有效',
+    ...(linkIssues.length ? { location: `第 ${linkIssues[0].blockIndex + 1} 个区块`, blockIndex: linkIssues[0].blockIndex, code: 'LINK_INVALID' } : {}),
+  });
   const couponBlocks = blocks
     .map((b, idx) => ({ b, idx }))
     .filter((x) => x.b && x.b.type === 'coupon');
@@ -529,9 +537,44 @@ export function buildPublishChecks(blocks: DecoBlock[], navCount?: number, coupo
   return checks;
 }
 
+export const NAV_TARGET_LABELS: Record<string, string> = {
+  page: '微页面',
+  product: '商品',
+  category: '分类',
+  product_list: '商品列表',
+  coupon: '优惠券',
+  community: '社区',
+  mine: '我的',
+  cart: '购物车',
+};
+
+/** 跳转类型集合按能力配置：基础类型 + 各入口按能力开启。 */
+export const BASE_LINK_TYPES = ['page', 'product', 'category', 'product_list', 'coupon'] as const;
+
+export interface LinkPickerCapabilities {
+  community?: boolean;
+  mine?: boolean;
+  cart?: boolean;
+}
+
+export function linkTypesForCapabilities(capabilities: LinkPickerCapabilities = {}): string[] {
+  const types: string[] = [...BASE_LINK_TYPES];
+  if (capabilities.community) types.push('community');
+  if (capabilities.mine) types.push('mine');
+  if (capabilities.cart) types.push('cart');
+  return types;
+}
+
+/** 需要具体目标 ID 的跳转类型；其余类型为站内固定入口（target_id 为 null）。 */
+export const LINK_TYPES_REQUIRING_TARGET = ['page', 'product', 'category', 'coupon'] as const;
+
+export function linkRequiresTarget(type: string): boolean {
+  return (LINK_TYPES_REQUIRING_TARGET as readonly string[]).includes(String(type || ''));
+}
+
 export function normalizeBlockLink(type: string, targetId?: number | null): DecorationLink | null {
   if (!type) return null;
-  if (type === 'community' || type === 'mine' || type === 'cart' || type === 'product_list') return { type, target_id: null };
+  if (!linkRequiresTarget(type)) return { type: type as DecorationLink['type'], target_id: null };
   const id = Number(targetId);
   if (!Number.isFinite(id) || id <= 0) return null;
   return { type: type as DecorationLink['type'], target_id: id };
@@ -541,20 +584,63 @@ export function describeLink(link: unknown): string {
   if (!link || typeof link !== 'object') return '不跳转';
   const l = link as Record<string, any>;
   if (l.type === 'path') return `路径 ${l.path || ''}`;
-  const labels: Record<string, string> = { page: '微页面', product: '商品', category: '分类', product_list: '商品列表', coupon: '优惠券', community: '社区', mine: '我的', cart: '购物车' };
-  const label = labels[String(l.type)] || String(l.type || '未知');
-  return l.target_id ? `${label} #${l.target_id}` : label;
+  const label = NAV_TARGET_LABELS[String(l.type)] || String(l.type || '未知');
+  const id = Number(l.target_id);
+  return Number.isFinite(id) && id > 0 ? `${label} #${id}` : label;
 }
 
-export const NAV_TARGET_LABELS: Record<string, string> = {
-  page: '微页面',
-  product: '商品',
-  category: '分类',
-  product_list: '商品列表',
-  community: '社区',
-  mine: '我的',
-  cart: '购物车',
-};
+export interface BlockLinkIssue {
+  blockIndex: number;
+  blockType: string;
+  type: string;
+  message: string;
+}
+
+/** 校验区块跳转：类型非空时必须选择有效目标（page / product / category / coupon）。 */
+export function findInvalidBlockLinks(blocks: DecoBlock[]): BlockLinkIssue[] {
+  const issues: BlockLinkIssue[] = [];
+  (blocks || []).forEach((b, idx) => {
+    const link = b?.props?.link;
+    if (!link || typeof link !== 'object') return;
+    const type = String((link as Record<string, any>).type || '').trim();
+    if (!type) return;
+    const blockLabel = blockTypeLabel(b?.type || '');
+    const typeLabel = NAV_TARGET_LABELS[type];
+    if (!typeLabel) {
+      issues.push({
+        blockIndex: idx,
+        blockType: String(b?.type || ''),
+        type,
+        message: `第 ${idx + 1} 个区块 · ${blockLabel} 跳转类型无效（400 LINK_INVALID）`,
+      });
+      return;
+    }
+    if (linkRequiresTarget(type)) {
+      const id = Number((link as Record<string, any>).target_id);
+      if (!Number.isFinite(id) || id <= 0) {
+        issues.push({
+          blockIndex: idx,
+          blockType: String(b?.type || ''),
+          type,
+          message: `第 ${idx + 1} 个区块 · ${blockLabel} 跳转类型为「${typeLabel}」但未选择跳转目标（400 LINK_INVALID）`,
+        });
+      }
+    }
+  });
+  return issues;
+}
+
+export function validateBlockLinks(blocks: DecoBlock[]): { ok: true } | { ok: false; blockIndex: number; message: string } {
+  const issues = findInvalidBlockLinks(blocks);
+  if (!issues.length) return { ok: true };
+  return { ok: false, blockIndex: issues[0].blockIndex, message: issues[0].message };
+}
+
+/** 预览页新标签页地址（hash 路由，保留当前站点前缀）。 */
+export function buildPreviewUrl(pageId: number): string {
+  const base = typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/';
+  return `${base}#dec-preview?id=${pageId}`;
+}
 
 export function navItemLink(item: Record<string, any>): { type: string; target_id?: number | null } {
   const link = item?.link && typeof item.link === 'object' ? item.link : {};
@@ -582,7 +668,7 @@ export function validateNavClient(items: Record<string, any>[], stage: 'draft' |
     if (!Object.prototype.hasOwnProperty.call(NAV_TARGET_LABELS, link.type)) {
       return { ok: false, code: 'LINK_INVALID', message: `第 ${i + 1} 个导航跳转类型无效` };
     }
-    if (['page', 'product', 'category'].includes(link.type) && !(Number(link.target_id) > 0)) {
+    if (linkRequiresTarget(link.type) && !(Number(link.target_id) > 0)) {
       return { ok: false, code: 'LINK_INVALID', message: `第 ${i + 1} 个导航「${it.text}」请选择具体跳转目标` };
     }
   }
