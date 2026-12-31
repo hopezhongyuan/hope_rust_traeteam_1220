@@ -3708,4 +3708,63 @@ cargo test -p shop-api --test qa24_measure --locked --offline -j 2 -- --nocaptur
 
 - **未测**：clippy / fmt 独立复跑（03 报告 `cargo fmt --check` 与 `clippy -D warnings` 通过、日志 `wt\evidence\coupon-clippy.log`，本轮未复跑）；全量工作区测试与迁移测试；压测（无获批并发/停止线）；全量 `npm run test:e2e`；小程序真机 / 微信开发者工具渲染（本轮仅验证服务端 `/api/page` 的 `props.coupons`、视图模型单测与 WXML/WXSS 同源类名）；「引用券不存在」的 UI 端到端（见 P2-4）；生产 / UAT 存量只读扫描（需另行授权）。
 - **环境**：隔离容器 `qa05-coupon-pg`、后端 `shop-api`（8080）、`vite`（15173）在验收完成后已停止；种子超管仅写入该隔离库（`admin_user` 1 条，Argon2id + AES-256-GCM，脚本 `seed-admin.mjs` / `seedtool/`），未连接任何云端、生产或他人库，未读取他人凭据。
+
+### 27.9 权限整改（B-lite）复验（2026-12-31；被复核 HEAD `b9b2a37` = merge `c3416b4` + `35dc9de`；分支 `fix/1-coupon-web`）
+
+#### 27.9.1 结论（先写）
+
+- **P1-1 闭合**：券模板列表/详情只读接口已按 B-lite 接受 `marketing:read` 或 `decoration:edit` 任一；**独立实测权限矩阵 48/48 与预期一致**（6 账号 × 8 接口，真实角色 + 真实会话，非测试桩），**未发现任何写接口或其他营销接口被放宽**，`require_coupon_read` 调用点恰为 2 个只读接口。
+- 复现：`decoration_tests` **53/0**、`marketing_tests` **17/0**（含新增 `mkt_coupon_read_permission_b_lite_matrix`），`skip integration test` 计数均为 **0**。
+- 前端文件相对 `e3afbbf` **零差异**（`git diff e3afbbf b9b2a37 -- admin-web miniprogram` 为空）→ §27.5 前端口径结论仍适用，本轮未重跑前端 vitest/typecheck/lint。
+- **P2-1 关闭**（`PROGRESS.md` §1M 已补）；**P2-2 字段措辞关闭并更正本节笔误**（见 §27.9.5）；P2-2 剩余（§31.2.1 标题「后端无改动」与前端落点未增补）、P2-3 / P2-4 / P2-5 仍开放；**新增 P2-6**（§1M 提交号与合并方向表述）。
+- 矩阵成立、无权限放宽到写接口，**无需停下报告**。
+
+#### 27.9.2 范围与代码核对
+
+- 合并对象：`b9b2a37` 双亲 = `c3416b4`（本节 §27）+ `35dc9de`；`git diff 35dc9de b9b2a37 -- crates migrations Cargo.toml Cargo.lock` 为**空**（Rust 与迁移一致），`git diff --stat f7e1375 35dc9de` = 5 个 Rust 文件 + `PROGRESS.md` + `TECH.md`（无 `Cargo.toml`/`Cargo.lock`/迁移）；被复核工作树 `git status` 干净。
+- 判定：`can_read_coupon_templates(actor) = actor.has(PERM_MARKETING_READ) || actor.can_decoration_edit`（`has` 含超管旁路；`can_decoration_edit` 来自 `principal.has_permission(PERM_DECORATION_EDIT)`，`AdminMarketingActor` 仅 `crates/api/src/marketing/admin.rs:16` 一处构造）。
+- 落点：`require_coupon_read` 仅 `crates/infra/src/marketing/coupon.rs:110`（`coupon.list`）与 `:186`（`coupon.read`）；拒绝路径与 `require_permission` **同构**（`write_denied_log`，`module='marketing'`、`object_type='coupon_template'`、`result=0`、`error_code='FORBIDDEN'`，返回 403）。
+- 未放宽：创建/编辑/启用/停用/发放仍 `require_permission(PERM_MARKETING_COUPON …)`（diff 未触及）；`ads.rs:33`（`ad.list`）、`coupon.rs:722`（`coupon_grant.list`）、`exchange.rs:1099`（`exchange_order.list`）仍 `PERM_MARKETING_READ`；全仓检索 `require_coupon_read` / `can_read_coupon_templates` 调用点仅上述 2 处。
+
+#### 27.9.3 独立权限矩阵实测（真实角色 + 真实 `/admin/auth/login` 会话）
+
+环境：隔离库 `qa05-coupon-pg`（沿用 §27.3 数据）、`shop-api`（`35dc9de` 构建产物，`127.0.0.1:8080`）；自建 5 个非超管角色（`qa_dec_edit`=decoration:edit、`qa_dec_read`=decoration:read、`qa_none`=无权限、`qa_mkt_read`=marketing:read、`qa_mkt_coupon`=marketing:coupon）+ 超管，账号经 `seed-accounts.mjs` 写入（Argon2id + AES-256-GCM，仅本隔离库）。
+
+| 账号（角色权限） | 券列表 | 券详情 | 创建 | 停用 | 启用 | 发放记录 | 广告 | 兑换单 |
+|---|---|---|---|---|---|---|---|---|
+| 仅 `decoration:edit` | **200** | **200** | 403 | 403 | 403 | 403 | 403 | 403 |
+| 仅 `decoration:read` | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 |
+| 无权限 | 403 | 403 | 403 | 403 | 403 | 403 | 403 | 403 |
+| 仅 `marketing:read` | 200 | 200 | 403 | 403 | 403 | 200 | 200 | 200 |
+| 仅 `marketing:coupon` | 403 | 403 | 200 | 200 | 200 | 403 | 403 | 403 |
+| 超管 | 200 | 200 | 200 | 200 | 200 | 200 | 200 | 200 |
+
+- **48/48 与预期一致**（`MATRIX_CHECKS=48 FAILED=0`）；「仅 marketing:read」读写行为与基线一致；「仅 marketing:coupon」读仍 403（未因 B-lite 变化）。
+- 失败日志：`operation_log` 中 `action IN ('coupon.list','coupon.read') AND result=0 AND error_code='FORBIDDEN'` 共 **6 条**（仅装修读 / 无权限 / 仅券管理 各 2 条，`actor_name`/`actor_role` 正确、`object_type='coupon_template'`）；写接口与其余读接口拒绝日志各 4 条。
+- 证据：`r2-permission-matrix.json`、`r2-matrix.log`（`wt\evidence-qa-1-coupon\`）。
+
+#### 27.9.4 门禁复现
+
+| 项 | 命令 | 结果 | 证据 |
+|---|---|---|---|
+| 后端券链路 | `cargo test -p shop-api --test decoration_tests --locked --offline -- --test-threads=3` | **53 passed / 0 failed**（13.01s，skip 计数 **0**） | `r2-decoration-tests.log` |
+| 后端营销（含新矩阵用例） | `cargo test -p shop-api --test marketing_tests --locked --offline -- --test-threads=3` | **17 passed / 0 failed**（10.08s，skip 计数 **0**，含 `mkt_coupon_read_permission_b_lite_matrix`） | `r2-marketing-tests.log` |
+
+#### 27.9.5 文档核对
+
+- `PROGRESS.md` §1M：已补本批三段（后端 / 前端 / 权限 B-lite）→ **P2-1 关闭**；但前端行写 `fix/1-coupon-web`：`c3416b4`、「待并入 `fix/1-coupon-chain`」，实际前端功能提交为 `e3afbbf`、当前 HEAD `b9b2a37` 已由 `fix/1-coupon-chain` 合入；后端行只写 `f7e1375`（「本批权限提交紧随其后」）未写 `35dc9de` → **P2-6（新增）**。
+- `TECH.md` §31.2.1 权限行：与代码一致（两读接口 `marketing:read` 或 `decoration:edit`；写接口不变；无权限 403 + 失败日志）；但该小节标题仍为「复用既有接口，**后端无改动**」，与本批已改这两口鉴权不符 → **P2-2 剩余项**。
+- `TECH.md` §31.2.3：表头改为「与领券中心 `CouponCenterItem` 同名字段一致；`status`/`state` 为增量字段」，对齐方案写明「同名字段 9 个 + `status`/`state` 增量（共 11 字段）」。经核对结构体：`CouponCard` 11 字段、`CouponCenterItem` 17 字段且**无** `status`/`state`，交集为 `template_id/name/type/amount/threshold/valid_type/valid_from/valid_to/valid_days` **9 个** → **03 表述正确；本节 §27.4 原写「10 个同名字段」为笔误（列举名称亦为 9 个），以 03 为准，P2-2 字段措辞部分关闭**。
+- `TECH.md` §31.6 第 1 条：已改为「已按负责人确定的 B-lite 方案解决权限问题……无未决项」，与代码一致 ✓。
+
+#### 27.9.6 缺陷状态
+
+- **P0：无。P1：P1-1 闭合，本轮无新增。**
+- **P2**：P2-1 **关闭**；P2-2 **部分关闭**（字段措辞关闭并更正 §27.4 笔误；剩余「§31.2.1 标题『后端无改动』与实际不符」+「TECH 未增补前端实现落点」）；P2-3（发布弹层预检可过期）、P2-4（UI 无法构造「不存在券」）、P2-5（详情/预览每次额外查询券模板）**仍开放**；**P2-6 新增**（`PROGRESS.md` §1M 提交号与合并方向表述待更新）。
+- **未测项（本轮）**：clippy / fmt 仍未独立复跑；全量工作区 / 迁移测试、压测、全量 e2e、小程序真机、生产/UAT 存量扫描同 §27.8；前端 vitest / typecheck / lint 本轮未重跑（前端文件零差异，沿用 §27.6 结果）。
+
+#### 27.9.7 交付
+
+- 本小节仅向前端工作树 `QUALITY.md` 追加 §27.9；未修改业务代码与迁移；未推送、未合并、未建 PR；`git status` 仅 ` M QUALITY.md`。
+- 环境：隔离容器 `qa05-coupon-pg` 与 `shop-api`（8080）在本轮复验后已停止；新增 5 个 QA 角色/账号仅写入该隔离库，未连接云端、生产或他人库。
 - **交付**：本节仅向前端工作树 `QUALITY.md` 追加 §27；未修改业务代码与迁移；未推送、未合并、未建 PR；`git status` 仅 ` M QUALITY.md`。
