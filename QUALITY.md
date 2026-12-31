@@ -4214,3 +4214,122 @@ python C:\My_Project_Leo\TraeStage3\wt\qa25-evidence\qa25_explain.py --vacuum --
 - **P3-1（注释残留，不阻塞）**：`crates/infra/src/product/mp.rs:83` 文档注释仍写「`GROUP BY product_id` 取 `MIN(price_cents)`（命中部分索引 `idx_sku_active_product_price`）」，该索引已按定案 A 删除，注释与现状不符（仅注释、无行为影响、无测试断言）。建议 03 后续修正为「走既有 `idx_sku_product` 或顺序扫描」，或由负责人决定是否在合并前补一次纯注释提交。
 - **未测项**：本轮未重跑全量门禁（依据见第 5 条）；未复跑 03 定案 A 后的全量门禁日志；未做并发/生产压测（与 §31.10 相同）；未验证合并 `local/develop` 后回归（未合并）；未在真实数据规模验证。
 - **交付**：仅追加本子节 §31.13（§31 现有子节为 31.1–31.12，未撞号、未新开顶层章节号），提交到 `perf/2-5-price-sort`，**未推送、未合并、未改 `local/develop`**（仍 `7e16588`）；05 未修改任何业务代码、测试代码或迁移。
+
+## 32. 店铺装修后台体验 P1 整改独立验收（2026-12-31；被验 HEAD `4fda04012683a88c1d7b1ea862c7b246daa0a46b`，基线 `origin/main` = `5304e723b0d1a539cc5f9e34e26c6643952b855d`）
+
+- **结论：不通过（阻断）。P0 无；P1 1 项（本批新引入，直接违反验收口径 5「Tab 循环」）；P2 5 项；口径待裁定 1 项（并入 P2-2）。**
+- 按负责人指示「发现 P0/P1 立即停下报告」，本轮在 P1 确认后停止：**「看小程序」链接口径、四项回归（券选择器、预览默认模式、LinkPicker、中文标签）未执行**，不计为通过。
+- 五类口径中：口径 2（定位）、口径 3（排序）**通过**；口径 1、口径 4 **基本通过但有残留/口径差异**；口径 5 **部分不通过**（焦点困守与 Esc 归还通过、Tab 循环在素材选择器失效、底导 6 字阻断通过、看小程序未执行）。
+
+### 32.1 对象与环境核对
+
+- 主机 `HOPERIGHT` / 用户 `leooo`；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-3-ux`；分支 `fix/3-ux-p1`；`HEAD` = `4fda04012683a88c1d7b1ea862c7b246daa0a46b`；`origin/main` = `5304e723b0d1a539cc5f9e34e26c6643952b855d`——**与指令逐项一致**；`git status --porcelain` 为空（工作区干净）。
+- 变更范围（`git diff --name-only origin/main...HEAD`）：**29 个文件** = `PROGRESS.md`、`TECH.md` + 27 个 `admin-web/src/**`；**无 `crates/`、无 `.rs`、无 `migrations/`、无 `package.json` / lock / `Cargo.toml`** → 确认**无 Rust、接口、迁移、依赖变更**。
+- 验收方式：真实 headless Chrome（`C:\Program Files\Google\Chrome\Application\chrome.exe`，视口 1440×900）+ admin-web vite dev（5173，`API_PROXY_TARGET` 指向 05 自建隔离 stub 后端 `127.0.0.1:18971`，纯内存数据，不连真实 PG/Redis/微信/OSS）+ playwright-core（复用工作树已装依赖，未新增依赖、未改仓库文件）。逐项以 DOM 实测取证（点击、滚动、拖拽、焦点、按钮禁用），**不采信 04 日志**。
+
+### 32.2 门禁独立执行（05 自跑，与 04 自报对照）
+
+| 门禁 | 05 实测 | 04 自报 | 判定 |
+|---|---|---|---|
+| `npm run typecheck` | EXIT=0（admin-web `vue-tsc --noEmit` + miniprogram `tsc`×2） | — | 通过 |
+| `npm run lint` | EXIT=0（`eslint admin-web/src miniprogram/src miniprogram/preview shared e2e`） | — | 通过 |
+| `npm test`（vitest） | **39 文件 / 284 passed** | 284 | **一致** |
+| `npm run build --workspace=admin-web` | EXIT=0，296 modules，产出 `dist/` | — | 通过 |
+
+说明：284 条全绿**不代表**本批口径通过——`admin-web/src/utils/__tests__/decorationUx.test.ts:170-186` 的弹层焦点用例只对桩对象断言 `nextFocusIndex` 与 `getFocusableElements`，**未覆盖「列表内含未渲染元素」**，故 §32.4 的 P1-1 未被单测捕获。
+
+### 32.3 五类口径逐项实测
+
+**口径 1 商户界面不出现内部标识与调试入口**（12 个页面 + 15 个弹层，按浏览器渲染口径 `innerText` 逐页抓取可见文本，扫描编号标签 / `DEC-E-xx` / 错误码原文 / `idempotency_key` / 「点击看拦截提示」/ 权限码 / `TECH §` / 调试入口）
+
+- 装修模块（微页面列表、编辑器×2、预览×2、底部导航、主题、店铺信息、条款与隐私、同意记录，以及区块库/删除区块/版本历史/发布确认/新建页面/下线/删除页面/导航发布/导航上限/素材选择器/商品选择器/分类选择器/券选择器等弹层）：**可见命中 0**。
+- 「异常与边界态」**不在装修页签**（实测页签 6 个：微页面 / 底部导航 / 主题 / 店铺信息 / 条款与隐私 / 同意记录）；`#dec-states` 默认**回退渲染微页面列表**（`states-page` 不存在、`pages-page` 存在），`#dec-states?qa=1` 才渲染 QA 页 → **显式开关门禁成立**。
+- 残留见 §32.4 的 P2-2 / P2-3 / P2-4 / P2-5。
+
+**口径 2 定位生效**（通过）
+
+| 入口 | 实测 |
+|---|---|
+| A 结构列表选中（第 6 个区块·公告） | 画布 `scrollTop` 0 → **172**，目标区块 `is-located` 且在画布可视区内，结构项 `is-located`，属性面板切到「公告 · 第 6 个」 |
+| B 预览页未通过项「定位」 | URL 变为 `#dec-editor?id=2&block=1&field=text`；区块高亮；字段错误显示；**焦点落到 `textarea[data-testid=notice-text]`（`data-field=text`）** |
+| C 深链 `?block=2&coupon=902&field=coupon-902` | 区块 2 高亮；券卡 902 `is-error` 高亮 + 字段错误「已停用」；**焦点落到 `coupon-remove-902`（`data-field=coupon_template_ids`）** |
+| D 深链 `?block=0&field=images` | 区块 0 高亮；字段错误显示；**焦点落到 `banner-pick-images`（`data-field=images`）** |
+| E 无效深链 `block=99&field=nope` | 静默忽略：无报错、无 toast、无高亮，页面正常 |
+
+画布可滚动前提成立（`scrollHeight 784 > clientHeight 612`）。观察项：入口 A 无字段上下文，属性面板只切区块、**不聚焦具体控件**（口径未要求该入口聚焦字段，登记备查）。
+
+**口径 3 排序**（通过）
+
+- **真实鼠标拖拽**（Playwright `dragAndDrop`，item3 → item0）生效；**脚本模拟 `dragstart`/`dragover`/`drop`（真实 `DragEvent` + `DataTransfer`）**在首（3→0）、中（0→3）、尾（1→末）三个位置均生效，拖拽中 `is-dragging` / `is-drag-over` 指示类均出现，结构项 `draggable="true"`。
+- 上移/下移可用；边界禁用正确（首项上移禁用、末项下移禁用）。
+- 任意位置插入：区块库「插入位置」选 0（首）/ 2（中）/ 末尾（`length`）均落在对应索引；「下方插入」预选位置 2 并插入到索引 2。
+- 保存一致性：保存后**服务端 blocks 顺序 == 结构列表 DOM 顺序 == 画布 DOM 顺序**；整页重载后三者仍一致。
+
+**口径 4 发布校验**（基本通过，1 处口径差异）
+
+- 待整改页（6 个区块、构造 6 类问题）发布弹层：**8 条未通过项全部符合「第 N 个区块 · 类型 · 对象 · 原因」**，每条均有「定位」按钮；确认按钮 `disabled` 且有阻断提示。
+- 点击禁用按钮无任何效果；**强制解除 `disabled` 后点击被前端拦截**（提示「还有 8 项未通过校验，请按上方逐项定位修改后再发布」，弹层不关闭），stub 日志中 `/admin/pages/{id}/publish` 调用**仅 1 次**（来自全通过页的正常发布）→ 阻断有效。
+- 逐条定位抽测 3 条（轮播图片 / 已停用券 / 缺少图标）：弹层关闭、区块高亮、字段级错误显示、焦点落到具体控件（`banner-pick-images` / `coupon-remove-902` / `category-name-0`）。
+- 字段级即时校验：公告清空即报错、填入即消失；轮播间隔填 99 即报「需为 2–8 秒（当前 99）」、改回 4 即消失；分类名 21 字即报「分类名称不能超过 20 字」、改回即消失；未触碰字段不误报。
+- 全通过页：8/8 通过、确认按钮可用、发布成功。
+- 差异见 §32.4 的 P2-1。
+
+**口径 5 弹层焦点 / 看小程序 / 底导 6 字**（部分不通过）
+
+- 焦点困守：14 个弹层实测 Tab/Shift+Tab **全部停留在弹层内**（含素材选择器）。Esc 关闭并**归还焦点到触发按钮**：11 个弹层实测全部成立（区块库、删除区块、版本历史、发布确认、素材选择器、新建页面、列表版本历史、导航发布、券选择器、商品选择器、分类选择器）。
+- **Tab 循环：12/14 通过，素材选择器 2 个入口（轮播选图、分类图标）失效 → P1-1。**
+- 底导文字：4 字无错误（计数 `4/6`）；输入 8 字**即时**提示「最多 6 个字（当前 8 字），请删减」并加错误样式（计数 `8/6`）；点「保存草稿」被拦截并提示，点「发布导航」弹层预检失败且确认按钮禁用；stub 日志中 `/admin/nav` 的 PUT/POST **0 次** → **保存与发布均被阻断**。
+- **「看小程序」不指向 localhost：未执行**（P1 停止）。
+
+### 32.4 缺陷与观察项分级
+
+- **P0：无。**
+- **P1-1（本批新引入，阻断）**：素材选择器（`AssetPickerDialog`）Tab 循环死锁，键盘无法遍历弹层、**无法到达「确认选择」按钮**。
+  - 实测：可聚焦序列 28 项，索引 2 为 `input[type=file][data-testid=picker-upload-input]`（`display:none`、`getClientRects().length === 0`、**`focus()` 无效**）；Tab 从索引 1（`picker-upload-btn`）按下后尝试聚焦索引 2 失败，焦点原地停留；**连续 20 次 Tab 仅在 1 个元素上打转**（distinct=1），始终未到达索引 32 的 `picker-confirm-btn`。分类图标入口同样复现（n=28，visited=1）。
+  - 根因：`admin-web/src/utils/dialogFocus.ts:33-41` 的 `getFocusableElements` 只过滤 `el.hidden` 属性、`disabled`、`aria-hidden="true"`，**未排除未渲染元素（`display:none` / 无 client rect）**；`admin-web/src/components/assets/AssetPickerDialog.vue:395-403` 的隐藏 file input **无条件渲染**（上传按钮与分组下拉才是 `v-if="session.canAssetUpload"`）。
+  - 影响面：其余 12 个弹层（区块库、删除区块、版本历史、发布确认、新建页面、下线、删除页面、导航发布、导航上限、商品/分类/券选择器）Tab 循环均正常（visited = n，无未渲染可聚焦项）。**推断（未实测）**：无 `asset:upload` 权限的账号下隐藏 input 将成为索引 0，弹层打开时焦点可能无法移入弹层；本轮尝试用拦截 `/admin/auth/me` 构造该账号未生效（权限未变），故按推断登记、不计为已验证。
+  - 修复建议（供 04 参考，05 不改业务代码）：`getFocusableElements` 增加「实际可聚焦」判定（如 `offsetParent !== null` 或 `getClientRects().length > 0`，并排除 `visibility:hidden` / `content-visibility:hidden`），或给该 file input 加 `aria-hidden="true"` + `tabindex="-1"`。
+- **P2-1（预检口径不一致，不阻塞）**：仅引用「不存在券（#999）」的页面，**编辑器入口与列表入口各报 1 条未通过项并禁用确认按钮，预览入口显示 3/3 通过、确认按钮可点**。根因是既有逻辑（预览页 `couponLookup` 取自 preview 响应 `props.coupons`，缺失券不在其中，本批未改该计算），但本批新增的「有未通过项即禁用确认」门槛在该入口存在缺口；服务端仍会 400 拒绝（`COUPON_TEMPLATE_NOT_FOUND`），无脏数据风险。另：同一待整改页预览页列出 7 条、编辑器列出 8 条，差异即「券 #999 不存在或已删除」。
+- **P2-2（口径待裁定，不阻塞）**：错误态下**次级展示错误码原文**，与口径 1「不出现 `BANNER_IMAGES_REQUIRED` 等错误码原文」存在解释冲突。实测可见：`错误码：NAV_TEXT_TOO_LONG`（底导保存被拦截）、`错误码：PAGE_NOT_FOUND · HTTP 404`（编辑器加载 404）、`错误码：LINK_INVALID`（编辑器保存被拒）、`错误码：BANNER_IMAGES_REQUIRED · HTTP 400`（发布弹层，注入真实 400 响应）。默认（无错误）状态下装修模块可见命中为 0。若负责人按「任何状态都不出现错误码原文」执行，需 04 移除或折叠这些次级错误码行（该口径即升为 P1）。
+- **P2-3（范围外残留，不阻塞）**：素材中心「业务口径」弹层（**悬停即显**，实测 `painted=true`）仍显示 `asset:read` / `asset:upload`（`admin-web/src/utils/pageRules.ts:12`），而 04 自报本批已清理 `asset:read`；分类管理页同类弹层已干净。
+- **P2-4（范围外残留，不阻塞）**：`#dec-states` 默认回退微页面列表时，顶栏「业务口径」弹层仍显示「06 装修模块异常码…（对应需求 v0.3 §8.2 与 TECH §15.3–15.4）」（`pageRules.ts:20`，实测弹层已绘制）。该路由不在任何导航中，需手工输入 URL 才可达。
+- **P2-5（折叠区残留，不阻塞）**：发布弹层折叠「技术详情」内保留 `idempotency_key`；编辑器券区块折叠「技术详情」内保留 `DEC-E-15` / `404 COUPON_TEMPLATE_NOT_FOUND` / `400 COUPON_DISABLED`。实测**默认不渲染**（`details.open === false`、弹层 `innerText` 不含该词、命中测试显示被弹层主体遮挡），**点击展开后可见**（一次点击可达）。
+- **观察项**：结构列表选中入口不聚焦具体字段（无字段上下文）；预览页与编辑器未通过项条数差异（见 P2-1）。
+
+### 32.5 未测项与残留风险（如实，不计为通过）
+
+- **因 P1 停止而未执行**：「看小程序」不指向 localhost（默认未配置态、配置为 localhost 应回退、配置为非 localhost 应可点，三态均未实测）；回归四项（券选择器、预览默认模式、LinkPicker、中文标签）**未执行**。
+- 未在真实后端（Rust + PG + Redis）上验证，全部证据来自 05 自建隔离 stub（接口形状按 `admin-web/src/api/*` 与 `types.ts` 对齐，**服务端发布/回滚/校验的最终裁决未验证**）。
+- 未验证真实微信小程序端渲染、未验证多浏览器（仅 Chrome）、未做性能/并发测试（本批为前端体验整改，不涉及压测口径）。
+- 未复跑 `e2e/` 既有脚本；04 自报「旧 `#dec-states` e2e 脚本未更新」——本轮结论不依赖该脚本（主要路径已用真实浏览器覆盖），但**该脚本仍不可作为回归依据**。
+- 未验证 `local/develop` 合并后回归（未合并）；未触碰生产、云端或他人环境。
+
+### 32.6 证据路径与复现命令
+
+证据目录（工作树外）：`c:\Users\leooo\.trae-cn\team\projects\temp_20261231_22\evidence-3-ux\`
+
+- 探针脚本：`stub-server.mjs`（隔离后端）、`probe-lib.mjs`（公共库）、`p1-text.mjs`、`p1b-details.mjs`、`p1c-states-rule.mjs`、`p2-locate.mjs`、`p3-sort.mjs`、`p4-publish.mjs`、`p4b-coupon-gap.mjs`、`p5-focus-nav.mjs`、`p5b-focus-cycle.mjs`、`p5c-confirm.mjs`、`p5d-noupload.mjs`。
+- 结果 JSON：`p1-visible-text.json`、`p1b-details.json`、`p1c-states-rule.json`、`p2-locate.json`、`p3-sort.json`、`p4-publish.json`、`p4b-coupon-gap.json`、`p5-focus-nav.json`、`p5b-focus-cycle.json`、`p5c-confirm.json`、`p5d-noupload.json`；stub 请求日志 `stub-requests-p3.log` / `-p4.log` / `-p5.log` / `-p5c.log`。
+
+```powershell
+# 1) 隔离 stub 后端（05 自建，内存数据，不连真实 PG/Redis/微信）
+$env:STUB_PORT='18971'; $env:STUB_LOG="$PWD\stub-requests.log"
+node c:\Users\leooo\.trae-cn\team\projects\temp_20261231_22\evidence-3-ux\stub-server.mjs
+
+# 2) admin-web dev（代理指向 stub；工作树只读运行，不改文件）
+$env:API_PROXY_TARGET='http://127.0.0.1:18971'
+npm --prefix C:\My_Project_Leo\TraeStage3\wt\fix-3-ux run dev --workspace=admin-web
+
+# 3) 逐项探针（在证据目录执行）
+cd c:\Users\leooo\.trae-cn\team\projects\temp_20261231_22\evidence-3-ux
+node p1-text.mjs; node p1b-details.mjs; node p1c-states-rule.mjs
+node p2-locate.mjs; node p3-sort.mjs
+node p4-publish.mjs; node p4b-coupon-gap.mjs
+node p5-focus-nav.mjs; node p5b-focus-cycle.mjs; node p5c-confirm.mjs; node p5d-noupload.mjs
+```
+
+### 32.7 交付
+
+- 仅向本工作树 `QUALITY.md` 追加 §32（读文件确认当前最大章节号为 31，顺延为 32，未撞号；文件内无 §28）；提交到 `fix/3-ux-p1`，**未推送、未合并、未改 `local/develop`**。
+- 05 未修改任何业务代码、测试代码或迁移；隔离产物（stub、探针、JSON、日志）均在工作树外的证据目录，dev server 与 stub 进程已停止，是否清理由 01 决定。
+- 未连接云端、生产或他人库；未读取他人凭据（stub 自设口令与自造脱敏数据）。
