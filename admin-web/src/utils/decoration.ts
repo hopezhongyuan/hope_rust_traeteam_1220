@@ -1,5 +1,7 @@
-import type { BlockType, DecorationLink, DecoBlock, TermsVersionView } from '../api/decoration';
+import type { BlockType, DecoCouponCard, DecorationLink, DecorationWarning, DecoBlock, TermsVersionView } from '../api/decoration';
 import { ApiClientError } from '../api/client';
+import { formatBeijingDateTime } from './format';
+import { formatMoney } from './marketing';
 
 export const MAX_BLOCKS = 20;
 export const MAX_PAGES = 20;
@@ -18,7 +20,7 @@ export const BLOCK_TYPE_META: Record<BlockType, { label: string; desc: string; s
   goods: { label: '商品列表', desc: '手动选品或按分类，2 / 3 列，最多 30 个', short: '商品' },
   category: { label: '分类导航', desc: '2–10 个分类，图标 + 名称', short: '分类' },
   richtext: { label: '富文本', desc: '标题、段落、加粗、列表与图片', short: '富文本' },
-  coupon: { label: '优惠券', desc: '引用券模板 ID，最多 6 张', short: '优惠券' },
+  coupon: { label: '优惠券', desc: '引用营销券模板，最多 6 张', short: '优惠券' },
   notice: { label: '公告', desc: '单行滚动或两行静态，可设跳转', short: '公告' },
 };
 
@@ -170,14 +172,194 @@ export function plainTextFromHtml(html: string): string {
     .trim();
 }
 
+// ---------------- 优惠券区块（TECH §31 券链路） ----------------
+
+/** 客户端券查询缓存项：券卡字段 + missing（404 标记，用于发布前定位阻断）。 */
+export interface CouponLookupCard extends DecoCouponCard {
+  missing?: boolean;
+}
+
+export const COUPON_BLOCK_DESC = '引用营销券模板；停用或未联通时小程序端隐藏';
+export const COUPON_BLOCK_CODES = ['COUPON_TEMPLATE_NOT_FOUND', 'COUPON_DISABLED'] as const;
+
+export function isCouponBlockErrorCode(code: string | null | undefined): boolean {
+  return Boolean(code) && (COUPON_BLOCK_CODES as readonly string[]).includes(String(code));
+}
+
+/** 由券模板接口字段转为预览/小程序同源券卡字段（金额分、时间原样 RFC3339）。 */
+export function toCouponCard(item: {
+  id?: number;
+  template_id?: number;
+  name?: string;
+  type?: string;
+  amount?: number;
+  threshold?: number;
+  valid_type?: string;
+  valid_from?: string | null;
+  valid_to?: string | null;
+  valid_days?: number | null;
+  status?: string;
+  state?: string;
+}): CouponLookupCard {
+  return {
+    template_id: Number(item.template_id ?? item.id ?? 0),
+    name: String(item.name || ''),
+    type: String(item.type || ''),
+    amount: Number(item.amount || 0),
+    threshold: Number(item.threshold || 0),
+    valid_type: String(item.valid_type || ''),
+    valid_from: item.valid_from ?? null,
+    valid_to: item.valid_to ?? null,
+    valid_days: item.valid_days ?? null,
+    status: String(item.status || ''),
+    state: String(item.state || ''),
+  };
+}
+
+export function missingCouponCard(id: number): CouponLookupCard {
+  return {
+    template_id: id,
+    name: '',
+    type: '',
+    amount: 0,
+    threshold: 0,
+    valid_type: '',
+    valid_from: null,
+    valid_to: null,
+    valid_days: null,
+    status: 'missing',
+    state: 'missing',
+    missing: true,
+  };
+}
+
+/** 面额文案：与小程序领券中心一致（整数元省去 .00）。 */
+export function couponAmountText(cents: number | null | undefined): string {
+  return formatMoney(cents).replace(/\.00$/, '');
+}
+
+export function couponConditionText(threshold: number | null | undefined): string {
+  const value = Number(threshold || 0);
+  return value > 0 ? `满 ${formatMoney(value)} 可用` : '无门槛立减';
+}
+
+/** 有效期文案：fixed 取 valid_to（北京时间），relative 取领取后 N 天。 */
+export function couponValidityLabel(card: { valid_type?: string; valid_from?: string | null; valid_to?: string | null; valid_days?: number | null }): string {
+  if (card.valid_type === 'relative') return `领取后 ${card.valid_days ?? 0} 天内有效`;
+  return `有效期至 ${formatBeijingDateTime(card.valid_to)}`;
+}
+
+export function couponStateLabel(state: string | null | undefined): string {
+  switch (state) {
+    case 'active':
+      return '进行中';
+    case 'upcoming':
+      return '未开始';
+    case 'ended':
+      return '已结束';
+    case 'disabled':
+      return '已停用';
+    case 'missing':
+      return '不存在';
+    default:
+      return '启用';
+  }
+}
+
+export function couponStateChipClass(state: string | null | undefined): string {
+  switch (state) {
+    case 'active':
+      return 'chip-green';
+    case 'upcoming':
+    case 'ended':
+      return 'chip-amber';
+    case 'disabled':
+    case 'missing':
+      return 'chip-gray';
+    default:
+      return 'chip-blue';
+  }
+}
+
+export interface CouponValidationIssue {
+  code: string;
+  message: string;
+  location: string;
+  blockIndex: number;
+  couponTemplateId: number;
+  stage: string;
+  field: string;
+}
+
+/** 解析后端券校验阻断错误（404 COUPON_TEMPLATE_NOT_FOUND / 400 COUPON_DISABLED）中的区块与券定位。 */
+export function extractCouponIssue(err: unknown): CouponValidationIssue | null {
+  if (!(err instanceof ApiClientError)) return null;
+  if (!isCouponBlockErrorCode(err.code)) return null;
+  const details = (err.details || {}) as Record<string, unknown>;
+  let blockIndex = Number(details.block_index);
+  if (!Number.isInteger(blockIndex) || blockIndex < 0) {
+    const m = /^blocks\[(\d+)\]/.exec(String(err.field || ''));
+    blockIndex = m ? Number(m[1]) : -1;
+  }
+  const couponTemplateId = Number(details.coupon_template_id) || 0;
+  const fallbackLocation = blockIndex >= 0 && couponTemplateId
+    ? `第 ${blockIndex + 1} 个区块 · 优惠券 → #${couponTemplateId}`
+    : '';
+  const location = String(details.location || fallbackLocation);
+  return {
+    code: err.code,
+    message: err.message || location,
+    location,
+    blockIndex,
+    couponTemplateId,
+    stage: String(details.stage || ''),
+    field: String(err.field || ''),
+  };
+}
+
+/** 客户端在发布前预检未开始/已结束券（与后端 warnings 同口径，不阻断）。 */
+export function buildCouponWarnings(blocks: DecoBlock[], couponLookup?: Record<number, CouponLookupCard | undefined>): DecorationWarning[] {
+  if (!couponLookup) return [];
+  const out: DecorationWarning[] = [];
+  blocks.forEach((b, idx) => {
+    if (!b || b.type !== 'coupon') return;
+    const ids: number[] = Array.isArray(b.props?.coupon_template_ids)
+      ? b.props.coupon_template_ids.map((v: unknown) => Number(v)).filter((n: number) => Number.isInteger(n) && n > 0)
+      : [];
+    for (const id of ids) {
+      const card = couponLookup[id];
+      if (!card || card.missing) continue;
+      if (card.status !== 'enabled') continue;
+      if (card.state !== 'upcoming' && card.state !== 'ended') continue;
+      const location = `第 ${idx + 1} 个区块 · 优惠券 → #${id}`;
+      out.push({
+        code: card.state === 'upcoming' ? 'COUPON_NOT_STARTED' : 'COUPON_ENDED',
+        message: card.state === 'upcoming' ? `${location} 尚未开始（未到生效时间）` : `${location} 已结束（已过失效时间）`,
+        block_index: idx,
+        block_no: idx + 1,
+        block_type: 'coupon',
+        ...(b.key ? { block_key: String(b.key) } : {}),
+        coupon_template_id: id,
+        location,
+      });
+    }
+  });
+  return out;
+}
+
 export interface PublishCheckItem {
   key: string;
   label: string;
   ok: boolean;
   detail: string;
+  /** 券/区块定位信息（用于「定位到区块和券」）。 */
+  location?: string;
+  blockIndex?: number;
+  couponTemplateId?: number;
+  code?: string;
 }
 
-export function buildPublishChecks(blocks: DecoBlock[], navCount?: number): PublishCheckItem[] {
+export function buildPublishChecks(blocks: DecoBlock[], navCount?: number, couponLookup?: Record<number, CouponLookupCard | undefined>): PublishCheckItem[] {
   const checks: PublishCheckItem[] = [];
   checks.push({
     key: 'count',
@@ -234,6 +416,108 @@ export function buildPublishChecks(blocks: DecoBlock[], navCount?: number): Publ
     ok: notices.every((b) => String(b.props.text || '').trim().length > 0 && String(b.props.text || '').length <= 200),
     detail: notices.length ? `${notices.length} 条公告` : '无公告区块（跳过）',
   });
+  const couponBlocks = blocks
+    .map((b, idx) => ({ b, idx }))
+    .filter((x) => x.b && x.b.type === 'coupon');
+  const couponIdsOf = (b: DecoBlock): number[] =>
+    Array.isArray(b.props?.coupon_template_ids)
+      ? b.props.coupon_template_ids.map((v: unknown) => Number(v)).filter((n: number) => Number.isInteger(n) && n > 0)
+      : [];
+  if (!couponBlocks.length) {
+    checks.push({ key: 'coupon', label: '优惠券引用存在且启用', ok: true, detail: '无优惠券区块（跳过）' });
+  } else if (!couponLookup) {
+    const totalRefs = couponBlocks.reduce((sum, x) => sum + couponIdsOf(x.b).length, 0);
+    checks.push({
+      key: 'coupon',
+      label: '优惠券引用存在且启用',
+      ok: true,
+      detail: `共 ${totalRefs} 张券，发布时由服务端校验`,
+    });
+  } else {
+    couponBlocks.forEach(({ b, idx }) => {
+      const ids = couponIdsOf(b);
+      const blockPrefix = `第 ${idx + 1} 个区块 · 优惠券`;
+      if (ids.length > MAX_COUPONS) {
+        checks.push({
+          key: `coupon-limit-${idx}`,
+          label: `${blockPrefix} → 超出 ${MAX_COUPONS} 张上限`,
+          ok: false,
+          detail: `当前 ${ids.length} 张（400 COUPON_LIMIT）`,
+          location: blockPrefix,
+          blockIndex: idx,
+          code: 'COUPON_LIMIT',
+        });
+      }
+      if (!ids.length) {
+        checks.push({ key: `coupon-${idx}`, label: blockPrefix, ok: true, detail: '未选择券', blockIndex: idx, location: blockPrefix });
+        return;
+      }
+      for (const id of ids) {
+        const location = `${blockPrefix} → #${id}`;
+        const card = couponLookup[id];
+        if (!card) {
+          checks.push({
+            key: `coupon-${idx}-${id}`,
+            label: location,
+            ok: true,
+            detail: '券信息未加载，发布时由服务端校验',
+            location,
+            blockIndex: idx,
+            couponTemplateId: id,
+          });
+          continue;
+        }
+        if (card.missing) {
+          checks.push({
+            key: `coupon-${idx}-${id}`,
+            label: location,
+            ok: false,
+            detail: '不存在或已删除（404 COUPON_TEMPLATE_NOT_FOUND）',
+            location,
+            blockIndex: idx,
+            couponTemplateId: id,
+            code: 'COUPON_TEMPLATE_NOT_FOUND',
+          });
+          continue;
+        }
+        if (card.status === 'disabled' || card.state === 'disabled') {
+          checks.push({
+            key: `coupon-${idx}-${id}`,
+            label: location,
+            ok: false,
+            detail: '已停用（400 COUPON_DISABLED）',
+            location,
+            blockIndex: idx,
+            couponTemplateId: id,
+            code: 'COUPON_DISABLED',
+          });
+          continue;
+        }
+        if (card.state === 'upcoming' || card.state === 'ended') {
+          checks.push({
+            key: `coupon-${idx}-${id}`,
+            label: location,
+            ok: true,
+            detail: card.state === 'upcoming' ? '未开始（不阻断，发布后提示）' : '已结束（不阻断，发布后提示）',
+            location,
+            blockIndex: idx,
+            couponTemplateId: id,
+            code: card.state === 'upcoming' ? 'COUPON_NOT_STARTED' : 'COUPON_ENDED',
+          });
+          continue;
+        }
+        checks.push({
+          key: `coupon-${idx}-${id}`,
+          label: location,
+          ok: true,
+          detail: '引用有效',
+          location,
+          blockIndex: idx,
+          couponTemplateId: id,
+        });
+      }
+    });
+  }
   if (navCount !== undefined) {
     checks.push({
       key: 'nav',
@@ -430,6 +714,8 @@ export const DECO_ERROR_EXPLAIN: Record<string, string> = {
   GOODS_EMPTY: '商品区块发布时至少需要 1 个上架商品',
   CATEGORY_LIMIT: '分类导航需为 2–10 个分类',
   COUPON_LIMIT: '优惠券区块最多选择 6 张券',
+  COUPON_TEMPLATE_NOT_FOUND: '引用的优惠券模板不存在或已删除（404 COUPON_TEMPLATE_NOT_FOUND）',
+  COUPON_DISABLED: '引用的优惠券模板已停用（400 COUPON_DISABLED）',
   NOTICE_EMPTY: '公告区块发布时内容不能为空',
   LINK_INVALID: '跳转链接仅支持站内已发布对象，外链或未发布目标不可用',
   NAV_COUNT_INVALID: '底部导航需为 2–5 个 tab，少于 2 个或多于 5 个均不可保存',
@@ -467,8 +753,12 @@ export interface DecoErrorView {
 
 export function describeDecorationError(err: unknown, fallback = '操作失败，请稍后重试'): DecoErrorView {
   if (err instanceof ApiClientError) {
-    const explain = DECO_ERROR_EXPLAIN[err.code] || err.message || fallback;
-    const fieldSuffix = err.field && !explain.includes(err.field) ? `（字段 ${err.field}）` : '';
+    const couponBlock = isCouponBlockErrorCode(err.code);
+    // 券阻断错误 message 已含「第 N 个区块 · 优惠券 → #ID」定位，优先保留
+    const explain = couponBlock
+      ? (err.message || DECO_ERROR_EXPLAIN[err.code] || fallback)
+      : (DECO_ERROR_EXPLAIN[err.code] || err.message || fallback);
+    const fieldSuffix = !couponBlock && err.field && !explain.includes(err.field) ? `（字段 ${err.field}）` : '';
     const baseMsg = `${explain || err.message || fallback}${fieldSuffix}`;
     const head = err.status > 0 ? `${err.status} ${err.code}` : `网络异常 ${err.code}`;
     const banner = `${head}：${baseMsg}`;

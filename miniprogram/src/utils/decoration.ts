@@ -1,5 +1,6 @@
 import { formatPriceRange } from './format';
-import type { MpDecoBlock, MpNavData, MpThemeData } from '../api/decoration';
+import { couponConditionText, couponValidityText, money } from './marketing';
+import type { MpDecoBlock, MpDecoCouponCard, MpNavData, MpThemeData } from '../api/decoration';
 
 export interface DecoImageView {
   key: string;
@@ -10,6 +11,19 @@ export interface DecoImageView {
 export interface DecoLinkView {
   linkType: string;
   linkTarget: string | number | '';
+}
+
+/** 首页券卡视图模型：与后台预览 / 领券中心 CouponCenterItem 同字段同文案。 */
+export interface CouponCardView {
+  id: number;
+  templateId: number;
+  name: string;
+  type: string;
+  amountText: string;
+  conditionText: string;
+  validityText: string;
+  state: string;
+  stateLabel: string;
 }
 
 export interface BlockViewModel extends DecoLinkView {
@@ -27,7 +41,7 @@ export interface BlockViewModel extends DecoLinkView {
   items?: Array<Record<string, any>>;
   html?: string;
   extraImages?: DecoImageView[];
-  coupons?: Array<{ id: number; label: string }>;
+  coupons?: CouponCardView[];
   text?: string;
   isScroll?: boolean;
   isStatic?: boolean;
@@ -105,6 +119,53 @@ function toImageViews(raw: unknown): DecoImageView[] {
   return out;
 }
 
+function toCouponCardViews(p: Record<string, any>): CouponCardView[] {
+  const hasCardsField = Array.isArray(p.coupons);
+  const out: CouponCardView[] = [];
+  if (hasCardsField) {
+    for (const raw of p.coupons as MpDecoCouponCard[]) {
+      if (!raw || typeof raw !== 'object') continue;
+      const id = Number(raw.template_id ?? (raw as unknown as { id?: number }).id);
+      if (!Number.isInteger(id) || id <= 0) continue;
+      // DEC-E-15：停用券不展示（服务端已过滤，这里再兜底一次）
+      if (String(raw.status || '') === 'disabled') continue;
+      const state = String(raw.state || '');
+      out.push({
+        id,
+        templateId: id,
+        name: String(raw.name || '优惠券'),
+        type: String(raw.type || ''),
+        amountText: money(Number(raw.amount || 0)).replace('.00', ''),
+        conditionText: couponConditionText(Number(raw.threshold || 0)),
+        validityText: couponValidityText({
+          valid_type: String(raw.valid_type || 'relative'),
+          valid_to: raw.valid_to ?? null,
+          valid_days: raw.valid_days ?? null,
+        }),
+        state,
+        stateLabel: state === 'upcoming' ? '未开始' : state === 'ended' ? '已结束' : '',
+      });
+      if (out.length >= 6) break;
+    }
+    return out;
+  }
+  // 旧缓存响应（最长 120s TTL）无 props.coupons：回退占位卡（不展示裸模板 ID）
+  const ids: number[] = Array.isArray(p.coupon_template_ids)
+    ? p.coupon_template_ids.map((v: unknown) => Number(v)).filter((n: number) => Number.isInteger(n) && n > 0).slice(0, 6)
+    : [];
+  return ids.map((id) => ({
+    id,
+    templateId: id,
+    name: '优惠券',
+    type: '',
+    amountText: '券',
+    conditionText: '点击去领券',
+    validityText: '有效期以领券中心为准',
+    state: '',
+    stateLabel: '',
+  }));
+}
+
 /** 将服务端已发布区块转为轻量 WXML 视图模型：过滤下架商品与空券块、清洗富文本。 */
 export function buildBlockViewModels(blocks: MpDecoBlock[], _primaryColor?: string): BlockViewModel[] {
   const out: BlockViewModel[] = [];
@@ -178,16 +239,14 @@ export function buildBlockViewModels(blocks: MpDecoBlock[], _primaryColor?: stri
       if (!html.trim() && !extraImages.length) return;
       out.push({ ...linkFields(p.link), key: baseKey, type, html, extraImages });
     } else if (type === 'coupon') {
-      const ids: number[] = Array.isArray(p.coupon_template_ids)
-        ? p.coupon_template_ids.map((v) => Number(v)).filter((n) => Number.isInteger(n) && n > 0).slice(0, 6)
-        : [];
+      const coupons = toCouponCardViews(p);
       // DEC-E-15：无有效券（服务端已过滤停用券，10 未联通时返回空集）→ 整块不展示
-      if (!ids.length) return;
+      if (!coupons.length) return;
       out.push({
         ...linkFields(p.link),
         key: baseKey,
         type,
-        coupons: ids.map((id) => ({ id, label: `券模板 #${id}` })),
+        coupons,
       });
     } else if (type === 'notice') {
       const text = String(p.text || '').trim();

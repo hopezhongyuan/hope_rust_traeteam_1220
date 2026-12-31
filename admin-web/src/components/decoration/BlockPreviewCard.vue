@@ -1,9 +1,17 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import Icon from '../Icon.vue';
-import type { DecoBlock } from '../../api/decoration';
+import type { DecoCouponCard, DecoBlock } from '../../api/decoration';
 import { formatPriceRange } from '../../utils/format';
-import { sanitizeRichHtml } from '../../utils/decoration';
+import {
+  couponAmountText,
+  couponConditionText,
+  couponStateChipClass,
+  couponStateLabel,
+  couponValidityLabel,
+  sanitizeRichHtml,
+  type CouponLookupCard,
+} from '../../utils/decoration';
 
 export interface GoodsDisplayItem {
   id: number;
@@ -21,9 +29,10 @@ const props = withDefaults(
     themeLight?: string;
     themeDark?: string;
     goodsLookup?: Record<number, GoodsDisplayItem>;
+    couponLookup?: Record<number, CouponLookupCard | undefined>;
     editorMode?: boolean;
   }>(),
-  { themeColor: '#0071E3', themeLight: '#0D85FF', themeDark: '#005DBA', editorMode: false, goodsLookup: () => ({}) },
+  { themeColor: '#0071E3', themeLight: '#0D85FF', themeDark: '#005DBA', editorMode: false, goodsLookup: () => ({}), couponLookup: () => ({}) },
 );
 
 const bannerIndex = ref(0);
@@ -61,6 +70,35 @@ const couponIds = computed<number[]>(() =>
   Array.isArray(p.value.coupon_template_ids) ? p.value.coupon_template_ids : [],
 );
 
+// 预览/线上快照由后端 render_blocks 输出 props.coupons；编辑器草稿无 coupons 时用券模板查询缓存补齐券名
+const rawCoupons = computed<DecoCouponCard[]>(() => {
+  const raw = p.value.coupons;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter((c): c is DecoCouponCard => Boolean(c && typeof c === 'object' && Number(c.template_id) > 0 && typeof c.name === 'string'));
+});
+
+const couponCards = computed<DecoCouponCard[]>(() => {
+  if (rawCoupons.value.length) return rawCoupons.value;
+  const out: DecoCouponCard[] = [];
+  for (const rawId of couponIds.value) {
+    const id = Number(rawId);
+    const hit = props.couponLookup?.[id];
+    if (hit && !hit.missing && hit.name) out.push(hit);
+  }
+  return out;
+});
+
+const unresolvedCouponIds = computed<number[]>(() => {
+  if (rawCoupons.value.length) return [];
+  const resolved = new Set(couponCards.value.map((c) => Number(c.template_id)));
+  const missing = new Set<number>();
+  for (const rawId of couponIds.value) {
+    const id = Number(rawId);
+    if (!resolved.has(id) && Number.isInteger(id) && id > 0) missing.add(id);
+  }
+  return [...missing];
+});
+
 const richHtml = computed(() => sanitizeRichHtml(p.value.html || ''));
 const richExtraImages = computed<Array<{ url?: string }>>(() => {
   if (!Array.isArray(p.value.images)) return [];
@@ -78,7 +116,7 @@ const shouldRender = computed(() => {
     case 'category':
       return categoryItems.value.length > 0;
     case 'coupon':
-      return couponIds.value.length > 0;
+      return couponCards.value.length > 0 || unresolvedCouponIds.value.length > 0;
     case 'notice':
       return String(p.value.text || '').trim().length > 0;
     default:
@@ -163,18 +201,61 @@ const shouldRender = computed(() => {
       </div>
     </template>
 
-    <!-- 优惠券 -->
+    <!-- 优惠券：与小程序领券中心券卡同字段同结构（props.coupons） -->
     <template v-else-if="block.type === 'coupon'">
-      <div v-if="couponIds.length" class="dec-coupon-list" data-testid="preview-coupon-list">
-        <div v-for="cid in couponIds" :key="cid" class="dec-coupon-card" :style="{ background: themeColor }">
-          <div>
-            <div class="dec-coupon-amt num">券模板 #{{ cid }}</div>
-            <div class="dec-coupon-desc">引用 10 营销券模板（停用 / 未联通时小程序端隐藏）</div>
+      <div v-if="couponCards.length || unresolvedCouponIds.length" class="dec-coupon-list" data-testid="preview-coupon-list">
+        <div
+          v-for="card in couponCards"
+          :key="card.template_id"
+          class="dec-coupon-card"
+          :data-coupon-id="card.template_id"
+          data-testid="preview-coupon-card"
+        >
+          <div class="dec-coupon-left">
+            <div class="dec-coupon-amt num" data-testid="preview-coupon-amount">{{ couponAmountText(card.amount) }}</div>
+            <div class="dec-coupon-cond" data-testid="preview-coupon-condition">{{ couponConditionText(card.threshold) }}</div>
           </div>
-          <span class="chip" style="background:rgba(255,255,255,0.2);color:#fff">领券</span>
+          <div class="dec-coupon-main">
+            <div class="dec-coupon-name-row">
+              <span class="dec-coupon-name" data-testid="preview-coupon-name">{{ card.name || '未命名券' }}</span>
+              <span
+                v-if="card.state === 'upcoming' || card.state === 'ended'"
+                class="chip"
+                :class="couponStateChipClass(card.state)"
+                data-testid="preview-coupon-state"
+              >{{ couponStateLabel(card.state) }}</span>
+            </div>
+            <div class="dec-coupon-meta num" data-testid="preview-coupon-validity">{{ couponValidityLabel(card) }}</div>
+            <div class="dec-coupon-foot">
+              <span class="dec-coupon-type">{{ card.type === 'no_threshold' || Number(card.threshold) === 0 ? '无门槛券' : '满减券' }}</span>
+              <span class="dec-coupon-btn">领券</span>
+            </div>
+          </div>
+        </div>
+        <div
+          v-for="cid in unresolvedCouponIds"
+          :key="`raw-${cid}`"
+          class="dec-coupon-card is-fallback"
+          :data-coupon-id="cid"
+          data-testid="preview-coupon-card"
+        >
+          <div class="dec-coupon-left">
+            <div class="dec-coupon-amt num">券</div>
+            <div class="dec-coupon-cond">优惠券</div>
+          </div>
+          <div class="dec-coupon-main">
+            <div class="dec-coupon-name-row">
+              <span class="dec-coupon-name">优惠券</span>
+            </div>
+            <div class="dec-coupon-meta">引用营销券模板；停用或未联通时小程序端隐藏</div>
+            <div class="dec-coupon-foot">
+              <span class="dec-coupon-type">券面信息暂不可用</span>
+              <span class="dec-coupon-btn">领券</span>
+            </div>
+          </div>
         </div>
       </div>
-      <div v-else class="dec-blk-placeholder">优惠券区块 · 请填写券模板 ID（最多 6 张）</div>
+      <div v-else class="dec-blk-placeholder">优惠券区块 · 请选择优惠券（最多 6 张）；引用营销券模板；停用或未联通时小程序端隐藏</div>
     </template>
 
     <!-- 公告 -->

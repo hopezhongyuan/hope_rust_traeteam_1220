@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use async_trait::async_trait;
 
-use shop_domain::decoration::CouponGateway;
+use shop_domain::decoration::{CouponCard, CouponGateway};
 use shop_domain::marketing::*;
 use shop_domain::order::{
     MarketingGateway, MarketingPaidRequest, MarketingPaidResult, MarketingQuoteRequest,
@@ -122,6 +122,12 @@ impl CouponGateway for MarketingCouponGateway {
     ) -> Result<HashSet<i64>, AppError> {
         self.service
             .active_coupon_template_ids(coupon_template_ids)
+            .await
+    }
+
+    async fn coupon_cards(&self, coupon_template_ids: &[i64]) -> Result<Vec<CouponCard>, AppError> {
+        self.service
+            .coupon_template_cards(coupon_template_ids)
             .await
     }
 }

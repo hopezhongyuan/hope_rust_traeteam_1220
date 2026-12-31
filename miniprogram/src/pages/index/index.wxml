@@ -101,14 +101,21 @@
         <image wx:for="{{b.extraImages}}" wx:for-item="img" wx:key="key" src="{{img.url}}" mode="widthFix" style="width:100%;border-radius:10px;margin-top:8px;display:block" />
       </view>
 
-      <!-- 优惠券 -->
+      <!-- 优惠券：与后台预览/领券中心同源字段（props.coupons）与券卡样式 -->
       <view wx:elif="{{b.type === 'coupon'}}" class="dec-mp-coupon-wrap" data-testid="mp-coupon-block" data-block-type="coupon">
-        <view wx:for="{{b.coupons}}" wx:for-item="cp" wx:key="id" class="dec-mp-coupon-card" style="background: {{primaryColor}}" data-testid="mp-coupon-card">
-          <view>
-            <view class="dec-mp-coupon-title">商城优惠券</view>
-            <view class="dec-mp-coupon-sub">{{cp.label}} · 领券享优惠</view>
+        <view wx:for="{{b.coupons}}" wx:for-item="cp" wx:key="id" class="mk-coupon dec-mp-coupon-card" data-template-id="{{cp.id}}" data-testid="mp-coupon-card">
+          <view class="mk-coupon-left">
+            <text class="mk-coupon-amt num">{{cp.amountText}}</text>
+            <text class="mk-coupon-cond">{{cp.conditionText}}</text>
           </view>
-          <button class="dec-mp-coupon-btn" bindtap="onCouponTap" data-coupon-id="{{cp.id}}" data-testid="mp-coupon-claim">去领券</button>
+          <view class="mk-coupon-main">
+            <view class="mk-coupon-name">{{cp.name}}</view>
+            <view class="mk-coupon-meta">{{cp.validityText}}</view>
+            <view class="mk-coupon-foot">
+              <text class="mk-tiny">{{cp.type === 'no_threshold' ? '无门槛券' : '满减券'}}</text>
+              <button class="mk-btn mk-btn-sm mk-btn-blue" bindtap="onCouponTap" data-coupon-id="{{cp.id}}" data-testid="mp-coupon-claim">去领券</button>
+            </view>
+          </view>
         </view>
       </view>
 

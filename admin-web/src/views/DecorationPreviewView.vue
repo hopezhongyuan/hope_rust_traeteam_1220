@@ -7,6 +7,8 @@ import PublishPageDialog from '../components/decoration/PublishPageDialog.vue';
 import VersionsDialog from '../components/decoration/VersionsDialog.vue';
 import {
   decorationApi,
+  type DecoCouponCard,
+  type DecorationWarning,
   type MpPublishedPage,
   type PageDetail,
   type PagePreviewResponse,
@@ -18,7 +20,7 @@ import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatFullTime, formatBeijingDateTime } from '../utils/format';
-import { buildPublishChecks } from '../utils/decoration';
+import { buildPublishChecks, toCouponCard, type CouponLookupCard } from '../utils/decoration';
 
 const pageId = computed(() => Number(route.query.id));
 const detail = ref<PageDetail | null>(null);
@@ -38,8 +40,44 @@ const publishOpen = ref(false);
 const versionsOpen = ref(false);
 const canPublish = computed(() => session.hasPermission('decoration:publish'));
 
-const checks = computed(() => buildPublishChecks(detail.value?.blocks || [], navCount.value));
+// 预览草稿 props.coupons 作为券查询缓存（预览页无独立券详情查询，发布阻断由服务端返回定位）
+const couponLookup = computed<Record<number, CouponLookupCard | undefined>>(() => {
+  const out: Record<number, CouponLookupCard> = {};
+  for (const b of preview.value?.blocks || []) {
+    if (b?.type !== 'coupon') continue;
+    const coupons = Array.isArray(b.props?.coupons) ? (b.props.coupons as DecoCouponCard[]) : [];
+    for (const c of coupons) {
+      if (c && Number(c.template_id) > 0) out[Number(c.template_id)] = toCouponCard(c);
+    }
+  }
+  return out;
+});
+const publishWarnings = ref<DecorationWarning[]>([]);
+const allWarnings = computed<DecorationWarning[]>(() => {
+  const out: DecorationWarning[] = [];
+  const seen = new Set<string>();
+  const push = (w: DecorationWarning) => {
+    const key = `${w.code}|${w.block_index ?? ''}|${w.coupon_template_id ?? ''}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(w);
+  };
+  for (const w of preview.value?.warnings || detail.value?.warnings || []) push(w);
+  for (const w of publishWarnings.value) push(w);
+  return out;
+});
+
+const checks = computed(() => buildPublishChecks(detail.value?.blocks || [], navCount.value, couponLookup.value));
 const passCount = computed(() => checks.value.filter((c) => c.ok).length);
+
+function locateInEditor(blockIndex: number, couponTemplateId?: number): void {
+  if (!detail.value || blockIndex < 0) return;
+  navigate('/admin/decoration/edit', {
+    id: detail.value.id,
+    block: blockIndex,
+    ...(couponTemplateId ? { coupon: couponTemplateId } : {}),
+  });
+}
 
 async function loadAll(): Promise<void> {
   if (!Number.isFinite(pageId.value) || pageId.value <= 0) {
@@ -49,6 +87,7 @@ async function loadAll(): Promise<void> {
   }
   loading.value = true;
   loadError.value = '';
+  publishWarnings.value = [];
   try {
     const [d, p] = await Promise.all([decorationApi.getPage(pageId.value), decorationApi.previewPage(pageId.value)]);
     detail.value = d;
@@ -88,12 +127,14 @@ function switchMode(next: 'draft' | 'online'): void {
 
 function onPublished(res: PagePublishResponse): void {
   showToast(res.idempotent ? `内容无变化，线上仍为 v${res.version_no}` : `已发布 v${res.version_no}，小程序立即生效`);
+  publishWarnings.value = Array.isArray(res.warnings) ? res.warnings : [];
   void loadAll();
   if (mode.value === 'online') void loadOnline();
 }
 
 function onRolledback(res: PagePublishResponse): void {
   showToast(`已回滚并生成新版本 v${res.version_no}，立即生效`);
+  publishWarnings.value = [];
   void loadAll();
   if (mode.value === 'online') void loadOnline();
 }
@@ -179,9 +220,25 @@ onMounted(() => { void loadAll(); });
           <div class="card">
             <div class="card-head"><div class="card-title">发布校验</div><span class="chip" :class="passCount === checks.length ? 'chip-green' : 'chip-amber'" data-testid="preview-check-count">{{ passCount }} / {{ checks.length }} 通过</span></div>
             <div class="card-body">
-              <div v-for="c in checks" :key="c.key" style="display:flex;align-items:center;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px">
-                <span>{{ c.label }}</span>
-                <span class="chip" :class="c.ok ? 'chip-green' : 'chip-red'">{{ c.ok ? '通过' : '未通过' }} · {{ c.detail }}</span>
+              <div v-for="c in checks" :key="c.key" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px">
+                <span style="flex:1;min-width:0">{{ c.label }}</span>
+                <span style="display:flex;align-items:center;gap:6px;flex:0 0 auto">
+                  <span class="chip" :class="c.ok ? 'chip-green' : 'chip-red'">{{ c.ok ? '通过' : '未通过' }} · {{ c.detail }}</span>
+                  <button
+                    v-if="c.blockIndex !== undefined"
+                    type="button"
+                    class="btn-link"
+                    :data-testid="`preview-check-locate-${c.key}`"
+                    @click="locateInEditor(c.blockIndex, c.couponTemplateId)"
+                  >定位</button>
+                </span>
+              </div>
+              <div v-if="allWarnings.length" style="margin-top:10px;padding:9px 11px;border-radius:10px;background:var(--amber-soft);color:#7a4a00" data-testid="preview-warning-box">
+                <div style="font-size:12px;font-weight:600;margin-bottom:4px">警告（不阻断发布）</div>
+                <div v-for="(w, idx) in allWarnings" :key="`${w.code}-${w.block_index}-${w.coupon_template_id}-${idx}`" style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0" data-testid="preview-warning-item">
+                  <span>{{ w.message || w.location }}</span>
+                  <button v-if="w.block_index !== undefined" type="button" class="btn-link" @click="locateInEditor(w.block_index, w.coupon_template_id)">定位到区块与券</button>
+                </div>
               </div>
             </div>
           </div>
@@ -209,7 +266,7 @@ onMounted(() => { void loadAll(); });
       </div>
     </template>
 
-    <PublishPageDialog :open="publishOpen" :page="detail" :blocks="detail?.blocks || []" :can-publish="canPublish" @close="publishOpen = false" @published="onPublished" />
+    <PublishPageDialog :open="publishOpen" :page="detail" :blocks="detail?.blocks || []" :can-publish="canPublish" :coupon-lookup="couponLookup" :warnings="allWarnings" @close="publishOpen = false" @published="onPublished" @locate="locateInEditor" />
     <VersionsDialog :open="versionsOpen" :page-id="detail?.id || null" :can-publish="canPublish" @close="versionsOpen = false" @rolledback="onRolledback" />
   </section>
 </template>

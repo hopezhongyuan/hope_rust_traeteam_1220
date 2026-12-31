@@ -4,14 +4,19 @@ import Icon from '../Icon.vue';
 import {
   decorationApi,
   type DecoBlock,
+  type DecorationWarning,
   type PagePublishResponse,
   type PageSummary,
 } from '../../api/decoration';
 import { showToast } from '../../stores/toast';
 import {
+  buildCouponWarnings,
   buildPublishChecks,
   describeDecorationError,
+  extractCouponIssue,
   makeIdempotencyKey,
+  type CouponLookupCard,
+  type CouponValidationIssue,
 } from '../../utils/decoration';
 
 const props = withDefaults(
@@ -21,18 +26,22 @@ const props = withDefaults(
     blocks: DecoBlock[];
     canPublish: boolean;
     flushDraft?: () => Promise<void>;
+    couponLookup?: Record<number, CouponLookupCard | undefined>;
+    warnings?: DecorationWarning[];
   }>(),
-  { flushDraft: undefined },
+  { flushDraft: undefined, couponLookup: undefined, warnings: () => [] },
 );
 
 const emit = defineEmits<{
   close: [];
   published: [result: PagePublishResponse, navPublished: boolean];
   summarySynced: [page: PageSummary];
+  locate: [blockIndex: number, couponTemplateId?: number];
 }>();
 
 const confirming = ref(false);
 const errorBanner = ref('');
+const couponIssue = ref<CouponValidationIssue | null>(null);
 const infoBanner = ref('');
 const conflictMode = ref(false);
 const idemKey = ref('');
@@ -41,8 +50,21 @@ const navHasUnpublished = ref(false);
 const alsoPublishNav = ref(false);
 const navItemsCount = ref<number | undefined>(undefined);
 
-const checks = computed(() => buildPublishChecks(props.blocks, navItemsCount.value));
+const checks = computed(() => buildPublishChecks(props.blocks, navItemsCount.value, props.couponLookup));
 const passCount = computed(() => checks.value.filter((c) => c.ok).length);
+const couponWarnings = computed<DecorationWarning[]>(() => {
+  const out: DecorationWarning[] = [];
+  const seen = new Set<string>();
+  const push = (w: DecorationWarning) => {
+    const key = `${w.code}|${w.block_index ?? ''}|${w.coupon_template_id ?? ''}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(w);
+  };
+  for (const w of props.warnings || []) push(w);
+  for (const w of buildCouponWarnings(props.blocks, props.couponLookup)) push(w);
+  return out;
+});
 const nextVersionLabel = computed(() => `v${(localBaseVersion.value ?? props.page?.published_version_no ?? 0) + 1}`);
 const baseVersionValue = computed(() => localBaseVersion.value ?? props.page?.published_version_no ?? 0);
 const willTrim = computed(() => currentVersionCount.value >= 5 ? oldestVersionNo.value : null);
@@ -55,6 +77,7 @@ watch(
     if (!open || !props.page) return;
     confirming.value = false;
     errorBanner.value = '';
+    couponIssue.value = null;
     infoBanner.value = '';
     conflictMode.value = false;
     alsoPublishNav.value = false;
@@ -104,6 +127,7 @@ async function runPublish(): Promise<void> {
   }
   confirming.value = true;
   errorBanner.value = '';
+  couponIssue.value = null;
   infoBanner.value = '';
   try {
     // 直接发布以最新本地草稿为准：若有未落库草稿先自动保存（DEC-N-14）
@@ -135,11 +159,17 @@ async function runPublish(): Promise<void> {
       const info = describeDecorationError(err, '发布失败');
       errorBanner.value = info.banner;
       conflictMode.value = info.isConflict;
+      couponIssue.value = extractCouponIssue(err);
       if (info.isForbidden) conflictMode.value = false;
     }
   } finally {
     confirming.value = false;
   }
+}
+
+function locate(blockIndex?: number, couponTemplateId?: number): void {
+  if (blockIndex === undefined || blockIndex < 0) return;
+  emit('locate', blockIndex, couponTemplateId);
 }
 </script>
 
@@ -158,6 +188,10 @@ async function runPublish(): Promise<void> {
           <Icon name="alert" :size="14" />
           <div style="flex:1">
             <div>{{ errorBanner }}</div>
+            <div v-if="couponIssue && couponIssue.blockIndex >= 0" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <span class="num" data-testid="publish-error-location">{{ couponIssue.location }}</span>
+              <button type="button" class="btn btn-sm btn-secondary" data-testid="publish-error-locate" @click="locate(couponIssue.blockIndex, couponIssue.couponTemplateId)">定位到区块与券</button>
+            </div>
             <div v-if="conflictMode" style="margin-top:8px;display:flex;gap:8px">
               <button type="button" class="btn btn-sm btn-secondary" data-testid="publish-conflict-refresh" @click="refreshLatest">同步最新线上状态</button>
             </div>
@@ -178,9 +212,34 @@ async function runPublish(): Promise<void> {
             <span>发布校验</span>
             <span :style="{ color: passCount === checks.length ? 'var(--green)' : 'var(--amber)' }" data-testid="publish-check-summary">{{ passCount }} / {{ checks.length }} 通过</span>
           </div>
-          <div v-for="c in checks" :key="c.key" style="display:flex;align-items:center;justify-content:space-between;font-size:12px;padding:4px 0;gap:8px">
-            <span>{{ c.label }}</span>
-            <span class="chip" :class="c.ok ? 'chip-green' : 'chip-red'">{{ c.ok ? '通过' : '未通过' }} · {{ c.detail }}</span>
+          <div v-for="c in checks" :key="c.key" style="display:flex;align-items:flex-start;justify-content:space-between;font-size:12px;padding:4px 0;gap:8px" :data-check-key="c.key">
+            <span style="flex:1;min-width:0">{{ c.label }}</span>
+            <span style="display:flex;align-items:center;gap:6px;flex:0 0 auto">
+              <span class="chip" :class="c.ok ? 'chip-green' : 'chip-red'" :data-testid="c.key.startsWith('coupon') ? `publish-check-${c.key}` : undefined">{{ c.ok ? '通过' : '未通过' }} · {{ c.detail }}</span>
+              <button
+                v-if="c.blockIndex !== undefined"
+                type="button"
+                class="btn-link"
+                :data-testid="`publish-check-locate-${c.key}`"
+                @click="locate(c.blockIndex, c.couponTemplateId)"
+              >定位</button>
+            </span>
+          </div>
+        </div>
+
+        <div v-if="couponWarnings.length" style="border:1px solid #f4e3c5;border-radius:12px;padding:10px 12px;background:var(--amber-soft)" data-testid="publish-warning-box">
+          <div style="font-size:12px;font-weight:600;color:#7a4a00;margin-bottom:6px">警告（不阻断发布）</div>
+          <div v-for="(w, idx) in couponWarnings" :key="`${w.code}-${w.block_index}-${w.coupon_template_id}-${idx}`" style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;color:#7a4a00;padding:3px 0" data-testid="publish-warning-item">
+            <span>{{ w.message || w.location }}</span>
+            <button
+              v-if="w.block_index !== undefined"
+              type="button"
+              class="btn-link"
+              data-testid="publish-warning-locate"
+              @click="locate(w.block_index, w.coupon_template_id)"
+            >
+              定位
+            </button>
           </div>
         </div>
 

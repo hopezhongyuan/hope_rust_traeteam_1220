@@ -3,22 +3,31 @@ import { ApiClientError } from '../../api/client';
 import type { DecoBlock, DecorationLink } from '../../api/decoration';
 import {
   NAV_TARGET_LABELS,
+  buildCouponWarnings,
   buildPublishChecks,
   contrastRatioWithWhite,
+  couponAmountText,
+  couponConditionText,
+  couponStateLabel,
+  couponValidityLabel,
   createDefaultBlock,
   deriveThemeColors,
   describeDecorationError,
   describeLink,
+  extractCouponIssue,
   insertBlockAtEnd,
   isValidHex6,
   makeIdempotencyKey,
+  missingCouponCard,
   moveItemInArray,
   nextTermsVersionLabel,
   normalizeBlockLink,
   removeAtIndex,
   sanitizeRichHtml,
+  toCouponCard,
   validateNavClient,
   validateShopClient,
+  type CouponLookupCard,
 } from '../decoration';
 
 describe('06 装修后台纯逻辑', () => {
@@ -157,5 +166,99 @@ describe('06 装修后台纯逻辑', () => {
     const k2 = makeIdempotencyKey('publish');
     expect(k1).not.toBe(k2);
     expect(k1.length).toBeLessThanOrEqual(64);
+  });
+
+  it('券卡字段格式化与标签（与小程序领券中心同口径）', () => {
+    expect(couponAmountText(1000)).toBe('¥10');
+    expect(couponAmountText(1050)).toBe('¥10.50');
+    expect(couponConditionText(10000)).toBe('满 ¥100.00 可用');
+    expect(couponConditionText(0)).toBe('无门槛立减');
+    expect(couponValidityLabel({ valid_type: 'relative', valid_days: 7 })).toBe('领取后 7 天内有效');
+    expect(couponValidityLabel({ valid_type: 'fixed', valid_to: '2027-01-31T23:59:59+08:00' })).toContain('2027-01-31 23:59:59');
+    expect(couponStateLabel('upcoming')).toBe('未开始');
+    expect(couponStateLabel('ended')).toBe('已结束');
+    expect(couponStateLabel('disabled')).toBe('已停用');
+    const card = toCouponCard({
+      id: 101, name: '满100减10', type: 'full_reduction', amount: 1000, threshold: 10000,
+      valid_type: 'fixed', valid_from: '2026-12-01T00:00:00+08:00', valid_to: '2027-01-31T23:59:59+08:00', valid_days: null,
+      status: 'enabled', state: 'active',
+    });
+    expect(card.template_id).toBe(101);
+    expect(card.name).toBe('满100减10');
+    expect(card.state).toBe('active');
+  });
+
+  it('券校验阻断错误解析定位（404 COUPON_TEMPLATE_NOT_FOUND / 400 COUPON_DISABLED）', () => {
+    const disabled = new ApiClientError(400, {
+      code: 'COUPON_DISABLED',
+      message: '第 2 个区块 · 优惠券 → #104 已停用',
+      field: 'blocks[1].props.coupon_template_ids',
+      details: {
+        block_index: 1, block_no: 2, block_type: 'coupon', block_key: 'blk_x',
+        coupon_template_id: 104, location: '第 2 个区块 · 优惠券 → #104', stage: 'save',
+      },
+    }, 'fail');
+    const issue = extractCouponIssue(disabled);
+    expect(issue).toMatchObject({
+      code: 'COUPON_DISABLED',
+      blockIndex: 1,
+      couponTemplateId: 104,
+      location: '第 2 个区块 · 优惠券 → #104',
+      stage: 'save',
+    });
+    const view = describeDecorationError(disabled);
+    expect(view.banner).toContain('400 COUPON_DISABLED');
+    expect(view.banner).toContain('第 2 个区块 · 优惠券 → #104');
+    expect(view.banner).not.toContain('字段 blocks');
+
+    const missing = new ApiClientError(404, {
+      code: 'COUPON_TEMPLATE_NOT_FOUND',
+      message: '第 1 个区块 · 优惠券 → #999999 不存在或已删除',
+      field: 'blocks[0].props.coupon_template_ids',
+      details: { block_index: 0, coupon_template_id: 999999, location: '第 1 个区块 · 优惠券 → #999999', stage: 'publish' },
+    }, 'fail');
+    expect(extractCouponIssue(missing)).toMatchObject({ blockIndex: 0, couponTemplateId: 999999, stage: 'publish' });
+    expect(extractCouponIssue(new ApiClientError(404, { code: 'PAGE_NOT_FOUND', message: 'x' }, 'fail'))).toBeNull();
+  });
+
+  it('发布校验含券：有效/未开始/已结束/停用/不存在与超 6 张定位', () => {
+    const lookup: Record<number, CouponLookupCard> = {
+      101: toCouponCard({ id: 101, name: '满100减10', amount: 1000, threshold: 10000, valid_type: 'relative', valid_days: 7, status: 'enabled', state: 'active' }),
+      102: toCouponCard({ id: 102, name: '未开始券', amount: 500, threshold: 0, valid_type: 'relative', valid_days: 3, status: 'enabled', state: 'upcoming' }),
+      103: toCouponCard({ id: 103, name: '已结束券', amount: 300, threshold: 0, valid_type: 'fixed', valid_to: '2026-01-01T00:00:00+08:00', status: 'enabled', state: 'ended' }),
+      104: toCouponCard({ id: 104, name: '停用券', amount: 200, threshold: 0, valid_type: 'relative', valid_days: 1, status: 'disabled', state: 'disabled' }),
+      999: missingCouponCard(999),
+    };
+    const blocks: DecoBlock[] = [
+      { key: 'b0', type: 'notice', props: { text: '公告' } },
+      { key: 'b1', type: 'coupon', props: { coupon_template_ids: [101, 102, 103] } },
+      { key: 'b2', type: 'coupon', props: { coupon_template_ids: [104, 999] } },
+    ];
+    const checks = buildPublishChecks(blocks, undefined, lookup);
+    const ok101 = checks.find((c) => c.key === 'coupon-1-101');
+    expect(ok101).toMatchObject({ ok: true, blockIndex: 1, couponTemplateId: 101 });
+    const start102 = checks.find((c) => c.key === 'coupon-1-102');
+    expect(start102?.ok).toBe(true);
+    expect(start102?.detail).toContain('未开始');
+    const end103 = checks.find((c) => c.key === 'coupon-1-103');
+    expect(end103?.ok).toBe(true);
+    expect(end103?.detail).toContain('已结束');
+    const disabled104 = checks.find((c) => c.key === 'coupon-2-104');
+    expect(disabled104).toMatchObject({ ok: false, blockIndex: 2, couponTemplateId: 104, code: 'COUPON_DISABLED' });
+    expect(disabled104?.location).toBe('第 3 个区块 · 优惠券 → #104');
+    const missing999 = checks.find((c) => c.key === 'coupon-2-999');
+    expect(missing999).toMatchObject({ ok: false, blockIndex: 2, couponTemplateId: 999, code: 'COUPON_TEMPLATE_NOT_FOUND' });
+    expect(missing999?.location).toBe('第 3 个区块 · 优惠券 → #999');
+
+    const warnings = buildCouponWarnings(blocks, lookup);
+    expect(warnings.map((w) => w.code)).toEqual(['COUPON_NOT_STARTED', 'COUPON_ENDED']);
+    expect(warnings[0].location).toBe('第 2 个区块 · 优惠券 → #102');
+    expect(warnings[0].message).toContain('尚未开始');
+
+    const over: DecoBlock[] = [{ key: 'b0', type: 'coupon', props: { coupon_template_ids: [1, 2, 3, 4, 5, 6, 7] } }];
+    const overChecks = buildPublishChecks(over, undefined, lookup);
+    const limit = overChecks.find((c) => c.code === 'COUPON_LIMIT');
+    expect(limit).toMatchObject({ ok: false, blockIndex: 0 });
+    expect(limit?.label).toContain('第 1 个区块 · 优惠券');
   });
 });
