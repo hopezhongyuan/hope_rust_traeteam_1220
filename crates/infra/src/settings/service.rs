@@ -11,8 +11,23 @@ use super::crypto::{
     encrypt_phone, generate_password, generate_token, hash_password, hash_phone, hash_token,
     phone_key_from_env, sha256_hex, verify_password,
 };
+use super::login_guard;
 
 // ---------------- internal row models ----------------
+
+const LOGIN_SELECT_BY_PHONE_FOR_UPDATE: &str =
+    "SELECT u.id, u.name, u.phone_masked, u.password_hash, u.role_id, \
+        u.is_super, u.status, u.must_change_password, u.failed_count, u.locked_until, \
+        r.name AS role_name \
+     FROM admin_user u JOIN role r ON r.id = u.role_id \
+     WHERE u.phone_hash = $1 FOR UPDATE OF u";
+
+const LOGIN_SELECT_BY_ID_FOR_UPDATE: &str =
+    "SELECT u.id, u.name, u.phone_masked, u.password_hash, u.role_id, \
+        u.is_super, u.status, u.must_change_password, u.failed_count, u.locked_until, \
+        r.name AS role_name \
+     FROM admin_user u JOIN role r ON r.id = u.role_id \
+     WHERE u.id = $1 FOR UPDATE OF u";
 
 #[derive(Debug, FromRow)]
 struct LoginRow {
@@ -542,26 +557,47 @@ impl SettingsService {
         })
     }
 
+    /// 事务外执行 Argon2id 校验：名额由调用方在**任何查库之前**取得并移入阻塞任务，
+    /// 校验放到 `spawn_blocking` 避免阻塞异步工作线程；名额随阻塞任务结束归还
+    /// （成功、失败、panic、请求取消均不泄漏）。
+    async fn verify_password_guarded(
+        &self,
+        password: String,
+        password_hash: String,
+        permit: tokio::sync::OwnedSemaphorePermit,
+    ) -> Result<bool, AppError> {
+        tokio::task::spawn_blocking(move || {
+            let _permit = permit;
+            verify_password(&password, &password_hash)
+        })
+        .await
+        .map_err(|err| {
+            tracing::error!(error = %err, "login password verification task failed");
+            AppError::internal("密码校验失败")
+        })
+    }
+
     pub async fn login(
         &self,
         req: LoginRequest,
         meta: &RequestMeta,
     ) -> Result<LoginResponse, AppError> {
+        // 闸门准入前移到任何查库之前：饱和期「不存在 / 停用 / 锁定未到期 / 正常」四个分支
+        // 一律返回 429 LOGIN_BUSY，不产生任何 SQL、不写审计、不计失败次数；
+        // 排队窗口内拿到名额才继续，语义与非饱和期完全一致。
+        let permit = login_guard::global_gate().acquire().await?;
+
         let phone = normalize_phone(&req.phone);
         let phone_hash = hash_phone(&phone);
-        let now = Utc::now();
+
+        // 事务一：读用户并判定状态与锁定；锁定已到期时在同一事务内自动解锁并写 auth.unlock，
+        // 随后提交释放连接与 admin_user 行锁。锁定未到期分支直接返回原错误码，不跑 Argon2。
         let mut tx = self.pool.begin().await.map_err(db_error)?;
-        let user: Option<LoginRow> = sqlx::query_as(
-            "SELECT u.id, u.name, u.phone_masked, u.password_hash, u.role_id, \
-                u.is_super, u.status, u.must_change_password, u.failed_count, u.locked_until, \
-                r.name AS role_name \
-             FROM admin_user u JOIN role r ON r.id = u.role_id \
-             WHERE u.phone_hash = $1 FOR UPDATE OF u",
-        )
-        .bind(&phone_hash)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(db_error)?;
+        let user: Option<LoginRow> = sqlx::query_as(LOGIN_SELECT_BY_PHONE_FOR_UPDATE)
+            .bind(&phone_hash)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?;
         let Some(user) = user else {
             tx.rollback().await.ok();
             let log = NewLog::new(None, "", "", "auth", "auth.login_fail", "admin_user")
@@ -595,7 +631,7 @@ impl SettingsService {
                 "账号已停用，请联系超级管理员",
             ));
         }
-        let mut base_failed = user.failed_count;
+        let now = Utc::now();
         if let Some(locked_until) = user.locked_until {
             if locked_until > now {
                 tx.rollback().await.ok();
@@ -615,7 +651,6 @@ impl SettingsService {
                 return Err(locked_error(locked_until, remaining));
             }
             // 锁定到期自动解锁并清零失败计数（S-BR-AUTH-03）。
-            base_failed = 0;
             sqlx::query(
                 "UPDATE admin_user SET failed_count = 0, locked_until = NULL, updated_at = $2 \
                  WHERE id = $1",
@@ -646,7 +681,117 @@ impl SettingsService {
             .with_meta(meta);
             write_log(&mut *tx, &unlock_log).await.map_err(db_error)?;
         }
-        if !verify_password(&req.password, &user.password_hash) {
+        tx.commit().await.map_err(db_error)?;
+
+        // 事务外校验：此时不持有连接，也不持有 admin_user 行锁；名额移入阻塞任务，校验结束即归还。
+        let verified_hash = user.password_hash.clone();
+        let verified = self
+            .verify_password_guarded(req.password, verified_hash.clone(), permit)
+            .await?;
+
+        // 事务二：重新 FOR UPDATE 读同一行，重新校验状态、password_hash 是否与刚才校验的一致、
+        // 失败次数与锁定是否被并发改变，再按结果更新失败次数 / 锁定 / 清零 / 写日志。
+        let now = Utc::now();
+        let mut tx = self.pool.begin().await.map_err(db_error)?;
+        let current: Option<LoginRow> = sqlx::query_as(LOGIN_SELECT_BY_ID_FOR_UPDATE)
+            .bind(user.id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(db_error)?;
+        let Some(current) = current else {
+            tx.rollback().await.ok();
+            let log = NewLog::new(
+                Some(user.id),
+                user.name.clone(),
+                user.role_name.clone(),
+                "auth",
+                "auth.login_fail",
+                "admin_user",
+            )
+            .with_object(user.id, Some(user.phone_masked.clone()))
+            .with_result(0, Some("BAD_CREDENTIALS"))
+            .with_meta(meta);
+            self.log_best_effort(log).await;
+            return Err(AppError::new(
+                ErrorKind::Unauthorized,
+                "BAD_CREDENTIALS",
+                "手机号或密码错误",
+            ));
+        };
+        if current.status != 1 {
+            tx.rollback().await.ok();
+            let log = NewLog::new(
+                Some(current.id),
+                current.name.clone(),
+                current.role_name.clone(),
+                "auth",
+                "auth.login_fail",
+                "admin_user",
+            )
+            .with_object(current.id, Some(current.phone_masked.clone()))
+            .with_result(0, Some("ACCOUNT_DISABLED"))
+            .with_meta(meta);
+            self.log_best_effort(log).await;
+            return Err(AppError::new(
+                ErrorKind::Forbidden,
+                "ACCOUNT_DISABLED",
+                "账号已停用，请联系超级管理员",
+            ));
+        }
+        let mut base_failed = current.failed_count;
+        if let Some(locked_until) = current.locked_until {
+            if locked_until > now {
+                tx.rollback().await.ok();
+                let remaining = (locked_until - now).num_seconds().max(1);
+                let log = NewLog::new(
+                    Some(current.id),
+                    current.name.clone(),
+                    current.role_name.clone(),
+                    "auth",
+                    "auth.login_fail",
+                    "admin_user",
+                )
+                .with_object(current.id, Some(current.phone_masked.clone()))
+                .with_result(0, Some("ACCOUNT_LOCKED"))
+                .with_meta(meta);
+                self.log_best_effort(log).await;
+                return Err(locked_error(locked_until, remaining));
+            }
+            // 校验期间被并发锁定且此刻已到期：按同一口径自动解锁。
+            base_failed = 0;
+            sqlx::query(
+                "UPDATE admin_user SET failed_count = 0, locked_until = NULL, updated_at = $2 \
+                 WHERE id = $1",
+            )
+            .bind(current.id)
+            .bind(now)
+            .execute(&mut *tx)
+            .await
+            .map_err(db_error)?;
+            let unlock_log = NewLog::new(
+                Some(current.id),
+                current.name.clone(),
+                current.role_name.clone(),
+                "auth",
+                "auth.unlock",
+                "admin_user",
+            )
+            .with_object(current.id, Some(current.phone_masked.clone()))
+            .with_before(Some(json!({
+                "failed_count": current.failed_count,
+                "locked_until": locked_until,
+            })))
+            .with_after(Some(json!({
+                "failed_count": 0,
+                "locked_until": null,
+                "reason": "锁定到期自动解锁",
+            })))
+            .with_meta(meta);
+            write_log(&mut *tx, &unlock_log).await.map_err(db_error)?;
+        }
+        // 校验期间密码被改过：按登录失败处理，不得放行。
+        let password_ok = verified && current.password_hash == verified_hash;
+        if !password_ok {
             let next_count = base_failed.saturating_add(1);
             if next_count >= MAX_LOGIN_FAILURES {
                 let locked_until = now + Duration::minutes(LOCK_MINUTES);
@@ -654,7 +799,7 @@ impl SettingsService {
                     "UPDATE admin_user SET failed_count = $2, locked_until = $3, updated_at = $4 \
                      WHERE id = $1",
                 )
-                .bind(user.id)
+                .bind(current.id)
                 .bind(MAX_LOGIN_FAILURES)
                 .bind(locked_until)
                 .bind(now)
@@ -663,26 +808,26 @@ impl SettingsService {
                 .map_err(db_error)?;
                 tx.commit().await.map_err(db_error)?;
                 let fail_log = NewLog::new(
-                    Some(user.id),
-                    user.name.clone(),
-                    user.role_name.clone(),
+                    Some(current.id),
+                    current.name.clone(),
+                    current.role_name.clone(),
                     "auth",
                     "auth.login_fail",
                     "admin_user",
                 )
-                .with_object(user.id, Some(user.phone_masked.clone()))
+                .with_object(current.id, Some(current.phone_masked.clone()))
                 .with_result(0, Some("ACCOUNT_LOCKED"))
                 .with_meta(meta);
                 self.log_best_effort(fail_log).await;
                 let lock_log = NewLog::new(
-                    Some(user.id),
-                    user.name.clone(),
-                    user.role_name.clone(),
+                    Some(current.id),
+                    current.name.clone(),
+                    current.role_name.clone(),
                     "auth",
                     "auth.lock",
                     "admin_user",
                 )
-                .with_object(user.id, Some(user.phone_masked.clone()))
+                .with_object(current.id, Some(current.phone_masked.clone()))
                 .with_before(Some(
                     json!({ "failed_count": next_count - 1, "locked_until": null }),
                 ))
@@ -695,7 +840,7 @@ impl SettingsService {
                 return Err(locked_error(locked_until, LOCK_MINUTES * 60));
             }
             sqlx::query("UPDATE admin_user SET failed_count = $2, updated_at = $3 WHERE id = $1")
-                .bind(user.id)
+                .bind(current.id)
                 .bind(next_count)
                 .bind(now)
                 .execute(&mut *tx)
@@ -703,14 +848,14 @@ impl SettingsService {
                 .map_err(db_error)?;
             tx.commit().await.map_err(db_error)?;
             let log = NewLog::new(
-                Some(user.id),
-                user.name.clone(),
-                user.role_name.clone(),
+                Some(current.id),
+                current.name.clone(),
+                current.role_name.clone(),
                 "auth",
                 "auth.login_fail",
                 "admin_user",
             )
-            .with_object(user.id, Some(user.phone_masked.clone()))
+            .with_object(current.id, Some(current.phone_masked.clone()))
             .with_result(0, Some("BAD_CREDENTIALS"))
             .with_meta(meta);
             self.log_best_effort(log).await;
@@ -736,7 +881,7 @@ impl SettingsService {
             "UPDATE admin_user SET failed_count = 0, locked_until = NULL, last_login_at = $2, \
                 last_login_ip = $3::inet, updated_at = $2 WHERE id = $1",
         )
-        .bind(user.id)
+        .bind(current.id)
         .bind(now)
         .bind(ip.clone())
         .execute(&mut *tx)
@@ -747,7 +892,7 @@ impl SettingsService {
              (admin_user_id, token_hash, issued_at, expires_at, last_seen_at, ip, user_agent) \
              VALUES ($1, $2, $3, $4, $3, $5::inet, $6)",
         )
-        .bind(user.id)
+        .bind(current.id)
         .bind(&token_hash)
         .bind(now)
         .bind(expires_at)
@@ -757,30 +902,32 @@ impl SettingsService {
         .await
         .map_err(db_error)?;
         let login_log = NewLog::new(
-            Some(user.id),
-            user.name.clone(),
-            user.role_name.clone(),
+            Some(current.id),
+            current.name.clone(),
+            current.role_name.clone(),
             "auth",
             "auth.login_success",
             "admin_user",
         )
-        .with_object(user.id, Some(user.phone_masked.clone()))
+        .with_object(current.id, Some(current.phone_masked.clone()))
         .with_after(Some(json!({
             "last_login_at": now,
             "last_login_ip": ip,
-            "must_change_password": user.must_change_password == 1,
+            "must_change_password": current.must_change_password == 1,
         })))
         .with_meta(meta);
         write_log(&mut *tx, &login_log).await.map_err(db_error)?;
         tx.commit().await.map_err(db_error)?;
 
-        let is_super = user.is_super == 1;
-        let permissions = self.load_role_permissions(user.role_id, is_super).await?;
-        let profile = self.build_profile(user.id).await?;
+        let is_super = current.is_super == 1;
+        let permissions = self
+            .load_role_permissions(current.role_id, is_super)
+            .await?;
+        let profile = self.build_profile(current.id).await?;
         Ok(LoginResponse {
             token,
             expires_at,
-            must_change_password: user.must_change_password == 1,
+            must_change_password: current.must_change_password == 1,
             user: profile,
             permissions,
         })

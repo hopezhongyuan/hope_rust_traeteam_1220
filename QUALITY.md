@@ -3116,3 +3116,326 @@ $h='C:\My_Project_Leo\TraeStage3\wt\target-rev-2-1-harness\debug\rev21.exe'
 & $h bench2 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_bench' plan force_generic_plan 8
 ```
 - **交付**：本节仅在 §22 之后向本工作树 `QUALITY.md` 追加章节；未修改业务代码与迁移、未推送、未合并、未建 PR。
+
+## 24 2026-12-30 性能优化第二批 2-2 登录保护独立验收（基线 `origin/main` `61455ed`；被验 HEAD `a9aeeec` = 代码 `251bfff` + 文档 `a9aeeec`；分支 `perf/2-2-login-guard`；工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-2-2`）
+
+> 本节为**独立验收**：不采信 03 的自检数字，全部自测。测试源为自建探针 `qa22_probe_tests.rs`（baseline/after 通用）与 `qa22_gate_tests.rs`（after 专用），不复用 2-2 自带的 `login_guard_tests.rs`。被审工作树**未做任何修改**；编译与测试在 `git archive`/本地克隆出的**逐字节副本**上进行（副本 tree hash 与工作树 HEAD 一致），target 目录与证据均在工作树之外。环境：主机 `HOPERIGHT` / `hoperight\leooo`，20 逻辑核，隔离库 `perf22-pg`（PostgreSQL 17.12，127.0.0.1:55445）中的自建库 `qa22_it`（本包）与 `qa22_base`（基线），全部为合成数据；测试连接池 `max_connections=5`、`acquire_timeout=3s`（与 `TestEnv` 一致）。
+
+### 24.1 结论（先写）
+
+**有条件通过（Conditional Pass）**：无 P0；**1 项 P1**（429 在事务一查库之后判定，泄露账号存在与状态，与"429 在查库前判定、不泄露账号是否存在"的验收要求不符）；3 项 P2；3 项观察。质量门全过（fmt / clippy / 全量 727 通过 2 失败，失败逐名一致）；契约与审计写入与基线 **13/13 场景 0 差异**；两阶段正确性、Argon2 移出事务与不持锁、429 不计数不写审计、各路径名额归还均**独立证实**。
+
+**是否具备推送与 PR 条件：否。** 存在 P1-1，建议先修复并复验后再推送/开 PR。
+
+### 24.2 对象与范围核对
+
+| 项 | 实测 |
+| --- | --- |
+| 主机 / 用户 | `HOPERIGHT` / `hoperight\leooo` |
+| 工作树 | `wt\perf-2-2`，`git status --porcelain` 为空（clean） |
+| 分支 / HEAD | `perf/2-2-login-guard` / `a9aeeec`；`origin/main..HEAD` = 2 提交（`251bfff` 代码、`a9aeeec` 文档） |
+| 基线 | `origin/main` = `61455ed` |
+| 远端引用 | `refs/remotes` 仅 `origin/HEAD`、`origin/main`；无本分支远端引用（未推送） |
+| `local/develop` | `7e16588`，未变 |
+| 其它工作树 | `perf-2-1` `7396aa8`、`perf-2-6` `8dbbab0`、`perf-batch1` `f9cea0d`、主仓 `7e16588`，全部 clean |
+
+范围（`git diff origin/main...HEAD --stat`，7 文件，与要求一致）：`Cargo.toml`（workspace tokio 加 `sync`，+1）、`crates/infra/src/settings/login_guard.rs`（新，139）、`crates/infra/src/settings/mod.rs`（+1）、`crates/infra/src/settings/service.rs`（+109/-28）、`crates/api/tests/login_guard_tests.rs`（新，387）、`TECH.md`（+35）、`PROGRESS.md`（+45）。
+
+**独立复核（逐文件 SHA256 对比基线副本与 HEAD 副本）**：仅新增 `login_guard.rs`、`login_guard_tests.rs`；内容变化仅 `Cargo.toml`、`settings/mod.rs`、`settings/service.rs`、`TECH.md`、`PROGRESS.md`。`Cargo.lock`、23 个迁移文件、`PROJECT.md`、`PRODUCT.md`、`QUALITY.md`、`crates/api/tests/settings_tests.rs`（既有断言）**全部逐字节相同**；无 2-1/2-6 文件改动。
+
+### 24.3 逐项实测
+
+#### 24.3.1 要求 1：两阶段正确性
+
+| 场景 | 实测 | 结论 |
+| --- | --- | --- |
+| 8 并发错误密码（m=4096/t=1，隔离 429） | 401×4 + 423×4，`failed_count=5`，已锁定，`auth.lock=1`，`auth.login_fail=8`，`auth.login_success=0`，`sessions=0`，429=0，500=0；p50 97.43ms | 恰好累加到 5 并锁定，**无丢失更新** |
+| 8 并发错误密码（m=19456/t=2 生产参数） | 401×4 + 423×4，`failed_count=5`，`auth.lock=1`，`auth.login_fail=8`，429=0，500=0；p50 591.81ms | 同上 |
+| 8 并发错误密码可重复性（生产参数，20 轮＝两次独立运行各 10 轮） | **19/20 轮**恰好 `failed_count=5` 且锁定；1 轮为 401×4 + 429×4，`failed_count=4` 未锁定 | 正确性成立，但**边界非 100% 稳定**（见 P2-1） |
+| 锁定未到期 + 正确密码 | 423 `ACCOUNT_LOCKED`，`field=phone`，`details.locked_until` + `remaining_seconds=899`，文案"账号已锁定，请稍后再试"；`failed_count` 保持 5，无会话，`auth.login_success=0`，`auth.login_fail=1` | 成立 |
+| 锁定到期 + 正确密码 | 200，`auth.unlock=1`，`auth.login_success=1`，`sessions=1`，`failed_count=0`，`locked_until` 清空 | 同事务解锁写 `auth.unlock` 后提交，成立 |
+| 锁定到期 + 错误密码 | 401 `BAD_CREDENTIALS`，`auth.unlock` 累计 2，`failed_count=1`（解锁后从 0 起算），未锁定 | 成立 |
+| 校验期间改密（生产参数） | 目标账号 401 `BAD_CREDENTIALS`，无会话，`failed_count=1`，`auth.login_success=0`；对照账号 200；新密码随后 200；改密 `UPDATE` 未被行锁阻塞（4.86 / 5.04 / 7.33 / 8.44 / 14.38ms） | 按失败处理不放行，成立 |
+| 4 正确 + 2 错误并发（m=4096/t=1） | 4×200（103–155ms）+ 2×401，阶段末 `failed_count=0`，未锁定；随后登录 200 且 `failed_count=0` | 正确密码不被挤掉且成功清零，成立 |
+
+**基线对照（同一探针、同一隔离库口径）**：基线 8 并发错误密码同样 401×4 + 423×4、`failed_count=5`、`auth.lock=1`、`auth.login_fail=8`（正确性一致），但延迟 p50 **1421.9ms**（本包 591.81ms）。校验期间改密在基线上被行锁阻塞 **279.79ms**，目标账号**登录成功并签发会话**（`auth.login_success=1`、`sessions=1`）；本包改为 401 且不签发会话——这是**行为变更**（更安全，但并发改密会使在途登录失败），已在 `TECH.md` 记为设计意图。
+
+#### 24.3.2 要求 2：移出事务与不持锁
+
+| 场景 | 实测 | 结论 |
+| --- | --- | --- |
+| Argon2 窗口内行锁（m=49152/t=2，采样窗口 [150,400]ms，登录耗时 668ms） | 13 样本，`FOR UPDATE NOWAIT` 成功 13 / 失败 **0**；打开事务样本 **0**；最大事务年龄 **0.0ms**；`max_idle_in_tx=0`；登录后 `idle in transaction=0` | Argon2 期间行锁已释放、窗口内零事务 |
+| 全程采样（本包，登录 760.93ms） | 29 样本，NOWAIT 成功 28 / 失败 1（`could not obtain lock on row in relation "admin_user"`，对应事务一/二短窗口）；最大事务年龄 8.5ms；`max_idle_in_tx=1`；登录后 0 | 成立（唯一失败落在短事务窗口，非 Argon2 期） |
+| 基线对照 | NOWAIT **失败**（行锁被持有）；基线采样器在基线下仅完成 1 个样本（受限，见观察-3） | 基线持锁成立 |
+
+并发矩阵（m=19456/t=2，池 5，自测）：
+
+| 并发 | 基线 wall / p50 / 最大事务年龄 / 结果 | 本包 wall / p50 / 最大事务年龄 / 结果 |
+| --- | --- | --- |
+| 1 | 292.04ms / 291.90ms / 0.0ms（采样受限）/ ok=1 | 339.40ms / 339.40ms / 9.31ms / ok=1 |
+| 4 | 1100.42ms / 1093.08ms / **1027.83ms** / ok=4 | 303.20ms / 294.15ms / **11.60ms** / ok=4 |
+| 8 | 2009.76ms / 1523.42ms / **1268.00ms** / ok=8 | 534.75ms / 514.87ms / **10.69ms** / ok=8 |
+| 32 | 4071.90ms / 3002.67ms / **1924.91ms** / ok=15 + **500×17** | 517.86ms / 354.85ms / **12.08ms** / ok=8 + 429×24 + **500×0** |
+| 吞吐 | 3.42 / 3.63 / 3.98 / 3.68 次/s | 2.95 / 13.19 / 14.95 / 15.45 次/s |
+
+**独立结论**：最大事务年龄由 1027.83–1924.91ms 降至 9.31–12.08ms（约 100–160 倍），吞吐由 3.4–4.0 提升至 13.2–15.5 次/s，32 并发下的 **17 个 500（连接池 acquire 超时）降为 0**。03 的"最大事务 509→16ms"方向与量级成立；我的基线值更大（池 5 下等待行锁的请求会持事务等待），本包值更小（9–12ms）。
+
+#### 24.3.3 要求 3：429 语义与安全性
+
+| 项 | 实测 | 结论 |
+| --- | --- | --- |
+| 闸门机制（自建单测，不依赖 03 单测） | 常量 `permits=4`、`wait_ms=300`；第 5 个排队 305.32–317.39ms 后 `LOGIN_BUSY` / `TooManyRequests`，`details={limit:4,wait_ms:300}`，文案逐字节一致，无 `field`；排队者在窗口内取得名额 | 成立 |
+| 名额归还（panic / 持名额任务 abort / 排队中 abort / 信号量关闭） | 全部归还，`available_permits` 恢复；关闭按繁忙处理 | 无泄漏 |
+| 饱和压测（m=49152/t=2，32 并发 ×3 轮，最终版） | 每轮 ok=4、busy=28、`n500=0`；429 最小耗时 319.25–361.89ms（≥300ms 窗口）；`/admin/auth/me` 200（71.34–113.97ms）；轮次后 `idle in transaction=0`；冲击期 `max_idle_in_tx` 1–4、最大事务年龄 9.07–31.69ms；4 并发 + 串行登录均 200 | 只放 4 个并发；429 体正确；不影响其它接口；无泄漏 |
+| 429 不计数、不写审计（32 并发错误密码） | 401×4 + 429×28，`failed_count=4`（＝被计数次数），`auth.login_fail=4`，`auth.lock=0`，`auth.login_success=0`，`sessions=0` | 成立 |
+| 请求取消（abort 在途登录） | 取消后无会话、无 `auth.login_success`；阻塞任务结束后 4 并发全部 200 | 成立 |
+| **429 判定位置（确定性饱和：直接占用全局闸门 4 个名额）** | 账号不存在 **401** `BAD_CREDENTIALS`（8.01 / 8.72ms）、停用 **403** `ACCOUNT_DISABLED`（5.34 / 6.21ms）、锁定 **423** `ACCOUNT_LOCKED`（4.85 / 5.36ms）、正常账号 **429** `LOGIN_BUSY`（316.73 / 304.33ms） | **429 在事务一查库之后判定**（P1-1） |
+| 跨账号影响 | 占满名额后另一账号的合法登录同样 429（全局闸门） | 成立（P2-2） |
+| 同账号合法并发（生产参数，4/6/8 并发各 3 轮） | 最终版 9/9 全部成功、无 429；另一轮运行中 8 并发出现 2/3 轮 4×429 | ≤6 稳定；8 并发边界不稳定（P2-1） |
+| 429 前的副作用 | 429 返回前事务一已提交 `auth.unlock=1` 且 `failed_count` 清零、无会话、无 `auth.login_success` | 成立（P2-2） |
+| 一次性异常 | 早前一轮饱和压测第 0 轮出现 1 个 `500 INTERNAL_ERROR`（当时断言先于记录触发，**未捕获响应体**）；此后 3 次运行共 9 轮未复现 | 见观察-1 |
+
+#### 24.3.4 要求 4：契约不变
+
+自建契约捕获（13 场景：成功普通 / 首次改密 / 超管 / 账号不存在 / 密码错误 / 停用 / 锁定 / 到期+错误密码 / 空手机号 / 空密码 / 非法 JSON（400）/ 缺字段（422）/ 手机号带空格）+ 每场景 `operation_log` 行，与基线副本同口径对比。掩码 volatile 字段（`token`、`expires_at`、`last_login_at`、`id`、`role_id`、`object_id`、`actor_id`、`locked_until`、`remaining_seconds`、`request_id`；`request_id` 由框架随机生成）后：
+
+- **13/13 场景 0 差异**（`TOTAL_DIFF_SCENARIOS=0`）：`status`、归一化响应体、非 200 且非锁定场景的 **raw 逐字节**、审计行（`action`/`result`/`error_code`/`object_type`/`before_json`/`after_json`/`actor_*`/`module`/`ip`/`user_agent`）、`failed_count`、`log_delta` 全部一致。
+- 审计写入位置：`auth.unlock` / `auth.login_success` 事务内，`auth.login_fail` / `auth.lock` 提交后 best-effort，与基线一致；条数与内容逐场景一致。
+- 脱敏（`phone_masked`、`last_login_ip`）、`must_change_password`、`permissions`（角色授权码 `inventory:read,product:write,role:write` 两边一致）、全部既有错误码与文案 0 差异。
+
+#### 24.3.5 要求 5：质量门与回归（自测）
+
+| 门 | 命令 | 结果 |
+| --- | --- | --- |
+| fmt | `cargo fmt --all -- --check`（**在被审工作树本身**执行） | EXIT=0（1.84s） |
+| clippy | `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`（HEAD 副本，全新 target） | EXIT=0（78.35s） |
+| 全量测试（本包） | `cargo test --workspace --locked --offline --no-fail-fast -j 4 -- --test-threads=4` | **727 通过 / 2 失败 / 729**（190.12s） |
+| 全量测试（基线） | 同上（基线副本、全新 target、`qa22_base`） | **719 通过 / 2 失败 / 721** |
+| 失败用例 | `reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`、`plt_x_production_missing_env_and_db_fails_startup` | 两边**逐名一致**，均为 Windows `env_clear`（`os error 10106`） |
+| 既有断言 | `crates/api/tests/settings_tests.rs` 与基线逐字节相同；单独重跑 42/42 通过 | 未被改动 |
+
+说明：我的**首轮**全量测试出现 4 个 `settings_tests` 失败，原因为 `connect schema pool: PoolTimedOut`（环境性连接池超时）；单独重跑 `settings_tests` 42/42 通过，第二轮全量为 727/2，故判定为环境性、非代码回归。
+
+#### 24.3.6 要求 6：边界
+
+仅使用本机隔离库 `qa22_it` / `qa22_base` 与合成数据；未修改业务代码、未推送、未合并、未碰其它工作树；被审工作树在验收全程保持 clean。全部证据位于工作树之外 `C:\My_Project_Leo\TraeStage3\wt\evidence-qa-2-2\`。
+
+### 24.4 缺陷分级
+
+**P0：无。**
+
+**P1-1｜429 在查库之后判定，泄露账号存在与状态（用户名枚举），与验收要求不符。**
+- 复现：占用全局闸门 4 个名额（`shop_infra::settings::login_guard::global_gate()` 连续 `acquire()` 4 次）后，依次对「不存在账号 / 停用账号 / 锁定账号 / 正常账号」各发一次 `POST /admin/auth/login`，得到 **401 / 403 / 423 / 429**（`qa22_g5_429_decided_after_db_lookup`，两轮一致）。
+- 根因：`SettingsService::login` 先执行事务一（`SELECT ... FOR UPDATE`，并对不存在/停用/锁定分支直接返回 401/403/423），**之后**才调用 `verify_password_guarded` 申请闸门名额；429 只可能出现在"账号存在且状态正常"分支。
+- 影响：攻击者可用饱和并发把 429 当作"该手机号已注册且未停用、未锁定"的**确定性**信号，无需时序分析。注：基线本身已存在时序枚举（不存在账号不跑 Argon2，8–26ms 对 300ms+），本包把该信号升级为显式状态码。
+- 建议方向：把闸门判定前移到事务一之前（或让不存在/停用/锁定分支在饱和期同样返回 429）。
+- **如实说明：若把 429 判定前移，除"防用户名枚举"外还会改变以下行为**（需 01/02 决策）：
+  1. 饱和期锁定/停用账号将返回 429 而非 423/403，破坏"锁定后正确密码仍 `ACCOUNT_LOCKED`"这一验收点与既有错误码契约；
+  2. 不存在/停用/锁定分支在饱和期不再写 `auth.login_fail` 审计（当前每分支固定 1 条）；
+  3. 2-2 自带用例 `login_two_phase_concurrent_wrong_passwords_lock_at_max_without_lost_updates`（要求全部 401/423、无 429）与饱和用例的断言语义需同步调整；
+  4. 正向收益：饱和期 429 不再先做事务一查库，数据库压力下降。
+
+**P2-1｜8 并发在生产参数下边界不稳定。** 20 轮 8 并发错误密码中 19 轮恰好累加到 5 并锁定，1 轮因 4 个 429 只计 4 次失败、未锁定；同账号 8 并发正确登录在一次运行中出现 2/3 轮 4×429。边界依赖事务一在同行锁上串行化带来的到达时间分散，校验耗时（实测 256–340ms）对 300ms 排队窗口余量薄。若生产 Argon2 参数上调或机器变慢，8 并发将更易被 429 抢占。
+
+**P2-2｜闸门为进程级全局，跨账号限流且 429 前可能已提交副作用。** 占满名额后其它账号的合法登录同样 429；`qa22_g7` 证实 429 返回前事务一已提交 `auth.unlock` 并把 `failed_count` 清零。攻击者可用一个账号的突发影响其它账号的正常登录（可用性），同时让锁定账号被"免费解锁"一次。
+
+**P2-3｜429 不计入失败次数且不写审计（符合要求），但饱和期失败计数被稀释。** 攻击者可用高并发获得大量不计数尝试；速率仍受 4 名额限制（实测约 13–15 次/s），且每账号 5 次**被计数**失败后仍会锁定，故不构成绕过锁定，但需在文档中明确该语义。
+
+**观察-1｜一次未复现的 500。** 早前一轮饱和压测第 0 轮出现 1 个 `500 INTERNAL_ERROR`，因断言先于记录触发未捕获响应体；此后 3 次运行共 9 轮饱和（32 并发）未复现，基线在 32 并发下反而稳定出现 17 个 500。未能定位根因，列为待查。
+
+**观察-2｜冲击期 `idle in transaction` 峰值 1–4。** 采样到的均为事务一/二的短事务（最大事务年龄 9–32ms），每轮结束后为 0，非泄漏。
+
+**观察-3｜基线 P5 采样受限。** 基线进程内采样器仅完成 1 个样本（基线登录在异步任务内同步执行 Argon2，且持锁），故基线"持锁"证据以 P7 事务年龄（1027.83–1924.91ms）与该次 NOWAIT 失败为准。
+
+### 24.5 未验证项
+
+- 未在真实 HTTP 服务器 + 外部并发客户端下验证（本轮为进程内 `router.oneshot` 并发，连接池 5）。
+- 未验证多实例部署：闸门为进程内 `static`，实例数 > 1 时每实例各 4 个名额，实际并发上限随实例数放大（本轮单进程）。
+- 未验证与 Redis/网关限流的联动；未验证真实生产参数与生产负载下的 P99。
+- 未验证 workspace tokio `sync` 特性对生产构建的影响（仅测试与 clippy 通过）。
+- 未做任何生产、破坏性或费用相关操作；未推送、未合并、未开 PR。
+
+### 24.6 证据路径与复现命令
+
+- 证据根目录：`C:\My_Project_Leo\TraeStage3\wt\evidence-qa-2-2\`
+  - `logs\gate-fmt-worktree.log`、`logs\gate-clippy-after.log`、`logs\gate-test-workspace-after-r2.log`（727/2）、`logs\gate-test-workspace-base.log`（719/2）、`logs\rerun-settings-tests.log`（42/42）
+  - `logs\qa22-after-gate-final.log`（闸门专项 10/10）、`logs\qa22-after-probes-r2.log`、`logs\qa22-base-probes.log`、`logs\qa22-base-p5p7-clean.log`
+  - `after\*.json`、`base\*.json`（按 `kind` 拆分的观测）、`logs\contract-compare.log`（13/13 0 差异）
+  - `qa22-env.ps1`（低磁盘编译 + 隔离库环境）、`compare-contract.ps1`（契约对比脚本）、`probe-src\`（探针源码副本）
+- 复现（在被审工作树或逐字节副本上）：
+  - `cargo fmt --all -- --check`
+  - `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`
+  - `cargo test --workspace --locked --offline --no-fail-fast -j 4 -- --test-threads=4`
+  - `cargo test -p shop-api --test qa22_probe_tests --test qa22_gate_tests --locked --offline --no-fail-fast -- --test-threads=1 --nocapture`
+- **交付**：本节仅向本工作树 `QUALITY.md` 追加 §24；未修改业务代码与迁移、未推送、未合并、未建 PR。
+
+## 25 2026-12-30 性能优化第二批 2-2 登录保护整改**定向复验**（基线 `origin/main` `61455ed`；被复核 HEAD `e8b6b64` = 整改代码 + 文档；分支 `perf/2-2-login-guard`；工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-2-2`；**§24 为第一轮独立验收，§25 为本轮复验**）
+
+> 本节为**独立复验**：不采信 03 的自检数字，全部自测。探针为自建 `qa22_probe_tests.rs`（baseline/after 通用，8 项）与**本轮新写** `qa22_v2_gate_tests.rs`（after 专用，6 项）；第一轮 `qa22_gate_tests.rs` 的 `g5`/`g7` 断言针对整改前行为（429 在查库后、429 前已提交 `auth.unlock`），本轮**不再复用**，其结论已被本节取代。不复用 2-2 自带的 `login_guard_tests.rs`。被审工作树**全程未修改**（`git status --porcelain --untracked-files=all` 为空）；编译与测试在本地克隆副本上进行，after 副本 `HEAD^{tree}` = `e9c2888` 与被审工作树 `HEAD^{tree}` **逐字节一致**，base 副本 = `origin/main` `61455ed`（tree `8160a1a`）。环境：主机 `HOPERIGHT` / `hoperight\leooo`，20 逻辑核，隔离容器 `perf22-pg`（PostgreSQL 17.12，127.0.0.1:55445，已 `shared_preload_libraries=pg_stat_statements`），自建库 `qa22_it`（本包）/ `qa22_base`（基线），全部合成数据。
+
+### 25.1 结论（先写）
+
+**通过（Pass）：P1-1 已修复并经独立实测证实；P2-1 断言确定性成立；P2-2 中「429 前已提交 `auth.unlock` 副作用」已消除，跨账号限流作为已文档化边界保留；P2-3 作为已文档化语义保留。** 无 P0、无 P1、无新增 P2；3 项观察（均非本包引入或属口径说明）。
+
+- **P1-1（准入在查库前）成立**：闸门准入在 `SettingsService::login` **首行**（`crates/infra/src/settings/service.rs:588`），早于 `normalize_phone`/`hash_phone`/事务一 `SELECT ... FOR UPDATE`。饱和期**五个分支**（不存在 / 停用 / 锁定未到期 / 正常 / **锁定已到期**）**全部 429**；05 自建单条快照实测**业务 SQL 增量 0、事务控制语句增量 0、客户端语句总增量恰为 1（仅 before 快照自身）**；同一测试内的非饱和对照增量为 36 / 14 / 37，证明快照未失灵。
+- **429 响应体与第一轮逐字节一致**：`{"code":"LOGIN_BUSY","message":"登录请求过多，请稍后重试（最多 4 个并发密码校验，排队 300ms）","details":{"limit":4,"wait_ms":300}}`，无 `field`（第一轮 `assert_busy_body` 的常量基准，本轮实测 raw 全文记录于证据）。
+- **名额归还全路径无泄漏**：HTTP 层以 `global_gate().semaphore().available_permits()` 实测 8 条路径全部回到 4；gate 层另验证 panic（与 `service.rs` 同构的 `spawn_blocking`）、取消、排队窗口内获得、排队超时；连续 5 轮饱和后 4 并发 + 串行登录全部 200。
+- **非饱和期语义与审计不变**：自建契约捕获 **13/13 场景 0 差异**（`TOTAL_DIFF_SCENARIOS=0`）；锁定/到期解锁、失败累计到 5 锁定、成功清零、校验期间改密按失败处理均与 `origin/main` 独立构建对比一致。
+- **质量门自跑全过**：fmt EXIT=0、clippy EXIT=0；全量本包 **732 通过 / 2 失败 / 734（38 目标）**，基线 **719 通过 / 2 失败 / 721（37 目标）**，净增 13 全为新增测试，2 个失败逐名一致且均为 Windows `env_clear`（`os error 10106`）。
+
+**是否具备推送与 PR 条件：技术条件已具备**（无 P0/P1、质量门全过、契约 0 差异、范围仅本包 8 个文件、其余工作树与 `local/develop` 未动）。**是否推送 / 开 PR / 合并仍须 01 另行逐次批准**；本轮未推送、未合并、未开 PR。
+
+### 25.2 对象与范围核对
+
+| 项 | 实测 |
+| --- | --- |
+| 主机 / 用户 | `HOPERIGHT` / `hoperight\leooo` |
+| 工作树 | `wt\perf-2-2`，`git status --porcelain --untracked-files=all` 为空（clean，全程未被本轮修改） |
+| 分支 / HEAD | `perf/2-2-login-guard` / `e8b6b64`；`origin/main..HEAD` = 4 提交（`251bfff` 代码、`a9aeeec` 文档、`00fd43d` **05 §24**、`e8b6b64` 整改） |
+| 基线 | `origin/main` = `61455ed`（未变） |
+| 远端引用 | `refs/remotes` 仅 `origin/HEAD`、`origin/main`；**无本分支远端引用（未推送）** |
+| `local/develop` | `7e16588`，未变 |
+| 其它工作树 | `perf-2-1` `7396aa8`、`perf-2-4` `6f59cf1`、`perf-2-6` `8dbbab0`、`perf-batch1` `f9cea0d`、主仓 `7e16588`，均未改动 |
+
+范围（`git diff origin/main...HEAD --stat`，**8 文件**，与要求一致）：`Cargo.toml`（workspace tokio 加 `sync`，+1/-1）、`PROGRESS.md`（+16）、`QUALITY.md`（+152，**仅 §24**）、`TECH.md`（+13/-3）、`crates/api/tests/login_guard_tests.rs`（新）、`crates/infra/src/settings/login_guard.rs`（新）、`crates/infra/src/settings/mod.rs`（+2）、`crates/infra/src/settings/service.rs`（+227/-42 累计）。
+
+**`QUALITY.md` 只在我的提交里**：`git log --oneline -- QUALITY.md` 中本包相关提交仅 `00fd43d`（`docs(2-2): QUALITY §24 …`，`--stat` 显示只改 `QUALITY.md` 152 行）；`git diff 00fd43d..HEAD --stat` 为 `PROGRESS.md`、`TECH.md`、`login_guard_tests.rs`、`login_guard.rs`、`service.rs` 共 5 文件，**不含 `QUALITY.md`**。`Cargo.lock`、迁移文件、`PROJECT.md`、`PRODUCT.md`、`crates/api/tests/settings_tests.rs`（既有断言）本轮未改。
+
+### 25.3 逐项复验
+
+#### 25.3.1 要求 ①：P1-1 准入在查库之前 + 0 SQL 证据（05 自建快照）
+
+代码位置：`service.rs:588` `let permit = login_guard::global_gate().acquire().await?;` 为 `login()` 第一条语句；`verify_password_guarded`（`service.rs:563-578`）改为接收调用方已取得的 `OwnedSemaphorePermit` 并移入 `spawn_blocking` 闭包（`service.rs:689` 传入）。事务一/事务二逻辑与整改前一致（`git diff 00fd43d..HEAD -- service.rs` 仅 3 处 hunk：注释、permit 参数、acquire 前移）。
+
+实测（`qa22_v2_admission_precedes_all_sql`，m=49152/t=2/p=1，确定性饱和=直接占满全局闸门 4 名额）：
+
+| 分支 | 非饱和对照（响应 / 耗时） | 饱和期（响应 / 耗时） |
+| --- | --- | --- |
+| 账号不存在 | 401 `BAD_CREDENTIALS` / 25.34ms | **429 `LOGIN_BUSY` / 305.27ms** |
+| 停用 | 403 `ACCOUNT_DISABLED` / 15.50ms | **429 `LOGIN_BUSY` / 311.12ms** |
+| 锁定未到期 | 423 `ACCOUNT_LOCKED` / 10.74ms | **429 `LOGIN_BUSY` / 312.84ms** |
+| 正常 | 200 / 884.37ms | **429 `LOGIN_BUSY` / 311.11ms** |
+| 锁定已到期 | 200 / 806.00ms | **429 `LOGIN_BUSY` / 310.59ms** |
+
+05 自建**单条 SQL 快照**（一条语句内同时取三项计数，窗口内只执行 before/after 两次快照）：
+
+| 指标 | 非饱和对照增量 | 饱和期增量 | 判定 |
+| --- | --- | --- | --- |
+| `pg_stat_statements` 客户端语句总数（`SUM(calls)`，不排除快照自身） | 37 | **1** | 恰为 before 快照自身 → 业务 **0** 条客户端语句 |
+| 业务 SQL 数（排除含 `pg_stat_statements` 字样的快照语句） | 36 | **0** | 0 SQL |
+| 事务控制语句（BEGIN/COMMIT/ROLLBACK） | 14 | **0** | 0 事务 |
+| `pg_stat_database.xact_commit`（含 autovacuum 等后台事务） | 45 | 15 | **仅观测，不作判据**（见观察-C） |
+
+饱和期零副作用（全部断言通过）：`auth.login_fail` / `auth.unlock` / `auth.lock` / `auth.login_success` 条数不变；`admin_session` 不变；正常账号 `failed_count=0`、`locked_until` 为空；锁定未到期账号 `failed_count=5` 且仍锁定；**锁定已到期账号在饱和期返回 429 且 `locked_until` 仍在、`auth.unlock` 未写**（第一轮 P2-2 的「429 前已提交解锁」副作用已消除）。名额归还后同一账号登录 **200**。
+
+**429 响应体逐字节**（五个分支全部相同，已存入证据 `after\v2_admission_position.json` 的 `raw_bodies`）：`{"code":"LOGIN_BUSY","message":"登录请求过多，请稍后重试（最多 4 个并发密码校验，排队 300ms）","details":{"limit":4,"wait_ms":300}}` —— 与第一轮 `assert_busy_body` 的常量基准（`BUSY_MESSAGE`、`details.limit=4`、`details.wait_ms=300`、**无 `field`**）完全一致；五个 429 均等满 300ms 排队窗口（305.27–312.84ms）。
+
+#### 25.3.2 要求 ②：名额归还各路径 + 连续饱和后仍可登录
+
+HTTP 层实测（`qa22_v2_permit_return_all_paths_http`，以 `global_gate().semaphore().available_permits()` 逐条断言，串行无排队）：
+
+| 路径 | 响应 | 名额（期间 → 之后） |
+| --- | --- | --- |
+| 早退 401（账号不存在） | 401 | 4 |
+| 早退 403（停用） | 403 | 4 |
+| 早退 423（锁定未到期） | 423 | 4 |
+| 校验失败（错误密码，`failed_count`=1） | 401 | 4 |
+| 校验成功（`failed_count` 清零） | 200 | 4 |
+| 锁定到期自动解锁 + 成功（`auth.unlock` +1） | 200 | 4 |
+| 排队超时 | 429 | 期间 0（未取得任何许可）→ 释放后 4 |
+| 请求取消（abort 在途登录） | — | 期间 3 → 1.8s 后 4 |
+
+gate 层独立单测（`qa22_v2_gate_mechanics_and_permit_return`，自建 `LoginVerifyGate`，不占用全局闸门）：第 5 个排队 **304.81ms** 后 `LOGIN_BUSY` / `TooManyRequests`；排队窗口内获得名额；早退路径 RAII 归还；**与 `service.rs:569-577` 同构的 `spawn_blocking` panic 路径**名额归还；持名额任务被 `abort` 后名额归还；排队超时不改变信号量。
+
+连续饱和：5 轮（每轮占满 4 名额 → 四分支各 1 次 429 → 释放），每轮 `busy=4` 且 `available_after=4`；随后 **4 并发全部 200**、串行 200。
+
+#### 25.3.3 要求 ③：非饱和期语义不变（与 `origin/main` 独立构建对比）
+
+- **契约与审计**：自建捕获 13 场景（成功普通 / 首次改密 / 超管 / 不存在 / 密码错误 / 停用 / 锁定 / 到期+错误密码 / 空手机号 / 空密码 / 非法 JSON 400 / 缺字段 422 / 手机号带空格）+ 每场景 `operation_log` 行；掩码 volatile 字段后 **13/13 场景 0 差异**（`status`、归一化响应体、非 200 且非锁定场景 raw 逐字节、审计行 `action`/`module`/`object_type`/`object_id`/`object_label`/`actor_*`/`result`/`error_code`/`before_json`/`after_json`/`request_id`/`ip`/`user_agent`、`failed_count`、`log_delta`），`role_permission_codes` 两边一致。
+- **锁定与到期**（`qa22_p3`）：锁定未到期 + 正确密码 → 423 `ACCOUNT_LOCKED`（`field=phone`、`remaining_seconds=899`、`failed_count=5`、`sessions=0`、`auth.login_fail=1`）；锁定到期 + 正确密码 → 200、`auth.unlock=1`、`auth.login_success=1`、`sessions=1`、`failed_count=0`；锁定到期 + 错误密码 → 401、`auth.unlock` 累计 2、`failed_count=1`（从 0 起算）、未锁定。
+- **失败累计**（`qa22_p1`，m=4096/t=1）：8 并发错误密码 401×4 + 423×4，`failed_count=5`、`auth.lock=1`、`auth.login_fail=8`、`sessions=0`、429=0、500=0 —— 与基线同口径一致（本包 p50 118.78ms，基线 199.26ms）。
+- **校验期间改密**（`qa22_p4`，生产参数）：目标账号 **401 `BAD_CREDENTIALS`、`sessions=0`、`failed_count=1`、`auth.login_success=0`**，改密 `UPDATE` 等待 12.94ms；未改密对照账号 200（343.30ms）。**基线对照**：目标账号**登录成功并签发会话**（`auth.login_success=1`、`sessions=1`），`UPDATE` 被行锁阻塞 73.25ms —— 行为变更（更安全）已在 `TECH.md` 记为设计意图。
+- **Argon2 期间不持锁**（`qa22_p5`，m=49152/t=2）：35 样本、`FOR UPDATE NOWAIT` **成功 35 / 失败 0**、最大事务年龄 **7.36ms**、打开事务样本 1、登录后 `idle in transaction=0`、登录耗时 767.41ms（基线采样器仅完成 1 个样本，见观察）。
+
+#### 25.3.4 要求 ④：P2-1 断言确定性（≥5 轮）
+
+`qa22_v2_eight_concurrent_wrong_passwords_deterministic`（生产参数 m=19456/t=2，8 并发错误密码，**6 轮**）：**5 轮 `locked_at_limit`、1 轮 `partial_without_lock`、0 轮 `all_busy`**；每轮均通过全部确定性不变量（不依赖概率）：
+
+- 只允许 401/423/429（`n500=0`、`n200=0`），`admitted + n429 == 8`；
+- `auth.login_fail == admitted`（429 绝不写审计），`sessions == 0`；
+- `auth.lock` 条数与锁定状态一致；
+- 锁定分支：`failed_count == 5`、`n401 == 4`（仅前 4 次计数递增，第 5 次加锁）、`auth.lock == 1`；
+- 未锁定分支：`failed_count == n401`、`n423 == 0`、`auth.lock == 0`；
+- 全 429 分支：`failed_count == 0`、无审计、无锁定。
+
+实测样例：round1 `401×4 + 423×2 + 429×2`（`failed=5`、`auth.lock=1`、`auth.login_fail=6`）；round5 `401×4 + 423×1 + 429×3`（`failed=5`、`auth_login_fail=5`）；round0 `401×4 + 429×4`（`failed=4`、未锁定、`auth_login_fail=4`）。另一独立运行（`qa22_p2`）同样落入第三分支且满足不变量。**结论：断言已确定性；边界本身仍受 429 分流影响（结果可在分支间变化），但每个分支都有可判定的不变量，不再出现「必须锁定」这类概率性断言。**
+
+#### 25.3.5 饱和压测、跨账号与同账号并发
+
+- 饱和（`qa22_v2_saturation_other_api_and_no_leak`，m=49152/t=2，32 并发 ×3 轮）：每轮 `ok=4`、`busy=28`、**500=0**；429 全部通过逐字节断言且等满窗口；`/admin/auth/me` 200；轮次后 `idle in transaction=0`；冲击期 `max_idle_in_tx` 1–2、最大事务年龄 3.87 / 19.23 / 15.20ms；单次校验 768.30ms；4 并发 + 串行 200（无泄漏）。
+- 跨账号（`qa22_v2_cross_account_and_same_account_matrix`）：占满全局名额后另一账号合法登录 **429 `LOGIN_BUSY`**、无会话 —— 进程级全局闸门，**跨账号限流仍成立**（P2-2 保留为已文档化边界，`TECH.md` §11.2 已写明）。
+- 同账号合法并发（生产参数，4/6/8 并发 ×2 轮）：**6/6 组全部成功、0 个 429**（本轮 8 并发未出现第一轮观察到的边界抖动）。
+
+并发矩阵（`qa22_p7`，m=19456/t=2、池 5，同一探针）：
+
+| 并发 | 基线 wall / p50 / 最大事务年龄 / 结果 | 本包 wall / p50 / 最大事务年龄 / 结果 |
+| --- | --- | --- |
+| 1 | 356.67ms / 356.51ms / 0.43ms / ok=1 | 349.86ms / 349.69ms / 13.28ms / ok=1 |
+| 4 | 1257.70ms / 1245.51ms / **1193.37ms** / ok=4 | 301.35ms / 297.75ms / **3.77ms** / ok=4 |
+| 8 | 2052.64ms / 1788.08ms / **2042.85ms** / ok=8 | 528.07ms / 480.60ms / **14.92ms** / ok=8 |
+| 32 | 4281.83ms / 3242.63ms / **1947.37ms** / ok=16 + **500×16** | 526.76ms / 301.23ms / **19.76ms** / ok=8 + 429×24 + **500×0** |
+| 吞吐（次/s） | 2.80 / 3.18 / 3.90 / 3.74 | 2.86 / 13.27 / 15.15 / 15.19 |
+
+#### 25.3.6 要求 ⑥：质量门（自跑）
+
+| 门 | 命令 / 对象 | 结果 |
+| --- | --- | --- |
+| fmt | `cargo fmt --all -- --check`（after 副本与 base 副本，探针已移出） | 两边 **EXIT=0** |
+| clippy | `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`（after 副本，`e8b6b64`） | **EXIT=0**（35.43s） |
+| 全量（本包） | `cargo test --workspace --locked --offline --no-fail-fast -j 4 -- --test-threads=4`（after 副本、`qa22_it`） | **732 通过 / 2 失败 / 734（38 目标）** |
+| 全量（基线） | 同上（base 副本、`qa22_base`） | **719 通过 / 2 失败 / 721（37 目标）** |
+| 失败用例 | `reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`、`plt_x_production_missing_env_and_db_fails_startup` | 两边**逐名一致**，均为 Windows `env_clear`（`os error 10106`） |
+| 净增 | 13 个通过 = `login_guard_tests` 7 项集成 + `login_guard.rs` 6 项单测 | 与 `git diff` 一致；既有 `settings_tests` 等断言未改 |
+
+**环境性失败如实记录（不掩盖）**：本轮 base 全量**首跑**出现 14 个 `user_tests` 失败（`could not resize shared memory segment … No space left on device`，容器 `/dev/shm` 仅 64MB）与 **第二跑** 26 个失败（`connect test database: PoolTimedOut`，隔离库膨胀至 1.78GB）；重置隔离库（`DROP`/`CREATE DATABASE qa22_it`、`qa22_base`）并 `ALTER SYSTEM SET max_parallel_workers=0 / max_parallel_workers_per_gather=0` 后**第三跑**得 719/2/721。after 全量在**同一重置环境**下复跑得 732/2/734（首跑在旧环境亦为 732/2/734）。两次环境性失败均与代码无关，已在证据中保留原日志。
+
+### 25.4 缺陷分级
+
+**P0：无。P1：无（第一轮 P1-1 已修复并复验通过）。新增 P2：无。**
+
+**P2-1（第一轮）→ 已关闭**：断言改为三分支确定性不变量，6 轮 + 另一独立运行全部通过（§25.3.4）。边界本身仍可能落入不同分支，属闸门语义而非断言缺陷。
+
+**P2-2（第一轮）→ 部分关闭**：「429 前已提交 `auth.unlock` / 清零 `failed_count`」的副作用**已消除**（饱和期到期账号返回 429 且不被解锁、不写 `auth.unlock`）；「进程级全局闸门导致跨账号限流」**仍成立**，已作为明确边界写入 `TECH.md` §11.2，属设计取舍（换取不泄露账号存在与状态 + 饱和期 0 SQL），不阻断。
+
+**P2-3（第一轮）→ 保留为已文档化语义**：429 不计失败次数、不写审计；整改后 429 在查库前判定，饱和期**完全不产生 SQL 与审计**。一旦进入流程即无丢失更新（锁定分支 `failed_count` 恰为 5、`auth.lock` 恰为 1）。
+
+**观察-A（既有，范围外）**：`change_password` 与 `self_reset` 的 Argon2 校验（`service.rs:993/1007/1010/1125/1139/1142`）**未纳入闸门**，且在事务内（`FOR UPDATE` 持行锁）**同步执行**，会阻塞异步工作线程；单次改密最多触发 1（旧密码）+ 1（新密码）+ 3（历史）次 Argon2。基线行为相同、非本包引入，2-2 范围仅限登录；建议后续单独立项。
+
+**观察-B（设计后果）**：准入前移后，名额覆盖「事务一 + Argon2」（事务二在 `spawn_blocking` 结束后才进入）。事务一实测最大年龄 3.77–19.76ms，对名额占用时间影响可忽略；但若数据库变慢，名额占用时间将随之变长。
+
+**观察-C（口径）**：`pg_stat_database.xact_commit` 含 autovacuum 等后台事务，**不能**作为「0 事务」判据（本轮首版断言 `delta == 1` 因此失败，实测饱和期增量为 15 而 `pg_stat_statements` 业务 SQL / 事务控制语句增量均为 0）。判定口径已改为只使用 `pg_stat_statements`（仅记录客户端语句）。
+
+### 25.5 未验证项（单列，不计为通过）
+
+- 未在真实 HTTP 服务器 + 外部并发客户端下验证（本轮为进程内 `router.oneshot` 并发，池 5）。
+- 未验证多实例部署：闸门为进程内 `static`，实例数 > 1 时每实例各 4 名额，实际并发上限随实例数放大。
+- 未验证与 Redis / 网关限流的联动；未验证真实生产参数与生产负载下的 P99。
+- 未验证 workspace tokio `sync` 特性对生产构建的影响（仅 fmt / clippy / 测试通过）。
+- 未验证「锁定已到期账号在饱和期被 429 拦下」对用户体验的影响（到期解锁需等名额，属设计取舍）。
+- 未做任何生产、破坏性或费用相关操作；未推送、未合并、未开 PR。
+
+### 25.6 证据路径与复现命令
+
+- 证据根目录：`C:\My_Project_Leo\TraeStage3\wt\evidence-qa-2-2-v2\`
+  - `logs\gate-fmt-after.exit` / `gate-fmt-base.exit`（均 0）、`logs\gate-clippy-after.log`（EXIT=0）
+  - `logs\gate-test-workspace-after-r2.log`（732/2/734）、`logs\gate-test-workspace-base-r3.log`（719/2/721）、`logs\gate-test-workspace-base.log` 与 `-r2.log`（环境性失败原日志）
+  - `logs\qa22-base-probes.log`（基线探针 8/8）、`logs\qa22-after-probes.log`（after 通用探针 8/8 + v2 首跑）、`logs\qa22-after-v2-gate-r2.log`（**v2 闸门专项 6/6**）
+  - `after\*.json`、`base\*.json`（按 `kind` 拆分的观测，含 `v2_admission_position.json` 的 429 raw 全文与快照增量）、`logs\contract-compare.log`（13/13 0 差异）
+  - `probe-src-v2\qa22_v2_gate_tests.rs`（本轮新写探针源码）、`staging\`（第一轮探针存档）、`extract-qa22j.ps1`（观测提取）、`qa22-env.ps1` 与 `compare-contract.ps1` 复用第一轮
+- 复现（在被审工作树或逐字节副本上）：
+  - `cargo fmt --all -- --check`
+  - `cargo clippy --workspace --all-targets --locked --offline -- -D warnings`
+  - `cargo test --workspace --locked --offline --no-fail-fast -j 4 -- --test-threads=4`
+  - `cargo test -p shop-api --test qa22_v2_gate_tests --test qa22_probe_tests --locked --offline --no-fail-fast -- --test-threads=1 --nocapture`
+  - 隔离库需 `CREATE EXTENSION IF NOT EXISTS pg_stat_statements;`（本轮重置库后已建，扩展位于 `public`）
+- **交付**：本节仅向本工作树 `QUALITY.md` 追加 §25（§24 原样保留）；未修改业务代码与迁移、未推送、未合并、未建 PR。
