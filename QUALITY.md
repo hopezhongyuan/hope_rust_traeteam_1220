@@ -4197,3 +4197,20 @@ python C:\My_Project_Leo\TraeStage3\wt\qa25-evidence\qa25_explain.py --vacuum --
 - 仅向本工作树 `QUALITY.md` 追加 §31（读文件确认当前最大章节号 30，顺延为 31，未撞号；文件内无 §28）；提交到 `perf/2-5-price-sort`，**未推送、未合并、未改 `local/develop`**（`local/develop` 仍 `7e16588`）。
 - 05 未修改任何业务代码、测试代码或迁移。隔离产物均在工作树外：证据目录、容器 `qa25-pg`（库 `qa25_mig` / `qa25_mig2` / `qa25_basemig` / `qa25_bench` / `qa25_noidx` / `qa25_edge` / `qa25_it`，角色 `qa25_app`），是否清理由 01 决定。
 - 未连接云端、生产或他人库；未读取他人凭据（05 自建容器与自设口令）。
+
+### 31.13 定案 A（删除 `20261229120400` 索引迁移）减法复核（2026-12-31；被复核 HEAD `6c951993d85bb7c28b1c713c33e42fa30f0565cd` = `6fca60c` + 减法提交；历史 `2ce139f` → `2ab8740` → `6fca60c` → `6c95199`）
+
+- **结论：通过（PASS），P0 无、P1 无**；新增 1 项 **P3-1（代码注释残留，不阻塞）**。
+- **对象核对**：分支 `perf/2-5-price-sort`，工作树 `wt\perf-2-5`，`git status` 干净；减法提交 `6c95199` 相对 `6fca60c` **仅 5 个文件**：`M PROGRESS.md`（1 行）、`M TECH.md`、删除 `migrations/20261229120400_perf_sku_active_product_price_index.{up,down}.sql`、`M migrations/README.md`。
+
+1. **业务代码与测试零差异（已确认）**：`git diff --stat 6fca60c..HEAD -- crates` **为空**；blob 哈希逐一相同——`crates/infra/src/product/mp.rs` `07de4761`、`crates/api/tests/product_mp_tests.rs` `5178060c`、`crates/infra/src/product/service.rs` `bbf0be74`、`crates/infra/src/product/model.rs` `26c52ada`、`crates/api/src/product/mp.rs` `ea3d1d15`。即 §31.2–§31.8 已验收的代码与测试在减法提交中未被触碰。
+2. **迁移目录与 README 无残留、无空行缺口**：`git diff --name-status b1fe82a..HEAD -- migrations` **为空**（迁移目录与 `migrations/README.md` 与基线**逐字节相同**）；工作树 `23 up / 23 down`；`TECH.md` 相对基线仅 1 个 hunk（`@@ -3132,0 +3133,81 @@`，纯新增 §33），即 §3.1 中 2-5 的索引条目已完全移除、恢复基线内容；`PROGRESS.md` 相对基线仅 1 个 hunk（`@@ -198,0 +199,8 @@`）。
+3. **空库从零迁移（05 独立库 `qa25_mig_a`，用新 HEAD 重建的 `migrate`）**：**23 行、`max(version)=20261229120300`、`success` 全真**；`idx_sku_active_product_price` **不存在**；`sku` 索引集合 = `idx_sku_product / sku_pkey / uk_sku_code`；历史 4 条性能索引（`idx_orders_user_id_desc` / `idx_log_created_id` / `idx_inventory_ledger_created_id` / `idx_inventory_ledger_sku_created_id`）保留；`public` 全量索引 **326 个，与基线迁移库 `qa25_basemig`（326）逐项对比差异 0**。
+4. **文档表述抽查（与 05 实测一致）**：`TECH.md` §33 范围改为「本批不新增迁移、不新增索引，旧索引不变（负责人定案 A）」；§33.3 改为「索引：本批不新增索引（负责人定案 A）」，写明原拟索引仅在候选 ≤30 时被计划器选中、`7.941ms` vs 无索引走既有 `idx_sku_product` `7.727ms` 代价等价、**收益接近零**、提速来源是 SQL 下沉（窄 CTE + 单条 SQL + 仅本页回表）、无新索引状态计划核验与空库 23 条核验；§33.4 耗时表改为无新索引口径，并注明此前有索引 48.3–58.5ms 与无索引 63.3–66.2ms 属同机波动；§33.5 未做项改为「不新增迁移/索引、不改任何旧索引」。`PROGRESS.md` §1P 同步为「本批不新增索引/迁移…按定案 A 已删除该迁移与 README 登记…提速来自 SQL 下沉」。05 独立实测支持这些表述：仅 ≤~30 候选时被选中（28、1 候选被用，112 候选未用）、被用时与 `idx_sku_product` 代价/行数等价且非 Index Only Scan、收益落在噪声内（§31.5）、无索引时全量计划不变、索引集合与基线一致（本节第 3 条）。口径提示（非缺陷）：03 表中关键词 10 候选 `42.197→45.802ms`（+8.5%）与 05 的 112 候选 +7.1% 同向，均说明小候选集无收益。
+5. **门禁依据（未重跑全量）**：因 `crates` 相对 05 已门禁的 `6fca60c` **零差异**（blob 哈希相同），且 `crates` 内无任何测试断言迁移条数/版本/台账（`git grep "20261229120400\|_sqlx_migrations" -- crates` 仅命中 `migrate` bin 的 `println!`），按负责人指示**未重跑全量门禁**；作为补偿，05 在 23 条迁移的全新库上定向复跑 `product_mp_tests` **11/11 通过**、迁移相关目标 `tag_tests` **13/13 通过**（EXIT=0），确认 SQL 下沉行为与迁移集合变更均无回归。03 声明其已在定案 A 后重跑 fmt/clippy/全量（756/2/758），05 **未独立复核该轮全量**。
+6. **行为等价补充**：§31.6 的 2×2 矩阵已证明改后二进制在「无新索引」库上 7 场景响应体 sha256 与「有新索引」及基线**完全一致**，故删除该索引不改变接口结果；本轮代码零差异，无需重跑 A/B。
+
+- **缺陷分级**：**P0：无。P1：无。**
+- **P3-1（注释残留，不阻塞）**：`crates/infra/src/product/mp.rs:83` 文档注释仍写「`GROUP BY product_id` 取 `MIN(price_cents)`（命中部分索引 `idx_sku_active_product_price`）」，该索引已按定案 A 删除，注释与现状不符（仅注释、无行为影响、无测试断言）。建议 03 后续修正为「走既有 `idx_sku_product` 或顺序扫描」，或由负责人决定是否在合并前补一次纯注释提交。
+- **未测项**：本轮未重跑全量门禁（依据见第 5 条）；未复跑 03 定案 A 后的全量门禁日志；未做并发/生产压测（与 §31.10 相同）；未验证合并 `local/develop` 后回归（未合并）；未在真实数据规模验证。
+- **交付**：仅追加本子节 §31.13（§31 现有子节为 31.1–31.12，未撞号、未新开顶层章节号），提交到 `perf/2-5-price-sort`，**未推送、未合并、未改 `local/develop`**（仍 `7e16588`）；05 未修改任何业务代码、测试代码或迁移。
