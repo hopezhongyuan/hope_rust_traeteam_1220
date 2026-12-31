@@ -14,6 +14,7 @@ const page = ref(1);
 const pageSize = 10;
 const loading = ref(false);
 const loadError = ref('');
+const loadErrorCode = ref('');
 const refreshError = ref('');
 
 const docType = ref('');
@@ -39,6 +40,7 @@ function docLabel(t: string): string {
 async function load(initial = false): Promise<void> {
   loading.value = true;
   loadError.value = '';
+  loadErrorCode.value = '';
   refreshError.value = '';
   try {
     const res = await decorationApi.listConsents({
@@ -54,9 +56,13 @@ async function load(initial = false): Promise<void> {
     total.value = res.total;
     page.value = res.page;
   } catch (err) {
-    const banner = describeDecorationError(err, '同意记录加载失败').banner;
-    if (initial || !items.value.length) loadError.value = banner;
-    else refreshError.value = `刷新失败，已保留当前列表：${banner}`;
+    const info = describeDecorationError(err, '同意记录加载失败');
+    if (initial || !items.value.length) {
+      loadError.value = info.banner;
+      loadErrorCode.value = info.codeText;
+    } else {
+      refreshError.value = `刷新失败，已保留当前列表：${info.banner}`;
+    }
   } finally {
     loading.value = false;
   }
@@ -86,7 +92,7 @@ onMounted(async () => {
 <template>
   <section class="page" data-testid="consents-page">
     <Teleport to="#admin-top-actions" defer>
-      <button type="button" class="btn btn-secondary" disabled title="导出能力后续单独提供（DEC-TRM-06）">导出（后续提供）</button>
+      <button type="button" class="btn btn-secondary" disabled title="导出能力后续单独提供">导出（后续提供）</button>
         <button type="button" class="btn btn-primary" data-testid="consents-refresh-btn" :disabled="loading" @click="load()">刷新</button>
     </Teleport>
 
@@ -130,13 +136,14 @@ onMounted(async () => {
 
       <div v-else-if="loadError" class="empty-state" data-testid="consents-load-error">
         <div style="font-size:15px;font-weight:600;margin-bottom:8px">同意记录加载失败</div>
-        <div class="hint" style="margin:0 auto 16px">{{ loadError }}</div>
+        <div class="hint" style="margin:0 auto 8px">{{ loadError }}</div>
+        <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="consents-load-error-code">错误码：{{ loadErrorCode }}</div>
         <button type="button" class="btn btn-primary" data-testid="consents-retry-btn" @click="load(true)">重新加载</button>
       </div>
 
       <div v-else-if="!items.length" class="empty-state" data-testid="consents-empty">
         <div style="font-size:15px;font-weight:600;margin-bottom:8px">暂无符合条件的同意记录</div>
-        <div class="hint" style="margin-bottom:14px">可调整筛选条件；小程序用户勾选同意或重新同意后实时写入（重复上报幂等）。</div>
+        <div class="hint" style="margin-bottom:14px">可调整筛选条件；小程序用户勾选同意或重新同意后会实时写入，重复提交不会产生重复记录。</div>
         <button type="button" class="btn btn-secondary" @click="resetFilters">清除筛选</button>
       </div>
 

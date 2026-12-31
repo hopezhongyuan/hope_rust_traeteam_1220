@@ -15,12 +15,11 @@ import {
   type PagePublishResponse,
   type ThemeView,
 } from '../api/decoration';
-import { ApiClientError } from '../api/client';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatFullTime, formatBeijingDateTime } from '../utils/format';
-import { blockTypeLabel, buildPublishChecks, toCouponCard, type CouponLookupCard } from '../utils/decoration';
+import { blockTypeLabel, buildLocateQuery, buildPublishChecks, describeDecorationError, toCouponCard, type CouponLookupCard } from '../utils/decoration';
 
 const pageId = computed(() => Number(route.query.id));
 const detail = ref<PageDetail | null>(null);
@@ -30,10 +29,12 @@ const onlineNav = ref<{ items: Record<string, any>[]; fallback?: boolean } | nul
 const navCount = ref<number>(4);
 const loading = ref(true);
 const loadError = ref('');
+const loadErrorCode = ref('');
 
 const mode = ref<'draft' | 'online'>('draft');
 const onlineData = ref<MpPublishedPage | null>(null);
 const onlineError = ref('');
+const onlineErrorCode = ref('');
 const onlineLoading = ref(false);
 
 const publishOpen = ref(false);
@@ -68,14 +69,14 @@ const allWarnings = computed<DecorationWarning[]>(() => {
 });
 
 const checks = computed(() => buildPublishChecks(detail.value?.blocks || [], navCount.value, couponLookup.value));
+const failedChecks = computed(() => checks.value.filter((c) => !c.ok));
 const passCount = computed(() => checks.value.filter((c) => c.ok).length);
 
-function locateInEditor(blockIndex: number, couponTemplateId?: number): void {
+function locateInEditor(blockIndex: number, couponTemplateId?: number, field?: string): void {
   if (!detail.value || blockIndex < 0) return;
   navigate('/admin/decoration/edit', {
     id: detail.value.id,
-    block: blockIndex,
-    ...(couponTemplateId ? { coupon: couponTemplateId } : {}),
+    ...buildLocateQuery(blockIndex, couponTemplateId, field),
   });
 }
 
@@ -87,6 +88,7 @@ async function loadAll(): Promise<void> {
   }
   loading.value = true;
   loadError.value = '';
+  loadErrorCode.value = '';
   publishWarnings.value = [];
   try {
     const [d, p] = await Promise.all([decorationApi.getPage(pageId.value), decorationApi.previewPage(pageId.value)]);
@@ -100,7 +102,9 @@ async function loadAll(): Promise<void> {
     onlineNav.value = n;
     navCount.value = n ? (n.fallback ? 4 : (n.items?.length || 4)) : 4;
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '预览加载失败';
+    const info = describeDecorationError(err, '预览加载失败');
+    loadError.value = info.banner;
+    loadErrorCode.value = info.codeText;
   } finally {
     loading.value = false;
   }
@@ -109,15 +113,14 @@ async function loadAll(): Promise<void> {
 async function loadOnline(): Promise<void> {
   onlineLoading.value = true;
   onlineError.value = '';
+  onlineErrorCode.value = '';
   onlineData.value = null;
   try {
     onlineData.value = await decorationApi.getOnlinePage(pageId.value);
   } catch (err) {
-    if (err instanceof ApiClientError) {
-      onlineError.value = `${err.status} ${err.code}：${err.message}`;
-    } else {
-      onlineError.value = err instanceof Error ? err.message : '读取线上版本失败';
-    }
+    const info = describeDecorationError(err, '读取线上版本失败');
+    onlineError.value = info.banner;
+    onlineErrorCode.value = info.codeText;
   } finally {
     onlineLoading.value = false;
   }
@@ -148,7 +151,8 @@ onMounted(() => { void loadAll(); });
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:500px"></div></div>
     <div v-else-if="loadError || !preview || !detail" class="card empty-state" data-testid="preview-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">页面预览加载失败</div>
-      <div class="hint" style="margin:0 auto 16px">{{ loadError || '页面不存在' }}</div>
+      <div class="hint" style="margin:0 auto 8px">{{ loadError || '页面不存在' }}</div>
+      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="preview-load-error-code">错误码：{{ loadErrorCode }}</div>
       <div style="display:flex;gap:8px;justify-content:center">
         <button type="button" class="btn btn-secondary" @click="navigate('/admin/decoration')">返回列表</button>
         <button type="button" class="btn btn-primary" data-testid="preview-retry-load" @click="loadAll">重试</button>
@@ -160,7 +164,7 @@ onMounted(() => { void loadAll(); });
       <span class="chip" :class="preview.unpublished ? 'chip-amber' : 'chip-green'" style="height:28px;font-size:12px" data-testid="preview-badge">{{ preview.badge }} · {{ preview.unpublished ? '未发布修改或未上线' : '与线上一致' }}</span>
           <button type="button" class="btn btn-secondary" data-testid="preview-back-edit" @click="navigate('/admin/decoration/edit', { id: detail.id })">返回编辑</button>
           <button type="button" class="btn btn-secondary" @click="versionsOpen = true">版本历史</button>
-          <button type="button" class="btn btn-primary" :disabled="!canPublish || !preview.unpublished" :title="!preview.unpublished ? '草稿与线上一致，无需发布' : !canPublish ? '缺少 decoration:publish 权限' : ''" data-testid="preview-publish-btn" @click="publishOpen = true">发布</button>
+          <button type="button" class="btn btn-primary" :disabled="!canPublish || !preview.unpublished" :title="!preview.unpublished ? '草稿与线上一致，无需发布' : !canPublish ? '当前账号无发布权限' : ''" data-testid="preview-publish-btn" @click="publishOpen = true">发布</button>
     </Teleport>
 
       <div style="display:grid;grid-template-columns:1fr 425px;gap:20px;align-items:start">
@@ -177,7 +181,7 @@ onMounted(() => { void loadAll(); });
               <template v-if="mode === 'draft'">
                 <div v-if="preview.unpublished" class="dec-alert dec-alert-info" data-testid="preview-draft-banner">
                   <Icon name="info" :size="14" />
-                  <div>预览使用草稿数据；小程序线上仍是 {{ detail.published_version_no ? `v${detail.published_version_no}` : '未发布' }}，直到点击发布。草稿仅后台可见（小程序直接访问未发布页返回 404）。</div>
+                  <div>预览使用草稿数据；小程序线上仍是 {{ detail.published_version_no ? `v${detail.published_version_no}` : '未发布' }}，直到点击发布。草稿仅后台可见，未发布页面在小程序端暂不可访问。</div>
                 </div>
                 <div v-else class="dec-alert dec-alert-success">
                   <Icon name="check" :size="14" />
@@ -185,7 +189,7 @@ onMounted(() => { void loadAll(); });
                 </div>
                 <div v-if="preview.degraded" class="dec-alert dec-alert-warn">部分引用（商品下架 / 分类停用 / 券停用）已按降级规则隐藏或跳过，不影响其它区块渲染。</div>
                 <div class="dec-version-blocks">
-                  <span v-for="(b, i) in preview.blocks" :key="i" class="chip chip-gray">{{ i }} · {{ blockTypeLabel(b.type) }}</span>
+                  <span v-for="(b, i) in preview.blocks" :key="i" class="chip chip-gray">第 {{ i + 1 }} 个 · {{ blockTypeLabel(b.type) }}</span>
                 </div>
               </template>
               <template v-else>
@@ -193,9 +197,10 @@ onMounted(() => { void loadAll(); });
                 <div v-else-if="onlineError" class="dec-alert dec-alert-error" data-testid="online-unavailable">
                   <Icon name="alert" :size="14" />
                   <div style="flex:1">
-                    <b>小程序不可访问该页面</b>
+                    <b>小程序暂不可访问该页面</b>
                     <div style="margin-top:4px" data-testid="online-error-text">{{ onlineError }}</div>
-                    <div class="hint" style="margin-top:4px">草稿内容不会在小程序端出现（DEC-E-01 / E-02）。</div>
+                    <div v-if="onlineErrorCode" class="hint dec-error-code" style="margin-top:4px" data-testid="online-error-code">错误码：{{ onlineErrorCode }}</div>
+                    <div class="hint" style="margin-top:4px">草稿内容不会在小程序端出现，请先发布后再访问。</div>
                   </div>
                 </div>
                 <div v-else-if="onlineData" class="dec-alert dec-alert-success">
@@ -223,8 +228,28 @@ onMounted(() => { void loadAll(); });
           </div>
 
           <div class="card">
-            <div class="card-head"><div class="card-title">发布校验</div><span class="chip" :class="passCount === checks.length ? 'chip-green' : 'chip-amber'" data-testid="preview-check-count">{{ passCount }} / {{ checks.length }} 通过</span></div>
+            <div class="card-head"><div class="card-title">发布校验</div><span class="chip" :class="failedChecks.length === 0 ? 'chip-green' : 'chip-amber'" data-testid="preview-check-count">{{ passCount }} / {{ checks.length }} 通过</span></div>
             <div class="card-body">
+              <div v-if="failedChecks.length" data-testid="preview-failed-list" style="margin-bottom:8px">
+                <div style="font-size:12px;font-weight:600;color:var(--red);margin-bottom:4px">未通过项（{{ failedChecks.length }}）</div>
+                <div
+                  v-for="c in failedChecks"
+                  :key="`preview-failed-${c.key}`"
+                  data-testid="preview-failed-item"
+                  style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed var(--line);font-size:12px"
+                >
+                  <span style="flex:1;min-width:0" data-testid="preview-failed-text">{{ c.label }}</span>
+                  <button
+                    v-if="c.blockIndex !== undefined"
+                    type="button"
+                    class="btn btn-sm btn-secondary"
+                    :data-testid="`preview-failed-locate-${c.key}`"
+                    @click="locateInEditor(c.blockIndex, c.couponTemplateId, c.field)"
+                  >
+                    定位
+                  </button>
+                </div>
+              </div>
               <div v-for="c in checks" :key="c.key" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 0;border-bottom:1px solid var(--line);font-size:12px">
                 <span style="flex:1;min-width:0">{{ c.label }}</span>
                 <span style="display:flex;align-items:center;gap:6px;flex:0 0 auto">
@@ -234,7 +259,7 @@ onMounted(() => { void loadAll(); });
                     type="button"
                     class="btn-link"
                     :data-testid="`preview-check-locate-${c.key}`"
-                    @click="locateInEditor(c.blockIndex, c.couponTemplateId)"
+                    @click="locateInEditor(c.blockIndex, c.couponTemplateId, c.field)"
                   >定位</button>
                 </span>
               </div>
@@ -242,7 +267,7 @@ onMounted(() => { void loadAll(); });
                 <div style="font-size:12px;font-weight:600;margin-bottom:4px">警告（不阻断发布）</div>
                 <div v-for="(w, idx) in allWarnings" :key="`${w.code}-${w.block_index}-${w.coupon_template_id}-${idx}`" style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;padding:2px 0" data-testid="preview-warning-item">
                   <span>{{ w.message || w.location }}</span>
-                  <button v-if="w.block_index !== undefined" type="button" class="btn-link" @click="locateInEditor(w.block_index, w.coupon_template_id)">定位到区块与券</button>
+                  <button v-if="w.block_index !== undefined" type="button" class="btn-link" @click="locateInEditor(w.block_index, w.coupon_template_id, w.coupon_template_id ? `coupon-${w.coupon_template_id}` : undefined)">定位到区块与券</button>
                 </div>
               </div>
             </div>

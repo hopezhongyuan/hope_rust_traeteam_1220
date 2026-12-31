@@ -54,7 +54,7 @@ const PAGE_RULES: Record<string, string> = {
   "/admin/after-sale/detail": "支持拒绝申请、确认收到退货、同意退款/退货退款与刷新；审核和退款操作写审计并保证幂等。",
   "/admin/user/detail": "手机号默认脱敏；查看完整手机号需 user:phone:read，禁用/启用需 user:write；未同步或加载失败头像显示统一灰底人像占位。",
   "/admin/product/edit": "图片保存后同步 05 素材引用；初始库存仅草稿首次填写并生成 08 初始入库单，可用库存取服务端实时值；缺少 product:write 的角色表单只读。",
-  "/admin/decoration/edit": "停止编辑 2 秒或切换区块自动保存草稿；保存草稿不改变线上版本，发布与回滚需 decoration:publish 权限。",
+  "/admin/decoration/edit": "停止编辑 2 秒或切换区块自动保存草稿；保存草稿不改变线上版本，发布与回滚需要发布权限。",
   "/admin/inventory/in/new": "提交后在同一事务内增加在库并写入正数流水；已提交单据只读，重复提交按幂等键返回原结果。",
   "/admin/inventory/out/new": "超可用库存整单拒绝，提交后扣减可用库存并写入流水；重复提交按幂等键返回原结果。",
   "/admin/distribution/detail": "分销员资料只读展示；解绑与启停需 distribution:manage 权限，解绑只终止后续归属，历史佣金与日志保留。"

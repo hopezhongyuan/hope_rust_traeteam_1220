@@ -3,22 +3,26 @@ import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
 import LinkPicker from '../components/decoration/LinkPicker.vue';
+import MiniProgramLink from '../components/decoration/MiniProgramLink.vue';
 import type { PickerSelected } from '../api/types';
 import { decorationApi, type DecorationLink, type NavAdminResponse } from '../api/decoration';
 import { route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatBeijingDateTime } from '../utils/format';
+import { vFocusTrap } from '../utils/dialogFocus';
 import {
   MAX_NAV_ITEMS,
   describeDecorationError,
   moveItemInArray,
   navItemLink,
   validateNavClient,
+  validateNavTextInput,
 } from '../utils/decoration';
 
 const loading = ref(true);
 const loadError = ref('');
+const loadErrorCode = ref('');
 const saving = ref(false);
 const savingMode = ref<'draft' | 'publish'>('draft');
 
@@ -28,6 +32,7 @@ const publishedItems = ref<Array<Record<string, any>>>([]);
 const savedSig = ref('');
 const warnings = ref<string[]>([]);
 const errorBanner = ref('');
+const errorCode = ref('');
 const infoBanner = ref('');
 
 const limitModalOpen = ref(route.query.openNavLimit === '1');
@@ -44,9 +49,14 @@ const hasUnpublished = computed(() => Boolean(navInfo.value?.has_unpublished || 
 
 const publishDraftCheck = computed(() => validateNavClient(items.value, 'publish'));
 
+function navTextError(text: unknown): string {
+  return validateNavTextInput(text);
+}
+
 async function load(): Promise<void> {
   loading.value = true;
   loadError.value = '';
+  loadErrorCode.value = '';
   try {
     const res = await decorationApi.getNav();
     navInfo.value = res;
@@ -55,7 +65,9 @@ async function load(): Promise<void> {
     savedSig.value = JSON.stringify(items.value);
     warnings.value = res.warnings || [];
   } catch (err) {
-    loadError.value = describeDecorationError(err).banner;
+    const info = describeDecorationError(err, '导航配置加载失败');
+    loadError.value = info.banner;
+    loadErrorCode.value = info.codeText;
   } finally {
     loading.value = false;
   }
@@ -63,6 +75,7 @@ async function load(): Promise<void> {
 
 function addTab(): void {
   errorBanner.value = '';
+  errorCode.value = '';
   infoBanner.value = '';
   if (items.value.length >= MAX_NAV_ITEMS) {
     limitModalOpen.value = true;
@@ -118,9 +131,16 @@ function onIconPicked(picked: PickerSelected[]): void {
 
 async function saveDraft(): Promise<void> {
   if (saving.value || !canEdit.value) return;
-  saving.value = true;
   errorBanner.value = '';
+  errorCode.value = '';
   infoBanner.value = '';
+  const clientCheck = validateNavClient(items.value, 'draft');
+  if (!clientCheck.ok) {
+    errorBanner.value = clientCheck.message || '导航内容未通过校验，请修改后再保存';
+    errorCode.value = clientCheck.code || '';
+    return;
+  }
+  saving.value = true;
   try {
     const res = await decorationApi.saveNav(items.value.map((it) => JSON.parse(JSON.stringify(it))));
     items.value = res.items.map((it) => JSON.parse(JSON.stringify(it)));
@@ -131,7 +151,9 @@ async function saveDraft(): Promise<void> {
     infoBanner.value = '导航草稿已保存，小程序仍沿用上一版已发布导航（需点击「发布导航」生效）。';
     showToast('导航草稿已保存（线上未变）');
   } catch (err) {
-    errorBanner.value = describeDecorationError(err, '导航保存失败').banner;
+    const info = describeDecorationError(err, '导航保存失败');
+    errorBanner.value = info.banner;
+    errorCode.value = info.codeText;
   } finally {
     saving.value = false;
   }
@@ -139,9 +161,16 @@ async function saveDraft(): Promise<void> {
 
 async function confirmPublishNav(): Promise<void> {
   if (saving.value || !canPublish.value) return;
+  if (!publishDraftCheck.value.ok) {
+    errorBanner.value = publishDraftCheck.value.message || '导航内容未通过校验，请修改后再发布';
+    errorCode.value = publishDraftCheck.value.code || '';
+    publishModalOpen.value = false;
+    return;
+  }
   saving.value = true;
   savingMode.value = 'publish';
   errorBanner.value = '';
+  errorCode.value = '';
   infoBanner.value = '';
   try {
     const res = await decorationApi.publishNav(items.value.map((it) => JSON.parse(JSON.stringify(it))));
@@ -156,6 +185,7 @@ async function confirmPublishNav(): Promise<void> {
   } catch (err) {
     const info = describeDecorationError(err, '导航发布失败');
     errorBanner.value = info.banner;
+    errorCode.value = info.codeText;
     publishModalOpen.value = false;
     window.scrollTo({ top: 0, behavior: 'smooth' });
   } finally {
@@ -172,24 +202,28 @@ onMounted(() => {
   <section class="page" data-testid="nav-page">
     <Teleport to="#admin-top-actions" defer>
       <span v-if="hasUnpublished" class="chip chip-amber" data-testid="nav-unpublished-chip">有未发布修改</span>
-        <a class="btn btn-secondary" href="http://localhost:5174/#dec1" target="_blank" rel="noopener">看小程序</a>
+        <MiniProgramLink />
         <button type="button" class="btn btn-secondary" :disabled="saving || !canEdit" data-testid="nav-save-btn" @click="saveDraft">保存草稿</button>
-        <button type="button" class="btn btn-primary" :disabled="saving || !canPublish" data-testid="nav-publish-btn" @click="publishModalOpen = true; errorBanner = ''">发布导航</button>
+        <button type="button" class="btn btn-primary" :disabled="saving || !canPublish" data-testid="nav-publish-btn" @click="publishModalOpen = true; errorBanner = ''; errorCode = ''">发布导航</button>
     </Teleport>
 
     <div v-if="errorBanner" class="dec-alert dec-alert-error" data-testid="nav-error-banner">
       <Icon name="alert" :size="14" />
-      <div style="flex:1">{{ errorBanner }}</div>
-      <button v-if="errorBanner.includes('NAV_COUNT_INVALID') && items.length < 2" type="button" class="btn btn-sm btn-secondary" style="margin-left:8px" data-testid="nav-error-add-tab" @click="addTab">添加 tab 至 2 个</button>
+      <div style="flex:1">
+        {{ errorBanner }}
+        <div v-if="errorCode" class="hint dec-error-code" data-testid="nav-error-code">错误码：{{ errorCode }}</div>
+      </div>
+      <button v-if="(errorCode.includes('NAV_COUNT_INVALID') || errorBanner.includes('NAV_COUNT_INVALID')) && items.length < 2" type="button" class="btn btn-sm btn-secondary" style="margin-left:8px" data-testid="nav-error-add-tab" @click="addTab">添加页签至 2 个</button>
     </div>
     <div v-for="(w, i) in warnings" :key="i" class="dec-alert dec-alert-warn" data-testid="nav-warnings">{{ w }}</div>
     <div v-if="infoBanner" class="dec-alert dec-alert-success" data-testid="nav-info-banner">{{ infoBanner }}</div>
-    <div v-if="!canPublish" class="dec-alert dec-alert-warn"><Icon name="lock" :size="14" /><div>当前角色缺少 <b>decoration:publish</b>，发布按钮已禁用（服务端仍会拦截直接调用返回 403）。</div></div>
+    <div v-if="!canPublish" class="dec-alert dec-alert-warn"><Icon name="lock" :size="14" /><div>当前账号无发布权限，发布按钮已禁用。</div></div>
 
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:360px"></div></div>
     <div v-else-if="loadError" class="card empty-state" data-testid="nav-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">导航配置加载失败</div>
-      <div class="hint" style="margin:0 auto 16px">{{ loadError }}</div>
+      <div class="hint" style="margin:0 auto 8px">{{ loadError }}</div>
+      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="nav-load-error-code">错误码：{{ loadErrorCode }}</div>
       <button type="button" class="btn btn-primary" data-testid="nav-retry-load" @click="load">重试</button>
     </div>
 
@@ -211,8 +245,18 @@ onMounted(() => {
 
             <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
               <div style="display:flex;gap:8px;align-items:center">
-                <input v-model="it.text" class="input" style="flex:1" placeholder="导航文字（≤6 字，超出截断）" :data-testid="`nav-text-${idx}`" />
-                <span class="hint num" style="width:44px;text-align:right">{{ Array.from(String(it.text || '')).length }}/6</span>
+                <div style="flex:1;min-width:0">
+                  <input
+                    v-model="it.text"
+                    class="input"
+                    :class="{ 'is-field-error': Boolean(navTextError(it.text)) }"
+                    style="width:100%"
+                    placeholder="导航文字（最多 6 个字）"
+                    :data-testid="`nav-text-${idx}`"
+                  />
+                  <div v-if="navTextError(it.text)" class="dec-field-error" :data-testid="`nav-text-error-${idx}`">{{ navTextError(it.text) }}</div>
+                </div>
+                <span class="hint num" :style="{ width: '44px', textAlign: 'right', color: navTextError(it.text) ? 'var(--red)' : '' }">{{ Array.from(String(it.text || '')).length }}/6</span>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
                 <LinkPicker
@@ -244,9 +288,9 @@ onMounted(() => {
           </div>
 
           <button type="button" class="btn btn-secondary" style="width:100%" data-testid="nav-add-btn" @click="addTab">
-            {{ items.length >= MAX_NAV_ITEMS ? `添加导航项（已达上限 ${MAX_NAV_ITEMS}，点击看拦截提示）` : '添加导航项' }}
+            {{ items.length >= MAX_NAV_ITEMS ? `添加导航项（已达上限 ${MAX_NAV_ITEMS} 个）` : '添加导航项' }}
           </button>
-          <div class="hint" style="margin-top:8px">少于 2 个或多于 5 个均不可保存（400 NAV_COUNT_INVALID）；草稿允许暂不选图标，但发布时缺图标返回 400 ICON_REQUIRED；文字超过 6 字保存时由服务端截断并返回 warnings。</div>
+          <div class="hint" style="margin-top:8px">导航项需为 2–5 个；草稿可暂不选图标，发布时每个导航项都需要图标；文字最多 6 个字，超出时会在输入框下方即时提示。</div>
         </div>
       </div>
 
@@ -282,7 +326,7 @@ onMounted(() => {
               </div>
               <div v-else class="hint" style="text-align:center;padding:6px">未发布自定义导航 · 小程序当前回落本地默认四项（首页 / 分类 / 购物车 / 我的）</div>
             </div>
-            <div class="hint" style="margin-top:8px">文字 ≤6 字，超出截断并提示；图标来自 05 素材。目标失效时运行时隐藏该 tab，剩余不足 2 个回退默认导航。</div>
+            <div class="hint" style="margin-top:8px">文字最多 6 个字；图标从素材库选择。目标失效时小程序会隐藏该页签，剩余不足 2 个时回退默认导航。</div>
           </div>
         </div>
       </div>
@@ -290,14 +334,14 @@ onMounted(() => {
 
     <!-- M6 导航数量拦截弹层 -->
     <div v-if="limitModalOpen" class="modal-mask" @click.self="limitModalOpen = false">
-      <div class="dialog" role="dialog" aria-label="无法添加导航项" data-testid="nav-limit-modal">
+      <div v-focus-trap="() => (limitModalOpen = false)" class="dialog" role="dialog" aria-label="无法添加导航项" data-testid="nav-limit-modal">
         <div class="dialog-head">
           <div><div class="dialog-title">无法添加导航项</div><div class="dialog-sub">已达上限 {{ MAX_NAV_ITEMS }} 个</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="limitModalOpen = false"><Icon name="close" :size="12" /></button>
         </div>
         <div class="dialog-body">
-          <div class="dec-alert dec-alert-warn" style="margin:0" data-testid="nav-limit-message">400 NAV_COUNT_INVALID：底部导航支持 2–5 个 tab，请先删除不用的导航项。</div>
-          <div class="hint">本次未向本地或服务端插入第 6 个 tab；下方直接调服务端接口也可验证越界拒绝（不会写入）。</div>
+          <div class="dec-alert dec-alert-warn" style="margin:0" data-testid="nav-limit-message">底部导航支持 2–5 个页签，请先删除不用的导航项。</div>
+          <div class="hint">本次未添加第 {{ MAX_NAV_ITEMS + 1 }} 个页签。</div>
         </div>
         <div class="dialog-foot">
           <button type="button" class="btn btn-primary" data-testid="nav-limit-ok" @click="limitModalOpen = false">知道了</button>
@@ -307,24 +351,25 @@ onMounted(() => {
 
     <!-- M9 发布导航确认 -->
     <div v-if="publishModalOpen" class="modal-mask" @click.self="!saving && (publishModalOpen = false)">
-      <div class="dialog" role="dialog" aria-label="发布底部导航" data-testid="nav-publish-modal">
+      <div v-focus-trap="() => { if (!saving) publishModalOpen = false; }" class="dialog" role="dialog" aria-label="发布底部导航" data-testid="nav-publish-modal">
         <div class="dialog-head">
-          <div><div class="dialog-title">发布底部导航</div><div class="dialog-sub">{{ items.length }} 个 tab · 保存并发布后小程序立即生效</div></div>
+          <div><div class="dialog-title">发布底部导航</div><div class="dialog-sub">{{ items.length }} 个页签 · 保存并发布后小程序立即生效</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="publishModalOpen = false"><Icon name="close" :size="12" /></button>
         </div>
         <div class="dialog-body">
           <div class="dec-alert" :class="publishDraftCheck.ok ? 'dec-alert-success' : 'dec-alert-warn'" style="margin:0" data-testid="nav-publish-precheck">
-            {{ publishDraftCheck.ok ? `图标与跳转目标本地预检通过：${items.map((i) => i.text).join(' · ')}` : `本地预检提示：${publishDraftCheck.message}（点击确认后由服务端最终裁决）` }}
+            {{ publishDraftCheck.ok ? `图标与跳转目标预检通过：${items.map((i) => i.text).join(' · ')}` : `请先修改：${publishDraftCheck.message}` }}
           </div>
-          <div class="hint">发布后立即替换小程序底部导航；若图标缺失（ICON_REQUIRED）、数量越界（NAV_COUNT_INVALID）或目标非已发布对象，服务端将拒绝且线上导航保持不变。</div>
+          <div class="hint">发布后立即替换小程序底部导航；若图标缺失、数量不在 2–5 个或跳转目标不可用，服务端会拒绝发布且线上导航保持不变。</div>
+          <div v-if="!publishDraftCheck.ok" class="hint dec-error-code" style="color:var(--red)" data-testid="nav-publish-blocked-hint">还有未通过项，请先关闭弹层修改后再发布。</div>
         </div>
         <div class="dialog-foot">
           <button type="button" class="btn btn-secondary" :disabled="saving" @click="publishModalOpen = false">取消</button>
-          <button type="button" class="btn btn-primary" :disabled="saving || !canPublish" data-testid="confirm-publish-nav-btn" @click="confirmPublishNav">{{ saving && savingMode === 'publish' ? '发布中…' : '确认发布导航' }}</button>
+          <button type="button" class="btn btn-primary" :disabled="saving || !canPublish || !publishDraftCheck.ok" data-testid="confirm-publish-nav-btn" @click="confirmPublishNav">{{ saving && savingMode === 'publish' ? '发布中…' : '确认发布导航' }}</button>
         </div>
       </div>
     </div>
 
-    <AssetPickerDialog :open="assetPickerOpen" mode="single" :limit="1" :selected-ids="iconTargetIdx !== null && items[iconTargetIdx]?.icon_asset_id ? [items[iconTargetIdx].icon_asset_id] : []" title="选择导航图标（05 素材）" caller-label="06 底部导航" @close="assetPickerOpen = false" @confirm="onIconPicked" />
+    <AssetPickerDialog :open="assetPickerOpen" mode="single" :limit="1" :selected-ids="iconTargetIdx !== null && items[iconTargetIdx]?.icon_asset_id ? [items[iconTargetIdx].icon_asset_id] : []" title="选择导航图标" caller-label="底部导航" @close="assetPickerOpen = false" @confirm="onIconPicked" />
   </section>
 </template>

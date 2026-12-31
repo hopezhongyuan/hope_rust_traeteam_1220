@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
+import MiniProgramLink from '../components/decoration/MiniProgramLink.vue';
 import { decorationApi, type ThemeView } from '../api/decoration';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
@@ -16,8 +17,10 @@ const savedTheme = ref<ThemeView | null>(null);
 const hexInput = ref('#0071E3');
 const loading = ref(true);
 const loadError = ref('');
+const loadErrorCode = ref('');
 const saving = ref(false);
 const saveError = ref('');
+const saveErrorCode = ref('');
 const saveSuccess = ref('');
 
 const canEdit = computed(() => session.hasPermission('decoration:edit'));
@@ -40,11 +43,14 @@ function onColorPicker(ev: Event): void {
 async function load(): Promise<void> {
   loading.value = true;
   loadError.value = '';
+  loadErrorCode.value = '';
   try {
     savedTheme.value = await decorationApi.getTheme();
     hexInput.value = savedTheme.value.primary_color;
   } catch (err) {
-    loadError.value = describeDecorationError(err).banner;
+    const info = describeDecorationError(err, '主题加载失败');
+    loadError.value = info.banner;
+    loadErrorCode.value = info.codeText;
   } finally {
     loading.value = false;
   }
@@ -54,6 +60,7 @@ async function save(): Promise<void> {
   if (saving.value || !canEdit.value) return;
   saving.value = true;
   saveError.value = '';
+  saveErrorCode.value = '';
   saveSuccess.value = '';
   try {
     const res = await decorationApi.saveTheme(hexInput.value.trim());
@@ -64,6 +71,7 @@ async function save(): Promise<void> {
   } catch (err) {
     const info = describeDecorationError(err, '主题保存失败');
     saveError.value = `${info.banner}${savedTheme.value ? `。当前已生效主色仍为 ${savedTheme.value.primary_color}` : ''}`;
+    saveErrorCode.value = info.codeText;
   } finally {
     saving.value = false;
   }
@@ -75,23 +83,30 @@ onMounted(() => { void load(); });
 <template>
   <section class="page" data-testid="theme-page">
     <Teleport to="#admin-top-actions" defer>
-      <a class="btn btn-secondary" href="http://localhost:5174/#dec1" target="_blank" rel="noopener">看小程序</a>
+      <MiniProgramLink />
         <button type="button" class="btn btn-primary" :disabled="saving || !canEdit" data-testid="theme-save-btn" @click="save">{{ saving ? '保存中…' : '保存主题' }}</button>
     </Teleport>
 
-    <div v-if="!canEdit" class="dec-alert dec-alert-warn"><Icon name="lock" :size="14" /><div>当前角色缺少 <b>decoration:edit</b> 权限，主题保存不可用（服务端返回 403）。</div></div>
-    <div v-if="saveError" class="dec-alert dec-alert-error" data-testid="theme-save-error"><Icon name="alert" :size="14" /><div>{{ saveError }}</div></div>
+    <div v-if="!canEdit" class="dec-alert dec-alert-warn"><Icon name="lock" :size="14" /><div>当前账号只有查看权限，无法保存主题。</div></div>
+    <div v-if="saveError" class="dec-alert dec-alert-error" data-testid="theme-save-error">
+      <Icon name="alert" :size="14" />
+      <div style="flex:1">
+        {{ saveError }}
+        <div v-if="saveErrorCode" class="hint dec-error-code" data-testid="theme-save-error-code">错误码：{{ saveErrorCode }}</div>
+      </div>
+    </div>
     <div v-if="saveSuccess" class="dec-alert dec-alert-success" data-testid="theme-save-success"><Icon name="check" :size="14" /><div>{{ saveSuccess }}</div></div>
 
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:380px"></div></div>
     <div v-else-if="loadError" class="card empty-state" data-testid="theme-load-error">
       <div>{{ loadError }}</div>
+      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin-top:6px" data-testid="theme-load-error-code">错误码：{{ loadErrorCode }}</div>
       <button type="button" class="btn btn-primary" style="margin-top:14px" data-testid="theme-retry-load" @click="load">重试</button>
     </div>
 
     <div v-else style="display:grid;grid-template-columns:1fr 440px;gap:20px;align-items:start">
       <div class="card">
-        <div class="card-head"><div class="card-title">主色</div><span class="card-sub">预设或自定义 hex</span></div>
+        <div class="card-head"><div class="card-title">主色</div><span class="card-sub">预设或自定义颜色</span></div>
         <div class="card-body" style="display:flex;flex-direction:column;gap:18px">
           <div class="field">
             <label>预设色板</label>
@@ -112,13 +127,13 @@ onMounted(() => { void load(); });
           </div>
 
           <div class="field">
-            <label>自定义 hex（6 位，带 #）</label>
+            <label>自定义颜色（6 位，带 #）</label>
             <div class="dec-color-input-row">
               <input type="color" class="dec-color-picker" :value="hexValid ? hexInput : '#0071E3'" data-testid="theme-color-picker" @input="onColorPicker" />
               <input v-model="hexInput" class="input num" style="width:180px;font-size:15px" placeholder="#0071E3" data-testid="theme-hex-input" />
               <span class="chip" :class="hexValid ? 'chip-green' : 'chip-red'">{{ hexValid ? '格式有效' : '格式无效' }}</span>
             </div>
-            <div class="field-hint">必须为 6 位 hex，如 #0071E3；无效值保存返回 400 COLOR_INVALID 并保留原主色。</div>
+            <div class="field-hint">必须为 6 位颜色代码，如 #0071E3；格式无效时无法保存，并保留原主色。</div>
           </div>
 
           <div v-if="localContrastWarning || savedTheme?.contrast_warning" class="dec-alert dec-alert-warn" style="margin:0" data-testid="contrast-warning">
@@ -179,7 +194,7 @@ onMounted(() => { void load(); });
               <div class="dec-phone-nav-item"><Icon name="user" :size="18" /><span>我的</span></div>
             </div>
           </div>
-          <div class="hint">按钮、价格、链接、导航选中态共用主色；保存后无需重新发布页面即全站生效（DEC-THM-04）。</div>
+          <div class="hint">按钮、价格、链接、导航选中态共用主色；保存后无需重新发布页面即全站生效。</div>
         </div>
       </div>
     </div>

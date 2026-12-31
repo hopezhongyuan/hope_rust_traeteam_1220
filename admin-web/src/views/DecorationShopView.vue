@@ -2,6 +2,7 @@
 import { computed, onMounted, reactive, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
+import MiniProgramLink from '../components/decoration/MiniProgramLink.vue';
 import type { PickerSelected } from '../api/types';
 import { decorationApi, type ShopView } from '../api/decoration';
 import { session } from '../stores/session';
@@ -21,8 +22,10 @@ const form = reactive({
 
 const loading = ref(true);
 const loadError = ref('');
+const loadErrorCode = ref('');
 const saving = ref(false);
 const formError = ref('');
+const formErrorCode = ref('');
 const fieldError = ref('');
 const successMsg = ref('');
 const logoPickerOpen = ref(false);
@@ -32,6 +35,7 @@ const canManage = computed(() => session.hasPermission('shop:manage'));
 async function load(): Promise<void> {
   loading.value = true;
   loadError.value = '';
+  loadErrorCode.value = '';
   try {
     const res = await decorationApi.getShop();
     savedShop.value = res;
@@ -42,7 +46,9 @@ async function load(): Promise<void> {
     form.service_phone = res.service_phone;
     form.business_hours = res.business_hours;
   } catch (err) {
-    loadError.value = describeDecorationError(err).banner;
+    const info = describeDecorationError(err, '店铺信息加载失败');
+    loadError.value = info.banner;
+    loadErrorCode.value = info.codeText;
   } finally {
     loading.value = false;
   }
@@ -60,6 +66,7 @@ function onLogoPicked(items: PickerSelected[]): void {
 async function save(): Promise<void> {
   if (saving.value || !canManage.value) return;
   formError.value = '';
+  formErrorCode.value = '';
   fieldError.value = '';
   successMsg.value = '';
   const invalid = validateShopClient(form);
@@ -91,6 +98,7 @@ async function save(): Promise<void> {
   } catch (err) {
     const info = describeDecorationError(err, '店铺信息保存失败');
     formError.value = info.banner;
+    formErrorCode.value = info.codeText;
     fieldError.value = (err as { field?: string | null }).field || '';
   } finally {
     saving.value = false;
@@ -103,17 +111,24 @@ onMounted(() => { void load(); });
 <template>
   <section class="page" data-testid="shop-page">
     <Teleport to="#admin-top-actions" defer>
-      <a class="btn btn-secondary" href="http://localhost:5174/#dec2" target="_blank" rel="noopener">看小程序</a>
+      <MiniProgramLink />
         <button type="button" class="btn btn-primary" :disabled="saving || !canManage || loading" data-testid="shop-save-btn" @click="save">{{ saving ? '保存中…' : '保存' }}</button>
     </Teleport>
 
-    <div v-if="!canManage" class="dec-alert dec-alert-warn" data-testid="shop-perm-banner"><Icon name="lock" :size="14" /><div>当前角色缺少 <b>shop:manage</b> 权限，表单仅可查看；直接调用接口修改将被服务端拒绝并返回 403（信息不变）。</div></div>
-    <div v-if="formError" class="dec-alert dec-alert-error" data-testid="shop-error"><Icon name="alert" :size="14" /><div>{{ formError }}</div></div>
+    <div v-if="!canManage" class="dec-alert dec-alert-warn" data-testid="shop-perm-banner"><Icon name="lock" :size="14" /><div>当前账号只有查看权限，无法修改店铺信息。</div></div>
+    <div v-if="formError" class="dec-alert dec-alert-error" data-testid="shop-error">
+      <Icon name="alert" :size="14" />
+      <div style="flex:1">
+        {{ formError }}
+        <div v-if="formErrorCode" class="hint dec-error-code" data-testid="shop-error-code">错误码：{{ formErrorCode }}</div>
+      </div>
+    </div>
     <div v-if="successMsg" class="dec-alert dec-alert-success" data-testid="shop-save-success"><Icon name="check" :size="14" /><div>{{ successMsg }}</div></div>
 
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:360px"></div></div>
     <div v-else-if="loadError" class="card empty-state" data-testid="shop-load-error">
       <div>{{ loadError }}</div>
+      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin-top:6px" data-testid="shop-load-error-code">错误码：{{ loadErrorCode }}</div>
       <button type="button" class="btn btn-primary" style="margin-top:14px" data-testid="shop-retry-load" @click="load">重试</button>
     </div>
 
@@ -123,11 +138,11 @@ onMounted(() => { void load(); });
           <div class="field">
             <label>店铺名称 * <span class="hint" style="margin-left:auto">{{ Array.from(form.name).length }} / 20 字</span></label>
             <input v-model="form.name" class="input" :class="{ 'is-error': fieldError === 'name' }" :disabled="!canManage" placeholder="如 HOPE 严选（≤20 字）" data-testid="shop-name-input" />
-            <div class="field-hint">展示在小程序店铺页与分享标题；空名称返回 400。</div>
+            <div class="field-hint">展示在小程序店铺页与分享标题；店铺名称不能为空。</div>
           </div>
 
           <div class="field">
-            <label>店铺 Logo（05 素材选择器）</label>
+            <label>店铺 Logo</label>
             <div style="display:flex;align-items:center;gap:14px">
               <div class="dec-logo-preview">
                 <img v-if="form.logo_url" :src="form.logo_url" alt="" data-testid="shop-logo-img" />
@@ -135,7 +150,7 @@ onMounted(() => { void load(); });
               </div>
               <div style="flex:1">
                 <button type="button" class="btn btn-secondary" :disabled="!canManage" data-testid="shop-logo-pick" @click="logoPickerOpen = true">更换 Logo</button>
-                <div class="field-hint" style="margin-top:6px" data-testid="shop-logo-meta">{{ form.logo_asset_id ? `引用素材 #A-${form.logo_asset_id} · 仅替换时更新引用计数` : '未设置自定义 Logo（小程序展示默认图标）' }}</div>
+                <div class="field-hint" style="margin-top:6px" data-testid="shop-logo-meta">{{ form.logo_asset_id ? '已设置自定义 Logo（更换时自动更新引用）' : '未设置自定义 Logo（小程序展示默认图标）' }}</div>
               </div>
             </div>
           </div>
@@ -194,6 +209,6 @@ onMounted(() => { void load(); });
       </div>
     </div>
 
-    <AssetPickerDialog :open="logoPickerOpen" mode="single" :limit="1" :selected-ids="form.logo_asset_id ? [form.logo_asset_id] : []" title="选择店铺 Logo（05 素材）" caller-label="06 店铺信息" @close="logoPickerOpen = false" @confirm="onLogoPicked" />
+    <AssetPickerDialog :open="logoPickerOpen" mode="single" :limit="1" :selected-ids="form.logo_asset_id ? [form.logo_asset_id] : []" title="选择店铺 Logo" caller-label="店铺信息" @close="logoPickerOpen = false" @confirm="onLogoPicked" />
   </section>
 </template>
