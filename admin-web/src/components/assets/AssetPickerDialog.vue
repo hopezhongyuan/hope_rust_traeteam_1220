@@ -398,6 +398,8 @@ onBeforeUnmount(() => {
             multiple
             accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
             style="display:none"
+            aria-hidden="true"
+            tabindex="-1"
             data-testid="picker-upload-input"
             @change="onUploadFiles"
           />

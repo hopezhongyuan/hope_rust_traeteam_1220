@@ -3232,7 +3232,7 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 | `admin-web/src/utils/navigation.ts`、`admin-web/src/App.vue` | 修改 | 从装修模块导航移除 `dec-states`「异常与边界态」；`/admin/decoration/states` 路由默认回退微页面列表，仅 `VITE_SHOW_DECORATION_STATES=1` 或 `?qa=1` 显式开启时渲染 QA 页（代码保留） |
 | `admin-web/src/views/CategoryView.vue`、`AssetCenterView.vue`、`utils/pageRules.ts` | 修改 | 同步清理商户可见 `05 素材选择器`/`01 分类管理`/`01 商品主图场景`/`06 装修轮播场景`/`asset:read` 等编号与权限码黑话 |
 | `admin-web/src/styles/decoration.css` | 修改 | 新增拖拽/定位/字段错误/错误码/下拉错误样式（`is-dragging`/`is-drag-over`/`is-located`/`is-field-error`/`dec-field-error`/`dec-error-code`） |
-| `admin-web/src/utils/__tests__/decorationUx.test.ts` | 新增 | 6 项单测：画布滚动定位与深链参数、拖拽排序与任意位置插入、发布校验逐项文案与按钮禁用、焦点困守与 Esc、导航字数即时校验、黑话清理/技术详情/QA 入口/看小程序地址断言 |
+| `admin-web/src/utils/__tests__/decorationUx.test.ts` | 新增 | 7 项单测：画布滚动定位与深链参数、拖拽排序与任意位置插入、发布校验逐项文案与按钮禁用、焦点困守与 Esc、素材选择器 Tab 循环（跳过隐藏/不可聚焦元素并可到达确认选择，见 §34.5）、导航字数即时校验、黑话清理/技术详情/QA 入口/看小程序地址断言 |
 | `admin-web/src/utils/__tests__/decoration06.test.ts`、`navigation.test.ts` | 修改 | 适配新的逐项校验文案/错误码次级展示/链接校验结构；导航测试断言装修 6 个页签且不含 `dec-states` |
 
 ### 34.2 接口、配置与兼容性
@@ -3246,15 +3246,24 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 - `npm run typecheck`（admin-web `vue-tsc` + miniprogram `tsc` ×2）：通过（exit 0）。
 - `npm run lint`：通过（exit 0，0 errors / 0 warnings）。
-- `npm test`（vitest）：**39 个测试文件 / 284 passed / 0 failed**（含新增 `decorationUx.test.ts` 6 项；`decoration06.test.ts` 14 项；`navigation.test.ts` 5 项）。
+- `npm test`（vitest）：**39 个测试文件 / 285 passed / 0 failed**（含新增 `decorationUx.test.ts` 7 项；`decoration06.test.ts` 14 项；`navigation.test.ts` 5 项）。
 - `npm run build --workspace=admin-web`：通过（vite 296 modules，dist 生成成功；仅既有 chunk >500kB 提示）。
 
 ### 34.4 风险与未测项
 
-- **未做浏览器端真实交互验收**：本轮未启动真实后端/e2e/无头浏览器，也未在微信开发者工具或真机验证；以下行为仅由纯函数单测与组件源码断言覆盖，需 05/06 在真实后台联调时重点复核：① 画布 `scrollIntoView({block:'center'})` 在真实滚动容器中的视觉定位与 `is-located` 高亮；② HTML5 拖拽在浏览器中的拖拽手柄/放置指示与移动端无关（PC 固定 1440）；③ `vFocusTrap` 在真实浏览器中首个焦点元素选择、Tab 循环与 Esc 关闭、关闭后焦点归还；④ 字段定位后 `focus()` 对具体输入控件/按钮的聚焦效果。
+- **未做浏览器端真实交互验收**：本轮未启动真实后端/e2e/无头浏览器，也未在微信开发者工具或真机验证；以下行为仅由纯函数单测与组件源码断言覆盖，需 05/06 在真实后台联调时重点复核：① 画布 `scrollIntoView({block:'center'})` 在真实滚动容器中的视觉定位与 `is-located` 高亮；② HTML5 拖拽在浏览器中的拖拽手柄/放置指示与移动端无关（PC 固定 1440）；③ `vFocusTrap` 在真实浏览器中首个焦点元素选择、Tab 循环与 Esc 关闭、关闭后焦点归还（P1-1 修复后需 05 复验素材选择器 Tab 循环）；④ 字段定位后 `focus()` 对具体输入控件/按钮的聚焦效果。
 - **`?block=&coupon=` 深链**：编辑器读取 `block/coupon/field` 并定位；仅当目标区块存在时生效，越界/无效参数静默忽略（不报错）。
 - **「看小程序」**：默认未配置时显示禁用占位，需部署环境设置 `VITE_MP_PREVIEW_URL` 才可跳转；未改小程序预览壳地址本身。
 - **QA 探测页**：代码保留但默认路由回退微页面列表，仅显式开关可见；既有针对 `#dec-states` 的旧 e2e 脚本未在本批更新（本批未运行 e2e）。
 - **既有其他模块**：订单/库存/营销/商品编辑等模块仍存在 `idempotency_key` 或编号文案（非本批店铺装修范围），未在本批改动。
 - **发布校验边界**：前端预检与后端规则同向但以后端最终裁决为准；券信息未加载（如缺少 `marketing:read` 或网络异常）时该项按「发布时由服务端校验」处理，不误报缺失；后端并发冲突 409 仍由发布接口返回并在弹层展示（错误码次级）。
+
+### 34.5 05 验收 P1-1 修复：素材选择器 Tab 困守死锁
+
+- **根因**：`getFocusableElements` 仅过滤 `hidden/disabled/aria-hidden` 属性，未判断真实布局与可聚焦性；`AssetPickerDialog.vue` 无条件渲染的隐藏 `<input type="file" style="display:none" data-testid="picker-upload-input">` 进入焦点列表，且对其调用 `focus()` 无效，导致 Tab 在同一元素打转、无法到达「确认选择」。
+- **修复**：
+  - `admin-web/src/utils/dialogFocus.ts`：`isElementFocusable(el, doc)` 增加真实可聚焦判定：排除 `disabled`/`aria-disabled`、`hidden`/`inert`、`aria-hidden` 自身及祖先、`tabindex<0`、`type=hidden`、自身/祖先 `display:none` 或 `visibility:hidden/collapse`、`getClientRects()` 为空或 `getBoundingClientRect()` 零尺寸；`focusNextFocusable`/`focusFirstFocusable` 在 `focus()` 后校验 `document.activeElement`，未生效则继续下一个候选，全部失败回退聚焦弹层容器；`vFocusTrap` 指令接入同一逻辑。
+  - `admin-web/src/components/assets/AssetPickerDialog.vue`：隐藏 file input 增加 `aria-hidden="true"` 与 `tabindex="-1"`，上传按钮仍通过 `fileInputRef?.click()` 触发，保证不进 Tab 序列但上传可用。
+  - `admin-web/src/utils/__tests__/decorationUx.test.ts`：新增「素材选择器 Tab 困守」用例，注入元素集与可聚焦判定模拟隐藏 file input/disabled/tabindex=-1/aria-hidden 祖先/visibility:hidden/零尺寸元素，断言 Tab 依次遍历可见控件并到达「确认选择」、Shift+Tab 反向循环、focus() 未生效时跳过到下一个、全部失败回退容器、Esc 关闭，并断言选择器隐藏 input 属性与上传/确认控件存在。覆盖边界：Node 环境无真实布局引擎，采用纯函数注入模拟；真实浏览器布局由 05 复验。
+- **验证**：`npm run typecheck` 通过；`npm run lint` 通过（0/0）；`npm test` **39 个测试文件 / 285 passed**（`decorationUx.test.ts` 7 项）；`npm run build --workspace=admin-web` 通过（296 modules，`index-MhZXjrNj.js` 1,346.65 kB）。
 

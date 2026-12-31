@@ -19,11 +19,18 @@ import {
   validateNavClient,
   validateNavTextInput,
 } from '../decoration';
-import { getFocusableElements, handleDialogKeydown, nextFocusIndex } from '../dialogFocus';
+import {
+  focusFirstFocusable,
+  focusNextFocusable,
+  getFocusableElements,
+  handleDialogKeydown,
+  isElementFocusable,
+  nextFocusIndex,
+} from '../dialogFocus';
 import { NAV_MODULES } from '../navigation';
 
 const rawFiles = import.meta.glob(
-  ['../../views/Decoration*.vue', '../../components/decoration/*.vue'],
+  ['../../views/Decoration*.vue', '../../components/decoration/*.vue', '../../components/assets/AssetPickerDialog.vue'],
   { query: '?raw', import: 'default', eager: true },
 ) as Record<string, string>;
 
@@ -200,6 +207,141 @@ describe('装修 P1 体验整改', () => {
     expect(picker).toContain('v-focus-trap');
     const editor = readSrc('views/DecorationEditorView.vue');
     expect(editor).toContain('v-focus-trap');
+  });
+
+  it('素材选择器 Tab 困守：跳过隐藏/不可聚焦元素，可遍历全部可见控件并到达确认选择', () => {
+    // 覆盖边界：Node 环境无真实布局引擎，通过注入元素集合、可聚焦判定与 activeElement 模拟；
+    // 真实浏览器布局（display:none/零尺寸/getClientRects）由本函数实现 + 浏览器联调复核。
+    const doc: {
+      activeElement: any;
+      getComputedStyle: (el: any) => { display?: string; visibility?: string };
+    } = { activeElement: null, getComputedStyle: (el: any) => el.computedStyle || {} };
+
+    function makeEl(name: string, opts: { attrs?: Record<string, string>; disabled?: boolean; style?: Record<string, string>; computedStyle?: Record<string, string>; rect?: { width: number; height: number }; noRects?: boolean; focusFails?: boolean; parent?: any } = {}) {
+      const el: any = {
+        name,
+        focused: false,
+        disabled: Boolean(opts.disabled),
+        style: opts.style || {},
+        computedStyle: opts.computedStyle || {},
+        parentElement: opts.parent || null,
+        focus() {
+          if (opts.focusFails) return;
+          el.focused = true;
+          doc.activeElement = el;
+        },
+        hasAttribute(attr: string) {
+          return Boolean(opts.attrs && attr in opts.attrs);
+        },
+        getAttribute(attr: string) {
+          return opts.attrs && attr in opts.attrs ? opts.attrs[attr] : null;
+        },
+        getBoundingClientRect() {
+          return opts.rect || { width: 120, height: 32 };
+        },
+        getClientRects() {
+          return opts.noRects ? [] : [{ width: 120, height: 32 }];
+        },
+      };
+      return el;
+    }
+
+    const close = makeEl('close');
+    const uploadGroup = makeEl('uploadGroup');
+    const uploadBtn = makeEl('uploadBtn');
+    const hiddenFile = makeEl('hiddenFile', {
+      attrs: { 'aria-hidden': 'true', tabindex: '-1' },
+      style: { display: 'none' },
+      computedStyle: { display: 'none' },
+      rect: { width: 0, height: 0 },
+      noRects: true,
+      focusFails: true,
+    });
+    const disabled = makeEl('disabled', { disabled: true, attrs: { disabled: '' } });
+    const negativeTab = makeEl('negativeTab', { attrs: { tabindex: '-1' } });
+    const ariaHiddenParent = makeEl('ariaHiddenParent', { attrs: { 'aria-hidden': 'true' } });
+    const ariaHiddenChild = makeEl('ariaHiddenChild', { parent: ariaHiddenParent });
+    const visibilityHidden = makeEl('visibilityHidden', { computedStyle: { visibility: 'hidden' } });
+    const zeroSize = makeEl('zeroSize', { rect: { width: 0, height: 32 } });
+    const keywordInput = makeEl('keywordInput');
+    const confirmBtn = makeEl('confirmBtn');
+    const all = [
+      close,
+      uploadGroup,
+      uploadBtn,
+      hiddenFile,
+      disabled,
+      negativeTab,
+      ariaHiddenChild,
+      visibilityHidden,
+      zeroSize,
+      keywordInput,
+      confirmBtn,
+    ];
+    const root: any = {
+      querySelectorAll: () => all,
+      focus() {
+        root.focused = true;
+      },
+      focused: false,
+    };
+
+    expect(isElementFocusable(close, doc)).toBe(true);
+    expect(isElementFocusable(hiddenFile, doc)).toBe(false);
+    expect(isElementFocusable(disabled, doc)).toBe(false);
+    expect(isElementFocusable(negativeTab, doc)).toBe(false);
+    expect(isElementFocusable(ariaHiddenChild, doc)).toBe(false);
+    expect(isElementFocusable(visibilityHidden, doc)).toBe(false);
+    expect(isElementFocusable(zeroSize, doc)).toBe(false);
+    const focusable = getFocusableElements(root, doc);
+    expect(focusable.map((el: any) => el.name)).toEqual(['close', 'uploadGroup', 'uploadBtn', 'keywordInput', 'confirmBtn']);
+
+    // 打开时焦点移入首个可聚焦元素
+    expect((focusFirstFocusable(root, doc) as any)?.name).toBe('close');
+    expect(doc.activeElement.name).toBe('close');
+
+    // 连续 Tab 遍历所有可见控件，最终到达「确认选择」且不会卡在隐藏 file input
+    const seen: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      handleDialogKeydown({ key: 'Tab', preventDefault() {}, stopPropagation() {} }, root, doc.activeElement, undefined, doc);
+      seen.push(doc.activeElement.name);
+    }
+    expect(seen).toEqual(['uploadGroup', 'uploadBtn', 'keywordInput', 'confirmBtn', 'close']);
+    expect(seen).toContain('confirmBtn');
+    expect(seen).not.toContain('hiddenFile');
+
+    // Shift+Tab 反向循环
+    handleDialogKeydown({ key: 'Tab', shiftKey: true, preventDefault() {}, stopPropagation() {} }, root, doc.activeElement, undefined, doc);
+    expect(doc.activeElement.name).toBe('confirmBtn');
+
+    // focus() 未生效时继续下一个，不陷入死循环
+    const bad = makeEl('bad', { focusFails: true });
+    const good = makeEl('good');
+    expect((focusNextFocusable([bad, good], null, false, doc) as any)?.name).toBe('good');
+    expect(doc.activeElement.name).toBe('good');
+    doc.activeElement = close;
+    handleDialogKeydown({ key: 'Tab', preventDefault() {}, stopPropagation() {} }, { querySelectorAll: () => [bad, good], focus() {} } as any, close, undefined, doc);
+    expect(doc.activeElement.name).toBe('good');
+
+    // 全部 focus 失败时回退聚焦弹层容器
+    const failRoot: any = { querySelectorAll: () => [bad], focus() { failRoot.focused = true; }, focused: false };
+    doc.activeElement = close;
+    handleDialogKeydown({ key: 'Tab', preventDefault() {}, stopPropagation() {} }, failRoot, close, undefined, doc);
+    expect(failRoot.focused).toBe(true);
+
+    // Esc 关闭
+    let closed = 0;
+    const esc = { key: 'Escape', preventDefault() {}, stopPropagation() {} };
+    expect(handleDialogKeydown(esc, root, doc.activeElement, () => { closed += 1; }, doc)).toBe('close');
+    expect(closed).toBe(1);
+
+    // 素材选择器隐藏 file input 已移出 Tab 序列，上传按钮仍通过 click() 触发
+    const assetPicker = readSrc('components/assets/AssetPickerDialog.vue');
+    expect(assetPicker).toContain('data-testid="picker-upload-input"');
+    expect(assetPicker).toMatch(/aria-hidden="true"[\s\S]*tabindex="-1"[\s\S]*data-testid="picker-upload-input"/);
+    expect(assetPicker).toContain('@click="fileInputRef?.click()"');
+    expect(assetPicker).toContain('data-testid="picker-upload-btn"');
+    expect(assetPicker).toContain('data-testid="picker-confirm-btn"');
   });
 
   it('底部导航文字：输入时即时提示上限并阻断保存', () => {
