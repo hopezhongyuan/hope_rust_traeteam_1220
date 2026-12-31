@@ -3847,3 +3847,67 @@ cargo test -p shop-api --test qa24_measure --locked --offline -j 2 -- --nocaptur
 
 - 仅向本工作树 `QUALITY.md` 追加 §29；`git status` 仅 ` M QUALITY.md`；提交到 `fix/2-preview-links`，未推送、未合并。
 - 浏览器探针仅使用本机 Chrome headless 与系统临时目录，脚本与输出不在仓库内。
+
+### 29.7 P1 整改复验（2026-12-31；被复核 HEAD `e5cdf6d` = P1 整改代码 + 文档纠错；基线 `origin/main` `f5c2377` 不变；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-2-preview`）
+
+#### 29.7.1 结论（先写）
+
+- **P1-1 闭合、P1-2 闭合；本轮无新增 P0/P1。** P2-1 关闭；P2-2 / P2-3 / P2-4 / P2-5 仍开放；新增 P2-6、P2-7。
+- 三条验收口径**端到端全部通过**：本地构建产物 + 同源 stub API + 无头 Chrome 159，33 项断言全通过，另有会话迁移专项 1 项在全新浏览器配置下通过。
+- 门禁全部通过：`typecheck`（admin-web + miniprogram）、`lint`、单测 **38 文件 / 278 passed**（与 04 报数一致）、`npm run build --workspace=admin-web`。
+
+#### 29.7.2 范围与代码核对
+
+- `git diff --name-status 5be88b2..e5cdf6d` = `admin-web/src/stores/session.ts`、`stores/__tests__/session.test.ts`、`utils/decoration.ts`、`utils/__tests__/decoration06.test.ts`、`components/decoration/LinkPicker.vue`、`views/DecorationEditorView.vue`、`views/DecorationNavView.vue` + `PROGRESS.md` + `TECH.md`（另含本节前一轮 `QUALITY.md`）；**无后端、无迁移**。
+- P1-1（`session.ts`）：`storageOf` 统一 local/session；`readStorage` local 优先、session 兜底；`writeStorage` 写 local 后删除 session 同键；`removeStorage` 两处都删；`migrateLegacySessionStorage()` 在模块加载时对 `hope.admin.token` / `hope.admin.profile` 一次性迁移（local 已有值则保留 local）并删除旧值；`isExpiredAt` 用于初始化清理、`isAuthenticated` 与 `hasPermissionCode`。
+- 401 / 退出链路：`App.vue:100-110` `onUnauthorized` → `clearSessionLocal()`；`session.logout()` 先 `clearSessionLocal()` 再调 `/admin/auth/logout`；后端 `crates/infra/src/settings/service.rs:936-942` 撤销会话（`admin_session.revoked_at`），`crates/api/tests/settings_tests.rs:1268-1271` 断言登出后同 token 返回 401 `SESSION_EXPIRED` → 其他标签页内存 token 失效后自动清理。
+- token 暴露面：`admin-web/src/api/client.ts:135` 仅 `Authorization` 头 + 随机 `x-request-id`；`admin-web/src` 全量检索无 `console.*` 输出；E2E 断言 URL 与页面文本均不含 token。
+- P1-2（`decoration.ts`）：`BASE_LINK_TYPES` 去掉 `coupon`，新增 `NAV_LINK_TYPES = page/product/category/product_list/community/mine/cart`，与后端 `normalize_nav_items` 白名单（`crates/domain/src/decoration.rs:1459-1470`）集合一致；`linkTypesForCapabilities` 改为 `coupon` 能力开关；`validateNavClient` 改用 `NAV_LINK_TYPES`（`decoration.ts:667-673`）；编辑器轮播/图片/公告传 `:coupon="true"`（`DecorationEditorView.vue:943 / 968 / 1101`），底导传 `:coupon="false"`（`DecorationNavView.vue:220`）；`NAV_TARGET_LABELS.coupon` 仍为「优惠券」，四处仍共用同一 `LinkPicker`。
+
+#### 29.7.3 门禁复现（经授权在该工作树执行 `npm ci`）
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| 依赖安装 | `npm ci --no-audit --no-fund` | 203 packages（按 `package-lock.json`） |
+| 类型检查 | `npm run typecheck` | 通过（admin-web `vue-tsc` + miniprogram `tsc` ×2） |
+| 静态检查 | `npm run lint` | 通过 |
+| 单测 | `npm run test -- --run` | **38 文件 / 278 passed**（1.51s）；`session.test.ts` 2→5（+3），`decoration06.test.ts` 用例数不变（14，仅更新断言） |
+| 构建 | `npm run build --workspace=admin-web` | 通过（`dist/assets/index-*.js` 1,322.79 kB） |
+
+#### 29.7.4 端到端（本地构建产物 + 同源 stub API + 无头 Chrome）
+
+环境：`127.0.0.1:8791` 静态服务 `admin-web/dist` 并同源 stub `/admin/*`、`/api/*`；Chrome/159.0.8154.113 headless；脚本与输出在系统临时目录（不在仓库内）。**非真实后端 / 数据库**，用于验证前端判定、路由、会话与拦截行为（是否发出请求以 stub 侧请求记录为准）。
+
+| 场景 | 断言要点 | 结果 |
+|---|---|---|
+| S1 口径 1-A（`unpublished=false`，列表页新标签页） | 新标签页创建、直接进入预览未跳登录、读到 localStorage 会话（session 为空）、默认线上快照、发布按钮禁用、无「直到点击发布」蓝条、徽标「v3 · 与线上一致」 | 8/8 PASS |
+| S1b 编辑器新标签页入口 | 新标签页创建、直接进入预览、读到会话 | 2/2 PASS |
+| S2 口径 1-B（`unpublished=true`） | 默认草稿预览、蓝条出现、发布按钮可用 | 3/3 PASS |
+| S3 口径 2 | 选中图片区块；先选 `page #5039`（前置态确认）；切 `coupon` 后目标清空、提示为「当前目标：优惠券」且无 5039；保存无 `PATCH /admin/pages/1` 请求且错误含「未选择跳转目标」且无 5039；页面全文无 5039；发布无 `POST /admin/pages/1/publish` 请求且错误含「未选择跳转目标」 | 9/9 PASS |
+| S4 口径 3 | 图片 / 轮播 / 公告下拉均含「优惠券」且无英文标签；公告含社区 / 我的且无购物车；底导 7 项（微页面/商品/分类/商品列表/社区/我的/购物车）不含 coupon；四处标签全中文 | 4/4 PASS |
+| S5 会话 | 过期会话两种存储清空并跳登录；退出后两种存储清空；恢复阶段 401 后两种存储清空；token 未出现在 URL 与页面文本 | 4/4 PASS |
+| S5 迁移专项 | 全新浏览器配置下仅 seed `sessionStorage`：迁移后 localStorage 持有 token+profile、sessionStorage 两键为 `null`、保持登录态 | 1/1 PASS |
+
+说明：首轮 E2E 中迁移断言在共享浏览器配置下显示 FAIL，经核为断言设计问题（同源 localStorage 已有值时按「local 优先」保留旧值、仅删除 sessionStorage 旧值，符合实现），已在全新浏览器配置下单独复验通过；不计入缺陷。
+
+#### 29.7.5 缺陷状态
+
+- **P0：无。P1：P1-1 闭合、P1-2 闭合，本轮无新增。**
+- **P2-1 关闭**：`TECH.md` §32.2 / §32.3 与 `PROGRESS.md` §1N 已改为「后端已对 `coupon` 缺目标在保存与发布双路径 400 拦截；真正缺口是券目标存在性与停用状态未校验，列 P2、不立项」，与代码一致。
+- **P2-2 / P2-3 / P2-4 / P2-5 仍开放**（本轮 diff 未触及）。
+- **P2-6 新增**：会话 token 由 `sessionStorage` 迁至 `localStorage`（负责人定案方向）后持久化于同源存储，暴露窗口由「单标签页会话」扩大为「同源持久」。已核实后端会话 8 小时到期 / 闲置 30 分钟与登出撤销仍为最终约束，401 与退出均清空两种存储；另运行期过期仅在模块加载时主动删除存储（`authHeaders()` 不校验过期），过期 token 会保留至下次 401 / 退出 / 刷新。共享或公共设备需显式退出。
+- **P2-7 新增**：`TECH.md` §32.4 写「退出、401 与恢复失败清理」，实际 `restoreSession` 仅在 401 / 403 时清空（网络错误保留会话，属预期行为），措辞宜精确。
+
+#### 29.7.6 未测项（如实）
+
+- 真实后端 + 真实数据库端到端（保存/发布真实落库、底导 coupon 的后端 400 实测）：**未测**（本轮为前端 + stub）。
+- 后端 Rust 测试：**未跑**（本批无后端改动；P1-2 前后端白名单对齐为静态核对 + 前端 E2E）。
+- miniprogram 构建：**未跑**（需 `MINIPROGRAM_API_BASE_URL`，本批未改小程序代码）。
+- 跨浏览器（Firefox / Safari）新标签页会话：**未测**（仅 Chrome 159 headless；localStorage 同源共享不依赖 opener）。
+- 存量数据是否含 `path` 区块链接（P2-2）：**仍未核查**（未连库）。
+- 多标签页并发编辑与退出广播：**未测**。
+
+#### 29.7.7 交付
+
+- 仅向本工作树 `QUALITY.md` 追加 §29.7；`git status` 仅 ` M QUALITY.md`（`node_modules/` 与 `admin-web/dist` 均被 `.gitignore` 忽略）；提交到 `fix/2-preview-links`，未推送、未合并。
+- 经授权仅在该工作树执行 `npm ci`；E2E 脚本与输出位于系统临时目录，未写入仓库；未连接云端、生产或他人库；未修改业务代码或迁移。
