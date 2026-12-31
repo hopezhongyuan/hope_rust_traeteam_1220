@@ -559,3 +559,418 @@ async fn ac_e_23_sales_sort_pending_does_not_break_pagination() {
     assert_eq!(ids.len(), len);
     env.cleanup().await;
 }
+
+// ---------- 性能第二批 2-5（D8-A）：price_asc / price_desc 下沉同库 SQL（CTE 分页 + 回表） ----------
+// 以下用例使用 new_with_real_inventory()：ProductService 注入 realtime_inventory（realtime_inventory = Some），
+// 走单条 SQL 分支，库存唯一源为同库 inventory_balance；上面既有用例走 FakeInventory + Rust 分支，保持不变。
+
+#[allow(clippy::too_many_arguments)]
+async fn insert_raw_mp_product(
+    env: &TestEnv,
+    name: &str,
+    category_id: Option<i64>,
+    price_min_cents: Option<i32>,
+    price_max_cents: Option<i32>,
+    published_at: Option<chrono::DateTime<chrono::Utc>>,
+    status: &str,
+    deleted_at: Option<chrono::DateTime<chrono::Utc>>,
+) -> i64 {
+    sqlx::query_scalar(
+        "INSERT INTO product (spu_code, name, category_id, main_image_url, image_urls, detail_html, \
+         status, price_min_cents, price_max_cents, sku_count, published_at, deleted_at, created_by, updated_by) \
+         VALUES (NULL, $1, $2, 'https://oss.example.com/main.jpg', '[]'::jsonb, '<p>详情</p>', \
+         $3, $4, $5, 0, $6, $7, 100, 100) RETURNING id",
+    )
+    .bind(name)
+    .bind(category_id)
+    .bind(status)
+    .bind(price_min_cents)
+    .bind(price_max_cents)
+    .bind(published_at)
+    .bind(deleted_at)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap()
+}
+
+async fn insert_raw_mp_sku(
+    env: &TestEnv,
+    product_id: i64,
+    price_cents: Option<i32>,
+    sku_deleted_at: Option<chrono::DateTime<chrono::Utc>>,
+    balance: Option<(i32, i32)>,
+) -> i64 {
+    let sku_id: i64 = sqlx::query_scalar(
+        "INSERT INTO sku (product_id, code, price_cents, spec_text, deleted_at, created_by, updated_by) \
+         VALUES ($1, NULL, $2, '默认', $3, 100, 100) RETURNING id",
+    )
+    .bind(product_id)
+    .bind(price_cents)
+    .bind(sku_deleted_at)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    if let Some((on_hand, locked)) = balance {
+        sqlx::query("INSERT INTO inventory_balance (sku_id, on_hand, locked) VALUES ($1, $2, $3)")
+            .bind(sku_id)
+            .bind(on_hand)
+            .bind(locked)
+            .execute(&env.pool)
+            .await
+            .unwrap();
+    }
+    sku_id
+}
+
+fn mp_list_ids(body: &serde_json::Value) -> Vec<i64> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["id"].as_i64().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn price_sort_sql_sellable_min_nulls_ties_fallback_and_exclusions() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new_with_real_inventory().await.unwrap();
+    let category = create_leaf_category(&env, "针织衫", "女装").await;
+    let base = fixed_now();
+    let t = |minutes: i64| Some(base - Duration::minutes(minutes));
+
+    // A：可售最低价取「有库存 SKU 的最低价」1200（800 无库存、1100 无余额行、700 已软删 SKU 均不算）。
+    let product_a = insert_raw_mp_product(
+        &env,
+        "A-可售最低价",
+        Some(category),
+        Some(1000),
+        Some(5000),
+        t(100),
+        "on_sale",
+        None,
+    )
+    .await;
+    insert_raw_mp_sku(&env, product_a, Some(800), None, Some((0, 0))).await;
+    insert_raw_mp_sku(&env, product_a, Some(1200), None, Some((3, 0))).await;
+    insert_raw_mp_sku(&env, product_a, Some(1100), None, None).await;
+    insert_raw_mp_sku(&env, product_a, Some(700), t(1), Some((9, 0))).await;
+
+    // B：唯一 SKU 被全部锁定（on_hand - locked = 0），无可用库存 → 回退 product.price_min_cents = 1100。
+    let product_b = insert_raw_mp_product(
+        &env,
+        "B-回退最低价",
+        Some(category),
+        Some(1100),
+        Some(1100),
+        t(200),
+        "on_sale",
+        None,
+    )
+    .await;
+    insert_raw_mp_sku(&env, product_b, Some(1100), None, Some((5, 5))).await;
+
+    // C 与 D：同为 1200 且同一发布时间，按 id DESC 排（D 后插入、id 更大，排前）。
+    let product_c = insert_raw_mp_product(
+        &env,
+        "C-同价同时间",
+        Some(category),
+        Some(1200),
+        Some(1200),
+        t(50),
+        "on_sale",
+        None,
+    )
+    .await;
+    insert_raw_mp_sku(&env, product_c, Some(1200), None, Some((2, 0))).await;
+    let product_d = insert_raw_mp_product(
+        &env,
+        "D-同价同时间",
+        Some(category),
+        Some(1200),
+        Some(1200),
+        t(50),
+        "on_sale",
+        None,
+    )
+    .await;
+    insert_raw_mp_sku(&env, product_d, Some(1200), None, Some((1, 0))).await;
+
+    // E：无价 SKU、price_min_cents 为 NULL → 排序键 NULL（NULLS LAST）。
+    let product_e = insert_raw_mp_product(
+        &env,
+        "E-空价",
+        Some(category),
+        None,
+        None,
+        t(10),
+        "on_sale",
+        None,
+    )
+    .await;
+    insert_raw_mp_sku(&env, product_e, None, None, Some((4, 0))).await;
+
+    // F：product.price_min_cents 为 NULL 但存在可售 SKU 999 → COALESCE 取 999。
+    let product_f = insert_raw_mp_product(
+        &env,
+        "F-仅SKU价",
+        Some(category),
+        None,
+        None,
+        t(5),
+        "on_sale",
+        None,
+    )
+    .await;
+    insert_raw_mp_sku(&env, product_f, Some(999), None, Some((2, 0))).await;
+
+    // G / H：已下架、已软删商品不参与排序与计数。
+    let product_g = insert_raw_mp_product(
+        &env,
+        "G-已下架",
+        Some(category),
+        Some(1),
+        Some(1),
+        t(1),
+        "off_sale",
+        None,
+    )
+    .await;
+    insert_raw_mp_sku(&env, product_g, Some(1), None, Some((9, 0))).await;
+    let product_h = insert_raw_mp_product(
+        &env,
+        "H-已删除",
+        Some(category),
+        Some(1),
+        Some(1),
+        t(1),
+        "on_sale",
+        t(1),
+    )
+    .await;
+    insert_raw_mp_sku(&env, product_h, Some(1), None, Some((9, 0))).await;
+
+    // I：可售 500 但 published_at 为 NULL（价格非空，排在价格 NULL 组之前）。
+    let product_i = insert_raw_mp_product(
+        &env,
+        "I-可售无发布时间",
+        Some(category),
+        Some(500),
+        Some(500),
+        None,
+        "on_sale",
+        None,
+    )
+    .await;
+    insert_raw_mp_sku(&env, product_i, Some(500), None, Some((1, 0))).await;
+
+    // J：排序键与 published_at 均为 NULL → 排在 E 之后（published_at DESC NULLS LAST）。
+    let product_j = insert_raw_mp_product(
+        &env,
+        "J-全空",
+        Some(category),
+        None,
+        None,
+        None,
+        "on_sale",
+        None,
+    )
+    .await;
+
+    let (status, asc) = mp_get(
+        &env,
+        &format!("/mp/products?category_id={category}&sort=price_asc&page_size=20"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{asc}");
+    assert_eq!(asc["total"], 8);
+    assert_eq!(asc["has_more"], false);
+    assert_eq!(asc["inventory_connected"], true);
+    assert_eq!(
+        mp_list_ids(&asc),
+        vec![product_i, product_f, product_b, product_d, product_c, product_a, product_e, product_j],
+        "price_asc 应等价于：COALESCE(可售最低价, price_min) ASC NULLS LAST, published_at DESC NULLS LAST, id DESC"
+    );
+
+    let (status, desc) = mp_get(
+        &env,
+        &format!("/mp/products?category_id={category}&sort=price_desc&page_size=20"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{desc}");
+    assert_eq!(desc["total"], 8);
+    assert_eq!(desc["inventory_connected"], true);
+    assert_eq!(
+        mp_list_ids(&desc),
+        vec![product_d, product_c, product_a, product_b, product_f, product_i, product_e, product_j],
+        "price_desc 应等价于：COALESCE(可售最低价, price_min) DESC NULLS LAST, published_at DESC NULLS LAST, id DESC"
+    );
+
+    // 本页回表后库存字段仍按同库实时库存汇总：A 可用 3（仅 1200 SKU）、B 可用 0（全部锁定）、E 可用 4。
+    let items = asc["items"].as_array().unwrap();
+    let card = |id: i64| items.iter().find(|item| item["id"] == id).unwrap();
+    assert_eq!(card(product_a)["stock_total"], 3);
+    assert_eq!(card(product_a)["sold_out"], false);
+    assert_eq!(card(product_a)["inventory_connected"], true);
+    assert_eq!(card(product_b)["stock_total"], 0);
+    assert_eq!(card(product_b)["sold_out"], true);
+    assert_eq!(card(product_e)["stock_total"], 4);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn price_sort_sql_pagination_has_more_and_offset_beyond() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new_with_real_inventory().await.unwrap();
+    let category = create_leaf_category(&env, "衬衫", "女装").await;
+    let mut created = Vec::new();
+    for (index, price) in [300, 100, 500, 200, 400].into_iter().enumerate() {
+        let id = insert_raw_mp_product(
+            &env,
+            &format!("分页商品{index}"),
+            Some(category),
+            Some(price),
+            Some(price),
+            Some(fixed_now() - Duration::minutes(index as i64)),
+            "on_sale",
+            None,
+        )
+        .await;
+        insert_raw_mp_sku(&env, id, Some(price), None, Some((2, 0))).await;
+        created.push(id);
+    }
+    // 价格升序：100(created[1]) < 200(created[3]) < 300(created[0]) < 400(created[4]) < 500(created[2])
+    let asc_expected = vec![created[1], created[3], created[0], created[4], created[2]];
+
+    let mut collected = Vec::new();
+    for page in 1..=3 {
+        let (status, body) = mp_get(
+            &env,
+            &format!("/mp/products?category_id={category}&sort=price_asc&page_size=2&page={page}"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["page"], page);
+        assert_eq!(body["page_size"], 2);
+        assert_eq!(body["total"], 5);
+        assert_eq!(body["inventory_connected"], true);
+        let ids = mp_list_ids(&body);
+        assert_eq!(body["has_more"], page < 3, "page={page} body={body}");
+        collected.extend(ids);
+    }
+    assert_eq!(collected, asc_expected);
+    let unique: std::collections::HashSet<i64> = collected.iter().copied().collect();
+    assert_eq!(unique.len(), 5);
+
+    // offset 超出（page=4 → offset=6 > total 5）：空页、has_more=false、total 不变、库存仍连通。
+    let (status, beyond) = mp_get(
+        &env,
+        &format!("/mp/products?category_id={category}&sort=price_asc&page_size=2&page=4"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{beyond}");
+    assert_eq!(beyond["items"].as_array().unwrap().len(), 0);
+    assert_eq!(beyond["total"], 5);
+    assert_eq!(beyond["has_more"], false);
+    assert_eq!(beyond["page"], 4);
+    assert_eq!(beyond["inventory_connected"], true);
+
+    let (status, desc_page1) = mp_get(
+        &env,
+        &format!("/mp/products?category_id={category}&sort=price_desc&page_size=2&page=1"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{desc_page1}");
+    assert_eq!(desc_page1["total"], 5);
+    assert_eq!(desc_page1["has_more"], true);
+    assert_eq!(mp_list_ids(&desc_page1), vec![created[2], created[4]]);
+
+    // 无匹配：空结果 total=0、has_more=false。
+    let (status, empty) = mp_get(
+        &env,
+        &format!(
+            "/mp/products?category_id={category}&keyword={}&sort=price_asc",
+            url_encode("不存在")
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{empty}");
+    assert_eq!(empty["total"], 0);
+    assert_eq!(empty["items"].as_array().unwrap().len(), 0);
+    assert_eq!(empty["has_more"], false);
+    assert_eq!(empty["inventory_connected"], true);
+    env.cleanup().await;
+}
+
+async fn seed_raw_sellable_product(
+    env: &TestEnv,
+    name: &str,
+    category_id: i64,
+    price_cents: i32,
+) -> i64 {
+    let id = insert_raw_mp_product(
+        env,
+        name,
+        Some(category_id),
+        Some(price_cents),
+        Some(price_cents),
+        Some(fixed_now()),
+        "on_sale",
+        None,
+    )
+    .await;
+    insert_raw_mp_sku(env, id, Some(price_cents), None, Some((1, 0))).await;
+    id
+}
+
+#[tokio::test]
+async fn price_sort_sql_applies_category_and_keyword_filters() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new_with_real_inventory().await.unwrap();
+    let root = create_category(&env, "女装", None).await;
+    let cat_a = create_category(&env, "针织衫", Some(root)).await;
+    let cat_b = create_category(&env, "衬衫", Some(root)).await;
+    let a1 = seed_raw_sellable_product(&env, "针织甲", cat_a, 3000).await;
+    let a2 = seed_raw_sellable_product(&env, "针织乙", cat_a, 1000).await;
+    let b1 = seed_raw_sellable_product(&env, "针织丙", cat_b, 2000).await;
+
+    let (status, by_cat) = mp_get(
+        &env,
+        &format!("/mp/products?category_id={cat_a}&sort=price_asc"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{by_cat}");
+    assert_eq!(by_cat["total"], 2);
+    assert_eq!(mp_list_ids(&by_cat), vec![a2, a1]);
+
+    let (status, by_kw) = mp_get(
+        &env,
+        &format!(
+            "/mp/products?keyword={}&sort=price_desc",
+            url_encode("针织")
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{by_kw}");
+    assert_eq!(by_kw["total"], 3);
+    assert_eq!(mp_list_ids(&by_kw), vec![a1, b1, a2]);
+
+    let (status, both) = mp_get(
+        &env,
+        &format!(
+            "/mp/products?category_id={cat_b}&keyword={}&sort=price_asc",
+            url_encode("针织")
+        ),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{both}");
+    assert_eq!(both["total"], 1);
+    assert_eq!(mp_list_ids(&both), vec![b1]);
+    env.cleanup().await;
+}
