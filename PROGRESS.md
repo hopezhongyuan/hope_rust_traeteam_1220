@@ -184,6 +184,18 @@ P1 整改（负责人定案）：① 会话存储由 sessionStorage 迁至 local
 
 验证：`npm run typecheck`（admin-web + miniprogram）通过；`npm run lint` 通过；`npm run test -- --run` 38 个测试文件 / **278 passed**；`npm run build --workspace=admin-web` 通过（根 `npm run build` 中 miniprogram 因未设置 `MINIPROGRAM_API_BASE_URL` 按既有脚本退出，本轮未改小程序代码）。未执行 e2e；已知缺口按上条口径：券目标存在性与停用状态未校验为 P2、不立项。
 
+## 1O. 2026-12-31 CI 支付测试偶发超时稳定化（仅测试，小批次）
+
+> 本机隔离开发，基线 `origin/main = 3e2a12fa7fd5e3b3b82dc559491f23b12c7ffafb`；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-3-pay-flake`，分支 `fix/3-pay-test-flake`；只改测试、不改业务逻辑与超时语义，不动 `local/develop`，未推送、未合并远端。
+
+| 项 | 责任 | 状态 | 分支/提交 | 证据 |
+| --- | --- | --- | --- | --- |
+| 稳定 `crates/infra/src/order/wechat_pay.rs` 的 `order::wechat_pay::tests::query_transaction_real_http_verifies_signature_and_maps_outcomes`（CI 三次红灯，最近 push run 52937691904）：正常查单分支超时余量由 120ms 放大为 5s；超时映射断言单独切换为 500ms 短超时，并对 10s 显式长延迟脚本断言 `PAYMENT_QUERY_TIMEOUT`（9.5s 确定差距）；未删断言、未 ignore、未加重试、未改生产默认超时语义（`WECHAT_PAY_QUERY_TIMEOUT_MS=10000`） | 03 Rust 架构与数据库 | 已实现、本机自检与门禁完成；**待 05 独立验收**；未合并 `local/develop`，未推送/未部署 | 代码 `fix/3-pay-test-flake`：`1bf870f`（仅该测试文件 +6/-2）；文档同步见本行所在提交 | 证据目录（工作树外）`C:\My_Project_Leo\TraeStage3\wt\evidence\fix-3-pay-flake\`：改动前 `01-baseline-seq-30.log`（顺序 30/30 通过）、`02-baseline-stress-summary.log`（48 并发进程 ×4 波共 192 次：**172 通过 / 20 失败**，失败全为 `PAYMENT_QUERY_TIMEOUT`，17 次在原 1641 行首查 `.unwrap()`、3 次在原 1654 行次查 `.unwrap()`，明细 `02-baseline-stress-failure-index.txt`、`02-baseline-stress-failures.log`）；改动后 `04-after-seq-30.log`（30/30）、`05-after-stress-summary.log`（同压测 **192/192**）、`06-after-lib-test-threads-32-x10.log`（`cargo test -p shop-infra --lib -- --test-threads=32` 10 轮每轮 93 passed / 0 failed）；门禁 `10-gate-fmt.log` EXIT=0、`11-gate-clippy-shop-infra.log`（`cargo clippy -p shop-infra --all-targets --locked -- -D warnings`）EXIT=0、`12-gate-test-workspace.log`（隔离 PG 17.12 容器 `fix3pay-pg`，`cargo test --workspace --locked --no-fail-fast -j 4 -- --test-threads=4`）**750 passed / 2 failed / 752（38 个测试目标，skip=0）**；基线同环境同命令 `14-baseline-test-workspace-rerun.log`（`3e2a12f` 只读源码副本，**750 passed / 2 failed / 752**）与本批改后逐项一致 |
+
+**基线固定失败同名同因（改前改后一致，文件不在本批 diff）**：① `reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`（`crates/api/tests/payment_recovery_tests.rs:1325`，CLI 子进程 `env_clear()` 后连库 `无法加载或初始化请求的服务提供程序。 (os error 10106)`）；② `plt_x_production_missing_env_and_db_fails_startup`（`crates/api/tests/platform_tests.rs:1957`，子进程 stderr `Os { code: 10106 }`）。
+
+**同文件/同包同类紧超时盘点（仅登记，未擅改）**：本文件其余单测无时间/超时依赖（`MockWechatPayGateway::set_query_timeout` 的 60s sleep 无单测使用）；同包（`shop-infra`）其他文件存在同类时序敏感用例，本批未改：`cache.rs::tests::redis_cache_roundtrips_over_resp`（生产 `REDIS_TIMEOUT=400ms` 包住本机回环 mock RESP 命令）、`analytics/singleflight.rs::tests::waiter_timeout_computes_after_single_wait_round`（`wait_timeout=200ms` 且断言回源起点 `< 300ms`）、`settings/login_guard.rs::tests::gate_limits_concurrency_to_permits_and_times_out`（等待 `300ms`，上界 `< 1300ms`）及 `gate_grants_permit_to_queued_waiter_within_window` / `gate_returns_permit_when_holder_is_cancelled`（50ms sleep 与 300ms 窗口）、`inventory/balance.rs::tests::perf21_summary_cache_32_concurrent_cold_start_calls_loader_once` / `perf21_summary_cache_double_checked_locking_staggered_arrivals_during_refresh`（80/120ms 模拟回源与 20ms 错峰）。另登记本轮基线全量首跑偶发 `anl_perf_2_4_t2_64_concurrent_8_param_groups`（`crates/api/tests/analytics_tests.rs:5690`，64 并发下 1 次 HTTP 500；重建空库重跑通过，不在本批范围，未改）。
+
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |
