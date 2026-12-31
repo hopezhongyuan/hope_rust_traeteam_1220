@@ -3218,3 +3218,55 @@ $env:QA24_REDIS_BASE='redis://127.0.0.1:56387'
 cargo test -p shop-api --test qa24_measure --locked --offline -j 2 -- --nocapture --test-threads=1
 ```
 - **交付**：本节仅向本工作树 `QUALITY.md` 追加 §26（该分支当前无 §24 / §25，按指示使用 §26 编号）；未修改业务代码与迁移、未推送、未合并、未建 PR；`git status` 仅 ` M QUALITY.md`。
+
+### 26.7 P1 整改定向复验与门禁补齐（2026-12-31；被复核 HEAD `b8d431a`，父提交 `646d094` = 本节上一轮复核；基线仍为 `61455ed`）
+
+> 03 整改范围（`git diff 646d094..b8d431a`）仅 3 个文件：`crates/infra/src/analytics/singleflight.rs`（+79/−13）、`TECH.md` §17.8、`PROGRESS.md` 1L；`git diff 61455ed..HEAD` 仍为本包 8 个文件 + `QUALITY.md`（05 复核章节）。工作树干净。05 全程只读被复核工作树，独立环境沿用 `qa24-pg` / `qa24-redis`；基线对照使用 05 新建的**只读 detached 工作树** `C:\My_Project_Leo\TraeStage3\wt\qa-2-4-baseline`（`61455ed`，不切换被复核工作树、不合并、不触碰 `local/develop`）。
+
+#### 26.7.1 结论（先写）
+
+**通过（Pass）**：**上一轮 P1 已闭合**，本轮**无新增 P0 / P1**；门禁已由 05 独立补齐并全部通过——`fmt` exit 0、`clippy -D warnings` exit 0（强制重跑）、本包全量 **733 通过 / 2 失败 / 735**、基线全量 **719 通过 / 2 失败 / 721**，两个固定失败**同名同因**。上一轮 P2-1（文档不一致）随整改关闭；P2-2 / P2-3 / P2-4 仍开放但**不阻断**。合并前需由 06 处理与 `origin/main` 的落后提交及 `tokio sync` feature 重复添加（不属本包缺陷，见 26.7.5）。
+
+#### 26.7.2 P1 复验（等待超时 → 立即自行回源、不重新登记）
+
+- **代码事实**：`singleflight.rs:169-190` 已按终态分流——`Ok(Done)` 复用同一 `Arc`（类型不符直接回源）；**`Err(超时) | Ok(Pending)` → 立即 `compute().await`，不重新登记、不再等下一轮**；仅 `Ok(Abandoned)` 走接管且 `MAX_TAKEOVERS = 1`，用尽后直接回源。与 `DESIGN.md` §3.4、`TECH.md` §17.8 一致。
+- **服务层实测（同参数对照，`query_timeout_ms=300` → `wait_timeout=500ms`，锁 `stat_daily` 使领跑者无法完成）**：
+
+| 项 | 整改前 `97c96c1` | 整改后 `b8d431a` |
+|---|---|---|
+| 领跑者回源起点 | 16.6ms | 30.3ms |
+| 等待方自行回源起点 | 1048.0ms（两等待方同刻） | **530.6ms / 545.4ms** |
+| Δ（等待方 − 领跑者） | **1031ms ≈ 2×`wait_timeout`** | **500.3ms ≈ 1×`wait_timeout`** |
+| 在途登记峰值（5ms 采样） | 未采样 | **1**（等待方自行回源期间**未重新登记**） |
+| `compute` 总数 | 3 | 3 |
+| 响应 / 缓存 / 登记 | 全部降级且一致、`sets=0`、`in_flight=0` | 全部降级且一致、`sets=0`、`in_flight=0` |
+
+- **单元层独立旁证**（05 直接执行测试二进制）：新用例 `waiter_timeout_computes_after_single_wait_round` 输出 `waiter_timeout_compute_at_ms=214 wait_timeout_ms=200`（≈1×，与 03 自报 215ms 一致）；旧用例 `waiter_timeout_falls_back_to_own_compute_without_leak`（`wait_timeout=50ms`）整进程耗时由整改前 **285.6ms** 降至 **88.1ms**（无争用基线 29.6ms），与「2 轮 → 1 轮」一致。`cargo test -p shop-infra --lib` 87/0 通过，其中 `singleflight` 8 条全通过。
+- **未回归核对（整改后同脚手架重跑）**：A 冷缓存 64 并发同参 `compute=1`、64 份响应 `distinct_bodies=1`（逐字节一致）、`miss=64/hit=0`、`cache_sets=1`、`in_flight=0`；B 对照 64 不同 actor `compute=64`、归一化后与 A 一致；C 8 组×8 并发 `compute=8`、`group_mismatch=0`；D actor 隔离三类（`operator_id` / `role_id` / `is_super`）均 `compute=2`；E 命中路径 key 与 TTL 300 不变（原生 Redis `TTL`=300）、命中不回源不重复写；F 回源报错 32 并发同一错误体、`sets=0`、登记清零、恢复可重试；G 既有降级 32 并发同一降级响应；H 领跑者 `abort` 后等待方接管全部 200、登记清零、后续可回源；I 6 个等待方全部取消无 permit / 登记泄漏；K Redis 不可用 `compute=1` 且响应与正常冷缓存一致；L 纯历史区间不合并不落缓存；M 自然并发 `compute=1`。
+- **Abandoned 接管上限仍为 1**：代码事实（仅 `Abandoned` 分支递增 `takeovers`，`takeovers >= MAX_TAKEOVERS` 时直接 `compute()`）+ 单测覆盖 + H 场景实测（一次放弃后接管成功、`compute` 1→2、登记最终归零）。**服务层「同一请求连续经历两次 `Abandoned`」未能确定性构造**（需任务级身份识别，按「不改实现」约束未做），列为未测项。
+
+#### 26.7.3 行为变化（如实记录，均非缺陷）
+
+1. **G 场景（`query_timeout_ms=1`，32 并发无门控）`compute` 由 1 → 3**：等待方超时后不再等第二轮而立即自行回源，回源次数上限回到并发数（`DESIGN.md` §10 风险表已写明「极端慢查询下回源次数上限 = 并发数」）；响应仍全部降级且一致、`cache_sets=0`、`in_flight=0`，语义未变。
+2. **H 场景 `abort` 后立即采样 `in_flight` 由 1 → 0**：登记已按 `LeaderGuard::drop` 清理，接管者随后重新登记（`compute` 1→2），最终 `in_flight=0`；属采样时机差异，非语义变化。
+
+#### 26.7.4 门禁（05 独立执行，隔离库 `qa24_it`，`--test-threads=2`）
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| fmt | `cargo fmt --all -- --check` | **exit 0**（1.49s） |
+| clippy | `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` | **exit 0**；首次 0.65s 命中缓存，故 touch 5 个改动源文件后**强制重跑 26.95s**（实际重查 `shop-infra` / `shop-api`）仍 exit 0 |
+| 本包全量 | `cargo test --workspace --locked --offline --no-fail-fast -j 2 -- --test-threads=2` @ `b8d431a` | 37 套件 **733 passed / 2 failed / 735**（exit 101 仅因 2 个固定失败）；`analytics_tests` **30/0**、infra 单测 **87/0** |
+| 基线全量 | 同命令 @ `61455ed`（独立 detached 工作树 + 独立 `CARGO_TARGET_DIR`） | 37 套件 **719 passed / 2 failed / 721**；`analytics_tests` **25/0**、infra 单测 **78/0** |
+
+- **净增 +14 通过**（infra 78→87 = +9；`analytics_tests` 25→30 = +5），与本包新增用例数完全一致；**无删除、无断言放宽**（`analytics_tests.rs` 相对基线 +292/−0）。
+- **两个固定失败同名同因**（本包与基线逐字一致）：`reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`（`payment_recovery_tests.rs:1325`，`连接数据库失败：error communicating with database: 无法加载或初始化请求的服务提供程序。 (os error 10106)`）、`plt_x_production_missing_env_and_db_fails_startup`（`platform_tests.rs:1957`，`Error: Io(Os { code: 10106, kind: Uncategorized, message: "无法加载或初始化请求的服务提供程序。" })`）——Windows Winsock 服务提供程序初始化失败，与本包改动（仅 analytics）无关。
+
+#### 26.7.5 缺陷状态、合并前置与未测项
+
+- **P0：无。P1：上一轮 1 项已闭合，本轮无新增。**
+- **P2 状态**：P2-1（`PROGRESS.md` 与 `TECH.md` 对「超时」描述不一致）**已关闭**——两处已统一为「超时立即自行回源且不重新登记；仅 `Abandoned` 接管上限 1」；**P2-2**（回源失败/降级/缓存写失败日志与告警仅领跑者产生，建议补合并命中/超时/接管计数）、**P2-3**（超时或接管后自行回源成功会再写一次缓存，建议在 TECH 明确或加写前判断）、**P2-4**（合并键不含权限位，当前授权在合并前逐请求执行，不构成越权）**仍开放，不阻断**。
+- **合并前置（不属本包缺陷）**：分支落后 `origin/main` **6 个提交**（2-2 已合并，`origin/main=7250183`），本轮按指示未处理；`Cargo.toml` 的 `tokio` `sync` feature 与 2-2 重复添加，合并时保留一处（`DESIGN.md` §7 已预期）。建议由 06 在开 PR 前整合并复跑门禁。
+- **未测项（更新）**：服务层「同一请求连续两次 `Abandoned`」的接管上限场景（代码 + 单测覆盖，未做服务层确定性复现）；阶梯 / 长稳 / 热点压测（无获批并发、吞吐与停止线）；多实例 / 多进程；非 Windows 平台；前端 / 小程序路径。
+- **证据**（`C:\My_Project_Leo\TraeStage3\wt\evidence\qa-2-4\`，工作树外）：`02-qa24-reverify.log`（整改后 A–M 全量 `QA24_SUMMARY`）、`03-gates-fmt-clippy.log`（fmt / clippy 含强制重跑）、`04-test-workspace-package.log`（733/2/735）、`05-test-workspace-baseline.log`（719/2/721）、`qa24_measure.rs`（05 自写脚手架副本）。基线对照复现：`git worktree add --detach C:\My_Project_Leo\TraeStage3\wt\qa-2-4-baseline 61455ed` 后以 `CARGO_TARGET_DIR=C:\My_Project_Leo\TraeStage3\wt\target-qa-2-4-baseline` 执行同一条全量命令（复验完成后 05 已删除该工作树与 target 目录，机器状态已恢复）。
+- **交付**：本小节仅向本工作树 `QUALITY.md` 追加（不新开编号，§27 预留）；未修改业务代码与迁移、未推送、未合并、未建 PR；`git status` 仅 ` M QUALITY.md`。
