@@ -13,6 +13,7 @@ const props = withDefaults(
     typeTestId?: string;
     targetTestId?: string;
     hintTestId?: string;
+    coupon?: boolean;
     community?: boolean;
     mine?: boolean;
     cart?: boolean;
@@ -26,6 +27,7 @@ const props = withDefaults(
     typeTestId: '',
     targetTestId: '',
     hintTestId: '',
+    coupon: false,
     community: false,
     mine: false,
     cart: false,
@@ -53,7 +55,7 @@ const currentTargetId = computed<number | null>(() => {
   const id = Number(props.modelValue?.target_id);
   return Number.isFinite(id) && id > 0 ? id : null;
 });
-const linkTypes = computed(() => linkTypesForCapabilities({ community: props.community, mine: props.mine, cart: props.cart }));
+const linkTypes = computed(() => linkTypesForCapabilities({ coupon: props.coupon, community: props.community, mine: props.mine, cart: props.cart }));
 const isOptionalTarget = computed(() => Boolean(currentType.value) && currentType.value !== 'path' && !linkRequiresTarget(currentType.value));
 const isTargetSelect = computed(() => currentType.value === 'page' || currentType.value === 'product' || currentType.value === 'category');
 

@@ -940,7 +940,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="field">
                   <label>点击跳转（可选）</label>
-                  <LinkPicker :model-value="selectedBlock.props.link || null" test-id="banner-link" @update:model-value="updateSimpleLink" />
+                  <LinkPicker :model-value="selectedBlock.props.link || null" :coupon="true" test-id="banner-link" @update:model-value="updateSimpleLink" />
                 </div>
               </template>
 
@@ -965,7 +965,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="field">
                   <label>点击跳转（可选）</label>
-                  <LinkPicker :model-value="selectedBlock.props.link || null" test-id="image-link" @update:model-value="updateSimpleLink" />
+                  <LinkPicker :model-value="selectedBlock.props.link || null" :coupon="true" test-id="image-link" @update:model-value="updateSimpleLink" />
                 </div>
               </template>
 
@@ -1098,7 +1098,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="field">
                   <label>点击跳转（可选）</label>
-                  <LinkPicker :model-value="selectedBlock.props.link || null" :community="true" :mine="true" test-id="notice-link" @update:model-value="updateNoticeLink" />
+                  <LinkPicker :model-value="selectedBlock.props.link || null" :coupon="true" :community="true" :mine="true" test-id="notice-link" @update:model-value="updateNoticeLink" />
                 </div>
               </template>
 

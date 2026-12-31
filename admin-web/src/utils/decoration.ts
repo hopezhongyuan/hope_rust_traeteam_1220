@@ -548,10 +548,14 @@ export const NAV_TARGET_LABELS: Record<string, string> = {
   cart: '购物车',
 };
 
-/** 跳转类型集合按能力配置：基础类型 + 各入口按能力开启。 */
-export const BASE_LINK_TYPES = ['page', 'product', 'category', 'product_list', 'coupon'] as const;
+/** 跳转类型集合按能力配置：基础类型 + 各入口按能力开启（底导不开启 coupon）。 */
+export const BASE_LINK_TYPES = ['page', 'product', 'category', 'product_list'] as const;
+
+/** 底部导航后端运行时白名单支持的跳转类型（不含 coupon）。 */
+export const NAV_LINK_TYPES = ['page', 'product', 'category', 'product_list', 'community', 'mine', 'cart'] as const;
 
 export interface LinkPickerCapabilities {
+  coupon?: boolean;
   community?: boolean;
   mine?: boolean;
   cart?: boolean;
@@ -559,6 +563,7 @@ export interface LinkPickerCapabilities {
 
 export function linkTypesForCapabilities(capabilities: LinkPickerCapabilities = {}): string[] {
   const types: string[] = [...BASE_LINK_TYPES];
+  if (capabilities.coupon) types.push('coupon');
   if (capabilities.community) types.push('community');
   if (capabilities.mine) types.push('mine');
   if (capabilities.cart) types.push('cart');
@@ -665,7 +670,7 @@ export function validateNavClient(items: Record<string, any>[], stage: 'draft' |
       return { ok: false, code: 'ICON_REQUIRED', message: `第 ${i + 1} 个导航「${it.text}」未选择图标（发布必填）` };
     }
     const link = navItemLink(it);
-    if (!Object.prototype.hasOwnProperty.call(NAV_TARGET_LABELS, link.type)) {
+    if (!(NAV_LINK_TYPES as readonly string[]).includes(link.type)) {
       return { ok: false, code: 'LINK_INVALID', message: `第 ${i + 1} 个导航跳转类型无效` };
     }
     if (linkRequiresTarget(link.type) && !(Number(link.target_id) > 0)) {
