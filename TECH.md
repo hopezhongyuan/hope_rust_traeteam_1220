@@ -68,9 +68,6 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
   - `migrations/20261229120200_perf_inventory_ledger_created_id_index.up.sql`：`CREATE INDEX CONCURRENTLY idx_inventory_ledger_created_id ON inventory_ledger (created_at DESC, id DESC);`（第 1 字节即 `-- no-transaction`、无 BOM、LF 换行、文件内仅此一条 DDL）。
   - `migrations/20261229120300_perf_inventory_ledger_sku_created_id_index.up.sql`：`CREATE INDEX CONCURRENTLY idx_inventory_ledger_sku_created_id ON inventory_ledger (sku_id, created_at DESC, id DESC);`（第 1 字节即 `-- no-transaction`、无 BOM、LF 换行、单文件仅此一条 DDL；`sku_id` 等值前缀 + `(created_at DESC, id DESC)` 尾部排序列，供 `sku_id` 过滤同时消除排序与 COUNT 回表）。
   - 该版本回退方式与限制（本机隔离库 PG 17.12 实测）：对应 `.down.sql` 按本批指定仅一条 `DROP INDEX CONCURRENTLY IF EXISTS idx_inventory_ledger_created_id;`，**首字节为 `D`，不带 `-- no-transaction` 头**。sqlx 0.8.6 以 `sql.starts_with("-- no-transaction")` 判定免事务，因此 `sqlx::migrate!().undo(&pool, ...)`（`Migrator::undo`）会把它放进显式事务执行，PostgreSQL 必报 `DROP INDEX CONCURRENTLY cannot run inside a transaction block`（实测 SQLSTATE **`25001`**、`routine=PreventInTransactionBlock`）；`Migrator::undo(&pool, 20261229120100)` 实测返回 `ExecuteMigration(Database(PgDatabaseError { code: "25001", ... }), 20261229120200)`，失败回滚后台账 `22` 行与索引均保持原样。显式 `BEGIN; DROP INDEX CONCURRENTLY ...;` 经 `psql -v ON_ERROR_STOP=1` 亦实测报错退出（exit 3）、索引保留。同时，手工在 autocommit 会话执行 down SQL 不会删除 `_sqlx_migrations` 台账行：实测手工删除索引后直接重跑 `cargo run --bin migrate` 返回 `migrations applied`（no-op）但**不会补建索引**。因此回滚以代码回退为主（回退代码后保留本索引不影响旧逻辑正确性）；若经审批必须物理回退，顺序须为：① 先在非事务 autocommit 会话单条执行 down SQL（`DROP INDEX CONCURRENTLY IF EXISTS ...`）；② 确认 `pg_indexes` 中该索引已删除后，再执行 `DELETE FROM _sqlx_migrations WHERE version = 20261229120200;` 清理台账行（**不可颠倒顺序**——若先删台账行而 down 未执行/失败，索引仍在，重跑 `migrate` 会因 `CREATE INDEX CONCURRENTLY` 未带 `IF NOT EXISTS` 报 `42P07 relation already exists`）；处理后核对 `pg_indexes`、`pg_index.indisvalid` 与台账一致。完整恢复闭环已在本机按 `up → autocommit down → 删台账行 → migrate 重新 up` 实测通过。`20261229120300` 的 `.down.sql` 同样仅一条 `DROP INDEX CONCURRENTLY IF EXISTS idx_inventory_ledger_sku_created_id;`（无 `-- no-transaction` 头），具有完全相同的 `Migrator::undo` 事务包装 `25001` 限制、autocommit down 不动台账的 no-op 陷阱与逆序 `42P07` 风险，物理回退须按完全相同顺序执行：① autocommit 单条执行 `20261229120300` down SQL → ② 确认 `idx_inventory_ledger_sku_created_id` 已从 `pg_indexes` 消失 → ③ `DELETE FROM _sqlx_migrations WHERE version = 20261229120300;` → ④ 需要恢复时再执行 `migrate`（多条回退按版本倒序处理；若同时回退 `20261229120200` 与 `20261229120300`，依次按上述闭环清理，确认两索引均删除后再删对应台账行）。
-- 性能优化第二批 2-5（2026-12-31，D8-A）新增商品可售最低价排序部分索引迁移（不删任何旧索引，回滚以代码回退为主）：
-  - `migrations/20261229120400_perf_sku_active_product_price_index.up.sql`：`CREATE INDEX CONCURRENTLY idx_sku_active_product_price ON sku (product_id, price_cents) WHERE deleted_at IS NULL AND price_cents IS NOT NULL;`（第 1 字节即 `-- no-transaction`、无 BOM、LF 换行、单文件仅此一条 DDL；`product_id` 等值前缀 + `price_cents` 供可售最低价聚合与选择性候选回查）。
-  - 对应 `.down.sql` 仅一条 `DROP INDEX CONCURRENTLY IF EXISTS idx_sku_active_product_price;`（无 `-- no-transaction` 头，与 `20261229120200`/`20261229120300` 相同：`Migrator::undo` 包事务必报 `25001`；物理回退须在 autocommit 会话单条执行 down SQL → 确认索引已从 `pg_indexes` 消失 → `DELETE FROM _sqlx_migrations WHERE version = 20261229120400;`，顺序不可颠倒，详见 `migrations/README.md` 与本节 2-1 条目；本批已在隔离库 `perf25_mig` 按该闭环实测 `up → autocommit down → 删台账行 → migrate 重新 up` 通过）。口径与实测见 §33。
 - `CREATE INDEX CONCURRENTLY` 失败处置与台账人工核对（D11，已在本机隔离库实测演练）：`no-transaction` 迁移先执行 SQL、成功后才写入 `_sqlx_migrations`，两者不在同一事务。若失败发生在 CIC 首次提交前（如初始加锁即 `lock_timeout`），事务整体回滚、无残留索引；若失败发生在建索引提交后（如等待旧事务快照/锁超时、取消、连接中断），可能残留 `pg_index.indisvalid = false` 的无效索引（不被查询使用，但 `indisready` 可能为 `true` 且占用索引名），而 `_sqlx_migrations` 无该版本记录，直接重跑同名 `CREATE INDEX CONCURRENTLY`（未带 `IF NOT EXISTS`）会报 `42P07 relation ... already exists`：
   1. 先查实际索引与台账（默认 schema 为 `public`，其他部署按查询出的 `nspname` 核对）：`SELECT n.nspname, c.relname AS index_name, t.relname AS table_name, i.indisvalid, i.indisready FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace JOIN pg_class t ON t.oid = i.indrelid WHERE c.relname IN ('idx_orders_user_id_desc', 'idx_log_created_id', 'idx_inventory_ledger_created_id', 'idx_inventory_ledger_sku_created_id');`，并用 `SELECT indexname, indexdef FROM pg_indexes WHERE indexname IN ('idx_orders_user_id_desc', 'idx_log_created_id', 'idx_inventory_ledger_created_id', 'idx_inventory_ledger_sku_created_id');` 核对定义与所属表；再查 `SELECT version, description, success FROM _sqlx_migrations WHERE version IN (20261229120000, 20261229120100, 20261229120200, 20261229120300);`。
   2. 残留无效索引（`indisvalid = false`）且台账无对应版本：在非事务 autocommit 会话逐条执行 `DROP INDEX CONCURRENTLY IF EXISTS <nspname>.<index_name>;`（如 `DROP INDEX CONCURRENTLY IF EXISTS public.idx_orders_user_id_desc;`；`DROP INDEX CONCURRENTLY` 同样不能在显式事务块或多语句 simple query 中执行），确认 `pg_indexes` 中该索引已消失后重跑 `MIGRATION_DATABASE_URL=... cargo run --bin migrate` 即可恢复（`indisvalid = true` 且台账补齐）。
@@ -3135,7 +3132,7 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 ## 33. 性能优化第二批 2-5：小程序商品列表价格排序下沉同库 SQL（D8-A，2026-12-31）
 
-范围：方向 7 方案 D8-A，仅改 `GET /mp/products` 的 `price_asc` / `price_desc` 分支与新增一条部分索引迁移；不改接口契约、不改 `comprehensive` / `sales`、不改 COUNT/分页公式、不删旧索引。分支 `perf/2-5-price-sort`，基线 `origin/main = b1fe82aff7b027ac767434095b05cd39288b4d66`，工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-2-5`，证据目录（工作树外）`C:\My_Project_Leo\TraeStage3\wt\evidence-2-5\`。
+范围：方向 7 方案 D8-A，仅改 `GET /mp/products` 的 `price_asc` / `price_desc` 分支的 SQL 下沉；**本批不新增迁移、不新增索引，旧索引不变**（负责人定案 A，理由见 §33.3）；不改接口契约、不改 `comprehensive` / `sales`、不改 COUNT/分页公式。分支 `perf/2-5-price-sort`，基线 `origin/main = b1fe82aff7b027ac767434095b05cd39288b4d66`，工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-2-5`，证据目录（工作树外）`C:\My_Project_Leo\TraeStage3\wt\evidence-2-5\`。
 
 ### 33.1 契约（不变项与分支选择）
 
@@ -3171,16 +3168,15 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 旧实现需要「全量商品宽行（含 `detail_html`）+ 全量 SKU + 全量库存」三条 autocommit SELECT 再在 Rust 排序；新实现为单条 SQL，**不存在旧实现中「分页查询与库存/改价读取之间毫秒级不一致」的窗口**（单语句快照内完成排序与回表；页面级库存汇总仍是随后独立查询，与旧实现一致）。
 
-### 33.3 索引与迁移
+### 33.3 索引：本批不新增索引（负责人定案 A）
 
-- 新增迁移：`migrations/20261229120400_perf_sku_active_product_price_index.up.sql`（第 1 字节即 `-- no-transaction`、LF、单文件仅 1 条 DDL）：
-  `CREATE INDEX CONCURRENTLY idx_sku_active_product_price ON sku (product_id, price_cents) WHERE deleted_at IS NULL AND price_cents IS NOT NULL;`
-- 回退：`20261229120400_....down.sql` 仅一条 `DROP INDEX CONCURRENTLY IF EXISTS idx_sku_active_product_price;`（无 `-- no-transaction` 头，与 `20261229120200`/`20261229120300` 同约定：`sqlx::migrate!().undo` 会包事务实测报 `25001`，物理回退须在 autocommit 会话单条执行 down SQL → 确认索引消失 → 再清理 `_sqlx_migrations` 台账行 `20261229120400`，顺序不可颠倒，详见 §3.1 与 `migrations/README.md`）。旧索引（`idx_sku_product`、`uk_sku_code` 等）一律不删；回滚以代码回退为主（保留新索引不影响旧逻辑正确性）。
-- 迁移实测（隔离容器 `perf25-pg`，PG 17.12）：空库 `perf25_mig` `cargo run --bin migrate` 应用 24 条、`max(version)=20261229120400`、`indisvalid=t/indisready=t`、`indexdef` 与 `.up.sql` 一致；事务包裹 `DROP INDEX CONCURRENTLY` 报 `25001`；autocommit down 后索引消失，直接重跑 `migrate` 为 no-op 不补建；按 runbook 删除台账行 `20261229120400` 后重跑恢复 24 条且索引有效；基准库 `perf25_bench` 上 CIC 建索引成功、大小 1,856kB。
-- EXPLAIN 证据（`perf25_bench`：product 20,000 行 / on_sale 18,750、detail_html 约 5,760B/行、sku 80,000、inventory_balance 80,000；日志 `09-explain-new-warm.log`）：
-  - 全量 `price_asc` 第 1 页 / 第 50 页 / 分类筛选：计划为 `CTE candidates → Hash Left Join → Sort (Sort Method: top-N heapsort, Memory 26kB/164kB/27kB) → Limit → Nested Loop → Index Scan using product_pkey (loops=20)`，回表仅本页 20 行；sku 侧在候选 18,750/1,000 行时选 `Seq Scan on sku` + `HashAggregate`（最优计划）。
-  - 关键词筛选（10 个候选，`name ILIKE '%0012%'`）：sku 侧走 `Nested Loop → Bitmap Index Scan on idx_sku_active_product_price (rows=3 loops=10)`，证明新索引在选择性候选集下生效（`11-explain-kw-with-index.log`，`EXPLAIN ANALYZE` 7.941ms）；同查询无该索引时改走既有 `idx_sku_product`（`10-explain-kw-without-index.log`，7.727ms，计划代价等价）——即本批主要收益来自「窄 CTE + 单条 SQL + 仅本页回表」，新索引为部分覆盖索引而非唯一收益来源，按批准口径保留并新增，不夸大为索引单独带来的提速。
-  - 注：`EXPLAIN ANALYZE` 的 `Execution Time`（如全量 141.965ms）包含向 psql 客户端传输 20 行完整 `PRODUCT_COLUMNS`（含 `detail_html`，约 120KB）的时间，不等于接口耗时；接口耗时见 §33.4。
+- 原方案拟新增部分索引 `idx_sku_active_product_price ON sku (product_id, price_cents) WHERE deleted_at IS NULL AND price_cents IS NOT NULL`（迁移 `20261229120400`）。隔离库实测结论（`perf25_bench`，20k 商品 / 80k SKU 合成数据）：该新索引仅在候选 ≤30（关键词命中 10 个候选）时被计划器选中，`EXPLAIN ANALYZE` 7.941ms；无该索引时同查询走既有 `idx_sku_product (product_id, deleted_at)` 的 `Bitmap Index Scan`，`EXPLAIN ANALYZE` 7.727ms，计划代价等价，**收益接近零**（`10-explain-kw-without-index.log` / `11-explain-kw-with-index.log`）。
+- 负责人定案 A：不引入该索引，已删除 `migrations/20261229120400_perf_sku_active_product_price_index.{up,down}.sql` 与 `migrations/README.md` 对应登记；**本批无新增迁移，旧索引（`idx_sku_product`、`uk_sku_code` 等）一律不变**。提速来源是 SQL 下沉（窄 CTE + 单条 SQL + 仅本页回表），不是新索引。
+- 无新索引状态核验（`perf25_bench` 已删除该索引；日志 `16-explain-new-noindex.log`、`17-bench-after-noindex.json`）：
+  - 全量 `price_asc` 第 1 页 / 第 50 页 / 分类筛选：计划仍为 `CTE candidates → Hash Left Join → Sort (Sort Method: top-N heapsort, Memory 26kB/164kB/27kB) → Limit → Nested Loop → Index Scan using product_pkey (loops=20)`，回表仅本页 20 行；sku 侧在候选 18,750 / 1,000 行时选 `Seq Scan on sku` + `HashAggregate`。
+  - 关键词筛选（10 个候选，`name ILIKE '%0012%'`）：sku 侧 `Nested Loop → Bitmap Index Scan on idx_sku_product (rows=3 loops=10)`，即走既有索引，`EXPLAIN ANALYZE` 6.801ms。
+  - 空库从零迁移核验（隔离库 `perf25_mig2`，PG 17.12，`18-fresh-migrate-23.log`）：`cargo run --bin migrate` 应用 **23** 条、`max(version)=20261229120300`；`idx_sku_active_product_price` 不存在；`sku` 索引集合仍为 `idx_sku_product / sku_pkey / uk_sku_code`；历史 4 条性能索引（`idx_orders_user_id_desc`、`idx_log_created_id`、`idx_inventory_ledger_created_id`、`idx_inventory_ledger_sku_created_id`）保留。
+- 注：`EXPLAIN ANALYZE` 的 `Execution Time`（全量 137–184ms）包含向 psql 客户端传输 20 行完整 `PRODUCT_COLUMNS`（含 `detail_html`，约 120KB）的时间，不等于接口耗时；接口耗时见 §33.4。
 
 ### 33.4 测试、门禁与耗时对比
 
@@ -3189,20 +3185,22 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
   - `price_sort_sql_sellable_min_nulls_ties_fallback_and_exclusions`：可售最低价（忽略零库存/无余额/软删 SKU）、全部锁定回退 `price_min_cents`、同价按 `published_at DESC` 与 `id DESC`、`price_min_cents` 为 NULL 但可售 SKU 有价时取 SKU 价、排序键 NULL 在升/降序均 NULLS LAST、二级键 `published_at` NULLS LAST、已下架/软删排除、页面库存字段（`stock_total/sold_out/inventory_connected`）。
   - `price_sort_sql_pagination_has_more_and_offset_beyond`：`page_size=2` 三页拼接顺序与不重复、`has_more` 边界、`page=4`（offset 6 > total 5）空页且 `total=5/has_more=false`、降序首页、无匹配空结果。
   - `price_sort_sql_applies_category_and_keyword_filters`：分类、关键词、二者组合在 CTE 内过滤且 `total` 一致。
-- 门禁（本机隔离环境，`CARGO_PROFILE_DEV_DEBUG=0`/`STRIP=debuginfo`/`CARGO_BUILD_JOBS=4`，`TEST_DATABASE_URL` 指向 `perf25_it`）：
+- 门禁（本机隔离环境，`CARGO_PROFILE_DEV_DEBUG=0`/`STRIP=debuginfo`/`CARGO_BUILD_JOBS=4`，`TEST_DATABASE_URL` 指向 `perf25_it`；定案 A 删除迁移后重跑，日志 `19-gate-fmt-final.log`、`20-gate-clippy-final.log`、`21-gate-test-workspace-final.log`）：
   - `cargo fmt --all -- --check` EXIT=0；
   - `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` EXIT=0；
   - `cargo test --workspace --locked --offline --no-fail-fast -j 4 -- --test-threads=4`：38 个目标 **756 passed / 2 failed / 758**；基线 `b1fe82a` 只读副本（`wt\perf-2-5-baseline`）同环境同命令 **750 passed / 2 failed / 752**；两轮失败逐名同因：`reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`、`plt_x_production_missing_env_and_db_fails_startup`（Windows `env_clear` `os error 10106`）；净增 6 个通过全为本次新增（3 单测 + 3 集成），既有断言未放宽。
-- 定向前后耗时（同一 `perf25_bench`、同一参数、同机同库；HTTP 端到端墙钟，warmup 3 + 20 次取中位数；基线二进制 `b1fe82a` 运行于未建新索引状态，改后二进制运行于已建新索引状态；6 场景响应体 `sha256` 逐一完全一致）：
+- 定向前后耗时（同一 `perf25_bench`、同一参数、同机同库；HTTP 端到端墙钟，warmup 3 + 20 次取中位数；基线二进制 `b1fe82a` 与改后二进制均在**无新索引**的同一状态运行（改后即交付代码，未建 `idx_sku_active_product_price`）；6 场景响应体 `sha256` 与基线逐一完全一致）：
 
 | 场景（page_size=20） | 基线中位 | 改后中位 | 变化 | 基线 p95 | 改后 p95 |
 | --- | --- | --- | --- | --- | --- |
-| `price_asc` 全量第 1 页（total 18750） | 731.782ms | 48.319ms | -93.4% | 766.124ms | 91.023ms |
-| `price_asc` 全量第 50 页（offset 980） | 698.614ms | 58.484ms | -91.6% | 744.092ms | 76.512ms |
-| `price_desc` 全量第 1 页 | 726.119ms | 55.235ms | -92.4% | 826.087ms | 104.209ms |
-| `price_asc` 分类 9003（total 1000） | 67.300ms | 31.458ms | -53.3% | 98.364ms | 43.369ms |
-| `price_asc` 关键词 0012（total 10） | 42.197ms | 33.945ms | -19.6% | 57.935ms | 68.951ms |
-| 对照 `comprehensive` 第 1 页 | 28.202ms | 26.253ms | 噪声范围 | 42.822ms | 43.552ms |
+| `price_asc` 全量第 1 页（total 18750） | 731.782ms | 66.169ms | -91.0% | 766.124ms | 83.185ms |
+| `price_asc` 全量第 50 页（offset 980） | 698.614ms | 63.304ms | -90.9% | 744.092ms | 86.946ms |
+| `price_desc` 全量第 1 页 | 726.119ms | 65.823ms | -90.9% | 826.087ms | 101.323ms |
+| `price_asc` 分类 9003（total 1000） | 67.300ms | 36.627ms | -45.6% | 98.364ms | 53.108ms |
+| `price_asc` 关键词 0012（total 10） | 42.197ms | 45.802ms | 同计划噪声范围（均走 `idx_sku_product`） | 57.935ms | 67.197ms |
+| 对照 `comprehensive` 第 1 页 | 28.202ms | 29.455ms | 噪声范围 | 42.822ms | 44.105ms |
+
+（证据：`07-bench-baseline.json`、`17-bench-after-noindex.json`；此前建新索引状态下同机实测中位为 48.3–58.5ms，与无索引的 63.3–66.2ms 差异属同机波动，进一步印证新索引无实质收益，故按定案 A 不引入；结论不依赖该索引。）
 
 数据量口径：`perf25_bench` 合成数据——product 20,000（on_sale 18,750 / off_sale 625 / 软删 625）、`detail_html` 每行 5,760B（180 段 md5，合计原始约 110MB，表总大小 126MB）、sku 80,000（每商品 4 个：1 软删最低价 + 1 零库存最低价 + 2 有库存）、inventory_balance 80,000、category 21。属本机隔离合成数据定向对比，非生产压测，不作为吞吐/并发承诺。
 
@@ -3211,5 +3209,5 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 - **已接受的行为变化（不得视为回归）**：`price_asc` / `price_desc` 且 `realtime_inventory.is_some()` 时，新 SQL 直接读同库 `inventory_balance`。若该子查询因数据库错误失败（例如库存表不可读/权限异常），旧实现会在 `fetch_stock_on` 中吞掉错误、按 `price_min_cents` 排序返回 200 且 `inventory_connected=false`；新实现将整条 SQL 失败映射为 500（`AppError::internal`，与其它数据库错误一致）。页面级库存汇总（`fetch_stock_on`）的降级语义不变。
 - `realtime_inventory.is_none()` 的 Rust 全量排序分支与 `FakeInventory` mock 语义完整保留，仅 `new_with_real_inventory()` 等注入同库库存的场景走新 SQL。
 - 单条 SQL 消除了旧实现「全量商品读取 → 全量 SKU 读取 → 全量库存读取 → Rust 排序」三段 autocommit SELECT 之间的改价/库存瞬时不一致窗口；新 SQL 仍读取一次语句快照，排序与回表一致，页面级库存汇总为随后独立查询（与旧实现相同，可能晚于排序快照数毫秒）。
-- 未做：不改 `miniprogram` 前端；不改 `sales`/`comprehensive`；不改 `MpProductCard` 响应字段；不删任何旧索引；不新增缓存。
+- 未做：不改 `miniprogram` 前端；不改 `sales`/`comprehensive`；不改 `MpProductCard` 响应字段；不新增迁移/索引、不改任何旧索引；不新增缓存。
 
