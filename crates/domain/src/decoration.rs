@@ -88,6 +88,45 @@ impl AdminDecorationActor {
     }
 }
 
+/// 10 营销券模板展示卡：字段与领券中心 `CouponCenterItem` 同名口径对齐（金额单位：分）。
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponCard {
+    pub template_id: i64,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub amount: i32,
+    pub threshold: i32,
+    pub valid_type: String,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
+    pub valid_from: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing_opt::serialize")]
+    pub valid_to: Option<DateTime<Utc>>,
+    pub valid_days: Option<i32>,
+    pub status: String,
+    pub state: String,
+}
+
+/// 装修保存/发布非阻断警告（当前用于未开始/已结束的券引用）。
+#[derive(Debug, Clone, Serialize)]
+pub struct DecorationWarning {
+    pub code: String,
+    pub message: String,
+    pub block_index: usize,
+    pub block_no: usize,
+    pub block_type: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub block_key: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub coupon_template_id: Option<i64>,
+    pub location: String,
+}
+
+/// 区块定位文案：`第 N 个区块 · 优惠券 → #ID`（N 从 1 开始）。
+pub fn coupon_block_location(block_no: usize, coupon_template_id: i64) -> String {
+    format!("第 {block_no} 个区块 · 优惠券 → #{coupon_template_id}")
+}
+
 /// 10 营销（优惠券）契约适配：06 只引用既有券模板，渲染时仅展示启用中的券；停用/不可用整块隐藏。
 #[async_trait]
 pub trait CouponGateway: Send + Sync {
@@ -99,6 +138,15 @@ pub trait CouponGateway: Send + Sync {
         &self,
         coupon_template_ids: &[i64],
     ) -> Result<HashSet<i64>, AppError>;
+
+    /// 批量读取券模板展示卡（含停用/未开始/已结束，供保存发布校验、警告与渲染使用）。
+    /// 未联通实现默认返回空集，调用方不得据此判定券不存在。
+    async fn coupon_cards(
+        &self,
+        _coupon_template_ids: &[i64],
+    ) -> Result<Vec<CouponCard>, AppError> {
+        Ok(Vec::new())
+    }
 }
 
 /// 10 未实现时的默认实现：无法确认券启用状态，渲染时按「不可用」隐藏优惠券区块。
@@ -1699,6 +1747,7 @@ pub struct PageDetail {
     pub draft_json: Vec<Value>,
     pub updated_by_name: Option<String>,
     pub published_by_name: Option<String>,
+    pub warnings: Vec<DecorationWarning>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1721,6 +1770,7 @@ pub struct PagePublishResponse {
     pub status: String,
     pub has_unpublished: bool,
     pub idempotent: bool,
+    pub warnings: Vec<DecorationWarning>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -1758,6 +1808,7 @@ pub struct PagePreviewResponse {
     pub blocks: Vec<Value>,
     pub empty: bool,
     pub degraded: bool,
+    pub warnings: Vec<DecorationWarning>,
 }
 
 #[derive(Debug, Clone, Serialize)]

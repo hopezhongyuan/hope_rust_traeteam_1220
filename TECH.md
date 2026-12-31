@@ -2765,3 +2765,295 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
     - `p2_trade_cart_order_aftersale_h1_and_canonicalization`：购物车（列表/新增/修改/合并）、订单列表与详情、售后详情 `image_url` 与 `evidence_urls` 在 MP+Admin 出口的 H1 映射与外部凭证不动；全部 GET 出口在开关关闭时与基线逐字节一致；`create_after_sale` 提交带 `X-OSS-PROCESS` 的 H1 直链凭证在开启时落库回正为代理原图且出口无参数，关闭时落库原样不改写。
     - `p2_community_user_dist_tag_exchange_h1_and_byte_identical`：社区主题图与作者/评论者头像（MP 列表/我的/详情/创建评论、Admin 列表/主题详情/评论详情及 `review` 隐藏主题出口）、兑换商品选项主图、用户/分销/标签头像共 13 个 GET 出口在 H1 100% 映射正确、外部值不动、开关关闭逐字节回基线；另覆盖 `login`/`refresh` 响应头像映射与关闭对照。
 - 本轮未验证边界：公开接口携带伪造/过期 token 时回退 IP 桶的行为已在 HTTP 层实测（200 + 桶一致），但未在线上真实 Redis/DB 负载下评估开启 H1 后公开接口 `authenticate_session` 带来的额外一次会话查询开销（仅当请求携带 Bearer 且策略开启时发生，无 Bearer 与策略关闭零额外查询；`authenticate_session` 成功时会更新 `user_session.last_seen_at`）；其余外部边界同首轮（真实 OSS 公网回源、微信合法域名、真机、生产部署未执行，需 05 定向复验与运维独立批准）。
+
+## 31. 店铺装修 P0 券链路整改（第 1 批，后端侧，2026-12-31）
+
+范围：仅后端侧（Rust/API/TECH.md）。基线 `origin/main = 80b6a6a`；工作树 `wt/fix-1-coupon`、分支 `fix/1-coupon-chain`。不改 `local/develop`，不推送、不合并，不新增迁移与依赖。
+
+### 31.1 现状核对结论（落点）
+
+| 事项 | 现状（改动前） | 结论/落点 |
+| --- | --- | --- |
+| 券模板查询（选择器） | `GET /api/admin/marketing/coupons`（`crates/api/src/marketing/admin.rs` → `MarketingService::admin_list_coupons`，`crates/infra/src/marketing/coupon.rs`）支持 `keyword`（`t.name ILIKE`）、`type`、`status`、`state`、`page`、`page_size`，返回 `CouponTemplateItem`：`id/name/type/amount/threshold/valid_type/valid_from/valid_to/valid_days/status/state` 等；权限 `marketing:read`（超管旁路） | **字段与按名称搜索已够用，接口不改、保持兼容**。前端选择器直接复用，见 §31.2.1 |
+| 装修页面模型/保存链路 | `PATCH /admin/pages/{id}` → `DecorationService::update_page` → `prepare_blocks(..., ValidationStage::Draft)` → `validate_block_refs_on`；券区块仅做 `coupon_template_ids` 正整数/去重/≤6（`COUPON_LIMIT`），**未校验券存在/启停** | 保存（含 `autosave=true`）增加券引用校验：不存在/已停用阻断；未开始/已结束仅 warning |
+| 发布校验落点 | **实际强制校验在后端** `POST /admin/pages/{id}/publish` → `prepare_blocks_on(..., ValidationStage::Publish)` → `validate_block_refs_on`（商品/分类/图标/链接等）；前端 `admin-web/src/utils/decoration.ts::buildPublishChecks` 仅在发布弹层展示清单，不拦截按钮、也未写券校验。因此本轮在后端既有校验点内补券校验，**不是把前端校验搬到后端** | `crates/infra/src/decoration/service.rs::validate_block_refs_on` 增加券校验；前端只做展示 |
+| 预览与小程序渲染 | `GET /admin/pages/{id}/preview`（`preview_page`，草稿）与 `GET /api/page/{id}`（`mp_page`，已发布快照）**共用** `DecorationService::render_blocks`；券区块此前仅输出 `props.coupon_template_ids`（仅 `status='enabled'` 的券），后台 `BlockPreviewCard.vue` 与小程序 `utils/decoration.ts` 都只能显示占位「券模板 #ID」 | 在 `render_blocks` 同一出口增加 `props.coupons[]` 券卡真实数据，预览与小程序同源；字段对齐领券中心 `CouponCenterItem`，见 §31.2.3 |
+| 存量数据 | 已发布页面线上内容以 `micro_page.published_version_id` 对应 `page_version.snapshot` 为准 | 只读扫描，口径与结果见 §31.4 |
+
+### 31.2 契约（先行定义，实现与测试按此执行）
+
+#### 31.2.1 券模板选择器查询（复用既有接口，后端无改动）
+
+- 接口：`GET /api/admin/marketing/coupons?keyword=<券名子串>&status=enabled|disabled&state=active|upcoming|ended|disabled&page=1&page_size=20`
+- 权限：`marketing:read`（超管旁路）；无权限 403 `FORBIDDEN`。
+- 按名称搜索：`keyword` 去空白后按 `name ILIKE %keyword%` 匹配（`%`/`_` 已转义）；空或 `all` 不筛选。
+- 响应 `items[]` 选择器所需字段（既有字段，不改名不删）：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `id` | number | 券模板 ID（写入 `coupon_template_ids`） |
+| `name` | string | 券名（≤60 字） |
+| `amount` | number | 面额（分） |
+| `threshold` | number | 使用门槛（分，0=无门槛） |
+| `valid_type` | string | `fixed` 固定日期 / `relative` 领取后 N 天 |
+| `valid_from` / `valid_to` | string \| null | `fixed` 为北京时间 RFC3339（`+08:00`）；`relative` 为 `null` |
+| `valid_days` | number \| null | `relative` 有效天数；`fixed` 为 `null` |
+| `status` | string | `enabled` 启用 / `disabled` 停用 |
+| `state` | string | `active` 进行中 / `upcoming` 未开始 / `ended` 已结束 / `disabled` 已停用（服务端按当前时间计算） |
+| `type` | string | `full_reduction` 满减 / `no_threshold` 无门槛 |
+
+- 分页响应：`{ items, total, page, page_size, has_more }`。
+- 兼容说明：前端若以 `state` 过滤，`status=disabled` 的券 `state=disabled`；选择器需能展示停用券供存量整改（建议不传 `status`，用 `state` 标签区分）。
+
+#### 31.2.2 保存/发布券校验 + 未开始/已结束警告
+
+校验触发点（后端既有校验点内）：
+
+- 保存草稿：`PATCH /admin/pages/{id}` 请求携带 `blocks` 时（`autosave=true` 同规则），阶段 `stage="save"`；未携带 `blocks`（仅改名等）不重校验既有草稿；`POST /admin/pages` 新建空页不涉及。
+- 发布：`POST /admin/pages/{id}/publish` 对最新草稿重跑校验，阶段 `stage="publish"`；校验失败时不生成 `page_version`、不改页面状态与草稿。
+- 回滚 `POST /admin/pages/{id}/rollback` 沿用 §15.7 口径，不重跑业务引用校验，不返回券 warning。
+- 券引用数据来源：经 `CouponGateway::coupon_cards` 读取 10 营销 `coupon_template`；**网关未联通（`is_connected()==false`）时跳过券存在/停用校验且不产生券 warning**（无法确认，保持原降级口径；生产装配为已联通的 `MarketingCouponGateway`）。
+
+判定与处置：
+
+| 判定（按 `status` / `state`） | HTTP | 错误码 / warning 码 | 是否阻断 | 说明 |
+| --- | --- | --- | --- | --- |
+| 模板不存在（或无返回） | 404 | `COUPON_TEMPLATE_NOT_FOUND` | 阻断 | 与营销后台 `GET /admin/marketing/coupons/{id}` 同码；message 含区块定位 |
+| `status = disabled`（停用） | 400 | `COUPON_DISABLED` | 阻断 | message 含区块定位 |
+| `status = enabled` 且 `state = upcoming`（未开始） | 200 | warning `COUPON_NOT_STARTED` | 不阻断 | 保存/发布成功并写入响应 `warnings` |
+| `status = enabled` 且 `state = ended`（已结束） | 200 | warning `COUPON_ENDED` | 不阻断 | 保存/发布成功并写入响应 `warnings` |
+| `status = enabled` 且 `state = active` | 200 | 无 | — | 通过 |
+
+同一区块多个券按数组顺序取第一个不通过的定位；跨区块按区块顺序取第一个。
+
+**错误结构（区块定位）**：沿用统一错误体 `{ code, message, field?, details? }`。券校验错误必带：
+
+```json
+{
+  "code": "COUPON_DISABLED",
+  "message": "第 2 个区块 · 优惠券 → #104 已停用",
+  "field": "blocks[1].props.coupon_template_ids",
+  "details": {
+    "block_index": 1,
+    "block_no": 2,
+    "block_type": "coupon",
+    "block_key": "blk_xxx",
+    "coupon_template_id": 104,
+    "location": "第 2 个区块 · 优惠券 → #104",
+    "stage": "save"
+  }
+}
+```
+
+```json
+{
+  "code": "COUPON_TEMPLATE_NOT_FOUND",
+  "message": "第 1 个区块 · 优惠券 → #999999 不存在或已删除",
+  "field": "blocks[0].props.coupon_template_ids",
+  "details": {
+    "block_index": 0,
+    "block_no": 1,
+    "block_type": "coupon",
+    "block_key": "blk_abc",
+    "coupon_template_id": 999999,
+    "location": "第 1 个区块 · 优惠券 → #999999",
+    "stage": "publish"
+  }
+}
+```
+
+| `details` 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `block_index` | number | 区块 0 基下标（对应 `blocks[i]`） |
+| `block_no` | number | 区块 1 基序号（「第 N 个区块」的 N） |
+| `block_type` | string | 固定 `"coupon"` |
+| `block_key` | string? | 区块 `key`（若有；数字 key 转字符串），无则不出现 |
+| `coupon_template_id` | number | 券模板 ID |
+| `location` | string | 固定格式 `第 {N} 个区块 · 优惠券 → #{ID}`（N 为 1 基；分隔符为「 · 」与「 → 」） |
+| `stage` | string | `save`（保存草稿）/ `publish`（发布） |
+
+- `field` 固定 `blocks[{block_index}].props.coupon_template_ids`，便于表单定位。
+- `AppError` 映射：`COUPON_TEMPLATE_NOT_FOUND` → 404；`COUPON_DISABLED` → 400；message 均以 `location` 开头。
+
+**warning 结构**（仅未开始/已结束，不阻断）：以下响应新增 `warnings: DecorationWarning[]` 字段（无警告为空数组 `[]`，既有字段不变）：
+
+- `PATCH /admin/pages/{id}` 保存响应（`PageDetail`）
+- `GET /admin/pages/{id}` 详情响应（`PageDetail`，按当前草稿计算；查询失败降级为空数组）
+- `POST /admin/pages/{id}/publish` 成功响应（`PagePublishResponse`；幂等命中、回滚返回 `[]`）
+- `GET /admin/pages/{id}/preview` 响应（`PagePreviewResponse`，按草稿计算）
+
+```json
+{
+  "code": "COUPON_ENDED",
+  "message": "第 1 个区块 · 优惠券 → #103 已结束（已过失效时间）",
+  "block_index": 0,
+  "block_no": 1,
+  "block_type": "coupon",
+  "block_key": "blk_abc",
+  "coupon_template_id": 103,
+  "location": "第 1 个区块 · 优惠券 → #103"
+}
+```
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `code` | string | `COUPON_NOT_STARTED` / `COUPON_ENDED` |
+| `message` | string | `{location} 尚未开始（未到生效时间）` / `{location} 已结束（已过失效时间）` |
+| `block_index` / `block_no` / `block_type` / `block_key?` / `coupon_template_id` / `location` | 同上 | 与错误 `details` 同口径（无 `stage`） |
+
+- 警告按区块顺序、区块内券 ID 数组顺序逐条列出（同一券被多个区块引用则每个区块各一条）。
+- 保存响应样例（未开始券不阻断）：`200 OK`，`blocks[0].props.coupon_template_ids=[102]`，`warnings=[{ "code":"COUPON_NOT_STARTED", ... }]`。
+
+#### 31.2.3 预览/小程序券卡真实数据（同一渲染出口）
+
+`render_blocks` 的 `coupon` 区块输出（预览 `preview_page` 与小程序 `GET /api/page/{id}` 共用，保持向后兼容）：
+
+```json
+{
+  "type": "coupon",
+  "props": {
+    "coupon_template_ids": [101, 102],
+    "coupons": [
+      {
+        "template_id": 101,
+        "name": "满100减10",
+        "type": "full_reduction",
+        "amount": 1000,
+        "threshold": 10000,
+        "valid_type": "fixed",
+        "valid_from": "2026-12-01T00:00:00+08:00",
+        "valid_to": "2027-01-31T23:59:59+08:00",
+        "valid_days": null,
+        "status": "enabled",
+        "state": "active"
+      },
+      {
+        "template_id": 102,
+        "name": "无门槛5元券",
+        "type": "no_threshold",
+        "amount": 500,
+        "threshold": 0,
+        "valid_type": "relative",
+        "valid_from": null,
+        "valid_to": null,
+        "valid_days": 7,
+        "status": "enabled",
+        "state": "active"
+      }
+    ]
+  }
+}
+```
+
+| `coupons[]` 字段 | 类型 | 说明（与领券中心 `CouponCenterItem` 同名字段口径一致） |
+| --- | --- | --- |
+| `template_id` | number | 券模板 ID（对齐 `GET /api/coupons/center` 的 `template_id`；前端小程序若沿用 `wx:key="id"` 可在视图模型里映射 `id: template_id`，不改 WXML 亦可） |
+| `name` | string | 券名 |
+| `type` | string | `full_reduction` / `no_threshold` |
+| `amount` | number | 面额（分） |
+| `threshold` | number | 使用门槛（分，0=无门槛） |
+| `valid_type` | string | `fixed` / `relative` |
+| `valid_from` / `valid_to` | string \| null | 北京时间 RFC3339（`+08:00`）或 `null` |
+| `valid_days` | number \| null | 领取后有效天数或 `null` |
+| `status` | string | `enabled` / `disabled` |
+| `state` | string | `active` / `upcoming` / `ended` / `disabled`（服务端按当前时间计算） |
+
+口径：
+
+- `props.coupon_template_ids` 保留（仅 `status='enabled'` 且按原顺序），供既有小程序/后台保底；`props.coupons` 为其同序真实券卡；某券无法取得卡数据时不伪造，仅不出现在 `coupons`。
+- 仍遵循 DEC-E-15：停用券不展示；过滤后为空则整块隐藏并 `degraded=true`。未开始/已结束但 `status='enabled'` 的券仍渲染，附 `state` 供后台提示（与 §31.2.2 warning 一致）。
+- **与小程序券卡对齐方案**：两端均以本出口为唯一数据来源（后台预览取草稿，小程序取已发布快照）。字段命名与领券中心一致；前端下一批（04）只需：① 后台 `BlockPreviewCard.vue` 用 `props.coupons` 渲染真实券名/面额（分→元）/门槛（`threshold>0` 满减，0 无门槛）/有效期（`fixed` 取 `valid_to`，`relative` 取 `valid_days`），`coupons` 缺失时回退现有 ID 占位；② 小程序 `utils/decoration.ts::buildBlockViewModels` 将 `props.coupons` 映射为券卡字段（保留 `id: template_id` 兼容现有 WXML `cp.id`），复用 `utils/marketing.ts` 的 `money/couponConditionText/couponValidityText` 格式化，卡片展示券名/面额/门槛/有效期。上线兼容：旧缓存响应最长 120s TTL 内可能无 `coupons` 字段（前端回退）；新字段为增量，旧前端忽略不受影响。
+
+### 31.3 实现落点
+
+- `crates/domain/src/decoration.rs`：新增 `CouponCard`、`DecorationWarning`、`coupon_block_location`；`CouponGateway` 增加默认方法 `coupon_cards`（未联通默认空集）；`PageDetail`/`PagePublishResponse`/`PagePreviewResponse` 增加 `warnings`。
+- `crates/infra/src/marketing/coupon.rs`：`MarketingService::coupon_template_cards`（按 ID 批量读 `coupon_template`，复用 `coupon_template_state`）；`gateway.rs` 的 `MarketingCouponGateway` 实现 `coupon_cards`。
+- `crates/infra/src/decoration/service.rs`：`render_blocks` 券区块输出 `props.coupons`；`validate_block_refs_on` 增加券存在/停用校验（保存/发布两阶段）；`coupon_warnings_for_blocks` 供 `page_detail`/`preview_page`/`publish_page` 输出 warning；`PreparedBlocks` 不变。
+- 无迁移、无新依赖、无路由变更；错误体沿用 `ApiError`。
+
+### 31.4 存量扫描口径与结果（只读）
+
+口径：
+
+- 扫描对象：本机 `stage_local`（`127.0.0.1:55433`，账号 `stage_app`，会话 `default_transaction_read_only = on`，不写库、不改数据）；时间 2026-12-31 北京时间。
+- 「已发布装修页面」：`micro_page.status = 'published' AND deleted_at IS NULL`，内容以 `published_version_id` 关联的 `page_version.snapshot -> 'blocks'` 为准（线上生效快照，不含草稿）。
+- 「引用券」：`blocks[]` 中 `type = 'coupon'` 的 `props.coupon_template_ids`（兼容 `coupon_ids`），每个 `(page_id, block_no, coupon_template_id)` 记为一条引用。
+- 「已失效」：`missing`（券模板不存在）与 `disabled`（`status = 'disabled'`）为**阻断级失效**（与 §31.2.2 保存/发布阻断口径一致）；另单列提示级 `ended`（`status='enabled'` 且 `valid_type='fixed'` 且 `valid_to < now()`）与 `upcoming`（`valid_from > now()`）。
+
+只读 SQL（CTE `published` / `refs` / `classified`；汇总与清单同一口径）：
+
+```sql
+WITH published AS (
+  SELECT p.id AS page_id, p.name AS page_name, v.id AS version_id, v.version_no, v.snapshot
+  FROM micro_page p
+  JOIN page_version v ON v.id = p.published_version_id
+  WHERE p.status = 'published' AND p.deleted_at IS NULL
+),
+refs AS (
+  SELECT pu.page_id, pu.page_name, pu.version_no,
+         (b.ord - 1)::int AS block_index, b.ord::int AS block_no,
+         COALESCE(b.blk->>'key', b.blk->>'id') AS block_key,
+         cid.value::bigint AS coupon_template_id
+  FROM published pu
+  CROSS JOIN LATERAL jsonb_array_elements(COALESCE(pu.snapshot->'blocks', '[]'::jsonb))
+       WITH ORDINALITY AS b(blk, ord)
+  CROSS JOIN LATERAL jsonb_array_elements_text(
+       COALESCE(b.blk->'props'->'coupon_template_ids', b.blk->'props'->'coupon_ids', '[]'::jsonb)
+  ) AS cid(value)
+  WHERE b.blk->>'type' = 'coupon'
+),
+classified AS (
+  SELECT r.*, t.name AS coupon_name, t.status AS tpl_status, t.valid_type, t.valid_from, t.valid_to,
+    CASE
+      WHEN t.id IS NULL THEN 'missing'
+      WHEN t.status <> 'enabled' THEN 'disabled'
+      WHEN t.valid_type = 'fixed' AND t.valid_to < now() THEN 'ended'
+      WHEN t.valid_type = 'fixed' AND t.valid_from > now() THEN 'upcoming'
+      ELSE 'active'
+    END AS coupon_state
+  FROM refs r LEFT JOIN coupon_template t ON t.id = r.coupon_template_id
+)
+-- 汇总：published_pages / pages_with_coupon_refs / coupon_refs / distinct_coupons /
+--       invalid_blocking_refs(missing+disabled) / ended_refs / upcoming_refs / active_refs
+-- 清单：WHERE coupon_state <> 'active' 按 page_id, block_no, coupon_template_id 排序，附 action
+SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
+```
+
+本机 `stage_local` 实测结果：
+
+| 指标 | 数值 |
+| --- | --- |
+| 已发布装修页面 | 1（`micro_page#1 首页（默认）`，`published_version_id=1`，`version_no=1`，`block_count=0`，空快照） |
+| 引用券的已发布页面 | 0 |
+| 券引用条数 | 0 |
+| 涉及券模板数 | 0 |
+| 阻断级失效（不存在+已停用） | 0 |
+| 提示级（已结束 / 未开始） | 0 / 0 |
+| 有效引用 | 0 |
+| 运营处理清单 | **0 行（空清单）** |
+
+- 运营处理清单文件（UTF-8 BOM CSV，仅表头，本次无待处理行）：`c:\Users\leooo\.trae-cn\team\projects\temp_20261231_07\coupon-stock-scan-20261231.csv`；列：`page_id,page_name,published_version_no,block_no,block_key,coupon_template_id,coupon_name,coupon_state,tpl_status,valid_from_bj,valid_to_bj,action`；处理建议：`missing`→替换或移除引用；`disabled`→重新启用或替换/移除；`ended`→确认展示策略并替换有效券；`upcoming`→确认上线时间跟踪。
+- 说明：本机 `stage_local` 仅含极简种子（1 张券、空首页快照），**不是生产/UAT 存量**；本批未连接任何云端或生产库。生产/UAT 需另行授权后在同一只读会话用上述 SQL 重扫并替换 CSV。
+
+### 31.5 测试与自检证据
+
+- 环境：本机工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-1-coupon`，分支 `fix/1-coupon-chain`，基线 `origin/main = 80b6a6a`；`CARGO_PROFILE_DEV_DEBUG=0`、`CARGO_PROFILE_DEV_STRIP=debuginfo`、`CARGO_BUILD_JOBS=3`；未出现 os error 1455 / 链接器内存错误。
+- `cargo fmt --all -- --check`：通过（0 差异）。
+- `cargo clippy -p shop-domain -p shop-infra -p shop-api --all-targets --locked --offline -- -D warnings`：通过（0 warning），日志 `wt\evidence\coupon-clippy.log`。
+- `cargo test -p shop-api --test decoration_tests --locked --offline -- --test-threads=3`：**53 passed; 0 failed**（含新增 3 项：`dec_coupon_save_and_publish_block_missing_or_disabled_with_location`、`dec_coupon_upcoming_and_ended_only_warn_and_preview_and_mp_share_cards`、`dec_coupon_selector_api_and_real_marketing_gateway_roundtrip`），日志 `wt\evidence\coupon-decoration-tests.log`。
+- `cargo test -p shop-api --test marketing_tests --locked --offline -- --test-threads=3`：**16 passed; 0 failed**（既有券/营销回归）。
+- `cargo test -p shop-infra --lib image_url --locked --offline`：**17 passed; 0 failed**（新增 `warnings` 字段后的 DTO 测试）。
+- 新增测试覆盖：保存（含 autosave）与发布两阶段的不存在（404 `COUPON_TEMPLATE_NOT_FOUND`）/已停用（400 `COUPON_DISABLED`）阻断及 `location/field/details` 定位；未开始/已结束仅 warning 且保存/发布/预览/详情响应均返回；预览与小程序 `GET /api/page/{id}` 的 `props.coupons` 完全一致；真实 `MarketingCouponGateway` + 真实营销券接口的创建/停用/启用/列表搜索/预览/发布闭环；网关未联通时跳过校验（既有测试默认 `UnconnectedCouponGateway` 仍全绿，保持兼容）。
+- 未执行：全量工作区测试、迁移测试、e2e/压测（不在本批范围）；未推送、未合并、未改 `local/develop`、未连接云端。
+
+### 31.6 未决问题与前端对接清单
+
+后端侧已完成，以下由前端批次（04）对接/确认：
+
+1. 券选择器：复用 `GET /admin/marketing/coupons?keyword=<券名>&page_size=20`（需 `marketing:read`）。若装修运营角色未授予 `marketing:read`，需负责人决定「授权角色」或「另批新增装修范围只读券查询接口」；本批未新增接口。
+2. 后台发布弹层 `admin-web/src/utils/decoration.ts::buildPublishChecks` 目前无券检查；后端已在保存/发布响应返回 `warnings`、错误 `message + details.location + field`，前端只需展示并定位到区块；若要在弹层预告警，可读 `warnings` 或选择器返回的 `state/valid_from/valid_to`。
+3. 后台预览 `BlockPreviewCard.vue`：改用 `block.props.coupons[]` 渲染真实券名/面额/门槛/有效期；`coupons` 缺失时回退现有 `coupon_template_ids` 占位（兼容旧缓存 ≤120s）。`state=upcoming/ended` 可展示提示标签但不隐藏（停用券仍由后端过滤，整块无可用券时隐藏）。
+4. 小程序 `miniprogram/src/utils/decoration.ts::buildBlockViewModels` + `pages/index/index.wxml`：读取 `props.coupons[]`，视图模型保留 `id: template_id` 以兼容 `wx:key="id"`/`data-coupon-id`，复用 `utils/marketing.ts` 的 `money/couponConditionText/couponValidityText` 格式化，与领券中心券卡同字段同视觉；旧缓存无 `coupons` 时回退现有占位。
+5. 口径确认：① 回滚沿用 §15.7 不重跑券校验、不返回券 warning；② 营销网关未联通（降级）时跳过券校验与 warning；③ 仅携带 `blocks` 的保存（含 autosave）触发校验，仅改名不阻断历史草稿；④ 已发布页面若券后置停用，无改动重复发布走幂等早退不再校验，靠运营清单清理后重新保存/发布生效。
+6. 存量：本机 `stage_local` 空清单；UAT/生产只读扫描需另行授权执行并更新运营 CSV。
+

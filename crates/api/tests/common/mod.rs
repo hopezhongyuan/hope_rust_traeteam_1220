@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 use shop_api::{build_router, AppState};
 use shop_domain::analytics::{AnalyticsAlertGateway, CAL_VERSION, QUERY_TIMEOUT_MS};
 use shop_domain::asset::{OssError, OssGateway, OssObjectHead, OssUploadTicket};
-use shop_domain::decoration::{CouponGateway, DecorationCache};
+use shop_domain::decoration::{CouponCard, CouponGateway, DecorationCache};
 use shop_domain::distribution::DistributionAlertGateway;
 use shop_domain::order::*;
 use shop_domain::product::*;
@@ -729,22 +729,69 @@ impl DistributionAlertGateway for FakeDistributionAlert {
     }
 }
 
+pub fn default_coupon_card(id: i64) -> CouponCard {
+    CouponCard {
+        template_id: id,
+        name: format!("测试券#{id}"),
+        kind: "full_reduction".to_string(),
+        amount: 500,
+        threshold: 1000,
+        valid_type: "fixed".to_string(),
+        valid_from: Some(Utc.with_ymd_and_hms(2026, 1, 1, 0, 0, 0).unwrap()),
+        valid_to: Some(Utc.with_ymd_and_hms(2027, 1, 1, 0, 0, 0).unwrap()),
+        valid_days: None,
+        status: "enabled".to_string(),
+        state: "active".to_string(),
+    }
+}
+
 #[derive(Default)]
 pub struct FakeCoupon {
     pub active: Mutex<HashSet<i64>>,
     pub calls: Mutex<Vec<Vec<i64>>>,
+    pub cards: Mutex<HashMap<i64, CouponCard>>,
 }
 
 impl FakeCoupon {
     pub fn new(active: &[i64]) -> Self {
+        let cards: HashMap<i64, CouponCard> = active
+            .iter()
+            .map(|id| (*id, default_coupon_card(*id)))
+            .collect();
         Self {
             active: Mutex::new(active.iter().copied().collect()),
             calls: Mutex::new(Vec::new()),
+            cards: Mutex::new(cards),
+        }
+    }
+
+    pub fn with_cards(cards: Vec<CouponCard>) -> Self {
+        let active: HashSet<i64> = cards
+            .iter()
+            .filter(|card| card.status == "enabled")
+            .map(|card| card.template_id)
+            .collect();
+        Self {
+            active: Mutex::new(active),
+            calls: Mutex::new(Vec::new()),
+            cards: Mutex::new(
+                cards
+                    .into_iter()
+                    .map(|card| (card.template_id, card))
+                    .collect(),
+            ),
         }
     }
 
     pub fn set_active(&self, active: &[i64]) {
         *self.active.lock().unwrap() = active.iter().copied().collect();
+    }
+
+    pub fn set_cards(&self, cards: Vec<CouponCard>) {
+        *self.cards.lock().unwrap() = cards
+            .into_iter()
+            .map(|card| (card.template_id, card))
+            .collect();
     }
 
     pub fn calls(&self) -> Vec<Vec<i64>> {
@@ -771,6 +818,14 @@ impl CouponGateway for FakeCoupon {
             .iter()
             .copied()
             .filter(|id| active.contains(id))
+            .collect())
+    }
+
+    async fn coupon_cards(&self, coupon_template_ids: &[i64]) -> Result<Vec<CouponCard>, AppError> {
+        let cards = self.cards.lock().unwrap();
+        Ok(coupon_template_ids
+            .iter()
+            .filter_map(|id| cards.get(id).cloned())
             .collect())
     }
 }

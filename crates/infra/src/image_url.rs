@@ -2218,6 +2218,7 @@ mod tests {
             blocks: sample_blocks(),
             empty: false,
             degraded: false,
+            warnings: Vec::new(),
         };
         p.map_page_preview(&mut preview, Some("s"));
         assert!(preview.blocks[0]["props"]["images"][0]["url"]

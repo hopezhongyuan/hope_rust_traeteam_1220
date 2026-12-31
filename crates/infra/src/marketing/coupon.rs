@@ -7,6 +7,7 @@ use chrono::{DateTime, Utc};
 use serde_json::json;
 use sqlx::{FromRow, PgConnection};
 
+use shop_domain::decoration::CouponCard;
 use shop_domain::marketing::*;
 use shop_domain::product::AppError;
 use shop_domain::settings::RequestMeta;
@@ -1038,6 +1039,65 @@ impl MarketingService {
         .map_err(Self::db_error)?;
         Ok(ids.into_iter().collect())
     }
+
+    /// 06 装修保存/发布校验、警告与券卡渲染：按模板 ID 批量返回展示卡（含停用/未开始/已结束）。
+    pub async fn coupon_template_cards(
+        &self,
+        template_ids: &[i64],
+    ) -> Result<Vec<CouponCard>, AppError> {
+        if template_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let now = self.now();
+        let rows: Vec<CouponCardRow> = sqlx::query_as(
+            "SELECT id, name, \"type\" AS kind, amount, threshold, valid_type, valid_from, \
+                    valid_to, valid_days, status \
+             FROM coupon_template WHERE id = ANY($1)",
+        )
+        .bind(template_ids)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(Self::db_error)?;
+        Ok(rows
+            .into_iter()
+            .map(|row| {
+                let state = coupon_template_state(
+                    &row.status,
+                    &row.valid_type,
+                    row.valid_from,
+                    row.valid_to,
+                    now,
+                );
+                CouponCard {
+                    template_id: row.id,
+                    name: row.name,
+                    kind: row.kind,
+                    amount: row.amount,
+                    threshold: row.threshold,
+                    valid_type: row.valid_type,
+                    valid_from: row.valid_from,
+                    valid_to: row.valid_to,
+                    valid_days: row.valid_days,
+                    status: row.status,
+                    state,
+                }
+            })
+            .collect())
+    }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct CouponCardRow {
+    id: i64,
+    name: String,
+    kind: String,
+    amount: i32,
+    threshold: i32,
+    valid_type: String,
+    valid_from: Option<DateTime<Utc>>,
+    valid_to: Option<DateTime<Utc>>,
+    valid_days: Option<i32>,
+    status: String,
 }
 
 async fn increment_claim_counter(

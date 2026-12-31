@@ -3,10 +3,12 @@ mod common;
 use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
-use chrono::{Duration as ChronoDuration, Utc};
+use chrono::{Duration as ChronoDuration, TimeZone, Utc};
 use serde_json::{json, Value};
+use shop_domain::decoration::CouponCard;
 use shop_infra::cache::{MemoryCache, RedisCache};
 use shop_infra::decoration::{ensure_terms_accepted, pending_terms_for_user};
+use shop_infra::marketing::MarketingCouponGateway;
 use sqlx::Row;
 
 use common::*;
@@ -2562,5 +2564,526 @@ async fn dec_d_06_01_rollback_to_version_with_deleted_asset_conflict() {
         .await
         .unwrap();
     assert_eq!(refs, 0);
+    env.cleanup().await;
+}
+
+// ---------------- 券链路整改（第 1 批，后端侧） ----------------
+
+fn utc_ts(year: i32, month: u32, day: u32, hour: u32, min: u32, sec: u32) -> chrono::DateTime<Utc> {
+    Utc.with_ymd_and_hms(year, month, day, hour, min, sec)
+        .unwrap()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_coupon_card(
+    id: i64,
+    name: &str,
+    amount: i32,
+    threshold: i32,
+    valid_type: &str,
+    valid_from: Option<chrono::DateTime<Utc>>,
+    valid_to: Option<chrono::DateTime<Utc>>,
+    valid_days: Option<i32>,
+    status: &str,
+    state: &str,
+) -> CouponCard {
+    CouponCard {
+        template_id: id,
+        name: name.to_string(),
+        kind: if threshold == 0 {
+            "no_threshold".to_string()
+        } else {
+            "full_reduction".to_string()
+        },
+        amount,
+        threshold,
+        valid_type: valid_type.to_string(),
+        valid_from,
+        valid_to,
+        valid_days,
+        status: status.to_string(),
+        state: state.to_string(),
+    }
+}
+
+#[tokio::test]
+async fn dec_coupon_save_and_publish_block_missing_or_disabled_with_location() {
+    if !require_env() {
+        return;
+    }
+    let mut env = TestEnv::new().await.unwrap();
+    let active = make_coupon_card(
+        101,
+        "可用券",
+        500,
+        1000,
+        "fixed",
+        Some(utc_ts(2026, 1, 1, 0, 0, 0)),
+        Some(utc_ts(2027, 1, 1, 0, 0, 0)),
+        None,
+        "enabled",
+        "active",
+    );
+    let disabled = make_coupon_card(
+        104,
+        "停用券",
+        500,
+        1000,
+        "fixed",
+        Some(utc_ts(2026, 1, 1, 0, 0, 0)),
+        Some(utc_ts(2027, 1, 1, 0, 0, 0)),
+        None,
+        "disabled",
+        "disabled",
+    );
+    let coupons = Arc::new(FakeCoupon::with_cards(vec![active.clone(), disabled]));
+    env.set_decoration_deps(Arc::new(MemoryCache::new()), coupons.clone());
+    let page_id = create_page(&env, "券校验页").await;
+
+    // 保存草稿：不存在券 -> 404 + 定位「第 2 个区块 · 优惠券 → #999」
+    let (status, body) = save_blocks(
+        &env,
+        page_id,
+        json!([
+            notice_block("前"),
+            { "key": "blk_coupon_missing", "type": "coupon", "props": { "coupon_template_ids": [999] } }
+        ]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["code"], "COUPON_TEMPLATE_NOT_FOUND");
+    assert_eq!(
+        body["message"],
+        "第 2 个区块 · 优惠券 → #999 不存在或已删除"
+    );
+    assert_eq!(body["field"], "blocks[1].props.coupon_template_ids");
+    assert_eq!(body["details"]["block_index"], 1);
+    assert_eq!(body["details"]["block_no"], 2);
+    assert_eq!(body["details"]["block_type"], "coupon");
+    assert_eq!(body["details"]["block_key"], "blk_coupon_missing");
+    assert_eq!(body["details"]["coupon_template_id"], 999);
+    assert_eq!(body["details"]["location"], "第 2 个区块 · 优惠券 → #999");
+    assert_eq!(body["details"]["stage"], "save");
+
+    // 自动保存同规则：已停用 -> 400 + 定位「第 1 个区块 · 优惠券 → #104」
+    let (status, body) = save_blocks_autosave(
+        &env,
+        page_id,
+        json!([{ "type": "coupon", "props": { "coupon_template_ids": [104] } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "COUPON_DISABLED");
+    assert_eq!(body["message"], "第 1 个区块 · 优惠券 → #104 已停用");
+    assert_eq!(body["field"], "blocks[0].props.coupon_template_ids");
+    assert_eq!(body["details"]["block_index"], 0);
+    assert_eq!(body["details"]["block_no"], 1);
+    assert_eq!(body["details"]["location"], "第 1 个区块 · 优惠券 → #104");
+    assert_eq!(body["details"]["stage"], "save");
+    // 失败不落库
+    let (_, detail) = admin(&env, Method::GET, &format!("/admin/pages/{page_id}"), None).await;
+    assert_eq!(detail["blocks"], json!([]));
+
+    // 保存引用可用券的草稿成功且无 warning
+    let (status, saved) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "key": "blk_coupon_pub", "type": "coupon", "props": { "coupon_template_ids": [101] } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(saved["warnings"], json!([]));
+
+    // 发布时券已停用 -> 400 阻断且不生成版本
+    let mut disabled_after = active.clone();
+    disabled_after.status = "disabled".to_string();
+    disabled_after.state = "disabled".to_string();
+    coupons.set_cards(vec![disabled_after]);
+    let (status, body) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "COUPON_DISABLED");
+    assert_eq!(body["message"], "第 1 个区块 · 优惠券 → #101 已停用");
+    assert_eq!(body["field"], "blocks[0].props.coupon_template_ids");
+    assert_eq!(body["details"]["block_key"], "blk_coupon_pub");
+    assert_eq!(body["details"]["coupon_template_id"], 101);
+    assert_eq!(body["details"]["location"], "第 1 个区块 · 优惠券 → #101");
+    assert_eq!(body["details"]["stage"], "publish");
+    let versions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM page_version WHERE page_id = $1")
+        .bind(page_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(versions, 0);
+    let status_row: String = sqlx::query_scalar("SELECT status FROM micro_page WHERE id = $1")
+        .bind(page_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(status_row, "draft");
+
+    // 发布时券模板已不存在 -> 404 阻断
+    coupons.set_cards(vec![]);
+    let (status, body) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["code"], "COUPON_TEMPLATE_NOT_FOUND");
+    assert_eq!(
+        body["message"],
+        "第 1 个区块 · 优惠券 → #101 不存在或已删除"
+    );
+    assert_eq!(body["details"]["stage"], "publish");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_coupon_upcoming_and_ended_only_warn_and_preview_and_mp_share_cards() {
+    if !require_env() {
+        return;
+    }
+    let mut env = TestEnv::new().await.unwrap();
+    let cards = vec![
+        make_coupon_card(
+            101,
+            "满100减10",
+            1000,
+            10000,
+            "fixed",
+            Some(utc_ts(2025, 12, 31, 16, 0, 0)),
+            Some(utc_ts(2027, 1, 31, 15, 59, 59)),
+            None,
+            "enabled",
+            "active",
+        ),
+        make_coupon_card(
+            102,
+            "未开始券",
+            600,
+            3000,
+            "fixed",
+            Some(utc_ts(2027, 6, 1, 0, 0, 0)),
+            Some(utc_ts(2027, 12, 31, 0, 0, 0)),
+            None,
+            "enabled",
+            "upcoming",
+        ),
+        make_coupon_card(
+            103,
+            "已结束券",
+            700,
+            4000,
+            "fixed",
+            Some(utc_ts(2025, 1, 1, 0, 0, 0)),
+            Some(utc_ts(2025, 12, 31, 0, 0, 0)),
+            None,
+            "enabled",
+            "ended",
+        ),
+        make_coupon_card(
+            104,
+            "无门槛5元",
+            500,
+            0,
+            "relative",
+            None,
+            None,
+            Some(7),
+            "enabled",
+            "active",
+        ),
+    ];
+    let coupons = Arc::new(FakeCoupon::with_cards(cards));
+    env.set_decoration_deps(Arc::new(MemoryCache::new()), coupons.clone());
+    let page_id = create_page(&env, "券警告与预览页").await;
+    let blocks = json!([
+        { "key": "blk_c1", "type": "coupon", "props": { "coupon_template_ids": [101, 102, 103, 104] } },
+        notice_block("仍展示")
+    ]);
+
+    // 保存：未开始/已结束不阻断，返回 warnings 定位
+    let (status, saved) = save_blocks(&env, page_id, blocks).await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    assert_eq!(
+        saved["blocks"][0]["props"]["coupon_template_ids"],
+        json!([101, 102, 103, 104])
+    );
+    let warnings = saved["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 2);
+    assert_eq!(warnings[0]["code"], "COUPON_NOT_STARTED");
+    assert_eq!(
+        warnings[0]["message"],
+        "第 1 个区块 · 优惠券 → #102 尚未开始（未到生效时间）"
+    );
+    assert_eq!(warnings[0]["block_index"], 0);
+    assert_eq!(warnings[0]["block_no"], 1);
+    assert_eq!(warnings[0]["block_type"], "coupon");
+    assert_eq!(warnings[0]["block_key"], "blk_c1");
+    assert_eq!(warnings[0]["coupon_template_id"], 102);
+    assert_eq!(warnings[0]["location"], "第 1 个区块 · 优惠券 → #102");
+    assert_eq!(warnings[1]["code"], "COUPON_ENDED");
+    assert_eq!(
+        warnings[1]["message"],
+        "第 1 个区块 · 优惠券 → #103 已结束（已过失效时间）"
+    );
+    assert_eq!(warnings[1]["coupon_template_id"], 103);
+    assert_eq!(warnings[1]["location"], "第 1 个区块 · 优惠券 → #103");
+
+    // GET 详情同样返回 warnings
+    let (status, detail) = admin(&env, Method::GET, &format!("/admin/pages/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["warnings"].as_array().unwrap().len(), 2);
+
+    // 预览：真实券卡字段 + warnings（不阻断）
+    let (status, preview) = admin(
+        &env,
+        Method::GET,
+        &format!("/admin/pages/{page_id}/preview"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    assert_eq!(preview["warnings"].as_array().unwrap().len(), 2);
+    assert_eq!(
+        preview["blocks"][0]["props"]["coupon_template_ids"],
+        json!([101, 102, 103, 104])
+    );
+    let preview_cards = preview["blocks"][0]["props"]["coupons"].as_array().unwrap();
+    assert_eq!(preview_cards.len(), 4);
+    assert_eq!(preview_cards[0]["template_id"], 101);
+    assert_eq!(preview_cards[0]["name"], "满100减10");
+    assert_eq!(preview_cards[0]["type"], "full_reduction");
+    assert_eq!(preview_cards[0]["amount"], 1000);
+    assert_eq!(preview_cards[0]["threshold"], 10000);
+    assert_eq!(preview_cards[0]["valid_type"], "fixed");
+    assert_eq!(preview_cards[0]["valid_from"], "2026-01-01T00:00:00+08:00");
+    assert_eq!(preview_cards[0]["valid_to"], "2027-01-31T23:59:59+08:00");
+    assert_eq!(preview_cards[0]["valid_days"], Value::Null);
+    assert_eq!(preview_cards[0]["status"], "enabled");
+    assert_eq!(preview_cards[0]["state"], "active");
+    assert_eq!(preview_cards[1]["state"], "upcoming");
+    assert_eq!(preview_cards[2]["state"], "ended");
+    assert_eq!(preview_cards[3]["template_id"], 104);
+    assert_eq!(preview_cards[3]["type"], "no_threshold");
+    assert_eq!(preview_cards[3]["amount"], 500);
+    assert_eq!(preview_cards[3]["threshold"], 0);
+    assert_eq!(preview_cards[3]["valid_type"], "relative");
+    assert_eq!(preview_cards[3]["valid_from"], Value::Null);
+    assert_eq!(preview_cards[3]["valid_to"], Value::Null);
+    assert_eq!(preview_cards[3]["valid_days"], 7);
+
+    // 发布：不阻断；响应带 warnings；小程序已发布快照与预览同源同字段
+    let (status, published) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["version_no"], 1);
+    assert_eq!(published["warnings"].as_array().unwrap().len(), 2);
+    let (status, mp) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{mp}");
+    assert_eq!(
+        mp["blocks"][0]["props"]["coupons"],
+        preview["blocks"][0]["props"]["coupons"]
+    );
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn dec_coupon_selector_api_and_real_marketing_gateway_roundtrip() {
+    if !require_env() {
+        return;
+    }
+    let mut env = TestEnv::new().await.unwrap();
+    env.set_decoration_deps(
+        Arc::new(MemoryCache::new()),
+        Arc::new(MarketingCouponGateway::new(env.marketing_service.clone())),
+    );
+
+    async fn create_coupon(env: &TestEnv, body: Value) -> i64 {
+        let (status, res) = request(
+            env,
+            Method::POST,
+            "/admin/marketing/coupons",
+            Some((710, "marketing:coupon")),
+            Some(body),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "create coupon failed: {res}");
+        res["id"].as_i64().unwrap()
+    }
+
+    let active_id = create_coupon(
+        &env,
+        json!({
+            "name": "满100减10", "type": "full_reduction", "amount": 1000, "threshold": 10000,
+            "valid_type": "fixed", "valid_from": "2026-12-01T00:00:00Z", "valid_to": "2026-12-31T15:59:59Z",
+            "total_qty": 100, "per_user_limit": 1
+        }),
+    )
+    .await;
+    let disabled_id = create_coupon(
+        &env,
+        json!({
+            "name": "停用券", "type": "full_reduction", "amount": 800, "threshold": 5000,
+            "valid_type": "fixed", "valid_from": "2026-12-01T00:00:00Z", "valid_to": "2026-12-31T15:59:59Z",
+            "total_qty": 100, "per_user_limit": 1
+        }),
+    )
+    .await;
+    let (status, res) = request(
+        &env,
+        Method::POST,
+        &format!("/admin/marketing/coupons/{disabled_id}/disable"),
+        Some((710, "marketing:coupon")),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    let upcoming_id = create_coupon(
+        &env,
+        json!({
+            "name": "未开始券", "type": "full_reduction", "amount": 600, "threshold": 3000,
+            "valid_type": "fixed", "valid_from": "2027-01-01T00:00:00Z", "valid_to": "2027-02-01T00:00:00Z",
+            "total_qty": 100, "per_user_limit": 1
+        }),
+    )
+    .await;
+    let ended_id = create_coupon(
+        &env,
+        json!({
+            "name": "已结束券", "type": "full_reduction", "amount": 700, "threshold": 4000,
+            "valid_type": "fixed", "valid_from": "2026-01-01T00:00:00Z", "valid_to": "2026-02-01T00:00:00Z",
+            "total_qty": 100, "per_user_limit": 1
+        }),
+    )
+    .await;
+
+    // 选择器复用既有营销券列表接口：按名称搜索，返回选择器所需字段
+    let (status, list) = request(
+        &env,
+        Method::GET,
+        "/admin/marketing/coupons?keyword=满100&page_size=50",
+        Some((711, "marketing:read")),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let items = list["items"].as_array().unwrap();
+    assert!(
+        items.iter().any(|it| {
+            it["id"] == active_id
+                && it["name"] == "满100减10"
+                && it["amount"] == 1000
+                && it["threshold"] == 10000
+                && it["valid_type"] == "fixed"
+                && it["valid_from"] == "2026-12-01T08:00:00+08:00"
+                && it["valid_to"] == "2026-12-31T23:59:59+08:00"
+                && it["status"] == "enabled"
+                && it["state"] == "active"
+        }),
+        "{list}"
+    );
+
+    // 保存：停用/不存在阻断（真实 10 网关）
+    let page_block = create_page(&env, "真实券发布阻断页").await;
+    let (status, saved) = save_blocks(
+        &env,
+        page_block,
+        json!([{ "type": "coupon", "props": { "coupon_template_ids": [active_id] } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let (status, body) = save_blocks(
+        &env,
+        page_block,
+        json!([{ "type": "coupon", "props": { "coupon_template_ids": [disabled_id] } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "COUPON_DISABLED");
+    let (status, body) = save_blocks(
+        &env,
+        page_block,
+        json!([{ "type": "coupon", "props": { "coupon_template_ids": [999999] } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["code"], "COUPON_TEMPLATE_NOT_FOUND");
+
+    // 发布阶段：草稿存有可用券，随后券被停用 -> 发布阻断且不生成版本
+    let (status, res) = request(
+        &env,
+        Method::POST,
+        &format!("/admin/marketing/coupons/{active_id}/disable"),
+        Some((710, "marketing:coupon")),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    let (status, body) = publish_page(&env, page_block).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "COUPON_DISABLED");
+    assert_eq!(
+        body["message"],
+        format!("第 1 个区块 · 优惠券 → #{active_id} 已停用")
+    );
+    assert_eq!(body["details"]["stage"], "publish");
+    let versions: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM page_version WHERE page_id = $1")
+        .bind(page_block)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(versions, 0);
+
+    // 重新启用后：未开始/已结束只警告；预览/发布/小程序真实卡字段一致
+    let (status, res) = request(
+        &env,
+        Method::POST,
+        &format!("/admin/marketing/coupons/{active_id}/enable"),
+        Some((710, "marketing:coupon")),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    let page_id = create_page(&env, "真实券预览页").await;
+    let (status, saved) = save_blocks(
+        &env,
+        page_id,
+        json!([{ "key": "blk_real", "type": "coupon", "props": { "coupon_template_ids": [active_id, upcoming_id, ended_id] } }]),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+    let warns = saved["warnings"].as_array().unwrap();
+    assert_eq!(warns.len(), 2);
+    assert_eq!(warns[0]["code"], "COUPON_NOT_STARTED");
+    assert_eq!(warns[0]["coupon_template_id"], upcoming_id);
+    assert_eq!(warns[1]["code"], "COUPON_ENDED");
+    assert_eq!(warns[1]["coupon_template_id"], ended_id);
+
+    let (status, preview) = admin(
+        &env,
+        Method::GET,
+        &format!("/admin/pages/{page_id}/preview"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{preview}");
+    let cards = preview["blocks"][0]["props"]["coupons"].as_array().unwrap();
+    assert_eq!(cards.len(), 3);
+    assert_eq!(cards[0]["template_id"], active_id);
+    assert_eq!(cards[0]["name"], "满100减10");
+    assert_eq!(cards[0]["amount"], 1000);
+    assert_eq!(cards[0]["threshold"], 10000);
+    assert_eq!(cards[0]["valid_type"], "fixed");
+    assert_eq!(cards[0]["valid_from"], "2026-12-01T08:00:00+08:00");
+    assert_eq!(cards[0]["valid_to"], "2026-12-31T23:59:59+08:00");
+    assert_eq!(cards[0]["state"], "active");
+    assert_eq!(cards[1]["state"], "upcoming");
+    assert_eq!(cards[2]["state"], "ended");
+
+    let (status, published) = publish_page(&env, page_id).await;
+    assert_eq!(status, StatusCode::OK, "{published}");
+    assert_eq!(published["warnings"].as_array().unwrap().len(), 2);
+    let (status, mp) = api(&env, Method::GET, &format!("/api/page/{page_id}"), None).await;
+    assert_eq!(status, StatusCode::OK, "{mp}");
+    assert_eq!(
+        mp["blocks"][0]["props"]["coupons"],
+        preview["blocks"][0]["props"]["coupons"]
+    );
     env.cleanup().await;
 }

@@ -8,6 +8,7 @@ use serde_json::{json, Map, Value};
 use sqlx::{FromRow, PgConnection, PgPool};
 
 use shop_domain::decoration::*;
+use shop_domain::marketing::{COUPON_STATE_ENDED, COUPON_STATE_UPCOMING};
 use shop_domain::product::{
     AppError, AssetGateway, AssetInfo, Clock, GatewayError, OperationLogEntry, OperationLogGateway,
 };
@@ -471,6 +472,7 @@ impl DecorationService {
 
     pub(crate) async fn page_detail(&self, page: PageRow) -> Result<PageDetail, AppError> {
         let blocks = page.draft_json.as_array().cloned().unwrap_or_default();
+        let warnings = self.coupon_warnings_for_blocks(&blocks).await;
         let updated_by_name = self.admin_name(Some(page.updated_by)).await;
         let published_by_id: Option<i64> = match page.published_version_id {
             Some(version_id) => {
@@ -490,6 +492,7 @@ impl DecorationService {
             blocks,
             updated_by_name,
             published_by_name,
+            warnings,
         })
     }
 
@@ -934,6 +937,7 @@ impl DecorationService {
                     status: page.status,
                     has_unpublished: page.has_unpublished,
                     idempotent: true,
+                    warnings: Vec::new(),
                 });
             }
         }
@@ -968,6 +972,7 @@ impl DecorationService {
                     status: page.status,
                     has_unpublished: false,
                     idempotent: true,
+                    warnings: Vec::new(),
                 });
             }
         }
@@ -1087,6 +1092,7 @@ impl DecorationService {
             })),
         )
         .await;
+        let warnings = self.coupon_warnings_for_blocks(&final_blocks).await;
         Ok(PagePublishResponse {
             page_id,
             version_id: version.id,
@@ -1097,6 +1103,7 @@ impl DecorationService {
             status: "published".to_string(),
             has_unpublished: false,
             idempotent: false,
+            warnings,
         })
     }
 
@@ -1175,6 +1182,7 @@ impl DecorationService {
                     status: page.status,
                     has_unpublished: page.has_unpublished,
                     idempotent: true,
+                    warnings: Vec::new(),
                 });
             }
         }
@@ -1338,6 +1346,7 @@ impl DecorationService {
             status: "published".to_string(),
             has_unpublished: false,
             idempotent: false,
+            warnings: Vec::new(),
         })
     }
 
@@ -1386,6 +1395,7 @@ impl DecorationService {
             .map(|v| v.blocks)
             .unwrap_or(draft_blocks);
         let (rendered, degraded) = self.render_blocks(&normalized).await?;
+        let warnings = self.coupon_warnings_for_blocks(&normalized).await;
         let unpublished = page.status != "published" || page.has_unpublished;
         let badge = if unpublished {
             "未发布"
@@ -1404,7 +1414,40 @@ impl DecorationService {
             empty: rendered.is_empty(),
             degraded,
             blocks: rendered,
+            warnings,
         })
+    }
+
+    /// 非阻断警告：未开始 / 已结束的启用券。网关未联通或查询失败时降级为空（不影响主流程）。
+    pub(crate) async fn coupon_warnings_for_blocks(
+        &self,
+        blocks: &[Value],
+    ) -> Vec<DecorationWarning> {
+        if !self.coupons.is_connected() {
+            return Vec::new();
+        }
+        let mut ids: Vec<i64> = collect_coupon_blocks(blocks)
+            .into_iter()
+            .flat_map(|(_, ids)| ids)
+            .collect();
+        if ids.is_empty() {
+            return Vec::new();
+        }
+        ids.sort_unstable();
+        ids.dedup();
+        match self.coupons.coupon_cards(&ids).await {
+            Ok(cards) => {
+                let cards: HashMap<i64, CouponCard> = cards
+                    .into_iter()
+                    .map(|card| (card.template_id, card))
+                    .collect();
+                build_coupon_warnings(blocks, &cards)
+            }
+            Err(err) => {
+                tracing::warn!(error = %err, "decoration coupon warnings lookup failed");
+                Vec::new()
+            }
+        }
     }
 
     // ---------------- 区块准备与引用同步 ----------------
@@ -1471,6 +1514,7 @@ impl DecorationService {
         let mut goods_category_ids: Vec<i64> = Vec::new();
         let mut goods_manual_sets: Vec<(usize, Vec<i64>)> = Vec::new();
         let mut category_block_sets: Vec<(usize, Vec<i64>)> = Vec::new();
+        let mut coupon_block_sets: Vec<(usize, Vec<i64>)> = Vec::new();
         for (index, block) in blocks.iter().enumerate() {
             let block_type = block.get("type").and_then(Value::as_str).unwrap_or("");
             let Some(props) = block.get("props").and_then(Value::as_object) else {
@@ -1507,6 +1551,12 @@ impl DecorationService {
                         .unwrap_or_default();
                     category_ids.extend(ids.iter().copied());
                     category_block_sets.push((index, ids));
+                }
+                "coupon" => {
+                    let ids = block_coupon_ids(block);
+                    if !ids.is_empty() {
+                        coupon_block_sets.push((index, ids));
+                    }
                 }
                 _ => {}
             }
@@ -1645,6 +1695,48 @@ impl DecorationService {
                                 map.insert("name".to_string(), json!(name));
                             }
                         }
+                    }
+                }
+            }
+        }
+        // 券引用校验：不存在 / 已停用阻断（保存与发布同规则）；未开始 / 已结束仅 warning 不阻断。
+        if !coupon_block_sets.is_empty() && self.coupons.is_connected() {
+            let mut all_ids: Vec<i64> = coupon_block_sets
+                .iter()
+                .flat_map(|(_, ids)| ids.iter().copied())
+                .collect();
+            all_ids.sort_unstable();
+            all_ids.dedup();
+            let cards = self.coupons.coupon_cards(&all_ids).await?;
+            let cards: HashMap<i64, CouponCard> = cards
+                .into_iter()
+                .map(|card| (card.template_id, card))
+                .collect();
+            for (index, ids) in &coupon_block_sets {
+                let block = &blocks[*index];
+                for id in ids {
+                    match cards.get(id) {
+                        None => {
+                            return Err(coupon_ref_error(
+                                stage,
+                                *index,
+                                block,
+                                *id,
+                                "COUPON_TEMPLATE_NOT_FOUND",
+                                "不存在或已删除",
+                            ))
+                        }
+                        Some(card) if card.status != "enabled" => {
+                            return Err(coupon_ref_error(
+                                stage,
+                                *index,
+                                block,
+                                *id,
+                                "COUPON_DISABLED",
+                                "已停用",
+                            ))
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -2661,9 +2753,26 @@ impl DecorationService {
                         degraded = true;
                         continue;
                     }
+                    let cards: Vec<CouponCard> = self
+                        .coupons
+                        .coupon_cards(&filtered)
+                        .await
+                        .unwrap_or_default();
+                    let card_map: HashMap<i64, CouponCard> = cards
+                        .into_iter()
+                        .map(|card| (card.template_id, card))
+                        .collect();
+                    let coupons: Vec<Value> = filtered
+                        .iter()
+                        .filter_map(|id| card_map.get(id))
+                        .filter_map(|card| serde_json::to_value(card).ok())
+                        .collect();
                     out.push(json!({
                         "type": "coupon",
-                        "props": { "coupon_template_ids": filtered }
+                        "props": {
+                            "coupon_template_ids": filtered,
+                            "coupons": coupons
+                        }
                     }));
                 }
                 _ => {
@@ -3220,4 +3329,134 @@ fn is_safe_image_url(value: &str) -> bool {
         return lower.starts_with("http://") || lower.starts_with("https://");
     }
     value.starts_with('/')
+}
+
+fn coupon_block_ids_from_props(props: &Map<String, Value>) -> Vec<i64> {
+    let Some(arr) = props
+        .get("coupon_template_ids")
+        .or_else(|| props.get("coupon_ids"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
+    let mut ids = Vec::new();
+    for item in arr {
+        let Some(id) = item.as_i64().filter(|v| *v > 0) else {
+            continue;
+        };
+        if !ids.contains(&id) {
+            ids.push(id);
+        }
+    }
+    ids
+}
+
+fn block_coupon_ids(block: &Value) -> Vec<i64> {
+    block
+        .get("props")
+        .and_then(Value::as_object)
+        .map(coupon_block_ids_from_props)
+        .unwrap_or_default()
+}
+
+fn coupon_block_key(block: &Value) -> Option<String> {
+    block
+        .get("key")
+        .or_else(|| block.get("id"))
+        .and_then(|value| match value {
+            Value::String(text) if !text.trim().is_empty() => Some(text.clone()),
+            Value::Number(num) => Some(num.to_string()),
+            _ => None,
+        })
+}
+
+fn collect_coupon_blocks(blocks: &[Value]) -> Vec<(usize, Vec<i64>)> {
+    blocks
+        .iter()
+        .enumerate()
+        .filter_map(|(index, block)| {
+            let block_type = block.get("type").and_then(Value::as_str).unwrap_or("");
+            if block_type != "coupon" {
+                return None;
+            }
+            let ids = block_coupon_ids(block);
+            if ids.is_empty() {
+                None
+            } else {
+                Some((index, ids))
+            }
+        })
+        .collect()
+}
+
+fn build_coupon_warnings(
+    blocks: &[Value],
+    cards: &HashMap<i64, CouponCard>,
+) -> Vec<DecorationWarning> {
+    let mut warnings = Vec::new();
+    for (index, ids) in collect_coupon_blocks(blocks) {
+        for id in ids {
+            let Some(card) = cards.get(&id) else {
+                continue;
+            };
+            let code = match card.state.as_str() {
+                COUPON_STATE_UPCOMING => "COUPON_NOT_STARTED",
+                COUPON_STATE_ENDED => "COUPON_ENDED",
+                _ => continue,
+            };
+            let location = coupon_block_location(index + 1, id);
+            let message = if code == "COUPON_NOT_STARTED" {
+                format!("{location} 尚未开始（未到生效时间）")
+            } else {
+                format!("{location} 已结束（已过失效时间）")
+            };
+            warnings.push(DecorationWarning {
+                code: code.to_string(),
+                message,
+                block_index: index,
+                block_no: index + 1,
+                block_type: "coupon".to_string(),
+                block_key: blocks.get(index).and_then(coupon_block_key),
+                coupon_template_id: Some(id),
+                location,
+            });
+        }
+    }
+    warnings
+}
+
+fn coupon_ref_error(
+    stage: ValidationStage,
+    block_index: usize,
+    block: &Value,
+    coupon_template_id: i64,
+    code: &'static str,
+    reason: &str,
+) -> AppError {
+    let block_no = block_index + 1;
+    let location = coupon_block_location(block_no, coupon_template_id);
+    let message = format!("{location} {reason}");
+    let err = if code == "COUPON_TEMPLATE_NOT_FOUND" {
+        AppError::not_found(code, message)
+    } else {
+        AppError::bad_request(code, message)
+    };
+    let mut details = json!({
+        "block_index": block_index,
+        "block_no": block_no,
+        "block_type": "coupon",
+        "coupon_template_id": coupon_template_id,
+        "location": location,
+        "stage": match stage {
+            ValidationStage::Draft => "save",
+            ValidationStage::Publish => "publish",
+        },
+    });
+    if let Some(key) = coupon_block_key(block) {
+        if let Some(obj) = details.as_object_mut() {
+            obj.insert("block_key".to_string(), json!(key));
+        }
+    }
+    err.with_field(format!("blocks[{block_index}].props.coupon_template_ids"))
+        .with_details(details)
 }
