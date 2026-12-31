@@ -3911,3 +3911,111 @@ cargo test -p shop-api --test qa24_measure --locked --offline -j 2 -- --nocaptur
 
 - 仅向本工作树 `QUALITY.md` 追加 §29.7；`git status` 仅 ` M QUALITY.md`（`node_modules/` 与 `admin-web/dist` 均被 `.gitignore` 忽略）；提交到 `fix/2-preview-links`，未推送、未合并。
 - 经授权仅在该工作树执行 `npm ci`；E2E 脚本与输出位于系统临时目录，未写入仓库；未连接云端、生产或他人库；未修改业务代码或迁移。
+
+## 30 2026-12-31 支付查单单测 120ms 紧超时稳定化独立复验（分支 `fix/3-pay-test-flake`；被验 HEAD `d41b6cf` = 代码 `1bf870f` + 文档 `d41b6cf`；基线 `origin/main` `3e2a12f`；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-3-pay-flake`）
+
+### 30.1 结论（先写）
+
+- **通过（PASS）**：本批为仅测试改动，范围、断言、生产超时语义均与声明一致；05 独立复现确认改前必现失败、改后 0 失败；门禁两侧一致。**P0：无；P1：无。**
+- 独立实测（05 自写脚手架，非 03 脚本）：改前（`3e2a12f` 独立工作树）32 并发 × 6 波共 192 次 **134 通过 / 58 失败**（全部 `PAYMENT_QUERY_TIMEOUT`）；改后同法 **192/192**。顺序各 60 次，两侧均 0 失败。
+- 门禁（05 自建隔离环境）：fmt 两侧 EXIT=0；`cargo clippy -p shop-infra --all-targets --locked -- -D warnings` 两侧 EXIT=0（另补跑改后 workspace 级 clippy EXIT=0）；`cargo test --workspace` 改后 2 次均 **750 passed / 2 failed / 752（38 个测试目标，ignored=0）**，改前 3 次中 2 次 **750/2/752**、1 次 **749/3/752**（多出 1 条 `anl_perf_2_4_t2_64_concurrent_8_param_groups` HTTP 500，见 §30.6）。
+- 两条固定失败在全部 5 次全量中同名同因（Windows `os error 10106`），文件不在本批 diff。
+- 未合并 `local/develop`（仍 `7e16588`）、未推送、未部署；本轮仅向本工作树 `QUALITY.md` 追加 §30。
+
+### 30.2 对象与范围核对
+
+| 项 | 声明 | 05 实测 |
+|---|---|---|
+| 主机 / 仓库 / 分支 / HEAD / 基线 | HopeRight · leooo；工作树 `wt\fix-3-pay-flake`；`fix/3-pay-test-flake`；`d41b6cf`（代码 `1bf870f`）；`origin/main=3e2a12f` | 全部一致；`git status` 干净；`base..HEAD` 仅 `1bf870f` + `d41b6cf` 两个提交 |
+| 提交归属 | 代码仅测试文件 | `1bf870f` 仅 `crates/infra/src/order/wechat_pay.rs`（+6/-2）；`d41b6cf` 仅 `PROGRESS.md`（+12）+ `TECH.md`（+1） |
+| 业务代码 | 未改 | diff 仅该测试函数体内 3 处：脚本 `delay_ms` 500→10_000、正常路径 `gateway.query_timeout` 120ms→5s、超时断言前新增 `query_timeout=500ms`（均带注释）；生产代码零改动 |
+| 生产超时 | 未改 | `WECHAT_PAY_REQUEST_TIMEOUT_SECS` 默认 10（第 456/460 行）、`WECHAT_PAY_QUERY_TIMEOUT_MS` 默认 10_000（第 465/469 行）在改前改后行号与内容逐字一致，且不在 diff 内 |
+| Cargo 依赖 | 未改 | `Cargo.toml` / `Cargo.lock` / 各 crate `Cargo.toml` 均无 diff（`--locked` 构建） |
+| 断言 | 未放宽 | 两侧该用例 assert 语句各 **11 条**，排序后文本集合完全一致；`query_transaction` 调用各 6 次；`unwrap/expect` 各 4 处 |
+| ignore / retry | 无 | 全文件 `#[ignore]` **0** 处；用例体内无 retry / loop / sleep / for；测试输出 `0 ignored` |
+| 文档 | TECH + PROGRESS | `TECH.md` 新增 1 行时序策略与实测一致；`PROGRESS.md` §1O 的 48×4=192、20 失败为其自测口径，05 实测 32×6=192、58 失败，量级不同但方向一致、失败行号同为 1641 / 1654 |
+
+### 30.3 独立复现对照（05 自写脚手架）
+
+环境：独立基线工作树 `wt\qa05-fix3-base`（detached `3e2a12f`）+ 独立 target（`wt\qa05-fix3-target-base` / `wt\qa05-fix3-target-fix`）；两侧测试二进制 SHA256 不同（base `337E1F0F664AEEF39CCE23D38066B2771E7D9B7762835C1688E1701C183C5CC7`、fix `04CD97488BB03F34B91DCFFD88DB319FED5787F913773076D1FC524070537CC7`）；隔离 PG 容器 `qa05-fix3-pg`（postgres:17.12，127.0.0.1:55451）；主机 20 逻辑核 ARM64 / 32GB。
+
+| 场景 | 基线 `3e2a12f` | 修复 `d41b6cf` |
+|---|---|---|
+| 探测：32 并发 × 1 波 | 25/32（7 失败） | 32/32 |
+| 正式：32 并发 × 6 波（基线/修复逐波交错） | **134/192（58 失败，30.2%）** | **192/192（0 失败）** |
+| 失败错误码 | 58/58 `PAYMENT_QUERY_TIMEOUT` | 无 |
+| 失败位置 | 47 次 `wechat_pay.rs:1641`（首查 `.unwrap()`）、11 次 `1654`（次查 `.unwrap()`） | 无 |
+| 顺序 60 次 | 60/60 | 60/60 |
+| 单次运行 test 计时 | 0.53s | 0.92s |
+
+结论：改前失败是并发负载下回环 mock 响应超过 120ms 紧超时造成的假超时（顺序跑 0 失败），与「仅并发偶发」的原报告一致；改后并发 192 次、顺序 60 次均 0 失败。
+
+### 30.4 门禁独立执行（05 自建隔离环境）
+
+| 门禁 | 基线 | 修复 |
+|---|---|---|
+| `cargo fmt --all -- --check` | EXIT=0 | EXIT=0 |
+| `cargo clippy -p shop-infra --all-targets --locked -- -D warnings` | EXIT=0（27.2s） | EXIT=0（25.0s） |
+| `cargo clippy --workspace --all-targets --locked -- -D warnings`（对齐 CI 命令） | 未跑（diff 仅 shop-infra） | EXIT=0（30.2s） |
+| `cargo test --workspace --locked --offline --no-fail-fast -j 4 -- --test-threads=4` | run1 **749/3/752**、run2 **750/2/752**、run3 **750/2/752** | run1 **750/2/752**、run2 **750/2/752** |
+| 测试目标 / ignored | 38 / 0 | 38 / 0 |
+
+两条固定失败（5 次全量中同名同因，文件不在本批 diff）：
+
+1. `reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`（`crates/api/tests/payment_recovery_tests.rs:1325`）：CLI 子进程 `env_clear()` 后连库，stderr `连接数据库失败：error communicating with database: 无法加载或初始化请求的服务提供程序。 (os error 10106)`。
+2. `plt_x_production_missing_env_and_db_fails_startup`（`crates/api/tests/platform_tests.rs:1957`）：子进程 stderr `Error: Io(Os { code: 10106, kind: Uncategorized, message: "无法加载或初始化请求的服务提供程序。" })`。
+
+说明：该错误码为 Windows 本机环境固有；`.github/workflows/ci.yml` 运行在 `ubuntu-latest`，预期不出现（05 未在 CI 实测，不计为已验证）。
+
+### 30.5 是否「只放大余量掩盖问题」的判定
+
+- **超时映射路径仍真实覆盖**：超时断言前显式切 500ms 短超时，配 10s 脚本延迟（确定差距 9.5s）；`received == 6` 与 `sig_ok == 6` 仍要求 6 个请求全部到达 mock（含被客户端中止的第 6 个）；错误码断言 `PAYMENT_QUERY_TIMEOUT` 原样保留；改后单次运行 test 计时 0.92s（若等满 10s 将 >10s），证明客户端在 ~500ms 由 `tokio::time::timeout` 中止并进入 `query_transaction` 的 `Err(_elapsed) → PAYMENT_QUERY_TIMEOUT` 分支（`wechat_pay.rs:744-770`），不是「等服务端返回后再判定」。
+- **生产默认超时未改**：见 §30.2；本批只改测试局部变量 `gateway.query_timeout`，生产取值仍来自 `WECHAT_PAY_QUERY_TIMEOUT_MS`（默认 10_000）与 `WECHAT_PAY_REQUEST_TIMEOUT_SECS`（默认 10）。
+- **覆盖损失评估**：正常路径由 120ms 放宽到 5s 后不再有紧超时压力，但该用例原紧超时的唯一用途就是触发超时映射断言，而该断言已由独立短超时段（500ms / 10s）确定性覆盖；正常路径无任何依赖紧时序的断言。判定为**未掩盖问题、无有效覆盖损失**。
+- 残留（仅耗时）：若 mock 挂起，正常路径用例耗时由 120ms 变 5s，不影响正确性。
+
+### 30.6 缺陷与观察项分级
+
+- **P0：无。P1：无。**
+- **P2-1（登记，非本批引入）**：`anl_perf_2_4_t2_64_concurrent_8_param_groups`（`crates/api/tests/analytics_tests.rs:5690`）在 05 基线全量首跑出现 1 次 HTTP 500（`left: 500 right: 200`）；03 基线首跑日志同样 FAILED、其重跑 ok。05 定向复现：基线 44 次（顺序 20 + 4 并发×3 波 12 + 整包 4 并发×3 波 12）**0 失败**，改后 32 次（顺序 20 + 4 并发×3 波 12）**0 失败**，改后 2 次全量均通过。判定：**低频、依赖全量并发/冷启动负载，可复现性存在但未稳定复现，根因未取得**（用例只断言状态码，无响应体与 tracing）。建议 07/08 捕获响应体与日志，确认是否为资源压力下应降级却返回 500；不阻塞本批。
+- **P2-2（证据链，登记）**：03 的 `run-baseline-stress.ps1` 与 `run-after-stress.ps1` 指向同一 exe 路径（`target-fix-3-pay-flake\…\shop_infra-*.exe`），`00-baseline-build.log` 的编译路径为 `wt\fix-3-pay-flake\crates\infra`；改前/改后二进制区分仅依赖重建顺序且无哈希留证。05 未采信该链路，改用独立基线工作树 + 独立 target + 二进制 SHA256 复现（§30.3）。
+- **P3（文档口径）**：任务说明「断言 6 条全保留」实为 6 次 `query_transaction` 调用；实际 assert 语句 11 条，两侧集合一致、无删改。建议后续按「6 次查单 + 11 条断言」表述。
+- **环境登记**：本轮隔离容器 `/dev/shm` 为默认 64MB（与 `TraeStage3\compose.yaml` 及其他 QA 容器一致）。05 额外做的「4 个 analytics 整包并发」（超出标准门禁负载）在改后侧触发 PG `could not resize shared memory segment … No space left on device`，该轮 30 项失败**判为环境资源上限、不计产品缺陷**；若后续加大门禁/压测并发，建议容器显式 `--shm-size`。
+
+### 30.7 未测项与残留风险（如实，不计为通过）
+
+- 真实 CI（`ubuntu-latest` + `cargo test --workspace` 默认线程 + postgres:17 服务容器）**未复跑**；本轮全部为本机 ARM64 Windows 证据。
+- 同包/同文件其他时序敏感用例**仅登记未处理**：`cache.rs::tests::redis_cache_roundtrips_over_resp`（400ms 包回环 mock RESP）、`analytics/singleflight.rs`（200ms / `<300ms` 断言）、`settings/login_guard.rs`（300ms / `<1300ms` / 50ms）、`inventory/balance.rs::perf21_*`（80/120ms 回源与 20ms 错峰）。
+- 未验证 03 证据容器 `fix3pay-pg`（已不存在）及其数字，仅作独立复现。
+- 未做 release profile、未测其他 OS、未做生产/线上验证、未触碰真实微信网关；本批无前端/小程序改动，未跑前端门禁。
+- 基线侧未跑 workspace 级 clippy（改前仅 shop-infra；因 diff 仅 shop-infra 测试函数，改后 workspace 级已补跑通过）。
+- 残留风险：正常路径余量放大后，该用例对「回环 mock 在高负载下超过 5s」的极端退化不再敏感（仅表现为耗时变长，不产生假失败）。
+
+### 30.8 证据路径与复现命令
+
+证据目录（工作树外）：`C:\My_Project_Leo\TraeStage3\wt\evidence-qa-3-pay-flake\`
+
+- 脚本：`qa-run.ps1`（单用例并发/顺序压测）、`qa-run-binary.ps1`（整包并发观察）、`qa-workspace-test.ps1`（全量门禁 + 汇总）、`qa-assert-parity.ps1`（断言与超时默认值核对）。
+- 日志：`logs\qa01-base-build-lib.log`、`qa02-fix-build-lib.log`、`qa03-base-single.out` / `qa03-fix-single.out`、`qa04-assert-parity.log`、`qa05-gate-fmt-base.log`、`qa06-gate-fmt-fix.log`、`qa07-gate-clippy-base.log`、`qa08-gate-clippy-fix.log`、`qa09-gate-test-workspace-fix.log`（+ `.summary.txt`）、`qa10-gate-test-workspace-base.log`、`qa11-…-base-run2.log`、`qa12-…-base-run3.log`、`qa13-…-fix-run2.log`、`qa14-gate-clippy-workspace-fix.log`；压测明细 `tmp\*-summary.txt`、`*-failure-index.txt`、`*-failures.log`。
+- 复现命令（PowerShell；须把 `C:\My_Project_Leo\TraeStage3\llvm\SourceDir\LLVM\bin` 加入 PATH，否则 cc-rs 找不到 clang）：
+
+```powershell
+# 两侧各自独立 target 构建（cwd 分别为 qa05-fix3-base / fix-3-pay-flake）
+$env:CARGO_TARGET_DIR = 'C:\My_Project_Leo\TraeStage3\wt\qa05-fix3-target-base'
+cargo test -p shop-infra --lib --locked --offline --no-run
+
+# 单用例并发压测（示例：1 波 32 并发；正式为 6 波 × 32，基线/修复逐波交错）
+& C:\My_Project_Leo\TraeStage3\wt\evidence-qa-3-pay-flake\qa-run.ps1 `
+  -Exe <test-exe> -Label main-base-w1 -OutDir <tmp> -Waves 1 -ProcsPerWave 32
+
+# 全量门禁（隔离库）
+& C:\My_Project_Leo\TraeStage3\wt\evidence-qa-3-pay-flake\qa-workspace-test.ps1 `
+  -Worktree <worktree> -TargetDir <target> -Label BASE -LogFile <log> `
+  -DbUrl 'postgres://postgres:qa05pass@127.0.0.1:55451/shopqa_base'
+```
+
+### 30.9 交付
+
+- 仅向本工作树 `QUALITY.md` 追加 §30（当前最大章节号 29 顺延，未撞号）；提交到 `fix/3-pay-test-flake`，**未推送、未合并、未改 `local/develop`**（`local/develop` 仍 `7e16588`）。
+- 05 未修改任何业务代码、测试代码或迁移。隔离产物均在工作树外：基线工作树 `wt\qa05-fix3-base`（detached `3e2a12f`）、`wt\qa05-fix3-target-base`、`wt\qa05-fix3-target-fix`、证据目录、容器 `qa05-fix3-pg`（库 `shopqa` / `shopqa_base` / `shopqa_b2` / `shopqa_b3` / `shopqa_f2` / `shopqa_r1` / `shopqa_r2`），是否清理由 01 决定。
+- 未连接云端、生产或他人库；未读取 `TraeStage3\private` 下他人凭据（05 自建容器与自设口令）。

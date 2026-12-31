@@ -1627,13 +1627,15 @@ mod tests {
                 status: 200,
                 body: success_txn("HP202612280000005", 2, "SUCCESS"),
                 sign: true,
-                delay_ms: 500,
+                // 显式长延迟：与下方超时映射断言的 500ms 短超时形成确定差距，不受 CI 调度抖动影响。
+                delay_ms: 10_000,
             },
         ];
         let (base_url, received, sig_ok) = start_query_server(scripts).await;
         let mut gateway = mock_runtime_gateway(MOCK_PLATFORM_PUBLIC_KEY);
         gateway.api_base = base_url;
-        gateway.query_timeout = Duration::from_millis(120);
+        // 正常路径给秒级余量，避免 CI 并发负载下回环 mock 调度超过紧超时被误判为超时。
+        gateway.query_timeout = Duration::from_secs(5);
 
         let paid = gateway
             .query_transaction("HP202612280000002")
@@ -1684,6 +1686,8 @@ mod tests {
             "{mismatch_err:?}"
         );
 
+        // 仅超时映射断言切换为短超时，与 10s 长延迟脚本形成确定性差距（9.5s 余量）。
+        gateway.query_timeout = Duration::from_millis(500);
         let timeout_err = gateway
             .query_transaction("HP202612280000005")
             .await

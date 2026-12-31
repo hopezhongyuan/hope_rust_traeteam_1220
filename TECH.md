@@ -2303,6 +2303,7 @@ WHERE o.order_no = 'HP202612280000002';
   - `crates/api/tests/payment_recovery_tests.rs` 集成测试 **11 项**：三种公钥格式保存+自检+真实网关回调与幂等重放、非法证书/EC 证书保存 400 与 env 坏证书自检 fail、DB 异常回调 503 非 500 且恢复后重推成功幂等、回调 panic 与坏平台密钥均不返回 500 且不泄露密钥/报文、主动查单成功改单幂等与回调跨通道幂等、金额不一致不改单并记异常、未支付/`USERPAYING`/`CLOSED`/微信 404/响应验签失败不改单且无异常误报、非本人 403/未登录 401/不存在 404 且不调上游、频率限制 429（订单级+用户级独立桶）且在触发前拦截上游请求、超时 504 不误改单、补单二进制 `reconcile_payment` 子进程端到端（证书/PKCS#1/SPKI 三种 key 补单成功与幂等、金额不一致退出码 1 且不改金额与状态、未支付退出码 2、订单不存在退出码 1）。
 - 静态检查：`cargo fmt --all -- --check` 通过；`cargo clippy --workspace --all-targets --locked -- -D warnings` 通过。
 - 全量测试：`cargo test --workspace --locked`（真实连接本地隔离 PostgreSQL 17，未跳过集成测试）**605 项通过、0 失败**（既有 590 项零回退 + 新增 15 项）。
+- **查单真实 HTTP 用例时序策略（2026-12-31 稳定化，仅测试）**：`query_transaction_real_http_verifies_signature_and_maps_outcomes` 正常查单分支使用 5s 秒级超时余量，超时映射断言单独切换为 500ms 短超时并配 10s 显式长延迟脚本（确定差距 9.5s）；断言不删减、不 ignore、不加重试，生产超时语义不变（`WECHAT_PAY_QUERY_TIMEOUT_MS` 默认 `10000`）。
 - 未验证边界：真实微信商户平台线上网络联调与生产部署本身由发布窗口执行（本次仅完成本地真实 PG 与模拟微信 HTTP/协议级全链路验证）；前端「主动查单」按钮接入不在本次后端范围内。
 
 ## 27. 用户标签模块第一期（product-12-tags，2026-12-28）
