@@ -9,6 +9,7 @@ use crate::auth::{request_meta, Principal};
 use crate::error::ApiError;
 use crate::image_urls::{gray_subject, map_json};
 use crate::state::AppState;
+use shop_domain::decoration::PERM_DECORATION_EDIT;
 use shop_infra::image_url::ImageUrlPolicy;
 
 fn actor_from_principal(principal: &Principal) -> AdminMarketingActor {
@@ -21,6 +22,7 @@ fn actor_from_principal(principal: &Principal) -> AdminMarketingActor {
         can_config: principal.has_permission(PERM_MARKETING_CONFIG),
         can_coupon: principal.has_permission(PERM_MARKETING_COUPON),
         can_community: principal.has_permission(PERM_MARKETING_COMMUNITY),
+        can_decoration_edit: principal.has_permission(PERM_DECORATION_EDIT),
     }
 }
 

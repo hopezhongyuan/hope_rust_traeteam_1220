@@ -26,6 +26,8 @@ pub struct AdminMarketingActor {
     pub can_config: bool,
     pub can_coupon: bool,
     pub can_community: bool,
+    /// 装修编辑权限（B-lite：仅用于券模板只读查询的联合判定，不扩写权限）。
+    pub can_decoration_edit: bool,
 }
 
 impl AdminMarketingActor {
@@ -41,6 +43,12 @@ impl AdminMarketingActor {
             _ => false,
         }
     }
+}
+
+/// B-lite 券模板只读查询统一判定：marketing:read 或 decoration:edit 任一即可（超管旁路）。
+/// 仅用于券模板列表与详情；写接口仍只认 marketing:coupon 等原权限。
+pub fn can_read_coupon_templates(actor: &AdminMarketingActor) -> bool {
+    actor.has(PERM_MARKETING_READ) || actor.can_decoration_edit
 }
 
 // ---------------- 状态常量 ----------------

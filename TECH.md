@@ -2785,7 +2785,7 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 #### 31.2.1 券模板选择器查询（复用既有接口，后端无改动）
 
 - 接口：`GET /api/admin/marketing/coupons?keyword=<券名子串>&status=enabled|disabled&state=active|upcoming|ended|disabled&page=1&page_size=20`
-- 权限：`marketing:read`（超管旁路）；无权限 403 `FORBIDDEN`。
+- 权限（B-lite）：券模板列表/详情只读接口接受 `marketing:read` 或 `decoration:edit` 任一（超管旁路；统一判定 `can_read_coupon_templates`，仅此两口，写接口不变）；无权限 403 `FORBIDDEN` 并写失败操作日志。
 - 按名称搜索：`keyword` 去空白后按 `name ILIKE %keyword%` 匹配（`%`/`_` 已转义）；空或 `all` 不筛选。
 - 响应 `items[]` 选择器所需字段（既有字段，不改名不删）：
 
@@ -2945,7 +2945,7 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 }
 ```
 
-| `coupons[]` 字段 | 类型 | 说明（与领券中心 `CouponCenterItem` 同名字段口径一致） |
+| `coupons[]` 字段 | 类型 | 说明（与领券中心 `CouponCenterItem` 同名字段一致；`status`/`state` 为增量字段） |
 | --- | --- | --- |
 | `template_id` | number | 券模板 ID（对齐 `GET /api/coupons/center` 的 `template_id`；前端小程序若沿用 `wx:key="id"` 可在视图模型里映射 `id: template_id`，不改 WXML 亦可） |
 | `name` | string | 券名 |
@@ -2962,7 +2962,7 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 
 - `props.coupon_template_ids` 保留（仅 `status='enabled'` 且按原顺序），供既有小程序/后台保底；`props.coupons` 为其同序真实券卡；某券无法取得卡数据时不伪造，仅不出现在 `coupons`。
 - 仍遵循 DEC-E-15：停用券不展示；过滤后为空则整块隐藏并 `degraded=true`。未开始/已结束但 `status='enabled'` 的券仍渲染，附 `state` 供后台提示（与 §31.2.2 warning 一致）。
-- **与小程序券卡对齐方案**：两端均以本出口为唯一数据来源（后台预览取草稿，小程序取已发布快照）。字段命名与领券中心一致；前端下一批（04）只需：① 后台 `BlockPreviewCard.vue` 用 `props.coupons` 渲染真实券名/面额（分→元）/门槛（`threshold>0` 满减，0 无门槛）/有效期（`fixed` 取 `valid_to`，`relative` 取 `valid_days`），`coupons` 缺失时回退现有 ID 占位；② 小程序 `utils/decoration.ts::buildBlockViewModels` 将 `props.coupons` 映射为券卡字段（保留 `id: template_id` 兼容现有 WXML `cp.id`），复用 `utils/marketing.ts` 的 `money/couponConditionText/couponValidityText` 格式化，卡片展示券名/面额/门槛/有效期。上线兼容：旧缓存响应最长 120s TTL 内可能无 `coupons` 字段（前端回退）；新字段为增量，旧前端忽略不受影响。
+- **与小程序券卡对齐方案**：两端均以本出口为唯一数据来源（后台预览取草稿，小程序取已发布快照）。字段口径：与领券中心 `CouponCenterItem` 同名字段完全一致（`template_id/name/type/amount/threshold/valid_type/valid_from/valid_to/valid_days` 共 9 个），`status`/`state` 为券卡增量字段（共 11 字段）；前端下一批（04）只需：① 后台 `BlockPreviewCard.vue` 用 `props.coupons` 渲染真实券名/面额（分→元）/门槛（`threshold>0` 满减，0 无门槛）/有效期（`fixed` 取 `valid_to`，`relative` 取 `valid_days`），`coupons` 缺失时回退现有 ID 占位；② 小程序 `utils/decoration.ts::buildBlockViewModels` 将 `props.coupons` 映射为券卡字段（保留 `id: template_id` 兼容现有 WXML `cp.id`），复用 `utils/marketing.ts` 的 `money/couponConditionText/couponValidityText` 格式化，卡片展示券名/面额/门槛/有效期。上线兼容：旧缓存响应最长 120s TTL 内可能无 `coupons` 字段（前端回退）；新字段为增量，旧前端忽略不受影响。
 
 ### 31.3 实现落点
 
@@ -3050,7 +3050,7 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 后端侧已完成，以下由前端批次（04）对接/确认：
 
-1. 券选择器：复用 `GET /admin/marketing/coupons?keyword=<券名>&page_size=20`（需 `marketing:read`）。若装修运营角色未授予 `marketing:read`，需负责人决定「授权角色」或「另批新增装修范围只读券查询接口」；本批未新增接口。
+1. 券选择器：复用 `GET /admin/marketing/coupons?keyword=<券名>&page_size=20`。**已按负责人确定的 B-lite 方案解决权限问题**：券列表与券详情只读接口接受 `marketing:read` 或 `decoration:edit` 任一即可（统一判定 `can_read_coupon_templates` / `require_coupon_read`，超管旁路；所有写接口维持 `marketing:coupon` 等原权限不变；两者都无仍 403 并写失败日志）；不新开接口、不扩营销权限，无未决项。
 2. 后台发布弹层 `admin-web/src/utils/decoration.ts::buildPublishChecks` 目前无券检查；后端已在保存/发布响应返回 `warnings`、错误 `message + details.location + field`，前端只需展示并定位到区块；若要在弹层预告警，可读 `warnings` 或选择器返回的 `state/valid_from/valid_to`。
 3. 后台预览 `BlockPreviewCard.vue`：改用 `block.props.coupons[]` 渲染真实券名/面额/门槛/有效期；`coupons` 缺失时回退现有 `coupon_template_ids` 占位（兼容旧缓存 ≤120s）。`state=upcoming/ended` 可展示提示标签但不隐藏（停用券仍由后端过滤，整块无可用券时隐藏）。
 4. 小程序 `miniprogram/src/utils/decoration.ts::buildBlockViewModels` + `pages/index/index.wxml`：读取 `props.coupons[]`，视图模型保留 `id: template_id` 以兼容 `wx:key="id"`/`data-coupon-id`，复用 `utils/marketing.ts` 的 `money/couponConditionText/couponValidityText` 格式化，与领券中心券卡同字段同视觉；旧缓存无 `coupons` 时回退现有占位。

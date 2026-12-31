@@ -107,14 +107,7 @@ impl MarketingService {
         meta: &RequestMeta,
         query: CouponTemplateQuery,
     ) -> Result<CouponTemplateListResponse, AppError> {
-        self.require_permission(
-            actor,
-            PERM_MARKETING_READ,
-            "coupon.list",
-            "coupon_template",
-            meta,
-        )
-        .await?;
+        self.require_coupon_read(actor, "coupon.list", meta).await?;
         let (page, page_size) = normalize_page(query.page, query.page_size, 20, 100);
         let offset = page_offset(page, page_size);
         let now = self.now();
@@ -190,14 +183,7 @@ impl MarketingService {
         meta: &RequestMeta,
         id: i64,
     ) -> Result<CouponTemplateItem, AppError> {
-        self.require_permission(
-            actor,
-            PERM_MARKETING_READ,
-            "coupon.read",
-            "coupon_template",
-            meta,
-        )
-        .await?;
+        self.require_coupon_read(actor, "coupon.read", meta).await?;
         self.load_template_item(id)
             .await?
             .ok_or_else(|| AppError::not_found("COUPON_TEMPLATE_NOT_FOUND", "优惠券模板不存在"))
