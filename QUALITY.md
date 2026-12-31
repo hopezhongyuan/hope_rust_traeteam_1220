@@ -3768,3 +3768,82 @@ cargo test -p shop-api --test qa24_measure --locked --offline -j 2 -- --nocaptur
 - 本小节仅向前端工作树 `QUALITY.md` 追加 §27.9；未修改业务代码与迁移；未推送、未合并、未建 PR；`git status` 仅 ` M QUALITY.md`。
 - 环境：隔离容器 `qa05-coupon-pg` 与 `shop-api`（8080）在本轮复验后已停止；新增 5 个 QA 角色/账号仅写入该隔离库，未连接云端、生产或他人库。
 - **交付**：本节仅向前端工作树 `QUALITY.md` 追加 §27；未修改业务代码与迁移；未推送、未合并、未建 PR；`git status` 仅 ` M QUALITY.md`。
+
+## 29 2026-12-31 店铺装修 P0/P1 预览与链接整改（第 2 批）独立验收（分支 `fix/2-preview-links`；被验 HEAD `5be88b2` = 代码 `981d5e3` + 文档 `5be88b2`；基线 `origin/main` `f5c2377`；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-2-preview`；**本轮在 P1 确认后停止，门禁未跑完**）
+
+### 29.1 结论（先写）
+
+- **不通过，阻断**：P0 = 0；**P1 = 2（P1-1、P1-2，均为本批新引入）**；P2 = 5。按负责人「发现 P0/P1 立即停下报告」，本轮在 P1 确认后停止，`typecheck` / `lint` / 单测 275 条复核 / 构建 / 三条口径端到端**均未执行**（见 §29.5）。
+- 口径 1（已发布且无未发布修改 → 默认线上、发布按钮禁用、不出现「直到点击发布」蓝条）：**代码判定成立**（`DecorationPreviewView.vue:96-97` 按 `preview.unpublished` 定 mode；`:163` 发布按钮 `:disabled="!canPublish || !preview.unpublished"`；`:178` 蓝条 `v-if="preview.unpublished"`），但**新标签页入口进不了预览**（P1-1）→ 口径 1 的「进预览」在真实浏览器不成立。
+- 口径 2（图片区块选 coupon 未选目标 → 保存被前端拦截，底部提示不再出现旧目标 #5039）：**静态核对通过**（`DecorationEditorView.vue:172-180` 保存拦截、`PublishPageDialog.vue:129-135` 发布拦截、`decoration.ts:600-638` 校验、`LinkPicker.vue:100-111` 切换类型清空 `target_id`、`decoration.ts:583-589` `describeLink` 无 id 时只输出「优惠券」）；未做端到端实测。
+- 口径 3（四处下拉中文一致、coupon 显示「优惠券」）：**文案一致通过**（`decoration.ts:540-549` 单一 `NAV_TARGET_LABELS`，四处均经 `LinkPicker.vue:135` 渲染，区块 3 处 + 底导 1 处确为同一组件）；但**底导新增 coupon 选项与后端白名单冲突**（P1-2）。
+
+### 29.2 范围核对
+
+- `git rev-parse --abbrev-ref HEAD` = `fix/2-preview-links`；`HEAD` = `5be88b2810ec7b89eda66ee6a0c912903722bc27`；`origin/main` = `f5c2377ed905d897ab59106fe0b43f6c96773821`；`git status --porcelain` 干净、无未跟踪文件；`git log --oneline origin/main..HEAD` = 2 个提交（`981d5e3` 代码、`5be88b2` 文档），未推送未合并。
+- `git diff --name-status origin/main...HEAD` = 10 个前端文件（新增 `LinkPicker.vue`、删除 `LinkTargetInput.vue`、改 `PublishPageDialog.vue` / `decoration.css` / `decoration06.test.ts` / `decoration.ts` / `DecorationEditorView.vue` / `DecorationNavView.vue` / `DecorationPagesView.vue` / `DecorationPreviewView.vue`）+ `PROGRESS.md` + `TECH.md`；**无后端、无迁移、无 `Cargo.toml`/`Cargo.lock` 改动**，与声明一致。
+- 全仓检索 `LinkTargetInput` 仅剩 `TECH.md:3099` 文字引用，无残留 import。
+
+### 29.3 缺陷分级与证据
+
+**P1-1 新标签页预览入口丢失登录会话，预览落到登录页（口径 1「进预览」不成立）**
+
+- 证据链：
+  - `admin-web/src/stores/session.ts:4,14-28,53`：token 仅存 `window.sessionStorage`（`hope.admin.token`）；`:257-260` `authHeaders()` 只读内存 token，无 cookie / localStorage 兜底。
+  - `admin-web/src/App.vue:117-125`：未认证时对任何非登录路由立即 `navigate('/admin/login', { redirect: route.fullKey, code: 'UNAUTHORIZED' }, { replace: true })`。
+  - `admin-web/src/views/DecorationEditorView.vue:766`、`admin-web/src/views/DecorationPagesView.vue:290`：预览入口改为 `<a :href="buildPreviewUrl(...)" target="_blank" rel="noopener">`。
+  - 实测（见 §29.4）：本机 Chrome headless 下新标签页 `window.opener === null` 且 `sessionStorage` 为空，普通 `target="_blank"`（无 `rel`）结果相同。
+- 影响：编辑器与列表页点「预览」→ 新标签页无会话 → 跳登录页，须重新登录才能看到预览；口径 1 的默认线上模式、发布按钮禁用、蓝条隐藏均无法在新标签页直接验证。「不丢失编辑现场」仍满足，但预览不可达。
+- 处置建议（供决策，本轮未改代码）：会话跨标签页可用需先评估安全影响（`sessionStorage` → `localStorage` 会扩大 XSS 暴露面与持久化风险）；替代方案为同页打开并保留编辑态，或一次性票据；不在本轮代为选择。
+
+**P1-2 底部导航新增「优惠券」选项，后端白名单不含 coupon → 保存/发布导航必然 400**
+
+- 证据链：
+  - `admin-web/src/utils/decoration.ts:552` `BASE_LINK_TYPES` 含 `coupon`；`:560-569` `linkTypesForCapabilities`；`admin-web/src/views/DecorationNavView.vue:218-231` 底导使用 `LinkPicker :community :mine :cart` → 类型集合含 `coupon`。
+  - `admin-web/src/utils/decoration.ts:540-549` `NAV_TARGET_LABELS` 本批新增 `coupon`；`:667-673` `validateNavClient` 以该表为白名单 → 客户端对底导 `coupon` 放行（并要求 `target_id > 0`）。
+  - 后端 `crates/domain/src/decoration.rs:1459-1470`：`normalize_nav_items` → `normalize_link` 白名单 = `page/product/category/community/mine/cart/product_list`（**无 coupon**）→ 400 `LINK_INVALID`「不支持的跳转目标类型: coupon」；`crates/infra/src/decoration/service.rs:2064`（底导保存 `ValidationStage::Draft`）与 `:2168`（底导发布 `ValidationStage::Publish`）均经 `prepare_nav_items*` → `normalize_nav_items`（`:2002`）。
+  - 基线对照：`origin/main` 的 `NAV_TARGET_LABELS` 无 `coupon`，底导不可选 coupon，前后端一致；本批引入不一致。
+- 影响：运营在底导选「优惠券」并填券 ID → 客户端校验通过 → 保存/发布导航被后端 400 拒绝，导航无法保存/发布；不产生脏数据（后端拒绝），但为必然失败的新选项。
+- 需决策：底导移除 `coupon`（保持后端白名单），或后端补 `coupon` 白名单并同步券目标校验；本轮不代为选择。
+
+**P2-1 文档「后端 coupon 缺目标不拦截、需单独立项」与代码不符；真实缺口是券目标存在性/状态不校验**
+
+- `crates/domain/src/decoration.rs:690-701`：`normalize_link` 对 `page|product|category|coupon` 缺 `target_id > 0` 已返回 400 `LINK_INVALID`「跳转目标需提供有效的 target_id」；区块保存 `crates/infra/src/decoration/service.rs:656`（`ValidationStage::Draft`）与发布 `:991-996`（`ValidationStage::Publish`）均经 `normalize_blocks` → `normalize_link`。
+- 因此 `TECH.md` §32.2 / §32.3 与 `PROGRESS.md` §1N 关于「后端 `validate_link_target_on` 对 coupon 缺目标不拦截，本轮仅前端双拦截，服务端硬约束待另行立项」的表述不准确：**服务端硬约束已存在**，前端双拦截为同向冗余（可保留，提示更友好）。
+- 真实缺口：`crates/infra/src/decoration/service.rs:1847` `validate_link_target_on` 对 `coupon` 为空操作（`page`/`product`/`category` 均查库），故券跳转目标**可指向不存在或已停用的券模板**并通过保存与发布；前端 `LinkPicker.vue:158-168` coupon 目标为自由数字输入，无存在性校验。
+- **风险等级 P2，不阻断**；是否单独立项由负责人决定：建议**不为「coupon 缺目标」立项**（后端已拦截）；若要补「券目标存在性/停用校验」再单独立项。
+
+**P2-2 `findInvalidBlockLinks` 把 `NAV_TARGET_LABELS` 之外的类型一律判为「跳转类型无效（400 LINK_INVALID）」并阻断保存与发布**
+
+- `admin-web/src/utils/decoration.ts:600-631`；`DecorationLink` 联合类型含 `path`（`admin-web/src/api/decoration.ts:12`），`describeLink`（`decoration.ts:586`）与小程序 `miniprogram/src/utils/decoration.ts:99,349` 均支持 `path`，后端 `validate_link_target_on`（`service.rs:1847`）亦放行 `path`。
+- 区块接口白名单（`decoration.rs:929` 轮播、`:981` 图片、`:1286` 公告）不含 `path`，故仅存量/直写数据可能触发；**存量数据未核查**（未连库）。提示文案与后端实际错误语义可能不一致。
+
+**P2-3 `LinkPicker` 模块级缓存无失效**：`LinkPicker.vue:47-49` `pageCache/productCache/categoryCache` 为模块级单例、四处共用且无失效机制；新建/发布页面、上架/下架商品、启用/停用分类后，同一会话内下拉不刷新（`pageCache.published` 与 `pageCache.all` 两份分别供区块与底导）。
+
+**P2-4 预览页 `mode` 每次 `loadAll()` 被重置**：`DecorationPreviewView.vue:96-97` 在挂载、发布后（`:134`）、回滚后（`:140`）、重试（`:154`）均按 `unpublished` 重置 mode，覆盖用户手动切换的「草稿预览 / 线上已发布版本」。
+
+**P2-5 `normalizeBlockLink` 语义变更**：`decoration.ts:575-580` 未知类型不再返回 `null` 而返回 `{ type, target_id: null }`；当前仅单测引用（`decoration06.test.ts`），无运行期调用方，后续复用前需确认。
+
+### 29.4 复现与证据
+
+| 项 | 方式 | 结果 |
+|---|---|---|
+| 分支 / HEAD / 基线 / 工作区 | `git rev-parse --abbrev-ref HEAD`、`git rev-parse HEAD`、`git rev-parse origin/main`、`git status --porcelain` | `fix/2-preview-links` / `5be88b2` / `f5c2377` / 干净 |
+| 改动清单 | `git diff --name-status origin/main...HEAD` | 10 前端文件 + `PROGRESS.md` + `TECH.md`，无后端与迁移 |
+| P1-1 新标签页会话 | 自写 CDP 探针（Node 24 内置 `WebSocket` + 本机 Chrome headless，隔离临时目录 `C:\Users\leooo\AppData\Local\Temp\qa2preview\probe.mjs`，未触碰仓库、数据库与生产数据） | `browser: Chrome/159.0.8154.113`；opener `token=TOKEN-ABC`；`RESULT noopener: {"title":"EMPTY_TOKEN","out":"token=null profile=null","openerIsNull":true}`；`RESULT plain: {"title":"EMPTY_TOKEN","out":"token=null profile=null","openerIsNull":true}` |
+| P1-2 底导 coupon | 静态核对（前端类型集合与白名单 vs `normalize_nav_items` 白名单 + 保存/发布调用点） | 客户端放行、后端 400 `LINK_INVALID`（行号见 §29.3） |
+| P2-1 后端 coupon 缺目标 | 静态核对（`normalize_link` + `prepare_blocks` 保存/发布调用点） | 保存与发布均 400 拦截，与 `TECH.md` §32.3 / `PROGRESS.md` §1N 表述不符 |
+| 口径 1 / 2 / 3 代码判定 | 静态核对（`DecorationPreviewView.vue`、`DecorationEditorView.vue`、`PublishPageDialog.vue`、`decoration.ts`、`LinkPicker.vue`） | 判定逻辑与文案成立（口径 1 受 P1-1 阻断、口径 3 受 P1-2 影响） |
+
+### 29.5 未测项（如实）
+
+- `npm run typecheck` / `npm run lint` / `npm run test -- --run`（275 条复核）/ `npm run build --workspace=admin-web`：**未执行**。原因：(1) 按负责人「发现 P0/P1 立即停下报告」，P1 确认后停止；(2) 本工作树及全部上级目录无 `node_modules`（仅主仓 `hope_rust_traeteam_1220\node_modules` 存在，非本工作树上级），执行需先 `npm install`（网络 + 磁盘 + 内存重负载），未擅自安装。
+- 三条口径端到端（本地前后端 + 无头浏览器）：**未执行**（同上；未起后端与数据库）。
+- 后端 Rust 测试：**未执行**（本批无后端改动；P2-1 涉及的 coupon 缺目标事实仅静态核对）。
+- 存量数据是否含 `path` 区块链接（P2-2）：**未核查**（未连库）。
+- 未推送、未合并、未建 PR；未修改任何业务代码或迁移；未创建隔离容器、数据库或账号。
+
+### 29.6 交付
+
+- 仅向本工作树 `QUALITY.md` 追加 §29；`git status` 仅 ` M QUALITY.md`；提交到 `fix/2-preview-links`，未推送、未合并。
+- 浏览器探针仅使用本机 Chrome headless 与系统临时目录，脚本与输出不在仓库内。
