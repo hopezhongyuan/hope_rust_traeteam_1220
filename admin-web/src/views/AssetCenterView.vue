@@ -801,8 +801,8 @@ onBeforeUnmount(() => {
         <div v-else-if="loadErrorStatus === 403" class="as-page-state" data-testid="asset-403-state">
           <div class="empty-icon"><Icon name="lock" :size="28" /></div>
           <div class="forbidden-code" style="font-size:22px">403</div>
-          <div class="empty-title">无权限查看素材（缺少 asset:read）</div>
-          <div class="empty-desc">当前角色「{{ session.role.roleLabel }}」未被授予 asset:read，服务端已拒绝查询。</div>
+          <div class="empty-title">无权限查看素材</div>
+          <div class="empty-desc">当前角色「{{ session.role.roleLabel }}」没有查看素材的权限，请联系管理员开通。</div>
           <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:14px">
             <span class="chip chip-gray">当前权限：{{ session.role.permissions.join(' / ') || '无' }}</span>
           </div>
@@ -999,7 +999,7 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="!loading && loadErrorStatus === 403" class="as-page-state" data-testid="asset-list-403">
-        <div class="empty-title">403 · 缺少 asset:read 权限</div>
+        <div class="empty-title">无权限查看素材</div>
         <div class="empty-desc">{{ loadError }}</div>
         <button type="button" class="btn btn-sm btn-primary" @click="switchToFullAccess">切换账号登录</button>
       </div>
@@ -1234,7 +1234,7 @@ onBeforeUnmount(() => {
       :limit="pickerLimit"
       :selected-ids="pickerSelectedIds"
       title="选择素材"
-      :caller-label="pickerMode === 'single' ? '01 商品主图场景' : '06 装修轮播场景'"
+      :caller-label="pickerMode === 'single' ? '商品主图' : '店铺装修轮播'"
       @close="closePicker"
       @confirm="pickerConfirmAndClose"
     />

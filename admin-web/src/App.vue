@@ -83,6 +83,7 @@ import {
   type NavModule,
 } from './utils/navigation';
 import { rulesForRoute } from './utils/pageRules';
+import { isDecorationQaStatesEnabled } from './utils/decoration';
 
 onForbidden((err: ApiClientError, apiPath: string, requiredPermission?: string) => {
   if (route.path === '/admin/403' || route.path === '/admin/login' || !session.isAuthenticated) return;
@@ -360,7 +361,7 @@ const activeView = computed(() => {
   if (route.path === '/admin/decoration/shop') return DecorationShopView;
   if (route.path === '/admin/decoration/terms') return DecorationTermsView;
   if (route.path === '/admin/decoration/consents') return DecorationConsentsView;
-  if (route.path === '/admin/decoration/states') return DecorationStatesView;
+  if (route.path === '/admin/decoration/states') return isDecorationQaStatesEnabled(route.query) ? DecorationStatesView : DecorationPagesView;
   if (route.path === '/admin/marketing/levels') return MarketingLevelsView;
   if (route.path === '/admin/marketing/points') return MarketingPointsRuleView;
   if (route.path === '/admin/marketing/exchange-goods') return MarketingExchangeGoodsView;

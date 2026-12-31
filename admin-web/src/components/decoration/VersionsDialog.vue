@@ -10,6 +10,7 @@ import {
 import { formatFullTime } from '../../utils/format';
 import { blockSummary, describeDecorationError, makeIdempotencyKey } from '../../utils/decoration';
 import type { DecoBlock } from '../../api/decoration';
+import { vFocusTrap } from '../../utils/dialogFocus';
 
 const props = defineProps<{
   open: boolean;
@@ -24,11 +25,13 @@ const emit = defineEmits<{
 
 const loading = ref(false);
 const loadError = ref('');
+const loadErrorCode = ref('');
 const data = ref<PageVersionListResponse | null>(null);
 const mode = ref<'list' | 'confirm'>('list');
 const target = ref<PageVersionView | null>(null);
 const rollingBack = ref(false);
 const rollbackError = ref('');
+const rollbackErrorCode = ref('');
 const rollbackNotFound = ref(false);
 const idemKey = ref('');
 
@@ -52,10 +55,13 @@ async function loadVersions(): Promise<void> {
   if (!props.pageId) return;
   loading.value = true;
   loadError.value = '';
+  loadErrorCode.value = '';
   try {
     data.value = await decorationApi.listVersions(props.pageId);
   } catch (err) {
-    loadError.value = describeDecorationError(err).banner;
+    const info = describeDecorationError(err, '读取版本历史失败');
+    loadError.value = info.banner;
+    loadErrorCode.value = info.codeText;
   } finally {
     loading.value = false;
   }
@@ -68,6 +74,7 @@ watch(
     mode.value = 'list';
     target.value = null;
     rollbackError.value = '';
+    rollbackErrorCode.value = '';
     rollbackNotFound.value = false;
     idemKey.value = makeIdempotencyKey('rollback');
     void loadVersions();
@@ -79,6 +86,7 @@ function openRollback(v: PageVersionView): void {
   target.value = v;
   mode.value = 'confirm';
   rollbackError.value = '';
+  rollbackErrorCode.value = '';
   rollbackNotFound.value = false;
   idemKey.value = makeIdempotencyKey('rollback');
 }
@@ -87,6 +95,7 @@ async function confirmRollback(): Promise<void> {
   if (!props.pageId || !target.value || rollingBack.value) return;
   rollingBack.value = true;
   rollbackError.value = '';
+  rollbackErrorCode.value = '';
   rollbackNotFound.value = false;
   try {
     const res = await decorationApi.rollbackPage(props.pageId, {
@@ -100,6 +109,7 @@ async function confirmRollback(): Promise<void> {
   } catch (err) {
     const info = describeDecorationError(err, '回滚失败');
     rollbackError.value = info.banner;
+    rollbackErrorCode.value = info.codeText;
     rollbackNotFound.value = info.status === 404;
     // 目标已被清理或版本变化时自动刷新列表供用户重新选择
     if (info.status === 404 || info.isConflict) void loadVersions();
@@ -111,7 +121,7 @@ async function confirmRollback(): Promise<void> {
 
 <template>
   <div v-if="open" class="modal-mask" @click.self="!rollingBack && emit('close')">
-    <div class="dialog" style="width:620px" role="dialog" aria-label="版本历史与回滚" data-testid="versions-modal">
+    <div v-focus-trap="() => { if (!rollingBack) emit('close'); }" class="dialog" style="width:620px" role="dialog" aria-label="版本历史与回滚" data-testid="versions-modal">
       <template v-if="mode === 'list'">
         <div class="dialog-head">
           <div>
@@ -122,7 +132,7 @@ async function confirmRollback(): Promise<void> {
         </div>
         <div class="dialog-body">
           <div v-if="loadError" class="dec-alert dec-alert-error" style="margin:0" data-testid="versions-error">
-            <span style="flex:1">{{ loadError }}</span>
+            <span style="flex:1">{{ loadError }}<span v-if="loadErrorCode" class="hint dec-error-code" style="display:block" data-testid="versions-error-code">错误码：{{ loadErrorCode }}</span></span>
             <button type="button" class="btn-link" data-testid="versions-retry" @click="loadVersions">重试</button>
           </div>
           <div v-if="loading" style="padding:16px 0">
@@ -154,7 +164,7 @@ async function confirmRollback(): Promise<void> {
               >
 回滚
 </button>
-              <button v-else type="button" class="btn btn-sm btn-secondary" disabled title="当前版本不可回滚（VERSION_IS_CURRENT）">当前版本</button>
+              <button v-else type="button" class="btn btn-sm btn-secondary" disabled title="当前版本已是线上版本，无需回滚">当前版本</button>
             </div>
             <div class="hint">再次发布后最旧的版本会被清理；回滚会立即覆盖线上内容并生成新版本，不写草稿进版本列表。</div>
           </template>
@@ -176,6 +186,7 @@ async function confirmRollback(): Promise<void> {
           <div v-if="rollbackError" class="dec-alert dec-alert-error" style="margin:0" data-testid="rollback-error">
             <div style="flex:1">
               {{ rollbackError }}
+              <div v-if="rollbackErrorCode" class="hint dec-error-code" data-testid="rollback-error-code">错误码：{{ rollbackErrorCode }}</div>
               <div v-if="rollbackNotFound" style="margin-top:6px">
                 <button type="button" class="btn btn-sm btn-secondary" data-testid="rollback-refresh-list" @click="loadVersions(); mode = 'list'">刷新版本列表</button>
               </div>
@@ -197,7 +208,7 @@ async function confirmRollback(): Promise<void> {
           </div>
         </div>
         <div class="dialog-foot">
-          <button type="button" class="btn btn-secondary" data-testid="rollback-back-btn" :disabled="rollingBack" @click="mode = 'list'; rollbackError = ''">返回列表</button>
+          <button type="button" class="btn btn-secondary" data-testid="rollback-back-btn" :disabled="rollingBack" @click="mode = 'list'; rollbackError = ''; rollbackErrorCode = ''">返回列表</button>
           <button type="button" class="btn btn-primary" :disabled="rollingBack || !canPublish" data-testid="confirm-rollback-btn" @click="confirmRollback">
             {{ rollingBack ? '回滚中…' : `确认回滚到 v${target.version_no}` }}
           </button>

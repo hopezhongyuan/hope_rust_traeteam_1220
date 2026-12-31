@@ -148,7 +148,7 @@ const shouldRender = computed(() => {
           </div>
         </div>
       </div>
-      <div v-else class="dec-blk-placeholder">轮播图区块 · 请通过 05 素材选择器选图（发布至少 1 张）</div>
+      <div v-else class="dec-blk-placeholder">轮播图区块 · 请从素材库选图（发布至少 1 张）</div>
     </template>
 
     <!-- 图片 -->

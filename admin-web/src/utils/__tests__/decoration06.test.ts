@@ -143,19 +143,20 @@ describe('06 装修后台纯逻辑', () => {
     const missing = findInvalidBlockLinks([{ key: 'i1', type: 'image', props: { link: { type: 'coupon', target_id: undefined } } }]);
     expect(missing).toHaveLength(1);
     expect(missing[0].message).toContain('优惠券');
-    expect(missing[0].message).toContain('未选择跳转目标');
+    expect(missing[0].message).toContain('选择具体目标');
     expect(missing[0].message).not.toContain('5039');
+    expect(missing[0].message).not.toContain('LINK_INVALID');
     expect(validateBlockLinks([{ key: 'i1', type: 'image', props: { link: { type: 'coupon', target_id: 101 } } }]).ok).toBe(true);
     expect(validateBlockLinks([{ key: 'i1', type: 'image', props: { link: { type: 'product_list', target_id: null } } }]).ok).toBe(true);
     expect(validateBlockLinks([{ key: 'n1', type: 'notice', props: { link: { type: 'mine', target_id: null } } }]).ok).toBe(true);
 
     const checks = buildPublishChecks([{ key: 'i1', type: 'image', props: { link: { type: 'coupon' } } }]);
-    const linkCheck = checks.find((c) => c.key === 'link');
-    expect(linkCheck).toMatchObject({ ok: false, code: 'LINK_INVALID', blockIndex: 0 });
-    expect(linkCheck?.label).toContain('跳转目标');
+    const linkCheck = checks.find((c) => c.code === 'LINK_INVALID');
+    expect(linkCheck).toMatchObject({ ok: false, code: 'LINK_INVALID', blockIndex: 0, field: 'link' });
+    expect(linkCheck?.label).toMatch(/^第 1 个区块 · 图片 · 点击跳转 · /);
     expect(linkCheck?.detail).toContain('优惠券');
-    const okCheck = buildPublishChecks([{ key: 'i1', type: 'image', props: { link: { type: 'coupon', target_id: 101 } } }]).find((c) => c.key === 'link');
-    expect(okCheck?.ok).toBe(true);
+    const okCheck = buildPublishChecks([{ key: 'i1', type: 'image', props: { link: { type: 'coupon', target_id: 101 } } }]).find((c) => c.code === 'LINK_INVALID');
+    expect(okCheck).toBeUndefined();
   });
 
   it('商品列表类型可与分类并列用于导航与装修链接且不要求目标 ID', () => {
@@ -179,27 +180,35 @@ describe('06 装修后台纯逻辑', () => {
     expect(validateShopClient({ ...base, name: '' })?.field).toBe('name');
   });
 
-  it('发布校验汇总与错误提示映射（409 / 403 / 404）', () => {
+  it('发布校验逐项文案与错误提示映射（错误码放次级信息）', () => {
     const checks = buildPublishChecks([createDefaultBlock('banner'), createDefaultBlock('goods')]);
-    const bannerCheck = checks.find((c) => c.key === 'banner');
-    const goodsCheck = checks.find((c) => c.key === 'goods');
-    expect(bannerCheck?.ok).toBe(false);
-    expect(goodsCheck?.ok).toBe(false);
+    const bannerIssue = checks.find((c) => c.blockType === 'banner' && c.field === 'images');
+    const goodsIssue = checks.find((c) => c.blockType === 'goods' && c.field === 'product_ids');
+    expect(bannerIssue).toMatchObject({ ok: false, blockIndex: 0, field: 'images' });
+    expect(goodsIssue).toMatchObject({ ok: false, blockIndex: 1, field: 'product_ids' });
+    expect(bannerIssue?.label).toBe('第 1 个区块 · 轮播图 · 图片 · 至少上传 1 张图片');
+    expect(goodsIssue?.label).toBe('第 2 个区块 · 商品列表 · 商品 · 至少选择 1 个商品');
 
     const conflict = describeDecorationError(new ApiClientError(409, { code: 'PUBLISH_CONFLICT', message: '并发冲突' }, 'fail'));
     expect(conflict.isConflict).toBe(true);
-    expect(conflict.banner).toContain('409 PUBLISH_CONFLICT');
+    expect(conflict.banner).not.toContain('PUBLISH_CONFLICT');
+    expect(conflict.banner).not.toContain('409');
+    expect(conflict.codeText).toContain('PUBLISH_CONFLICT');
+    expect(conflict.codeText).toContain('HTTP 409');
 
     const assetInUse = describeDecorationError(new ApiClientError(409, { code: 'ASSET_IN_USE', message: '被引用' }, 'fail'));
-    expect(assetInUse.banner).toContain('409 ASSET_IN_USE');
+    expect(assetInUse.banner).not.toContain('ASSET_IN_USE');
+    expect(assetInUse.codeText).toContain('ASSET_IN_USE');
     expect(assetInUse.message).toContain('解除引用');
 
     const forbidden = describeDecorationError(new ApiClientError(403, { code: 'FORBIDDEN', message: '无权限' }, 'fail'));
     expect(forbidden.isForbidden).toBe(true);
-    expect(forbidden.banner).toContain('403 FORBIDDEN');
+    expect(forbidden.banner).not.toContain('FORBIDDEN');
+    expect(forbidden.codeText).toContain('HTTP 403');
 
     const notPub = describeDecorationError(new ApiClientError(404, { code: 'PAGE_NOT_PUBLISHED', message: '未发布' }, 'fail'));
-    expect(notPub.banner).toContain('404 PAGE_NOT_PUBLISHED');
+    expect(notPub.banner).not.toContain('PAGE_NOT_PUBLISHED');
+    expect(notPub.codeText).toContain('PAGE_NOT_PUBLISHED');
   });
 
   it('条款下一版本号与幂等键格式（≤64 字符）', () => {
@@ -256,9 +265,11 @@ describe('06 装修后台纯逻辑', () => {
       stage: 'save',
     });
     const view = describeDecorationError(disabled);
-    expect(view.banner).toContain('400 COUPON_DISABLED');
+    expect(view.banner).not.toContain('COUPON_DISABLED');
     expect(view.banner).toContain('第 2 个区块 · 优惠券 → #104');
     expect(view.banner).not.toContain('字段 blocks');
+    expect(view.codeText).toContain('COUPON_DISABLED');
+    expect(view.codeText).toContain('HTTP 400');
 
     const missing = new ApiClientError(404, {
       code: 'COUPON_TEMPLATE_NOT_FOUND',

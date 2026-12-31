@@ -12,6 +12,7 @@ import { navigate } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatFullTime } from '../utils/format';
+import { vFocusTrap } from '../utils/dialogFocus';
 import {
   describeDecorationError,
   nextTermsVersionLabel,
@@ -23,6 +24,7 @@ const activeDoc = ref<'agreement' | 'privacy'>('agreement');
 const termsData = ref<TermsAdminResponse | null>(null);
 const loading = ref(true);
 const loadError = ref('');
+const loadErrorCode = ref('');
 const selectedVersionId = ref<number | null>(null);
 
 const editorTitle = ref('');
@@ -32,6 +34,7 @@ const editorDirtyLocal = ref(false);
 const publishModalOpen = ref(false);
 const publishing = ref(false);
 const publishModalError = ref('');
+const publishModalErrorCode = ref('');
 const publishLocalWarn = ref('');
 const publishSuccess = ref('');
 const affectedUsers = ref<number | null>(null);
@@ -120,13 +123,16 @@ function clearLocalDraft(doc: string): void {
 async function loadAll(): Promise<void> {
   loading.value = true;
   loadError.value = '';
+  loadErrorCode.value = '';
   try {
     termsData.value = await decorationApi.listTerms();
     selectedVersionId.value = currentDoc.value?.id ?? null;
     loadEditorForDoc(activeDoc.value);
     void refreshConsentCounts();
   } catch (err) {
-    loadError.value = describeDecorationError(err).banner;
+    const info = describeDecorationError(err, '条款加载失败');
+    loadError.value = info.banner;
+    loadErrorCode.value = info.codeText;
   } finally {
     loading.value = false;
   }
@@ -180,7 +186,8 @@ function onRichImagesPicked(picked: PickerSelected[]): void {
 
 async function openPublishModal(): Promise<void> {
   publishModalError.value = '';
-  publishLocalWarn.value = plainTextFromHtml(editorContent.value).length ? '' : '本地预检：条款内容为空（400 TERMS_EMPTY），确认发布后由服务端拒绝且不生成版本。';
+  publishModalErrorCode.value = '';
+  publishLocalWarn.value = plainTextFromHtml(editorContent.value).length ? '' : '条款内容为空，无法发布；请填写正文后再发布。';
   affectedUsers.value = null;
   publishModalOpen.value = true;
   const cur = currentDoc.value;
@@ -198,6 +205,7 @@ async function confirmPublish(): Promise<void> {
   if (publishing.value || !canManage.value) return;
   publishing.value = true;
   publishModalError.value = '';
+  publishModalErrorCode.value = '';
   try {
     const res = await decorationApi.publishTerms({
       doc_type: activeDoc.value,
@@ -214,7 +222,9 @@ async function confirmPublish(): Promise<void> {
     publishSuccess.value = `已发布「${res.version.title}」${res.version.version_no}（原为 ${res.previous_version_no || '无'}，旧版本已转历史只读）；${res.reconsent_users} 位历史同意用户需重新同意，同意记录永久保留。`;
     showToast(`已发布 ${res.version.version_no}，小程序端将提示重新同意`);
   } catch (err) {
-    publishModalError.value = describeDecorationError(err, '条款发布失败').banner;
+    const info = describeDecorationError(err, '条款发布失败');
+    publishModalError.value = info.banner;
+    publishModalErrorCode.value = info.codeText;
   } finally {
     publishing.value = false;
   }
@@ -230,7 +240,7 @@ onMounted(() => { void loadAll(); });
         <button type="button" class="btn btn-primary" :disabled="!canManage || loading" data-testid="terms-publish-btn" @click="openPublishModal">发布新版本</button>
     </Teleport>
 
-    <div v-if="!canManage" class="dec-alert dec-alert-warn" data-testid="terms-perm-banner"><Icon name="lock" :size="14" /><div>当前角色缺少 <b>shop:manage</b> 权限，条款发布按钮已禁用（直接调用发布接口返回 403）。</div></div>
+    <div v-if="!canManage" class="dec-alert dec-alert-warn" data-testid="terms-perm-banner"><Icon name="lock" :size="14" /><div>当前账号只有查看权限，条款发布按钮已禁用。</div></div>
     <div v-if="publishSuccess" class="dec-alert dec-alert-success" data-testid="terms-publish-success"><Icon name="check" :size="14" /><div>{{ publishSuccess }}</div></div>
 
     <div class="card" style="margin-bottom:16px">
@@ -249,6 +259,7 @@ onMounted(() => { void loadAll(); });
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:420px"></div></div>
     <div v-else-if="loadError" class="card empty-state" data-testid="terms-load-error">
       <div>{{ loadError }}</div>
+      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin-top:6px" data-testid="terms-load-error-code">错误码：{{ loadErrorCode }}</div>
       <button type="button" class="btn btn-primary" style="margin-top:14px" data-testid="terms-retry-load" @click="loadAll">重试</button>
     </div>
 
@@ -311,10 +322,10 @@ onMounted(() => { void loadAll(); });
                 <button type="button" class="btn btn-secondary" @click="wrapTag('u')"><u>U</u></button>
                 <button type="button" class="btn btn-secondary" @click="wrapTag('h3')">H</button>
                 <button type="button" class="btn btn-secondary" @click="wrapTag('ul')">列表</button>
-                <button type="button" class="btn btn-secondary" data-testid="terms-insert-img" @click="assetPickerOpen = true">图片走 05 素材</button>
+                <button type="button" class="btn btn-secondary" data-testid="terms-insert-img" @click="assetPickerOpen = true">插入图片</button>
               </div>
               <textarea ref="richEditorRef" v-model="editorContent" class="dec-textarea" rows="9" data-testid="terms-content-input" @input="saveLocalDraft"></textarea>
-              <div class="field-hint">字数（纯文本） {{ charCount }} · 版本发布后内容由数据库触发器保证不可修改。未单独存储服务端草稿（TECH §15.4），编辑器内容本地暂存防止刷新丢失。</div>
+              <div class="field-hint">字数（纯文本） {{ charCount }} · 版本发布后内容不可修改。未单独保存服务端草稿，编辑内容会暂存在本机浏览器中，防止刷新丢失。</div>
             </div>
             <div class="field">
               <label>实时预览</label>
@@ -328,13 +339,16 @@ onMounted(() => { void loadAll(); });
 
     <!-- M10 发布条款 -->
     <div v-if="publishModalOpen" class="modal-mask" @click.self="!publishing && (publishModalOpen = false)">
-      <div class="dialog" role="dialog" aria-label="发布条款新版本" data-testid="terms-publish-modal">
+      <div v-focus-trap="() => { if (!publishing) publishModalOpen = false; }" class="dialog" role="dialog" aria-label="发布条款新版本" data-testid="terms-publish-modal">
         <div class="dialog-head">
           <div><div class="dialog-title">发布{{ activeDoc === 'agreement' ? '用户协议' : '隐私政策' }} {{ nextVersionLabel }}</div><div class="dialog-sub">发布后当前版本唯一，用户需重新同意</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" :disabled="publishing" @click="publishModalOpen = false"><Icon name="close" :size="12" /></button>
         </div>
         <div class="dialog-body">
-          <div v-if="publishModalError" class="dec-alert dec-alert-error" style="margin:0" data-testid="terms-publish-error">{{ publishModalError }}</div>
+          <div v-if="publishModalError" class="dec-alert dec-alert-error" style="margin:0" data-testid="terms-publish-error">
+            {{ publishModalError }}
+            <span v-if="publishModalErrorCode" class="hint dec-error-code" style="display:block" data-testid="terms-publish-error-code">错误码：{{ publishModalErrorCode }}</span>
+          </div>
           <div v-if="publishLocalWarn" class="dec-alert dec-alert-warn" style="margin:0" data-testid="terms-publish-prewarn">{{ publishLocalWarn }}</div>
           <div class="dec-alert dec-alert-warn" style="margin:0">
             {{ affectedUsers !== null && currentDoc ? `已同意当前版本 ${currentDoc.version_no} 的 ${affectedUsers} 位用户` : '已同意旧版本的用户' }}将在下次进入或登录时看到更新弹窗，未同意前无法下单与领券（浏览不受限）。
@@ -351,6 +365,6 @@ onMounted(() => { void loadAll(); });
       </div>
     </div>
 
-    <AssetPickerDialog :open="assetPickerOpen" mode="multiple" :limit="5" title="插入条款配图（05 素材）" caller-label="06 条款与隐私" @close="assetPickerOpen = false" @confirm="onRichImagesPicked" />
+    <AssetPickerDialog :open="assetPickerOpen" mode="multiple" :limit="5" title="插入条款配图" caller-label="条款与隐私" @close="assetPickerOpen = false" @confirm="onRichImagesPicked" />
   </section>
 </template>

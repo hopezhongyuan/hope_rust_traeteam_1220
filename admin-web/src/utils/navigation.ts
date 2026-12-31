@@ -108,7 +108,6 @@ export const NAV_MODULES: NavModule[] = [
       { key: 'dec-shop', label: '店铺信息', path: '/admin/decoration/shop', permission: 'decoration:read', matchPaths: ['/admin/decoration/shop'], testid: 'tab-dec-shop' },
       { key: 'dec-terms', label: '条款与隐私', path: '/admin/decoration/terms', permission: 'decoration:read', matchPaths: ['/admin/decoration/terms'], testid: 'tab-dec-terms' },
       { key: 'dec-consents', label: '同意记录', path: '/admin/decoration/consents', permission: 'decoration:read', matchPaths: ['/admin/decoration/consents'], testid: 'tab-dec-consents' },
-      { key: 'dec-states', label: '异常与边界态', path: '/admin/decoration/states', permission: 'decoration:read', matchPaths: ['/admin/decoration/states'], testid: 'tab-dec-states' },
     ],
   },
   {

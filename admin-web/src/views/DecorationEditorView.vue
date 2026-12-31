@@ -28,6 +28,7 @@ import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatBeijingDateTime } from '../utils/format';
+import { vFocusTrap } from '../utils/dialogFocus';
 import {
   BLOCK_TYPE_META,
   MAX_BANNER_IMAGES,
@@ -37,16 +38,19 @@ import {
   blockSummary,
   blockTypeLabel,
   buildPreviewUrl,
+  canvasScrollTopForBlock,
   cloneBlocks,
   couponAmountText,
   couponConditionText,
   couponStateChipClass,
   couponStateLabel,
   couponValidityLabel,
+  buildPublishChecks,
   describeDecorationError,
   extractCouponIssue,
-  insertBlockAtEnd,
+  insertBlockAt,
   missingCouponCard,
+  moveBlockTo,
   moveItemInArray,
   pageStatusChipClass,
   pageStatusLabel,
@@ -65,6 +69,11 @@ const blocks = ref<DecoBlock[]>([]);
 const selectedIndex = ref(0);
 const loading = ref(true);
 const loadError = ref('');
+const loadErrorCode = ref('');
+const canvasScrollRef = ref<HTMLElement | null>(null);
+const locatedBlockIndex = ref<number | null>(null);
+const highlightField = ref('');
+const touchedFields = reactive(new Set<string>());
 
 const theme = ref<ThemeView | null>(null);
 const shopName = ref('HOPE 严选');
@@ -88,6 +97,7 @@ const canPublish = computed(() => session.hasPermission('decoration:publish'));
 type SaveState = 'idle' | 'dirty' | 'saving' | 'saved' | 'error';
 const saveState = ref<SaveState>('idle');
 const saveError = ref('');
+const saveErrorCode = ref('');
 const lastSavedAt = ref('');
 const localDirty = ref(false);
 let lastSavedSignature = '';
@@ -141,6 +151,10 @@ watch([pageName, blocks], () => {
 }, { deep: true });
 watch(selectedIndex, () => {
   if (couponHighlight.value && couponHighlight.value.blockIndex !== selectedIndex.value) couponHighlight.value = null;
+  if (locatedBlockIndex.value !== null && locatedBlockIndex.value !== selectedIndex.value) {
+    locatedBlockIndex.value = null;
+    highlightField.value = '';
+  }
   // 切换区块触发立即自动保存（DEC-PAGE-10）
   if (localDirty.value) {
     clearSaveTimer();
@@ -160,19 +174,22 @@ async function performSave(fromAuto: boolean): Promise<void> {
   if (sig === lastSavedSignature && !localDirty.value) return;
   if (!canEdit.value) {
     saveState.value = 'error';
-    saveError.value = '403 FORBIDDEN：当前角色缺少 decoration:edit 权限，无法保存草稿';
+    saveError.value = '当前账号缺少编辑权限，无法保存草稿';
+    saveErrorCode.value = 'FORBIDDEN · HTTP 403 · decoration:edit';
     throw new Error(saveError.value);
   }
   const name = pageName.value.trim();
   if (!name || Array.from(name).length > 30) {
     saveState.value = 'error';
     saveError.value = '页面名称必填且不能超过 30 字，草稿未保存';
+    saveErrorCode.value = '';
     throw new Error(saveError.value);
   }
   const linkCheck = validateBlockLinks(blocks.value);
   if (!linkCheck.ok) {
     saveState.value = 'error';
     saveError.value = `${linkCheck.message}，草稿未保存`;
+    saveErrorCode.value = 'LINK_INVALID';
     saveIssue.value = null;
     localDirty.value = true;
     writeLocalBackup();
@@ -181,6 +198,7 @@ async function performSave(fromAuto: boolean): Promise<void> {
 
   saveState.value = 'saving';
   saveError.value = '';
+  saveErrorCode.value = '';
   saveIssue.value = null;
   const snapshotBlocks = cloneBlocks(blocks.value);
   try {
@@ -197,6 +215,7 @@ async function performSave(fromAuto: boolean): Promise<void> {
       localDirty.value = false;
       saveState.value = 'saved';
       saveError.value = '';
+      saveErrorCode.value = '';
       recoveredLocal.value = false;
       clearLocalBackup();
     } else {
@@ -212,7 +231,9 @@ async function performSave(fromAuto: boolean): Promise<void> {
   } catch (err) {
     saveState.value = 'error';
     localDirty.value = true;
-    saveError.value = describeDecorationError(err, '草稿保存失败').banner;
+    const view = describeDecorationError(err, '草稿保存失败');
+    saveError.value = view.banner;
+    saveErrorCode.value = view.codeText;
     saveIssue.value = extractCouponIssue(err);
     writeLocalBackup();
     throw err;
@@ -245,6 +266,7 @@ async function loadDetail(initial = true): Promise<void> {
   }
   if (initial) loading.value = true;
   loadError.value = '';
+  loadErrorCode.value = '';
   try {
     const res = await decorationApi.getPage(pageId.value);
     detail.value = res;
@@ -281,7 +303,9 @@ async function loadDetail(initial = true): Promise<void> {
     void resolveMissingGoods();
     void resolveMissingCoupons();
   } catch (err) {
-    loadError.value = describeDecorationError(err, '加载页面详情失败').banner;
+    const view = describeDecorationError(err, '加载页面详情失败');
+    loadError.value = view.banner;
+    loadErrorCode.value = view.codeText;
   } finally {
     loading.value = false;
   }
@@ -297,6 +321,7 @@ function discardLocalRecovered(): void {
   localDirty.value = false;
   saveState.value = 'saved';
   saveError.value = '';
+  saveErrorCode.value = '';
 }
 
 async function loadAuxiliary(): Promise<void> {
@@ -368,22 +393,25 @@ function blockForCanvas(b: DecoBlock): DecoBlock {
 const blockLibOpen = ref(false);
 const libSelectedType = ref<BlockType>('banner');
 const blockLibError = ref('');
+const insertIndex = ref(0);
 
-function openBlockLib(): void {
+function openBlockLib(atIndex?: number): void {
   blockLibError.value = '';
   libSelectedType.value = 'banner';
+  insertIndex.value = typeof atIndex === 'number' ? Math.max(0, Math.min(blocks.value.length, atIndex)) : blocks.value.length;
   blockLibOpen.value = true;
 }
 
 function confirmAddBlock(): void {
-  const res = insertBlockAtEnd(blocks.value, libSelectedType.value);
+  const res = insertBlockAt(blocks.value, libSelectedType.value, insertIndex.value);
   if (!res.ok) {
     blockLibError.value = res.message;
     return;
   }
+  clearCouponIssue();
   blocks.value = res.blocks;
-  selectedIndex.value = res.index;
   blockLibOpen.value = false;
+  locateBlock(res.index);
 }
 
 function clearCouponIssue(): void {
@@ -391,17 +419,27 @@ function clearCouponIssue(): void {
   couponHighlight.value = null;
 }
 
+function selectBlock(index: number, scroll = true): void {
+  if (index < 0 || index >= blocks.value.length) return;
+  selectedIndex.value = index;
+  if (scroll) locateBlock(index);
+}
+
 function moveBlock(index: number, delta: -1 | 1): void {
-  const next = moveItemInArray(blocks.value, index, delta);
+  const target = index + delta;
+  const next = moveBlockTo(blocks.value, index, target);
   if (!next) return;
   clearCouponIssue();
   blocks.value = next;
-  selectedIndex.value = index + delta;
+  selectedIndex.value = target;
+  locatedBlockIndex.value = target;
+  highlightField.value = '';
+  void nextTick(() => scrollCanvasToBlock(target));
 }
 
 function duplicateBlock(index: number): void {
   if (blocks.value.length >= MAX_BLOCKS) {
-    showToast(`单页最多 ${MAX_BLOCKS} 个区块（400 BLOCK_LIMIT）`);
+    showToast(`单页最多 ${MAX_BLOCKS} 个区块，请先删除不需要的区块`);
     return;
   }
   const src = blocks.value[index];
@@ -410,7 +448,50 @@ function duplicateBlock(index: number): void {
   const next = [...blocks.value];
   next.splice(index + 1, 0, copy);
   blocks.value = next;
-  selectedIndex.value = index + 1;
+  locateBlock(index + 1);
+}
+
+const dragFromIndex = ref<number | null>(null);
+const dragOverIndex = ref<number | null>(null);
+
+function onBlockDragStart(index: number, event: DragEvent): void {
+  if (!canEdit.value) {
+    event.preventDefault();
+    return;
+  }
+  dragFromIndex.value = index;
+  dragOverIndex.value = index;
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move';
+    event.dataTransfer.setData('text/plain', String(index));
+  }
+}
+
+function onBlockDragOver(index: number, event: DragEvent): void {
+  if (dragFromIndex.value === null) return;
+  event.preventDefault();
+  dragOverIndex.value = index;
+  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move';
+}
+
+function onBlockDrop(index: number): void {
+  const from = dragFromIndex.value;
+  dragFromIndex.value = null;
+  dragOverIndex.value = null;
+  if (from === null || from === index) return;
+  const next = moveBlockTo(blocks.value, from, index);
+  if (!next) return;
+  clearCouponIssue();
+  blocks.value = next;
+  selectedIndex.value = index;
+  locatedBlockIndex.value = index;
+  highlightField.value = '';
+  void nextTick(() => scrollCanvasToBlock(index));
+}
+
+function onBlockDragEnd(): void {
+  dragFromIndex.value = null;
+  dragOverIndex.value = null;
 }
 
 const deleteBlockIndex = ref<number | null>(null);
@@ -439,6 +520,7 @@ function onProductsPicked(items: ProductAdminListItem[]): void {
   props.product_ids = items.map((i) => i.id).slice(0, 30);
   for (const it of items) goodsLookup[it.id] = it;
   selectedBlock.value.props = props;
+  markTouched('product_ids');
   productPickerOpen.value = false;
 }
 
@@ -456,6 +538,7 @@ function onCategoriesPicked(cats: CategoryAdminItem[]): void {
     };
   });
   selectedBlock.value.props = { ...selectedBlock.value.props, items: merged };
+  markTouched('items');
   categoryPickerOpen.value = false;
 }
 
@@ -464,12 +547,14 @@ function applyGoodsCategoryFilter(): void {
   if (!selectedBlock.value || selectedBlock.value.type !== 'goods' || !cid) return;
   selectedBlock.value.props = { ...selectedBlock.value.props, mode: 'category', category_id: cid };
   goodsCategorySelectId.value = '';
+  markTouched('category_id');
 }
 
 function removeCategoryItem(idx: number): void {
   if (!selectedBlock.value) return;
   const items = (selectedBlock.value.props.items || []).filter((_: unknown, i: number) => i !== idx);
   selectedBlock.value.props = { ...selectedBlock.value.props, items };
+  markTouched('items');
 }
 
 function moveCategoryItem(idx: number, delta: -1 | 1): void {
@@ -482,6 +567,7 @@ function setCategoryName(idx: number, val: string): void {
   if (!selectedBlock.value) return;
   const items = (selectedBlock.value.props.items || []).map((it: Record<string, any>, i: number) => (i === idx ? { ...it, name: val } : it));
   selectedBlock.value.props = { ...selectedBlock.value.props, items };
+  markTouched(`category-name-${idx}`);
 }
 
 const assetPicker = reactive({
@@ -499,7 +585,7 @@ function openBannerPicker(): void {
   assetPicker.limit = MAX_BANNER_IMAGES;
   assetPicker.selectedIds = (selectedBlock.value?.props.images || []).map((i: Record<string, any>) => i.asset_id).filter(Boolean);
   assetPicker.target = 'banner';
-  assetPicker.title = '选择轮播图（05 素材，1–10 张）';
+  assetPicker.title = '选择轮播图（1–10 张）';
   assetPicker.open = true;
 }
 
@@ -508,7 +594,7 @@ function openImagePicker(): void {
   assetPicker.limit = 10;
   assetPicker.selectedIds = (selectedBlock.value?.props.images || []).map((i: Record<string, any>) => i.asset_id).filter(Boolean);
   assetPicker.target = 'image';
-  assetPicker.title = '选择图片区块素材（05 素材）';
+  assetPicker.title = '选择图片区块图片';
   assetPicker.open = true;
 }
 
@@ -519,7 +605,7 @@ function openCategoryIconPicker(idx: number): void {
   assetPicker.selectedIds = item?.icon_asset_id ? [item.icon_asset_id] : [];
   assetPicker.target = 'catIcon';
   assetPicker.catIdx = idx;
-  assetPicker.title = '选择分类图标（05 素材）';
+  assetPicker.title = '选择分类图标';
   assetPicker.open = true;
 }
 
@@ -528,7 +614,7 @@ function openRichImagePicker(): void {
   assetPicker.limit = 5;
   assetPicker.selectedIds = [];
   assetPicker.target = 'richImg';
-  assetPicker.title = '插入富文本图片（05 素材）';
+  assetPicker.title = '插入正文图片';
   assetPicker.open = true;
 }
 
@@ -542,6 +628,7 @@ function onAssetsPicked(picked: PickerSelected[]): void {
       ...b.props,
       images: picked.map((a) => ({ ...(prevMap.get(a.asset_id) || {}), asset_id: a.asset_id, url: a.url })),
     };
+    markTouched('images');
   } else if (assetPicker.target === 'catIcon') {
     const a = picked[0];
     if (a) {
@@ -549,6 +636,7 @@ function onAssetsPicked(picked: PickerSelected[]): void {
         i === assetPicker.catIdx ? { ...it, icon_asset_id: a.asset_id, icon_url: a.url } : it,
       );
       b.props = { ...b.props, items };
+      markTouched(`category-icon-${assetPicker.catIdx}`);
     }
   } else if (assetPicker.target === 'richImg') {
     const imgs = [...(b.props.images || [])];
@@ -566,6 +654,7 @@ function removeBlockImage(idx: number): void {
   if (!selectedBlock.value) return;
   const images = (selectedBlock.value.props.images || []).filter((_: unknown, i: number) => i !== idx);
   selectedBlock.value.props = { ...selectedBlock.value.props, images };
+  markTouched('images');
 }
 
 // ---------------- 富文本工具 ----------------
@@ -639,6 +728,7 @@ function onCouponsPicked(items: CouponTemplateItem[]): void {
   }
   clearCouponIssue();
   selectedBlock.value.props = { ...selectedBlock.value.props, coupon_template_ids: ids };
+  markTouched('coupon_template_ids');
   couponPickerOpen.value = false;
   void resolveMissingCoupons();
 }
@@ -650,23 +740,94 @@ function removeCoupon(id: number): void {
     ...selectedBlock.value.props,
     coupon_template_ids: (selectedBlock.value.props.coupon_template_ids || []).filter((v: number) => Number(v) !== id),
   };
+  markTouched('coupon_template_ids');
 }
 
-/** 定位到指定区块与券：切换选中区块并在属性面板高亮/滚动到该券。 */
-function locateCoupon(blockIndex: number, couponId?: number): void {
+function fieldKey(blockIndex: number, field: string, couponId?: number): string {
+  return `${blockIndex}:${field}${couponId ? `:${couponId}` : ''}`;
+}
+
+function markTouched(field: string, blockIndex = selectedIndex.value, couponId?: number): void {
+  touchedFields.add(fieldKey(blockIndex, field, couponId));
+}
+
+const fieldChecks = computed(() => buildPublishChecks(blocks.value, undefined, couponLookup));
+
+function fieldError(blockIndex: number, field: string, couponId?: number): string {
+  const highlighted = highlightField.value === field && selectedIndex.value === blockIndex;
+  const couponHighlighted = Boolean(couponId && isCouponHighlighted(couponId));
+  const touched = touchedFields.has(fieldKey(blockIndex, field, couponId)) || Boolean(couponId && touchedFields.has(fieldKey(blockIndex, 'coupon_template_ids')));
+  if (!touched && !highlighted && !couponHighlighted) return '';
+  const issue = fieldChecks.value.find((c) =>
+    !c.ok && c.blockIndex === blockIndex && c.field === field && (couponId ? c.couponTemplateId === couponId : true),
+  );
+  return issue ? (issue.reason || issue.detail) : '';
+}
+
+function hasFieldError(blockIndex: number, field: string, couponId?: number): boolean {
+  return Boolean(fieldError(blockIndex, field, couponId));
+}
+
+/** 滚动中间画布到指定区块（按画布滚动容器居中，不依赖页面整体滚动）。 */
+function scrollCanvasToBlock(blockIndex: number): void {
+  const container = canvasScrollRef.value;
+  if (!container) return;
+  const el = container.querySelector(`[data-canvas-index="${blockIndex}"]`) as HTMLElement | null;
+  if (!el) return;
+  if (typeof el.scrollIntoView === 'function') {
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    return;
+  }
+  container.scrollTop = canvasScrollTopForBlock(container.clientHeight, el.offsetTop, el.offsetHeight);
+}
+
+/** 定位到指定区块/字段/券：画布滚动并高亮区块，属性面板滚动并高亮字段。 */
+function locateBlock(blockIndex: number, options: { couponId?: number; field?: string; key?: string } = {}): void {
   if (!Number.isInteger(blockIndex) || blockIndex < 0 || blockIndex >= blocks.value.length) return;
   selectedIndex.value = blockIndex;
-  couponHighlight.value = couponId && couponId > 0 ? { blockIndex, couponId } : null;
+  locatedBlockIndex.value = blockIndex;
+  highlightField.value = options.field || '';
+  if (options.couponId && options.couponId > 0) {
+    couponHighlight.value = { blockIndex, couponId: options.couponId };
+    touchedFields.add(fieldKey(blockIndex, `coupon-${options.couponId}`, options.couponId));
+  } else {
+    couponHighlight.value = null;
+  }
+  if (options.field) touchedFields.add(fieldKey(blockIndex, options.field, options.couponId));
   void nextTick(() => {
+    scrollCanvasToBlock(blockIndex);
     if (typeof document === 'undefined') return;
-    const sel = couponId && couponId > 0 ? `[data-testid="coupon-picked-${couponId}"]` : '[data-testid="prop-panel"]';
-    document.querySelector(sel)?.scrollIntoView({ block: 'nearest' });
+    let selector = '';
+    if (options.couponId && options.couponId > 0) selector = `[data-testid="coupon-picked-${options.couponId}"]`;
+    else if (options.field) selector = `[data-field="${options.field}"]`;
+    const target = (selector ? document.querySelector(selector) : null) || document.querySelector('[data-testid="prop-panel"]');
+    if (target && typeof (target as HTMLElement).scrollIntoView === 'function') {
+      (target as HTMLElement).scrollIntoView({ block: 'nearest' });
+    }
+    if (options.field && target) {
+      const targetEl = target as HTMLElement;
+      const focusEl = (targetEl.matches?.('input, textarea, select, button')
+        ? targetEl
+        : targetEl.querySelector?.('input, textarea, select, button')) as HTMLElement | null;
+      focusEl?.focus?.();
+    }
   });
 }
 
-function onPublishLocate(blockIndex: number, couponTemplateId?: number): void {
+/** 兼容旧调用：定位到区块与券。 */
+function locateCoupon(blockIndex: number, couponId?: number): void {
+  locateBlock(blockIndex, {
+    couponId: couponId && couponId > 0 ? couponId : undefined,
+    field: couponId && couponId > 0 ? `coupon-${couponId}` : undefined,
+  });
+}
+
+function onPublishLocate(blockIndex: number, couponTemplateId?: number, field?: string): void {
   publishOpen.value = false;
-  locateCoupon(blockIndex, couponTemplateId);
+  locateBlock(blockIndex, {
+    couponId: couponTemplateId && couponTemplateId > 0 ? couponTemplateId : undefined,
+    field: field || (couponTemplateId && couponTemplateId > 0 ? `coupon-${couponTemplateId}` : undefined),
+  });
 }
 
 function blockHasWarning(idx: number): boolean {
@@ -679,10 +840,39 @@ function updateNoticeLink(link: DecorationLink | null): void {
   if (link) props.link = link;
   else delete props.link;
   selectedBlock.value.props = props;
+  markTouched('link');
 }
 
 function updateSimpleLink(link: DecorationLink | null): void {
   updateNoticeLink(link);
+}
+
+function onNumberPropInput(key: string, event: Event, field?: string): void {
+  if (!selectedBlock.value) return;
+  const value = Number((event.target as HTMLInputElement).value);
+  selectedBlock.value.props = { ...selectedBlock.value.props, [key]: value };
+  if (field) markTouched(field);
+}
+
+function setGoodsMode(mode: 'manual' | 'category'): void {
+  if (!selectedBlock.value) return;
+  selectedBlock.value.props = { ...selectedBlock.value.props, mode };
+  markTouched(mode === 'category' ? 'category_id' : 'product_ids');
+}
+
+function setGoodsColumns(columns: 2 | 3): void {
+  if (!selectedBlock.value) return;
+  selectedBlock.value.props = { ...selectedBlock.value.props, columns };
+  markTouched('columns');
+}
+
+function removeGoodsProduct(pid: number): void {
+  if (!selectedBlock.value) return;
+  selectedBlock.value.props = {
+    ...selectedBlock.value.props,
+    product_ids: (selectedBlock.value.props.product_ids || []).filter((v: number) => v !== pid),
+  };
+  markTouched('product_ids');
 }
 
 // ---------------- 版本 / 发布 / 导航联动 ----------------
@@ -726,7 +916,11 @@ onMounted(async () => {
   const blockParam = Number(route.query.block);
   if (Number.isInteger(blockParam) && blockParam >= 0 && blockParam < blocks.value.length) {
     const couponParam = Number(route.query.coupon);
-    locateCoupon(blockParam, Number.isInteger(couponParam) && couponParam > 0 ? couponParam : undefined);
+    const fieldParam = typeof route.query.field === 'string' ? route.query.field : '';
+    locateBlock(blockParam, {
+      couponId: Number.isInteger(couponParam) && couponParam > 0 ? couponParam : undefined,
+      field: fieldParam || (Number.isInteger(couponParam) && couponParam > 0 ? `coupon-${couponParam}` : undefined),
+    });
   }
 });
 
@@ -744,7 +938,8 @@ onBeforeUnmount(() => {
 
     <div v-else-if="loadError" class="card empty-state" data-testid="editor-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">编辑器加载失败</div>
-      <div class="hint" style="margin:0 auto 16px">{{ loadError }}</div>
+      <div class="hint" style="margin:0 auto 8px">{{ loadError }}</div>
+      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="editor-load-error-code">错误码：{{ loadErrorCode }}</div>
       <div style="display:flex;gap:8px;justify-content:center">
         <button type="button" class="btn btn-secondary" @click="navigate('/admin/decoration')">返回列表</button>
         <button type="button" class="btn btn-primary" data-testid="editor-retry-load" @click="loadDetail(true)">重新加载</button>
@@ -779,14 +974,15 @@ onBeforeUnmount(() => {
           {{ saveState === 'saving' ? '草稿保存中…' : saveState === 'dirty' ? '待自动保存（停止编辑 2 秒或切换区块）' : saveState === 'error' ? '草稿未保存' : `草稿已自动保存 ${lastSavedAt}` }}
         </span>
         <span class="hint">停止编辑 2 秒或切换区块自动保存草稿；保存草稿不改变线上版本。</span>
-        <span v-if="!canEdit" class="chip chip-red">无 decoration:edit（只读）</span>
-        <span v-if="!canPublish" class="chip chip-amber" data-testid="publish-perm-hint">发布需 decoration:publish 权限</span>
+        <span v-if="!canEdit" class="chip chip-red">当前账号只有查看权限</span>
+        <span v-if="!canPublish" class="chip chip-amber" data-testid="publish-perm-hint">当前账号无发布权限</span>
       </div>
 
-      <div v-if="saveState === 'error' || recoveredLocal" class="dec-alert" :class="saveError.includes('403') ? 'dec-alert-error' : 'dec-alert-warn'" data-testid="autosave-error-banner">
+      <div v-if="saveState === 'error' || recoveredLocal" class="dec-alert" :class="saveErrorCode.includes('403') ? 'dec-alert-error' : 'dec-alert-warn'" data-testid="autosave-error-banner">
         <Icon name="alert" :size="14" />
         <div style="flex:1">
           <b>草稿未保存</b>：{{ saveError }}。本地修改已保留在当前编辑器与本地缓存中，线上版本未变化。
+          <div v-if="saveErrorCode" class="hint dec-error-code" style="margin-top:4px" data-testid="autosave-error-code">错误码：{{ saveErrorCode }}</div>
           <div v-if="saveIssue && saveIssue.blockIndex >= 0" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap" data-testid="save-error-issue">
             <span class="num" data-testid="save-error-location">{{ saveIssue.location }}</span>
             <button type="button" class="btn btn-sm btn-secondary" data-testid="save-error-locate" @click="locateCoupon(saveIssue.blockIndex, saveIssue.couponTemplateId)">定位到区块与券</button>
@@ -834,27 +1030,42 @@ onBeforeUnmount(() => {
                 v-for="(b, idx) in blocks"
                 :key="b.key || idx"
                 class="dec-struct-item"
-                :class="{ 'is-active': selectedIndex === idx, 'is-warning': blockHasWarning(idx), 'is-error': Boolean(saveIssue && saveIssue.blockIndex === idx) }"
+                :class="{
+                  'is-active': selectedIndex === idx,
+                  'is-warning': blockHasWarning(idx),
+                  'is-error': Boolean(saveIssue && saveIssue.blockIndex === idx),
+                  'is-located': locatedBlockIndex === idx,
+                  'is-dragging': dragFromIndex === idx,
+                  'is-drag-over': dragOverIndex === idx && dragFromIndex !== idx,
+                }"
                 :data-block-index="idx"
                 :data-block-type="b.type"
+                :draggable="canEdit"
                 data-testid="structure-item"
-                @click="selectedIndex = idx"
+                @click="selectBlock(idx)"
+                @dragstart="onBlockDragStart(idx, $event)"
+                @dragover="onBlockDragOver(idx, $event)"
+                @drop.prevent="onBlockDrop(idx)"
+                @dragend="onBlockDragEnd"
               >
                 <div class="dec-struct-top">
-                  <span class="dec-struct-title">{{ idx }} · {{ blockTypeLabel(b.type) }}</span>
+                  <span class="dec-struct-drag" title="拖拽调整顺序" aria-hidden="true">⋮⋮</span>
+                  <span class="dec-struct-title">{{ idx + 1 }} · {{ blockTypeLabel(b.type) }}</span>
                 </div>
                 <div class="dec-struct-sub" :title="blockSummary(b)">{{ blockSummary(b) }}</div>
                 <div class="dec-struct-ops">
                   <button type="button" class="btn btn-secondary" :data-testid="`block-up-${idx}`" :disabled="idx === 0 || !canEdit" title="上移" @click.stop="moveBlock(idx, -1)">上移</button>
                   <button type="button" class="btn btn-secondary" :data-testid="`block-down-${idx}`" :disabled="idx === blocks.length - 1 || !canEdit" title="下移" @click.stop="moveBlock(idx, 1)">下移</button>
+                  <button type="button" class="btn btn-secondary" :data-testid="`block-insert-after-${idx}`" :disabled="!canEdit || blocks.length >= MAX_BLOCKS" title="在此区块下方插入新区块" @click.stop="openBlockLib(idx + 1)">下方插入</button>
                   <button type="button" class="btn btn-secondary" :data-testid="`block-remove-${idx}`" :disabled="!canEdit" style="color:var(--red)" @click.stop="deleteBlockIndex = idx">删除</button>
                 </div>
               </div>
             </div>
             <div v-if="!blocks.length" class="hint" style="text-align:center;padding:14px 0">空白草稿 · 点击下方添加区块</div>
-            <button type="button" class="btn btn-secondary" style="width:100%;margin-top:10px" :disabled="!canEdit || blocks.length >= MAX_BLOCKS" data-testid="add-block-btn" @click="openBlockLib">
+            <button type="button" class="btn btn-secondary" style="width:100%;margin-top:10px" :disabled="!canEdit || blocks.length >= MAX_BLOCKS" data-testid="add-block-btn" @click="openBlockLib()">
               {{ blocks.length >= MAX_BLOCKS ? `已达上限 ${blocks.length} / ${MAX_BLOCKS}` : '添加区块' }}
             </button>
+            <div class="hint" style="margin-top:8px">可拖拽区块调整顺序，也可使用上移/下移按钮；顺序保存后即生效。</div>
           </div>
         </div>
 
@@ -864,18 +1075,18 @@ onBeforeUnmount(() => {
             <div class="dec-canvas-label">375 × 812 草稿预览 · 线上仍为 {{ detail.published_version_no ? `v${detail.published_version_no}` : '未发布' }}</div>
             <div class="dec-canvas-phone has-preview-mtab">
               <div class="dec-canvas-head">{{ shopName }}</div>
-              <div class="dec-canvas-scroll" data-testid="editor-canvas">
+              <div ref="canvasScrollRef" class="dec-canvas-scroll" data-testid="editor-canvas">
                 <div
                   v-for="(b, idx) in blocks"
                   :key="b.key || idx"
                   class="dec-canvas-block"
-                  :class="{ 'is-selected': selectedIndex === idx }"
+                  :class="{ 'is-selected': selectedIndex === idx, 'is-located': locatedBlockIndex === idx }"
                   :data-canvas-index="idx"
                   data-testid="canvas-block"
                   :data-block-type="b.type"
-                  @click="selectedIndex = idx"
+                  @click="selectBlock(idx, false)"
                 >
-                  <span class="dec-canvas-index">{{ idx }} {{ blockTypeLabel(b.type) }}</span>
+                  <span class="dec-canvas-index">{{ idx + 1 }} {{ blockTypeLabel(b.type) }}</span>
                   <BlockPreviewCard :block="blockForCanvas(b)" :theme-color="theme?.primary_color || '#0071E3'" :theme-light="theme?.light_color || '#0D85FF'" :goods-lookup="goodsLookup" :coupon-lookup="couponLookup" :editor-mode="true" />
                 </div>
                 <div v-if="!blocks.length" class="state-block" style="padding:60px 20px">
@@ -903,7 +1114,7 @@ onBeforeUnmount(() => {
             <div v-else class="dec-prop-grid">
               <!-- 轮播 -->
               <template v-if="selectedBlock.type === 'banner'">
-                <div class="field">
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'images') }" data-field="images">
                   <label>图片 · {{ (selectedBlock.props.images || []).length }} / {{ MAX_BANNER_IMAGES }}</label>
                   <div class="dec-thumb-row">
                     <div v-for="(img, i) in selectedBlock.props.images || []" :key="i" class="dec-thumb-box">
@@ -912,9 +1123,10 @@ onBeforeUnmount(() => {
                     </div>
                     <button type="button" class="btn btn-secondary btn-sm" style="height:66px" data-testid="banner-pick-images" @click="openBannerPicker">选图</button>
                   </div>
-                  <div class="field-hint">图片走 05 素材选择器，存 asset_id 与原图 URL；发布时至少 1 张，缺图返回 BANNER_IMAGES_REQUIRED。</div>
+                  <div class="field-hint">从素材库选择图片，最多 10 张；发布时至少需要 1 张图片。</div>
+                  <div v-if="fieldError(selectedIndex, 'images')" class="dec-field-error" data-testid="field-error-images">{{ fieldError(selectedIndex, 'images') }}</div>
                 </div>
-                <div class="field">
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'interval_seconds') }" data-field="interval_seconds">
                   <label>自动播放间隔（秒，2–8）</label>
                   <input
                     :value="selectedBlock.props.interval_seconds"
@@ -923,10 +1135,12 @@ onBeforeUnmount(() => {
                     min="2"
                     max="8"
                     data-testid="banner-interval"
-                    @input="selectedBlock && (selectedBlock.props = { ...selectedBlock.props, interval_seconds: Number(($event.target as HTMLInputElement).value) })"
+                    @input="onNumberPropInput('interval_seconds', $event, 'interval_seconds')"
+                    @blur="markTouched('interval_seconds')"
                   />
+                  <div v-if="fieldError(selectedIndex, 'interval_seconds')" class="dec-field-error" data-testid="field-error-interval_seconds">{{ fieldError(selectedIndex, 'interval_seconds') }}</div>
                 </div>
-                <div class="field">
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'height') }" data-field="height">
                   <label>轮播高度（80–600 px）</label>
                   <input
                     :value="selectedBlock.props.height"
@@ -935,12 +1149,15 @@ onBeforeUnmount(() => {
                     min="80"
                     max="600"
                     data-testid="banner-height"
-                    @input="selectedBlock && (selectedBlock.props = { ...selectedBlock.props, height: Number(($event.target as HTMLInputElement).value) })"
+                    @input="onNumberPropInput('height', $event, 'height')"
+                    @blur="markTouched('height')"
                   />
+                  <div v-if="fieldError(selectedIndex, 'height')" class="dec-field-error" data-testid="field-error-height">{{ fieldError(selectedIndex, 'height') }}</div>
                 </div>
-                <div class="field">
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'link') }" data-field="link">
                   <label>点击跳转（可选）</label>
                   <LinkPicker :model-value="selectedBlock.props.link || null" :coupon="true" test-id="banner-link" @update:model-value="updateSimpleLink" />
+                  <div v-if="fieldError(selectedIndex, 'link')" class="dec-field-error" data-testid="field-error-link">{{ fieldError(selectedIndex, 'link') }}</div>
                 </div>
               </template>
 
@@ -953,7 +1170,7 @@ onBeforeUnmount(() => {
                     <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.layout === 'double' }" data-testid="image-layout-double" @click="selectedBlock.props = { ...selectedBlock.props, layout: 'double' }">双列</button>
                   </div>
                 </div>
-                <div class="field">
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'images') }" data-field="images">
                   <label>图片 · {{ (selectedBlock.props.images || []).length }} / 10</label>
                   <div class="dec-thumb-row">
                     <div v-for="(img, i) in selectedBlock.props.images || []" :key="i" class="dec-thumb-box">
@@ -962,10 +1179,12 @@ onBeforeUnmount(() => {
                     </div>
                     <button type="button" class="btn btn-secondary btn-sm" style="height:66px" data-testid="image-pick-btn" @click="openImagePicker">选图</button>
                   </div>
+                  <div v-if="fieldError(selectedIndex, 'images')" class="dec-field-error" data-testid="field-error-images">{{ fieldError(selectedIndex, 'images') }}</div>
                 </div>
-                <div class="field">
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'link') }" data-field="link">
                   <label>点击跳转（可选）</label>
                   <LinkPicker :model-value="selectedBlock.props.link || null" :coupon="true" test-id="image-link" @update:model-value="updateSimpleLink" />
+                  <div v-if="fieldError(selectedIndex, 'link')" class="dec-field-error" data-testid="field-error-link">{{ fieldError(selectedIndex, 'link') }}</div>
                 </div>
               </template>
 
@@ -974,75 +1193,100 @@ onBeforeUnmount(() => {
                 <div class="field">
                   <label>选品方式</label>
                   <div class="dec-radio-row">
-                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.mode !== 'category' }" data-testid="goods-mode-manual" @click="selectedBlock.props = { ...selectedBlock.props, mode: 'manual' }">手动选品</button>
-                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.mode === 'category' }" data-testid="goods-mode-category" @click="selectedBlock.props = { ...selectedBlock.props, mode: 'category' }">按分类展示</button>
+                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.mode !== 'category' }" data-testid="goods-mode-manual" @click="setGoodsMode('manual')">手动选品</button>
+                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.mode === 'category' }" data-testid="goods-mode-category" @click="setGoodsMode('category')">按分类展示</button>
                   </div>
                 </div>
-                <div class="field">
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'columns') }" data-field="columns">
                   <label>列数</label>
                   <div class="dec-radio-row">
-                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': (selectedBlock.props.columns || 2) === 2 }" data-testid="goods-cols-2" @click="selectedBlock.props = { ...selectedBlock.props, columns: 2 }">2 列</button>
-                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.columns === 3 }" data-testid="goods-cols-3" @click="selectedBlock.props = { ...selectedBlock.props, columns: 3 }">3 列</button>
+                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': (selectedBlock.props.columns || 2) === 2 }" data-testid="goods-cols-2" @click="setGoodsColumns(2)">2 列</button>
+                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.columns === 3 }" data-testid="goods-cols-3" @click="setGoodsColumns(3)">3 列</button>
                   </div>
+                  <div v-if="fieldError(selectedIndex, 'columns')" class="dec-field-error" data-testid="field-error-columns">{{ fieldError(selectedIndex, 'columns') }}</div>
                 </div>
                 <template v-if="selectedBlock.props.mode !== 'category'">
-                  <button type="button" class="btn btn-secondary" data-testid="goods-open-picker" @click="productPickerOpen = true">选择 01 商品（已选 {{ (selectedBlock.props.product_ids || []).length }} 个）</button>
-                  <div class="dec-chip-list" data-testid="goods-selected-list">
-                    <div v-for="pid in selectedBlock.props.product_ids || []" :key="pid" class="dec-chip-row" :data-goods-id="pid">
-                      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ goodsLookup[pid]?.name || `商品 #${pid}` }} <span class="hint">#{{ pid }}</span></span>
-                      <button type="button" class="btn-link" style="color:var(--red)" @click="selectedBlock && (selectedBlock.props = { ...selectedBlock.props, product_ids: (selectedBlock.props.product_ids || []).filter((v: number) => v !== pid) })">移除</button>
+                  <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'product_ids') }" data-field="product_ids">
+                    <button type="button" class="btn btn-secondary" data-testid="goods-open-picker" @click="productPickerOpen = true">选择商品（已选 {{ (selectedBlock.props.product_ids || []).length }} 个）</button>
+                    <div class="dec-chip-list" data-testid="goods-selected-list">
+                      <div v-for="pid in selectedBlock.props.product_ids || []" :key="pid" class="dec-chip-row" :data-goods-id="pid">
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ goodsLookup[pid]?.name || `商品 #${pid}` }} <span class="hint">#{{ pid }}</span></span>
+                        <button type="button" class="btn-link" style="color:var(--red)" @click="removeGoodsProduct(pid)">移除</button>
+                      </div>
                     </div>
+                    <div class="field-hint">最多 30 个商品；已下架商品在小程序展示时会自动跳过。</div>
+                    <div v-if="fieldError(selectedIndex, 'product_ids')" class="dec-field-error" data-testid="field-error-product_ids">{{ fieldError(selectedIndex, 'product_ids') }}</div>
                   </div>
-                  <div class="field-hint">最多 30 个商品；已下架商品在小程序渲染时自动跳过（DEC-E-14）。</div>
                 </template>
-                <div v-else class="field">
-                  <label>选择分类（01）</label>
+                <div v-else class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'category_id') }" data-field="category_id">
+                  <label>选择分类</label>
                   <select v-model="goodsCategorySelectId" class="select" data-testid="goods-category-select" @change="applyGoodsCategoryFilter">
                     <option value="">请选择启用分类</option>
-                    <option v-for="c in categoryOptions" :key="c.id" :value="c.id">{{ c.name }}（#{{ c.id }}）</option>
+                    <option v-for="c in categoryOptions" :key="c.id" :value="c.id">{{ c.name }}</option>
                   </select>
-                  <div class="field-hint">当前分类：#{{ selectedBlock.props.category_id || '未选' }}（含二级子分类上架商品，最多 30 个）</div>
+                  <div class="field-hint">当前分类：{{ selectedBlock.props.category_id ? `已选择（#${selectedBlock.props.category_id}）` : '未选择' }}（含二级子分类上架商品，最多 30 个）</div>
+                  <div v-if="fieldError(selectedIndex, 'category_id')" class="dec-field-error" data-testid="field-error-category_id">{{ fieldError(selectedIndex, 'category_id') }}</div>
                 </div>
               </template>
 
               <!-- 分类导航 -->
               <template v-else-if="selectedBlock.type === 'category'">
-                <div class="field">
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'items') }" data-field="items">
                   <label>分类项 · {{ (selectedBlock.props.items || []).length }} / {{ MAX_CATEGORY_ITEMS }}</label>
-                  <button type="button" class="btn btn-secondary" data-testid="category-open-picker" @click="categoryPickerOpen = true">选择 01 分类（发布需 2–10 个）</button>
+                  <button type="button" class="btn btn-secondary" data-testid="category-open-picker" @click="categoryPickerOpen = true">选择分类（发布需 2–10 个）</button>
+                  <div v-if="fieldError(selectedIndex, 'items')" class="dec-field-error" data-testid="field-error-items">{{ fieldError(selectedIndex, 'items') }}</div>
                 </div>
                 <div>
-                  <div v-for="(it, idx) in selectedBlock.props.items || []" :key="`${it.category_id}-${idx}`" class="dec-cat-icon-row" :data-category-id="it.category_id" data-testid="category-item-row">
+                  <div
+                    v-for="(it, idx) in selectedBlock.props.items || []"
+                    :key="`${it.category_id}-${idx}`"
+                    class="dec-cat-icon-row"
+                    :class="{ 'is-field-error': hasFieldError(selectedIndex, `category-icon-${idx}`) || hasFieldError(selectedIndex, `category-name-${idx}`) }"
+                    :data-category-id="it.category_id"
+                    :data-field="`category-icon-${idx}`"
+                    data-testid="category-item-row"
+                  >
                     <div class="dec-cat-icon-thumb">
                       <img v-if="it.icon_url" :src="it.icon_url" alt="" />
                       <Icon v-else name="img" :size="16" />
                     </div>
                     <div style="flex:1;min-width:0">
-                      <input class="input" style="height:28px;font-size:12px" :value="it.name || ''" placeholder="分类显示名" :data-testid="`category-name-${idx}`" @input="setCategoryName(idx, ($event.target as HTMLInputElement).value)" />
+                      <input
+                        class="input"
+                        style="height:28px;font-size:12px"
+                        :value="it.name || ''"
+                        placeholder="分类显示名"
+                        :data-field="`category-name-${idx}`"
+                        :data-testid="`category-name-${idx}`"
+                        @input="setCategoryName(idx, ($event.target as HTMLInputElement).value)"
+                        @blur="markTouched(`category-name-${idx}`)"
+                      />
                       <div style="display:flex;gap:6px;margin-top:4px">
                         <button type="button" class="btn btn-sm btn-secondary" :data-testid="`category-icon-btn-${idx}`" @click="openCategoryIconPicker(idx)">{{ it.icon_asset_id ? '更换图标' : '选图标（必填）' }}</button>
                         <button type="button" class="btn btn-sm btn-secondary" :disabled="idx === 0" @click="moveCategoryItem(idx, -1)">上移</button>
                         <button type="button" class="btn btn-sm btn-secondary" :disabled="idx >= (selectedBlock.props.items || []).length - 1" @click="moveCategoryItem(idx, 1)">下移</button>
                         <button type="button" class="btn btn-sm btn-secondary" style="color:var(--red)" @click="removeCategoryItem(idx)">删除</button>
                       </div>
+                      <div v-if="fieldError(selectedIndex, `category-icon-${idx}`)" class="dec-field-error" :data-testid="`field-error-category-icon-${idx}`">{{ fieldError(selectedIndex, `category-icon-${idx}`) }}</div>
+                      <div v-if="fieldError(selectedIndex, `category-name-${idx}`)" class="dec-field-error" :data-testid="`field-error-category-name-${idx}`">{{ fieldError(selectedIndex, `category-name-${idx}`) }}</div>
                     </div>
                   </div>
-                  <div class="field-hint">图标走 05 素材选择器；发布时缺少图标返回 400，分类停用后渲染隐藏。</div>
+                  <div class="field-hint">图标从素材库选择；发布时每个分类项都需要配置图标，停用的分类在小程序展示时会自动隐藏。</div>
                 </div>
               </template>
 
               <!-- 富文本 -->
               <template v-else-if="selectedBlock.type === 'richtext'">
                 <div class="field">
-                  <label>富文本内容（HTML，入库服务端白名单清洗）</label>
+                  <label>富文本内容</label>
                   <div class="dec-richtext-bar">
                     <button type="button" class="btn btn-secondary" @click="insertRichTag('strong')"><b>B</b> 加粗</button>
                     <button type="button" class="btn btn-secondary" @click="insertRichTag('h3')">H 小标题</button>
                     <button type="button" class="btn btn-secondary" @click="insertRichTag('ul')">列表</button>
-                    <button type="button" class="btn btn-secondary" data-testid="richtext-insert-img" @click="openRichImagePicker">插入 05 图片</button>
+                    <button type="button" class="btn btn-secondary" data-testid="richtext-insert-img" @click="openRichImagePicker">插入图片</button>
                   </div>
                   <textarea ref="richTextareaRef" v-model="selectedBlock.props.html" class="dec-textarea" rows="7" data-testid="richtext-html"></textarea>
-                  <div class="field-hint">含 &lt;script&gt;、on* 事件属性或 javascript: 链接会被自动过滤，不会执行（DEC-E-17）。</div>
+                  <div class="field-hint">含脚本、事件属性或危险链接的内容会被自动过滤，不会执行。</div>
                 </div>
                 <div class="field">
                   <label>实时安全预览</label>
@@ -1053,7 +1297,7 @@ onBeforeUnmount(() => {
 
               <!-- 优惠券 -->
               <template v-else-if="selectedBlock.type === 'coupon'">
-                <div class="field">
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'coupon_template_ids') }" data-field="coupon_template_ids">
                   <label>优惠券（最多 {{ MAX_COUPONS }} 张，已选 {{ selectedCouponIds.length }} 张）</label>
                   <button type="button" class="btn btn-secondary" data-testid="coupon-open-picker" :disabled="!canEdit" @click="couponPickerOpen = true">选择优惠券（按名称搜索）</button>
                   <div class="dec-chip-list" data-testid="coupon-selected-list">
@@ -1061,18 +1305,20 @@ onBeforeUnmount(() => {
                       v-for="cid in selectedCouponIds"
                       :key="cid"
                       class="dec-coupon-picked"
-                      :class="{ 'is-error': isCouponHighlighted(cid) }"
+                      :class="{ 'is-error': isCouponHighlighted(cid) || hasFieldError(selectedIndex, `coupon-${cid}`, cid) }"
                       :data-coupon-id="cid"
                       :data-testid="`coupon-picked-${cid}`"
                     >
                       <div class="dec-coupon-picked-main">
                         <div class="dec-coupon-picked-name" data-testid="coupon-picked-name">{{ couponDisplayName(cid) }}</div>
                         <div class="dec-coupon-picked-meta">{{ couponDisplayMeta(cid) }}</div>
+                        <div v-if="fieldError(selectedIndex, `coupon-${cid}`, cid)" class="dec-field-error" :data-testid="`coupon-error-${cid}`">{{ fieldError(selectedIndex, `coupon-${cid}`, cid) }}</div>
                       </div>
                       <span v-if="couponDisplayState(cid)" class="chip" :class="couponStateChipClass(couponDisplayState(cid))" data-testid="coupon-picked-state">{{ couponStateLabel(couponDisplayState(cid)) }}</span>
                       <button type="button" class="btn-link" style="color:var(--red)" :disabled="!canEdit" :data-testid="`coupon-remove-${cid}`" @click="removeCoupon(cid)">移除</button>
                     </div>
                   </div>
+                  <div v-if="fieldError(selectedIndex, 'coupon_template_ids')" class="dec-field-error" data-testid="field-error-coupon_template_ids">{{ fieldError(selectedIndex, 'coupon_template_ids') }}</div>
                   <div class="field-hint">引用营销券模板；停用或未联通时小程序端隐藏。</div>
                   <details class="dec-tech-details" data-testid="coupon-tech-details">
                     <summary>技术详情</summary>
@@ -1085,9 +1331,10 @@ onBeforeUnmount(() => {
 
               <!-- 公告 -->
               <template v-else-if="selectedBlock.type === 'notice'">
-                <div class="field">
-                  <label>公告文字 <span class="hint" style="margin-left:auto">{{ String(selectedBlock.props.text || '').length }} / 200</span></label>
-                  <textarea v-model="selectedBlock.props.text" class="dec-textarea" rows="3" placeholder="输入公告文字，发布时不能为空" data-testid="notice-text"></textarea>
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'text') }" data-field="text">
+                  <label>公告文字 <span class="hint" style="margin-left:auto">{{ Array.from(String(selectedBlock.props.text || '')).length }} / 200</span></label>
+                  <textarea v-model="selectedBlock.props.text" class="dec-textarea" rows="3" placeholder="输入公告文字，发布时不能为空" data-testid="notice-text" @input="markTouched('text')" @blur="markTouched('text')"></textarea>
+                  <div v-if="fieldError(selectedIndex, 'text')" class="dec-field-error" data-testid="field-error-text">{{ fieldError(selectedIndex, 'text') }}</div>
                 </div>
                 <div class="field">
                   <label>展示模式</label>
@@ -1096,9 +1343,10 @@ onBeforeUnmount(() => {
                     <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.mode === 'static' }" data-testid="notice-mode-static" @click="selectedBlock.props = { ...selectedBlock.props, mode: 'static' }">两行静态</button>
                   </div>
                 </div>
-                <div class="field">
+                <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'link') }" data-field="link">
                   <label>点击跳转（可选）</label>
                   <LinkPicker :model-value="selectedBlock.props.link || null" :coupon="true" :community="true" :mine="true" test-id="notice-link" @update:model-value="updateNoticeLink" />
+                  <div v-if="fieldError(selectedIndex, 'link')" class="dec-field-error" data-testid="field-error-link">{{ fieldError(selectedIndex, 'link') }}</div>
                 </div>
               </template>
 
@@ -1116,14 +1364,21 @@ onBeforeUnmount(() => {
 
     <!-- M2 区块库 -->
     <div v-if="blockLibOpen" class="modal-mask" @click.self="blockLibOpen = false">
-      <div class="dialog" style="width:600px" role="dialog" aria-label="添加区块" data-testid="block-lib-modal">
+      <div v-focus-trap="() => (blockLibOpen = false)" class="dialog" style="width:600px" role="dialog" aria-label="添加区块" data-testid="block-lib-modal">
         <div class="dialog-head">
-          <div><div class="dialog-title">添加区块</div><div class="dialog-sub">插入到页面末尾，按顺序渲染，不支持自由拖拽定位</div></div>
+          <div><div class="dialog-title">添加区块</div><div class="dialog-sub">可选择插入位置，添加后可拖拽或上移/下移调整顺序</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="blockLibOpen = false"><Icon name="close" :size="12" /></button>
         </div>
         <div class="dialog-body">
           <div v-if="blockLibError || blocks.length >= MAX_BLOCKS" class="dec-alert dec-alert-warn" style="margin:0" data-testid="block-limit-alert">
-            {{ blockLibError || `已达单页上限 ${MAX_BLOCKS} 个区块，再添加将被 400 BLOCK_LIMIT 拒绝，请先删除现有区块。` }}
+            {{ blockLibError || `已达单页上限 ${MAX_BLOCKS} 个区块，请先删除现有区块。` }}
+          </div>
+          <div class="field" style="margin-bottom:10px">
+            <label>插入位置</label>
+            <select v-model.number="insertIndex" class="select" data-testid="block-insert-position">
+              <option :value="blocks.length">页面末尾</option>
+              <option v-for="(b, idx) in blocks" :key="b.key || idx" :value="idx">第 {{ idx + 1 }} 个区块之前（{{ blockTypeLabel(b.type) }}）</option>
+            </select>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
             <button
@@ -1140,7 +1395,7 @@ onBeforeUnmount(() => {
               <div class="hint" style="margin-top:4px">{{ meta.desc }}</div>
             </button>
           </div>
-          <div class="hint">当前 {{ blocks.length }} / {{ MAX_BLOCKS }} 个区块；图片与图标在属性面板通过 05 素材选择器选择。</div>
+          <div class="hint">当前 {{ blocks.length }} / {{ MAX_BLOCKS }} 个区块；图片与图标在属性面板中从素材库选择。</div>
         </div>
         <div class="dialog-foot">
           <button type="button" class="btn btn-secondary" @click="blockLibOpen = false">取消</button>
@@ -1151,7 +1406,7 @@ onBeforeUnmount(() => {
 
     <!-- M8 删除区块 -->
     <div v-if="deleteBlockTarget" class="modal-mask" @click.self="deleteBlockIndex = null">
-      <div class="dialog" role="dialog" aria-label="删除区块确认" data-testid="delete-block-modal">
+      <div v-focus-trap="() => (deleteBlockIndex = null)" class="dialog" role="dialog" aria-label="删除区块确认" data-testid="delete-block-modal">
         <div class="dialog-head">
           <div><div class="dialog-title">删除区块 · {{ blockTypeLabel(deleteBlockTarget.type) }}</div><div class="dialog-sub">{{ blockSummary(deleteBlockTarget) }}</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="deleteBlockIndex = null"><Icon name="close" :size="12" /></button>
@@ -1172,7 +1427,7 @@ onBeforeUnmount(() => {
       :limit="assetPicker.limit"
       :selected-ids="assetPicker.selectedIds"
       :title="assetPicker.title"
-      caller-label="06 店铺装修"
+      caller-label="店铺装修"
       @close="assetPicker.open = false"
       @confirm="onAssetsPicked"
     />

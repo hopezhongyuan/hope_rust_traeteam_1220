@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import Icon from '../Icon.vue';
+import { vFocusTrap } from '../../utils/dialogFocus';
 import { api } from '../../api/endpoints';
 import type { CategoryAdminItem } from '../../api/types';
 
@@ -67,11 +68,11 @@ function confirm(): void {
 
 <template>
   <div v-if="open" class="modal-mask" @click.self="emit('close')">
-    <div class="dialog" style="width:560px" role="dialog" aria-label="选择分类" data-testid="category-picker-dialog">
+    <div v-focus-trap="() => emit('close')" class="dialog" style="width:560px" role="dialog" aria-label="选择分类" data-testid="category-picker-dialog">
       <div class="dialog-head">
         <div>
-          <div class="dialog-title">选择 01 分类（2–{{ max }} 个）</div>
-          <div class="dialog-sub">仅可选择启用中的分类；图标请在属性面板通过 05 素材选择器逐个配置。</div>
+          <div class="dialog-title">选择分类（2–{{ max }} 个）</div>
+          <div class="dialog-sub">仅可选择启用中的分类；图标请在属性面板中从素材库逐个配置。</div>
         </div>
         <button type="button" class="dialog-close" aria-label="关闭" @click="emit('close')"><Icon name="close" :size="12" /></button>
       </div>

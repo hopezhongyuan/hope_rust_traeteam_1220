@@ -6,6 +6,7 @@ import type { AssetDetail, AssetGroupItem, PickerItem, PickerSelected } from '..
 import { uploadStore, type UploadTask } from '../../stores/assetUpload';
 import { session } from '../../stores/session';
 import Icon from '../Icon.vue';
+import { vFocusTrap } from '../../utils/dialogFocus';
 import AssetThumb from './AssetThumb.vue';
 import UploadTaskList from './UploadTaskList.vue';
 import {
@@ -317,11 +318,11 @@ async function confirmSelection(): Promise<void> {
     emit('confirm', res.selected);
   } catch (err) {
     if (err instanceof ApiClientError && err.code === 'ASSET_DELETED') {
-      notice.value = `${err.message}（409 ASSET_DELETED）。素材已被并发删除，请移除后重新选择。`;
+      notice.value = '素材已被删除，请移除后重新选择。';
       void loadPicker(false);
     } else if (err instanceof ApiClientError && err.status === 403) {
       forbidden.value = true;
-      notice.value = `403 ${err.code}：缺少 asset:read 权限，服务端已拒绝本次选择`;
+      notice.value = '当前账号没有查看素材的权限，本次选择未生效。';
     } else {
       notice.value = err instanceof Error ? err.message : '确认选择失败';
     }
@@ -361,7 +362,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div v-if="open" class="modal-mask as-picker-mask" data-testid="asset-picker-modal" @click.self="emit('close')">
-    <div class="as-picker" role="dialog" aria-modal="true" :aria-label="title">
+    <div v-focus-trap="() => emit('close')" class="as-picker" role="dialog" aria-modal="true" :aria-label="title">
       <div class="as-picker-head">
         <div>
           <div class="as-picker-title">
@@ -439,8 +440,8 @@ onBeforeUnmount(() => {
 
       <div v-if="forbidden" class="as-picker-forbidden" data-testid="picker-forbidden">
         <div class="empty-icon"><Icon name="lock" :size="28" /></div>
-        <div class="empty-title">403 · 缺少 asset:read 权限</div>
-        <div class="empty-desc">当前角色「{{ session.role.roleLabel }}」无法浏览素材。请切换具备 asset:read 权限的账号。</div>
+        <div class="empty-title">无权限查看素材</div>
+        <div class="empty-desc">当前角色「{{ session.role.roleLabel }}」无法浏览素材，请联系管理员开通素材查看权限。</div>
       </div>
 
       <div v-else class="as-picker-body">

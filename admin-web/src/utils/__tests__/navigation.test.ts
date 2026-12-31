@@ -26,9 +26,12 @@ describe('PC 后台一级导航与页签配置', () => {
     expect(NAV_MODULES.some((m) => m.label === '素材')).toBe(false);
   });
 
-  it('营销 9 个页签、装修 7 个页签，分销默认佣金配置', () => {
+  it('营销 9 个页签、装修 6 个页签（不含 QA 探测页），分销默认佣金配置', () => {
     expect(NAV_MODULES.find((m) => m.key === 'marketing')!.tabs).toHaveLength(9);
-    expect(NAV_MODULES.find((m) => m.key === 'decoration')!.tabs).toHaveLength(7);
+    const dec = NAV_MODULES.find((m) => m.key === 'decoration')!;
+    expect(dec.tabs).toHaveLength(6);
+    expect(dec.tabs.some((t) => t.key === 'dec-states' || t.path === '/admin/decoration/states')).toBe(false);
+    expect(dec.tabs.some((t) => t.label.includes('异常与边界态'))).toBe(false);
     expect(NAV_MODULES.find((m) => m.key === 'distribution')!.tabs[0].label).toBe('佣金配置');
   });
 

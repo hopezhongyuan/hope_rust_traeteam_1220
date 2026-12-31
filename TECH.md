@@ -3211,3 +3211,50 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 - 单条 SQL 消除了旧实现「全量商品读取 → 全量 SKU 读取 → 全量库存读取 → Rust 排序」三段 autocommit SELECT 之间的改价/库存瞬时不一致窗口；新 SQL 仍读取一次语句快照，排序与回表一致，页面级库存汇总为随后独立查询（与旧实现相同，可能晚于排序快照数毫秒）。
 - 未做：不改 `miniprogram` 前端；不改 `sales`/`comprehensive`；不改 `MpProductCard` 响应字段；不新增迁移/索引、不改任何旧索引；不新增缓存。
 
+## 34. 第 3 批前端实现落点：PC 后台店铺装修五类 P1 体验整改
+
+范围：PC 后台店铺装修模块五类 P1（去技术黑话/调试入口、真实滚动定位、拖拽排序与任意位置插入、可执行发布校验与字段级即时校验、弹层焦点与看小程序/导航字数）。基线 `origin/main = 5304e723b0d1a539cc5f9e34e26c6643952b855d`；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-3-ux`，分支 `fix/3-ux-p1`；**不改 Rust 后端、不改接口契约、不新增依赖与迁移**，未推送、未合并远端，不动 `local/develop`。五类均可在前端独立实现，无需后端配合。
+
+### 34.1 改动文件与职责
+
+| 文件 | 变更 | 职责摘要 |
+| --- | --- | --- |
+| `admin-web/src/utils/dialogFocus.ts` | 新增 | 弹层焦点工具与 `vFocusTrap` 指令：打开时焦点移入首个可聚焦元素、Tab/Shift+Tab 循环、Esc 关闭（`preventDefault/stopPropagation`）、卸载归还焦点；导出 `getFocusableElements`/`nextFocusIndex`/`handleDialogKeydown` 供单测 |
+| `admin-web/src/components/decoration/MiniProgramLink.vue` | 新增 | 统一「看小程序」链接：读取 `VITE_MP_PREVIEW_URL`，仅接受 http(s) 且拒绝 localhost/127.0.0.1/::1；未配置时展示禁用占位「看小程序（未配置地址）」与配置提示 |
+| `admin-web/src/utils/decoration.ts` | 修改 | 新增 `insertBlockAt`（0..length 任意位置插入，保留 `insertBlockAtEnd`）、`moveBlockTo`、`canvasScrollTopForBlock`、`buildLocateQuery`、`canConfirmPublish`、`navTextLength`/`validateNavTextInput`、`resolveMiniProgramPreviewUrl`/`miniProgramPreviewUrl`、`isDecorationQaStatesEnabled`、`merchantFriendlyMessage`；`buildPublishChecks` 改为逐项输出并带 `blockIndex/blockNo/blockType/blockTypeLabel/target/reason/field/itemIndex/couponTemplateId/code`，未通过项 `label` 固定为「第 N 个区块 · 类型 · 具体对象 · 原因」；`findInvalidBlockLinks` 增加结构化 `reason` 并去除错误码；`DECO_ERROR_EXPLAIN` 去除全部内部编号/错误码原文，`describeDecorationError` 的 `banner` 为商户友好文案、`codeText` 承载错误码/字段/HTTP 状态次级信息；`validateNavClient` 增加导航文字超 6 字阻断（`NAV_TEXT_TOO_LONG`） |
+| `admin-web/src/views/DecorationEditorView.vue` | 修改 | 结构列表选中/深链 `?block=&coupon=&field=`/定位统一走 `locateBlock`：`canvasScrollRef` 画布滚动并加 `is-located` 高亮、属性面板滚动并聚焦字段、券卡高亮；结构项支持 HTML5 拖拽排序（`moveBlockTo`）并保留上移/下移；区块库新增插入位置选择与结构项「下方插入」；字段级即时校验（`touchedFields` + `buildPublishChecks` 复用）覆盖轮播图片/间隔/高度、图片、商品选品与分类、分类项数量/名称/图标、公告文字、券数量/单券、跳转；清理 `05 素材`/`01 分类`/`DEC-E-14/15/17`/`BANNER_IMAGES_REQUIRED`/`BLOCK_LIMIT`/权限码等可见黑话，错误码次级展示，技术说明收进「技术详情」折叠区；区块库/删除弹层接入 `vFocusTrap` |
+| `admin-web/src/components/decoration/PublishPageDialog.vue` | 修改 | 新增「未通过项」逐条列表（`publish-failed-item` + 定位按钮）与完整校验列表；`confirmDisabled = !canConfirmPublish({confirming, canPublish, failedCount})`，有未通过项时确认发布禁用并显示 `publish-blocked-hint`；`runPublish` 增加未通过项/权限前端拦截；错误码次级展示；发布提示去 `idempotency_key` 原文并收进「技术详情」；接入 `vFocusTrap` |
+| `admin-web/src/views/DecorationPreviewView.vue` | 修改 | 发布校验逐条未通过项列表与定位按钮（携带 `field`）；错误文案走 `describeDecorationError` + 次级错误码；移除 `DEC-E-01/02`/`decoration:publish` 等可见黑话；区块索引改 1-based 中文；发布弹层透传 `field` 定位 |
+| `admin-web/src/views/DecorationPagesView.vue` | 修改 | 「看小程序」改用 `MiniProgramLink`；清理 `05 素材`/`decoration:edit`/`decoration:publish`/`400 PAGE_LIMIT`/`400 HOME_PAGE_PROTECTED` 等可见黑话；错误码次级展示；发布弹层加载券信息（`marketingApi.coupon`，404 标缺失，403/网络异常保留服务端校验）并支持 `@locate` 跳编辑器定位；新建/下线/删除弹层接入 `vFocusTrap` |
+| `admin-web/src/views/DecorationNavView.vue` | 修改 | 「看小程序」改用 `MiniProgramLink`；导航文字 `validateNavTextInput` 输入即时提示 6 字上限（`nav-text-error-*`）并在保存/发布前阻断超限；清理 `点击看拦截提示`/`400 NAV_COUNT_INVALID`/`ICON_REQUIRED`/`05 素材`/`decoration:publish` 等可见黑话；错误码次级展示；数量上限/发布弹层接入 `vFocusTrap` |
+| `admin-web/src/views/DecorationShopView.vue`、`DecorationThemeView.vue`、`DecorationTermsView.vue`、`DecorationConsentsView.vue` | 修改 | 「看小程序」改用 `MiniProgramLink`；清理 `05 素材`/`shop:manage`/`decoration:edit`/`400 COLOR_INVALID`/`DEC-THM-04`/`DEC-TRM-06`/`400 TERMS_EMPTY`/`TECH §15.4`/幂等等可见黑话；错误码次级展示；条款发布弹层接入 `vFocusTrap` |
+| `admin-web/src/components/decoration/{CouponPickerDialog,CategoryPickerDialog,ProductPickerDialog,VersionsDialog,BlockPreviewCard}.vue`、`admin-web/src/components/assets/AssetPickerDialog.vue` | 修改 | 弹层接入 `vFocusTrap`；清理 `05 素材`/`01 分类/商品`/`06 ...`/`400 GOODS_LIMIT`/`VERSION_IS_CURRENT`/`asset:read` 等可见黑话；版本/素材错误码次级展示 |
+| `admin-web/src/utils/navigation.ts`、`admin-web/src/App.vue` | 修改 | 从装修模块导航移除 `dec-states`「异常与边界态」；`/admin/decoration/states` 路由默认回退微页面列表，仅 `VITE_SHOW_DECORATION_STATES=1` 或 `?qa=1` 显式开启时渲染 QA 页（代码保留） |
+| `admin-web/src/views/CategoryView.vue`、`AssetCenterView.vue`、`utils/pageRules.ts` | 修改 | 同步清理商户可见 `05 素材选择器`/`01 分类管理`/`01 商品主图场景`/`06 装修轮播场景`/`asset:read` 等编号与权限码黑话 |
+| `admin-web/src/styles/decoration.css` | 修改 | 新增拖拽/定位/字段错误/错误码/下拉错误样式（`is-dragging`/`is-drag-over`/`is-located`/`is-field-error`/`dec-field-error`/`dec-error-code`） |
+| `admin-web/src/utils/__tests__/decorationUx.test.ts` | 新增 | 6 项单测：画布滚动定位与深链参数、拖拽排序与任意位置插入、发布校验逐项文案与按钮禁用、焦点困守与 Esc、导航字数即时校验、黑话清理/技术详情/QA 入口/看小程序地址断言 |
+| `admin-web/src/utils/__tests__/decoration06.test.ts`、`navigation.test.ts` | 修改 | 适配新的逐项校验文案/错误码次级展示/链接校验结构；导航测试断言装修 6 个页签且不含 `dec-states` |
+
+### 34.2 接口、配置与兼容性
+
+- **无后端改动**：不改 Rust、不改 `/admin/pages`、`/admin/navigation`、`/admin/theme`、`/admin/terms` 等既有接口与响应字段；发布校验全部在前端复用既有 `blocks`、`couponLookup` 与 `getPage/getNav/listVersions` 数据；列表页发布弹层的券预检复用既有 `GET /admin/marketing/coupons/{id}`（404 标记缺失，403/网络异常不阻断弹层，最终由服务端裁决）。
+- **新增前端配置（可选）**：`VITE_MP_PREVIEW_URL` 配置「看小程序」跳转地址（必须 http/https，localhost/127.0.0.1/::1 视为未配置并展示占位）；`VITE_SHOW_DECORATION_STATES=1` 或 URL `?qa=1` 显式开启已隐藏的 QA 探测页。
+- **兼容性**：保留券选择器、预览默认模式（线上快照/草稿）、LinkPicker、中文标签与既有 `data-testid`；保留 `insertBlockAtEnd`、`moveItemInArray`、`validateBlockLinks` 等既有导出供既有调用/测试使用；`describeDecorationError` 保留 `banner` 字段但改为商户友好文案，新增 `codeText`。
+- **排序保存**：拖拽/上移/下移/任意位置插入均只修改 `blocks` 顺序，沿用既有草稿自动保存 PATCH 全量 `blocks`，服务端按数组顺序落库，无新增排序字段。
+
+### 34.3 验证结果
+
+- `npm run typecheck`（admin-web `vue-tsc` + miniprogram `tsc` ×2）：通过（exit 0）。
+- `npm run lint`：通过（exit 0，0 errors / 0 warnings）。
+- `npm test`（vitest）：**39 个测试文件 / 284 passed / 0 failed**（含新增 `decorationUx.test.ts` 6 项；`decoration06.test.ts` 14 项；`navigation.test.ts` 5 项）。
+- `npm run build --workspace=admin-web`：通过（vite 296 modules，dist 生成成功；仅既有 chunk >500kB 提示）。
+
+### 34.4 风险与未测项
+
+- **未做浏览器端真实交互验收**：本轮未启动真实后端/e2e/无头浏览器，也未在微信开发者工具或真机验证；以下行为仅由纯函数单测与组件源码断言覆盖，需 05/06 在真实后台联调时重点复核：① 画布 `scrollIntoView({block:'center'})` 在真实滚动容器中的视觉定位与 `is-located` 高亮；② HTML5 拖拽在浏览器中的拖拽手柄/放置指示与移动端无关（PC 固定 1440）；③ `vFocusTrap` 在真实浏览器中首个焦点元素选择、Tab 循环与 Esc 关闭、关闭后焦点归还；④ 字段定位后 `focus()` 对具体输入控件/按钮的聚焦效果。
+- **`?block=&coupon=` 深链**：编辑器读取 `block/coupon/field` 并定位；仅当目标区块存在时生效，越界/无效参数静默忽略（不报错）。
+- **「看小程序」**：默认未配置时显示禁用占位，需部署环境设置 `VITE_MP_PREVIEW_URL` 才可跳转；未改小程序预览壳地址本身。
+- **QA 探测页**：代码保留但默认路由回退微页面列表，仅显式开关可见；既有针对 `#dec-states` 的旧 e2e 脚本未在本批更新（本批未运行 e2e）。
+- **既有其他模块**：订单/库存/营销/商品编辑等模块仍存在 `idempotency_key` 或编号文案（非本批店铺装修范围），未在本批改动。
+- **发布校验边界**：前端预检与后端规则同向但以后端最终裁决为准；券信息未加载（如缺少 `marketing:read` 或网络异常）时该项按「发布时由服务端校验」处理，不误报缺失；后端并发冲突 409 仍由发布接口返回并在弹层展示（错误码次级）。
+

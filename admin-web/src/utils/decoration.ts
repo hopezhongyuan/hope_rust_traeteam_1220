@@ -96,11 +96,33 @@ export function removeAtIndex<T>(list: readonly T[], index: number): T[] {
   return list.filter((_, i) => i !== index);
 }
 
-export function insertBlockAtEnd(list: readonly DecoBlock[], type: BlockType): { ok: true; blocks: DecoBlock[]; index: number } | { ok: false; code: 'BLOCK_LIMIT'; message: string } {
+export function insertBlockAt(
+  list: readonly DecoBlock[],
+  type: BlockType,
+  insertIndex: number,
+): { ok: true; blocks: DecoBlock[]; index: number } | { ok: false; code: 'BLOCK_LIMIT'; message: string } {
   if (list.length >= MAX_BLOCKS) {
-    return { ok: false, code: 'BLOCK_LIMIT', message: `单页最多 ${MAX_BLOCKS} 个区块（400 BLOCK_LIMIT），请先删除不需要的区块` };
+    return { ok: false, code: 'BLOCK_LIMIT', message: `单页最多 ${MAX_BLOCKS} 个区块，请先删除不需要的区块` };
   }
-  return { ok: true, blocks: [...list, createDefaultBlock(type)], index: list.length };
+  const raw = Number.isFinite(insertIndex) ? Math.trunc(insertIndex) : list.length;
+  const index = Math.max(0, Math.min(list.length, raw));
+  const next = [...list];
+  next.splice(index, 0, createDefaultBlock(type));
+  return { ok: true, blocks: next, index };
+}
+
+export function insertBlockAtEnd(list: readonly DecoBlock[], type: BlockType): { ok: true; blocks: DecoBlock[]; index: number } | { ok: false; code: 'BLOCK_LIMIT'; message: string } {
+  return insertBlockAt(list, type, list.length);
+}
+
+/** 拖拽排序：把 from 位置区块移动到 to 位置；越界或位置相同返回 null。 */
+export function moveBlockTo(list: readonly DecoBlock[], from: number, to: number): DecoBlock[] | null {
+  if (!Number.isInteger(from) || !Number.isInteger(to)) return null;
+  if (from < 0 || from >= list.length || to < 0 || to >= list.length || from === to) return null;
+  const next = [...list];
+  const [item] = next.splice(from, 1);
+  next.splice(to, 0, item);
+  return next;
 }
 
 const SAFE_URL_PREFIXES = ['http://', 'https://', '/', '#'];
@@ -349,189 +371,224 @@ export function buildCouponWarnings(blocks: DecoBlock[], couponLookup?: Record<n
 
 export interface PublishCheckItem {
   key: string;
+  /** 面向商户的完整描述；未通过时为「第 N 个区块 · 类型 · 具体对象 · 原因」。 */
   label: string;
   ok: boolean;
   detail: string;
-  /** 券/区块定位信息（用于「定位到区块和券」）。 */
+  /** 兼容旧定位文案。 */
   location?: string;
   blockIndex?: number;
+  blockNo?: number;
+  blockType?: string;
+  blockTypeLabel?: string;
+  target?: string;
+  reason?: string;
+  field?: string;
+  itemIndex?: number;
   couponTemplateId?: number;
   code?: string;
 }
 
+export function blockIssueLabel(blockIndex: number, blockType: string, target: string, reason: string): string {
+  return `第 ${blockIndex + 1} 个区块 · ${blockTypeLabel(blockType)} · ${target} · ${reason}`;
+}
+
 export function buildPublishChecks(blocks: DecoBlock[], navCount?: number, couponLookup?: Record<number, CouponLookupCard | undefined>): PublishCheckItem[] {
   const checks: PublishCheckItem[] = [];
+  const pushBlockCheck = (
+    blockIndex: number,
+    blockType: string,
+    field: string,
+    target: string,
+    ok: boolean,
+    reason: string,
+    detail: string,
+    extra: Partial<PublishCheckItem> = {},
+  ): void => {
+    const typeLabel = blockTypeLabel(blockType);
+    const keyPrefix = blockType === 'coupon' && extra.couponTemplateId ? `coupon-${blockIndex}-${extra.couponTemplateId}` : `${blockType}-${blockIndex}-${field}`;
+    checks.push({
+      key: extra.key || keyPrefix,
+      label: ok
+        ? `第 ${blockIndex + 1} 个区块 · ${typeLabel} · ${target} · ${detail}`
+        : blockIssueLabel(blockIndex, blockType, target, reason),
+      ok,
+      detail,
+      location: `第 ${blockIndex + 1} 个区块 · ${typeLabel} → ${target}`,
+      blockIndex,
+      blockNo: blockIndex + 1,
+      blockType,
+      blockTypeLabel: typeLabel,
+      target,
+      reason: ok ? '' : reason,
+      field,
+      ...extra,
+    });
+  };
+
   checks.push({
     key: 'count',
-    label: `区块数量 ≤ ${MAX_BLOCKS}`,
+    label: blocks.length <= MAX_BLOCKS ? `页面区块数量 · 当前 ${blocks.length} 个` : `页面区块数量 · 最多 ${MAX_BLOCKS} 个（当前 ${blocks.length} 个）`,
     ok: blocks.length <= MAX_BLOCKS,
     detail: `当前 ${blocks.length} 个区块`,
   });
-  const banners = blocks.filter((b) => b.type === 'banner');
-  const bannerOk = banners.every((b) => {
-    const imgs = Array.isArray(b.props.images) ? b.props.images : [];
-    const interval = Number(b.props.interval_seconds ?? 4);
-    return imgs.length >= 1 && imgs.length <= MAX_BANNER_IMAGES && interval >= 2 && interval <= 8;
-  });
-  checks.push({
-    key: 'banner',
-    label: '轮播图 ≥1 张且间隔 2–8 秒',
-    ok: bannerOk,
-    detail: banners.length ? `${banners.map((b) => (b.props.images || []).length).join(' / ')} 张` : '无轮播区块（跳过）',
-  });
-  const images = blocks.filter((b) => b.type === 'image');
-  checks.push({
-    key: 'image',
-    label: '图片区块至少 1 张图',
-    ok: images.every((b) => (b.props.images || []).length >= 1),
-    detail: images.length ? `共 ${images.length} 个图片区块` : '无图片区块（跳过）',
-  });
-  const goods = blocks.filter((b) => b.type === 'goods');
-  checks.push({
-    key: 'goods',
-    label: '商品区块有效商品 ≥1 且 ≤30',
-    ok: goods.every((b) =>
-      b.props.mode === 'category'
-        ? Number(b.props.category_id) > 0
-        : (b.props.product_ids || []).length >= 1 && (b.props.product_ids || []).length <= MAX_GOODS,
-    ),
-    detail: goods.length
-      ? goods.map((b) => (b.props.mode === 'category' ? `分类 #${b.props.category_id}` : `${(b.props.product_ids || []).length} 个`)).join(' / ')
-      : '无商品区块（跳过）',
-  });
-  const cats = blocks.filter((b) => b.type === 'category');
-  checks.push({
-    key: 'category',
-    label: `分类导航 ${MIN_CATEGORY_ITEMS}–${MAX_CATEGORY_ITEMS} 个且图标齐全`,
-    ok: cats.every((b) => {
-      const items = b.props.items || [];
-      return items.length >= MIN_CATEGORY_ITEMS && items.length <= MAX_CATEGORY_ITEMS && items.every((it: any) => it.icon_asset_id || it.icon_url);
-    }),
-    detail: cats.length ? `${cats.map((b) => (b.props.items || []).length).join(' / ')} 个` : '无分类区块（跳过）',
-  });
-  const notices = blocks.filter((b) => b.type === 'notice');
-  checks.push({
-    key: 'notice',
-    label: '公告内容非空',
-    ok: notices.every((b) => String(b.props.text || '').trim().length > 0 && String(b.props.text || '').length <= 200),
-    detail: notices.length ? `${notices.length} 条公告` : '无公告区块（跳过）',
-  });
-  const linkIssues = findInvalidBlockLinks(blocks);
-  checks.push({
-    key: 'link',
-    label: '跳转目标（类型非空时必须选择具体目标）',
-    ok: linkIssues.length === 0,
-    detail: linkIssues.length ? linkIssues[0].message : '全部跳转目标有效',
-    ...(linkIssues.length ? { location: `第 ${linkIssues[0].blockIndex + 1} 个区块`, blockIndex: linkIssues[0].blockIndex, code: 'LINK_INVALID' } : {}),
-  });
-  const couponBlocks = blocks
-    .map((b, idx) => ({ b, idx }))
-    .filter((x) => x.b && x.b.type === 'coupon');
-  const couponIdsOf = (b: DecoBlock): number[] =>
-    Array.isArray(b.props?.coupon_template_ids)
-      ? b.props.coupon_template_ids.map((v: unknown) => Number(v)).filter((n: number) => Number.isInteger(n) && n > 0)
-      : [];
-  if (!couponBlocks.length) {
-    checks.push({ key: 'coupon', label: '优惠券引用存在且启用', ok: true, detail: '无优惠券区块（跳过）' });
-  } else if (!couponLookup) {
-    const totalRefs = couponBlocks.reduce((sum, x) => sum + couponIdsOf(x.b).length, 0);
-    checks.push({
-      key: 'coupon',
-      label: '优惠券引用存在且启用',
-      ok: true,
-      detail: `共 ${totalRefs} 张券，发布时由服务端校验`,
-    });
-  } else {
-    couponBlocks.forEach(({ b, idx }) => {
-      const ids = couponIdsOf(b);
-      const blockPrefix = `第 ${idx + 1} 个区块 · 优惠券`;
+
+  blocks.forEach((b, idx) => {
+    if (!b) return;
+    const p = b.props || {};
+    const type = String(b.type || '');
+    if (type === 'banner') {
+      const imgs = Array.isArray(p.images) ? p.images : [];
+      if (imgs.length === 0) {
+        pushBlockCheck(idx, type, 'images', '图片', false, '至少上传 1 张图片', '未上传图片');
+      } else if (imgs.length > MAX_BANNER_IMAGES) {
+        pushBlockCheck(idx, type, 'images', '图片', false, `最多上传 ${MAX_BANNER_IMAGES} 张图片（当前 ${imgs.length} 张）`, `当前 ${imgs.length} 张`);
+      } else {
+        pushBlockCheck(idx, type, 'images', '图片', true, '', `已上传 ${imgs.length} 张`);
+      }
+      const interval = Number(p.interval_seconds ?? 4);
+      if (!Number.isFinite(interval) || interval < 2 || interval > 8) {
+        pushBlockCheck(idx, type, 'interval_seconds', '自动播放间隔', false, `需为 2–8 秒（当前 ${Number.isFinite(interval) ? interval : '未填写'}）`, `当前 ${Number.isFinite(interval) ? interval : '未填写'}`);
+      } else {
+        pushBlockCheck(idx, type, 'interval_seconds', '自动播放间隔', true, '', `${interval} 秒`);
+      }
+      const height = Number(p.height ?? 172);
+      if (!Number.isFinite(height) || height < 80 || height > 600) {
+        pushBlockCheck(idx, type, 'height', '轮播高度', false, `需在 80–600 像素之间（当前 ${Number.isFinite(height) ? height : '未填写'}）`, `当前 ${Number.isFinite(height) ? height : '未填写'}`);
+      } else {
+        pushBlockCheck(idx, type, 'height', '轮播高度', true, '', `${height} 像素`);
+      }
+    } else if (type === 'image') {
+      const imgs = Array.isArray(p.images) ? p.images : [];
+      if (imgs.length === 0) {
+        pushBlockCheck(idx, type, 'images', '图片', false, '至少上传 1 张图片', '未上传图片');
+      } else if (imgs.length > 10) {
+        pushBlockCheck(idx, type, 'images', '图片', false, `最多上传 10 张图片（当前 ${imgs.length} 张）`, `当前 ${imgs.length} 张`);
+      } else {
+        pushBlockCheck(idx, type, 'images', '图片', true, '', `已上传 ${imgs.length} 张`);
+      }
+    } else if (type === 'goods') {
+      const columns = Number(p.columns ?? 2);
+      if (columns !== 2 && columns !== 3) {
+        pushBlockCheck(idx, type, 'columns', '列数', false, '仅支持 2 列或 3 列', `当前 ${p.columns}`);
+      } else {
+        pushBlockCheck(idx, type, 'columns', '列数', true, '', `${columns} 列`);
+      }
+      if (p.mode === 'category') {
+        const cid = Number(p.category_id);
+        if (!Number.isFinite(cid) || cid <= 0) {
+          pushBlockCheck(idx, type, 'category_id', '分类', false, '请选择要展示的分类', '未选择分类');
+        } else {
+          pushBlockCheck(idx, type, 'category_id', '分类', true, '', `分类 #${cid}`);
+        }
+      } else {
+        const ids = Array.isArray(p.product_ids) ? p.product_ids : [];
+        if (ids.length === 0) {
+          pushBlockCheck(idx, type, 'product_ids', '商品', false, '至少选择 1 个商品', '未选择商品');
+        } else if (ids.length > MAX_GOODS) {
+          pushBlockCheck(idx, type, 'product_ids', '商品', false, `最多选择 ${MAX_GOODS} 个商品（当前 ${ids.length} 个）`, `当前 ${ids.length} 个`);
+        } else {
+          pushBlockCheck(idx, type, 'product_ids', '商品', true, '', `已选 ${ids.length} 个`);
+        }
+      }
+    } else if (type === 'category') {
+      const items = Array.isArray(p.items) ? p.items : [];
+      if (items.length < MIN_CATEGORY_ITEMS) {
+        pushBlockCheck(idx, type, 'items', '分类项', false, `至少选择 ${MIN_CATEGORY_ITEMS} 个分类（当前 ${items.length} 个）`, `当前 ${items.length} 个`);
+      } else if (items.length > MAX_CATEGORY_ITEMS) {
+        pushBlockCheck(idx, type, 'items', '分类项', false, `最多选择 ${MAX_CATEGORY_ITEMS} 个分类（当前 ${items.length} 个）`, `当前 ${items.length} 个`);
+      } else {
+        pushBlockCheck(idx, type, 'items', '分类项', true, '', `${items.length} 个`);
+      }
+      items.forEach((it: any, itemIndex: number) => {
+        const name = String(it?.name || `第 ${itemIndex + 1} 个分类`);
+        const target = `分类项「${name}」`;
+        const hasIcon = Boolean(it?.icon_asset_id || it?.icon_url);
+        if (!hasIcon) {
+          pushBlockCheck(idx, type, `category-icon-${itemIndex}`, target, false, '缺少图标', '未配置图标', { itemIndex });
+        } else {
+          pushBlockCheck(idx, type, `category-icon-${itemIndex}`, target, true, '', '图标已配置', { itemIndex });
+        }
+        if (Array.from(String(it?.name || '')).length > 20) {
+          pushBlockCheck(idx, type, `category-name-${itemIndex}`, target, false, '分类名称不能超过 20 字', `当前 ${Array.from(String(it?.name || '')).length} 字`, { itemIndex });
+        }
+      });
+    } else if (type === 'notice') {
+      const text = String(p.text || '');
+      const charLen = Array.from(text).length;
+      if (!text.trim()) {
+        pushBlockCheck(idx, type, 'text', '公告文字', false, '公告内容不能为空', '未填写');
+      } else if (charLen > 200) {
+        pushBlockCheck(idx, type, 'text', '公告文字', false, `不能超过 200 字（当前 ${charLen} 字）`, `当前 ${charLen} 字`);
+      } else {
+        pushBlockCheck(idx, type, 'text', '公告文字', true, '', `${charLen} 字`);
+      }
+    } else if (type === 'coupon') {
+      const ids: number[] = Array.isArray(p.coupon_template_ids)
+        ? p.coupon_template_ids.map((v: unknown) => Number(v)).filter((n: number) => Number.isInteger(n) && n > 0)
+        : [];
       if (ids.length > MAX_COUPONS) {
-        checks.push({
-          key: `coupon-limit-${idx}`,
-          label: `${blockPrefix} → 超出 ${MAX_COUPONS} 张上限`,
-          ok: false,
-          detail: `当前 ${ids.length} 张（400 COUPON_LIMIT）`,
-          location: blockPrefix,
-          blockIndex: idx,
-          code: 'COUPON_LIMIT',
-        });
+        pushBlockCheck(idx, type, 'coupon_template_ids', '优惠券', false, `最多选择 ${MAX_COUPONS} 张（当前 ${ids.length} 张）`, `当前 ${ids.length} 张`, { key: `coupon-limit-${idx}`, code: 'COUPON_LIMIT' });
       }
       if (!ids.length) {
-        checks.push({ key: `coupon-${idx}`, label: blockPrefix, ok: true, detail: '未选择券', blockIndex: idx, location: blockPrefix });
+        pushBlockCheck(idx, type, 'coupon_template_ids', '优惠券', true, '', '未选择券', { key: `coupon-${idx}` });
         return;
       }
       for (const id of ids) {
-        const location = `${blockPrefix} → #${id}`;
-        const card = couponLookup[id];
-        if (!card) {
-          checks.push({
-            key: `coupon-${idx}-${id}`,
-            label: location,
-            ok: true,
-            detail: '券信息未加载，发布时由服务端校验',
-            location,
-            blockIndex: idx,
-            couponTemplateId: id,
-          });
+        const card = couponLookup?.[id];
+        const cardName = card && !card.missing && card.name ? card.name : '';
+        const target = cardName ? `券「${cardName}」#${id}` : `券 #${id}`;
+        const location = `第 ${idx + 1} 个区块 · 优惠券 → #${id}`;
+        if (!couponLookup || !card) {
+          pushBlockCheck(idx, type, `coupon-${id}`, target, true, '', '券信息未加载，发布时由服务端校验', { key: `coupon-${idx}-${id}`, couponTemplateId: id, location });
           continue;
         }
         if (card.missing) {
-          checks.push({
-            key: `coupon-${idx}-${id}`,
-            label: location,
-            ok: false,
-            detail: '不存在或已删除（404 COUPON_TEMPLATE_NOT_FOUND）',
-            location,
-            blockIndex: idx,
-            couponTemplateId: id,
-            code: 'COUPON_TEMPLATE_NOT_FOUND',
-          });
+          pushBlockCheck(idx, type, `coupon-${id}`, target, false, '不存在或已删除', '不存在或已删除', { key: `coupon-${idx}-${id}`, couponTemplateId: id, location, code: 'COUPON_TEMPLATE_NOT_FOUND' });
           continue;
         }
         if (card.status === 'disabled' || card.state === 'disabled') {
-          checks.push({
-            key: `coupon-${idx}-${id}`,
-            label: location,
-            ok: false,
-            detail: '已停用（400 COUPON_DISABLED）',
-            location,
-            blockIndex: idx,
-            couponTemplateId: id,
-            code: 'COUPON_DISABLED',
-          });
+          pushBlockCheck(idx, type, `coupon-${id}`, target, false, '已停用', '已停用', { key: `coupon-${idx}-${id}`, couponTemplateId: id, location, code: 'COUPON_DISABLED' });
           continue;
         }
         if (card.state === 'upcoming' || card.state === 'ended') {
-          checks.push({
-            key: `coupon-${idx}-${id}`,
-            label: location,
-            ok: true,
-            detail: card.state === 'upcoming' ? '未开始（不阻断，发布后提示）' : '已结束（不阻断，发布后提示）',
-            location,
-            blockIndex: idx,
-            couponTemplateId: id,
-            code: card.state === 'upcoming' ? 'COUPON_NOT_STARTED' : 'COUPON_ENDED',
-          });
+          pushBlockCheck(idx, type, `coupon-${id}`, target, true, '', card.state === 'upcoming' ? '未开始（不阻断，发布后提示）' : '已结束（不阻断，发布后提示）', { key: `coupon-${idx}-${id}`, couponTemplateId: id, location, code: card.state === 'upcoming' ? 'COUPON_NOT_STARTED' : 'COUPON_ENDED' });
           continue;
         }
-        checks.push({
-          key: `coupon-${idx}-${id}`,
-          label: location,
-          ok: true,
-          detail: '引用有效',
-          location,
-          blockIndex: idx,
-          couponTemplateId: id,
-        });
+        pushBlockCheck(idx, type, `coupon-${id}`, target, true, '', '引用有效', { key: `coupon-${idx}-${id}`, couponTemplateId: id, location });
       }
+    }
+  });
+
+  const linkIssues = findInvalidBlockLinks(blocks);
+  linkIssues.forEach((issue, i) => {
+    const typeLabel = blockTypeLabel(issue.blockType);
+    checks.push({
+      key: `link-${issue.blockIndex}-${i}`,
+      label: blockIssueLabel(issue.blockIndex, issue.blockType, '点击跳转', issue.reason),
+      ok: false,
+      detail: issue.reason,
+      location: `第 ${issue.blockIndex + 1} 个区块 · ${typeLabel} → 点击跳转`,
+      blockIndex: issue.blockIndex,
+      blockNo: issue.blockIndex + 1,
+      blockType: issue.blockType,
+      blockTypeLabel: typeLabel,
+      target: '点击跳转',
+      reason: issue.reason,
+      field: 'link',
+      code: 'LINK_INVALID',
     });
-  }
+  });
+
   if (navCount !== undefined) {
     checks.push({
       key: 'nav',
-      label: '底部导航 tab 2–5 个',
+      label: navCount >= MIN_NAV_ITEMS && navCount <= MAX_NAV_ITEMS ? `底部导航 · ${navCount} 个页签` : `底部导航 · 需为 ${MIN_NAV_ITEMS}–${MAX_NAV_ITEMS} 个页签（当前 ${navCount} 个）`,
       ok: navCount >= MIN_NAV_ITEMS && navCount <= MAX_NAV_ITEMS,
-      detail: `${navCount} 个 tab`,
+      detail: `${navCount} 个页签`,
+      target: '底部导航',
+      reason: navCount >= MIN_NAV_ITEMS && navCount <= MAX_NAV_ITEMS ? '' : `需为 ${MIN_NAV_ITEMS}–${MAX_NAV_ITEMS} 个页签（当前 ${navCount} 个）`,
+      code: 'NAV_COUNT_INVALID',
     });
   }
   return checks;
@@ -598,6 +655,7 @@ export interface BlockLinkIssue {
   blockIndex: number;
   blockType: string;
   type: string;
+  reason: string;
   message: string;
 }
 
@@ -609,25 +667,29 @@ export function findInvalidBlockLinks(blocks: DecoBlock[]): BlockLinkIssue[] {
     if (!link || typeof link !== 'object') return;
     const type = String((link as Record<string, any>).type || '').trim();
     if (!type) return;
-    const blockLabel = blockTypeLabel(b?.type || '');
+    const blockType = String(b?.type || '');
     const typeLabel = NAV_TARGET_LABELS[type];
     if (!typeLabel) {
+      const reason = '跳转类型无效，请重新选择跳转目标';
       issues.push({
         blockIndex: idx,
-        blockType: String(b?.type || ''),
+        blockType,
         type,
-        message: `第 ${idx + 1} 个区块 · ${blockLabel} 跳转类型无效（400 LINK_INVALID）`,
+        reason,
+        message: blockIssueLabel(idx, blockType, '点击跳转', reason),
       });
       return;
     }
     if (linkRequiresTarget(type)) {
       const id = Number((link as Record<string, any>).target_id);
       if (!Number.isFinite(id) || id <= 0) {
+        const reason = `选择「${typeLabel}」后还需选择具体目标`;
         issues.push({
           blockIndex: idx,
-          blockType: String(b?.type || ''),
+          blockType,
           type,
-          message: `第 ${idx + 1} 个区块 · ${blockLabel} 跳转类型为「${typeLabel}」但未选择跳转目标（400 LINK_INVALID）`,
+          reason,
+          message: blockIssueLabel(idx, blockType, '点击跳转', reason),
         });
       }
     }
@@ -647,12 +709,42 @@ export function buildPreviewUrl(pageId: number): string {
   return `${base}#dec-preview?id=${pageId}`;
 }
 
+/** 画布定位：把目标区块滚动到画布可视区域中部（顶部不越界）。 */
+export function canvasScrollTopForBlock(containerHeight: number, blockTop: number, blockHeight: number): number {
+  const centered = blockTop - containerHeight / 2 + blockHeight / 2;
+  return Math.max(0, Number.isFinite(centered) ? centered : 0);
+}
+
+/** 预览页「定位」跳转编辑器的查询参数。 */
+export function buildLocateQuery(blockIndex: number, couponTemplateId?: number, field?: string): Record<string, string | number> {
+  const query: Record<string, string | number> = { block: blockIndex };
+  if (couponTemplateId && couponTemplateId > 0) query.coupon = couponTemplateId;
+  if (field) query.field = field;
+  return query;
+}
+
+/** 发布确认按钮是否可用：存在未通过项或缺少权限/正在提交时禁用。 */
+export function canConfirmPublish(opts: { confirming: boolean; canPublish: boolean; failedCount: number }): boolean {
+  return !opts.confirming && opts.canPublish && opts.failedCount === 0;
+}
+
 export function navItemLink(item: Record<string, any>): { type: string; target_id?: number | null } {
   const link = item?.link && typeof item.link === 'object' ? item.link : {};
   const type = link.type || item.link_type || item.target_type || '';
   const rawId = link.target_id ?? item.target_id;
   const target_id = rawId === undefined || rawId === null || rawId === '' ? null : Number(rawId);
   return { type, target_id };
+}
+
+export function navTextLength(text: unknown): number {
+  return Array.from(String(text ?? '')).length;
+}
+
+/** 底部导航文字即时校验：返回空串表示通过，否则返回可直接展示的商户提示。 */
+export function validateNavTextInput(text: unknown): string {
+  const len = navTextLength(text);
+  if (len > MAX_NAV_TEXT) return `最多 ${MAX_NAV_TEXT} 个字（当前 ${len} 字），请删减`;
+  return '';
 }
 
 export function validateNavClient(items: Record<string, any>[], stage: 'draft' | 'publish'): { ok: boolean; code?: string; message?: string } {
@@ -666,6 +758,13 @@ export function validateNavClient(items: Record<string, any>[], stage: 'draft' |
   for (let i = 0; i < items.length; i++) {
     const it = items[i] || {};
     if (!String(it.text || '').trim()) return { ok: false, code: 'VALIDATION_ERROR', message: `第 ${i + 1} 个导航文字必填` };
+    if (navTextLength(it.text) > MAX_NAV_TEXT) {
+      return {
+        ok: false,
+        code: 'NAV_TEXT_TOO_LONG',
+        message: `第 ${i + 1} 个导航文字最多 ${MAX_NAV_TEXT} 个字（当前 ${navTextLength(it.text)} 字），请删减后再保存`,
+      };
+    }
     if (stage === 'publish' && !it.icon_asset_id && !it.icon_url) {
       return { ok: false, code: 'ICON_REQUIRED', message: `第 ${i + 1} 个导航「${it.text}」未选择图标（发布必填）` };
     }
@@ -793,49 +892,63 @@ export function makeIdempotencyKey(prefix = 'dec06'): string {
 }
 
 export const DECO_ERROR_EXPLAIN: Record<string, string> = {
-  FORBIDDEN: '无权限执行该操作，请检查角色权限点',
-  PAGE_LIMIT: '微页面总数已达上限 20 个（含内置首页），不能继续新建',
-  BLOCK_LIMIT: '单页区块数已达上限 20 个，不能继续添加',
-  BLOCK_TYPE_INVALID: '区块类型不受支持',
-  BANNER_LIMIT: '轮播图片数量不能超过 10 张',
-  BANNER_IMAGES_REQUIRED: '轮播区块发布时至少需要 1 张图片',
-  IMAGE_LIMIT: '图片区块最多 10 张图',
-  IMAGE_REQUIRED: '图片区块发布时至少需要 1 张图片',
+  FORBIDDEN: '没有权限执行该操作，请联系管理员检查账号权限',
+  PAGE_LIMIT: '微页面数量已达上限 20 个（含内置首页），请先删除不需要的页面',
+  BLOCK_LIMIT: '单页区块数量已达上限 20 个，请先删除不需要的区块',
+  BLOCK_TYPE_INVALID: '该区块类型暂不支持',
+  BANNER_LIMIT: '轮播图片最多上传 10 张',
+  BANNER_IMAGES_REQUIRED: '轮播区块至少需要 1 张图片',
+  IMAGE_LIMIT: '图片区块最多上传 10 张图',
+  IMAGE_REQUIRED: '图片区块至少需要 1 张图片',
   GOODS_LIMIT: '商品区块最多选择 30 个商品',
-  GOODS_EMPTY: '商品区块发布时至少需要 1 个上架商品',
+  GOODS_EMPTY: '商品区块至少需要 1 个上架商品',
   CATEGORY_LIMIT: '分类导航需为 2–10 个分类',
   COUPON_LIMIT: '优惠券区块最多选择 6 张券',
-  COUPON_TEMPLATE_NOT_FOUND: '引用的优惠券模板不存在或已删除（404 COUPON_TEMPLATE_NOT_FOUND）',
-  COUPON_DISABLED: '引用的优惠券模板已停用（400 COUPON_DISABLED）',
-  NOTICE_EMPTY: '公告区块发布时内容不能为空',
-  LINK_INVALID: '跳转链接仅支持站内已发布对象，外链或未发布目标不可用',
-  NAV_COUNT_INVALID: '底部导航需为 2–5 个 tab，少于 2 个或多于 5 个均不可保存',
-  ICON_REQUIRED: '每个导航项必须选择图标后才能发布',
-  COLOR_INVALID: '主色必须为 6 位 hex（如 #0071E3），原主色未变更',
-  TERMS_EMPTY: '条款内容不能为空，不生成新版本',
-  TERMS_VERSION_INVALID: '条款版本号格式无效或不是当前最新版本，请刷新后重新同意',
-  TERMS_VERSION_EXISTS: '该条款版本号已存在，请使用下一递增版本号',
+  COUPON_TEMPLATE_NOT_FOUND: '引用的优惠券不存在或已删除',
+  COUPON_DISABLED: '引用的优惠券已停用',
+  NOTICE_EMPTY: '公告内容不能为空',
+  LINK_INVALID: '跳转目标不可用，请选择站内已发布的对象',
+  NAV_COUNT_INVALID: '底部导航需为 2–5 个页签',
+  ICON_REQUIRED: '每个导航项选择图标后才能发布',
+  COLOR_INVALID: '主色需为 6 位颜色值（如 #0071E3），原主色未变更',
+  TERMS_EMPTY: '条款内容不能为空，未生成新版本',
+  TERMS_VERSION_INVALID: '条款版本号无效或不是当前最新版本，请刷新后重试',
+  TERMS_VERSION_EXISTS: '该条款版本号已存在，请使用下一个版本号',
   TERMS_NOT_PUBLISHED: '该文档尚未发布当前版本',
   TERMS_NOT_ACCEPTED: '请先阅读并同意当前版本的用户协议与隐私政策',
-  HOME_PAGE_PROTECTED: '首页为系统内置唯一页面，不可删除或下线',
+  HOME_PAGE_PROTECTED: '首页为系统内置页面，不可删除或下线',
   VERSION_IS_CURRENT: '目标版本已是当前线上版本，无需重复回滚',
-  VERSION_NOT_FOUND: '目标版本不存在或已超过 5 个版本保留期被清理，线上内容未变',
-  PUBLISH_CONFLICT: '发布并发冲突：其他操作已先完成发布或修改了版本状态，请刷新最新草稿后重试',
+  VERSION_NOT_FOUND: '目标版本不存在或已超过保留期限被清理，线上内容未变',
+  PUBLISH_CONFLICT: '其他操作已先完成发布或修改了版本状态，请刷新最新草稿后重试',
   PAGE_NOT_FOUND: '微页面不存在或已删除',
-  PAGE_NOT_PUBLISHED: '页面尚未发布或已下线，小程序不可访问',
-  ASSET_NOT_FOUND: '引用的 05 素材不存在或已移除，请重新选图',
-  ASSET_DELETED: '引用的 05 素材已被删除（409 ASSET_DELETED），请重新选图后再保存',
-  ASSET_IN_USE: '素材正被装修页面 / 导航 / 店铺 Logo 引用，禁止删除；请先替换或解除引用',
+  PAGE_NOT_PUBLISHED: '页面尚未发布或已下线，小程序暂不可访问',
+  ASSET_NOT_FOUND: '引用的图片素材不存在或已移除，请重新选图',
+  ASSET_DELETED: '引用的图片素材已被删除，请重新选图后再保存',
+  ASSET_IN_USE: '素材正被装修页面、导航或店铺 Logo 使用，请先替换或解除引用',
   PRODUCT_NOT_FOUND: '引用的商品不存在或已删除',
   CATEGORY_NOT_FOUND: '引用的分类不存在或已删除',
-  VALIDATION_ERROR: '字段内容未通过格式校验，请检查标红字段',
+  VALIDATION_ERROR: '部分内容未通过校验，请检查标红字段',
 };
+
+/** 去掉错误文本中的错误码/字段名等技术细节，只保留商户能看懂的说明。 */
+export function merchantFriendlyMessage(raw: unknown): string {
+  return String(raw ?? '')
+    .replace(/[（(][^）)]*(?:DEC-[A-Z]+-\d+|[A-Z][A-Z0-9]*_[A-Z0-9_]+)[^）)]*[）)]/g, '')
+    .replace(/\b(?:HTTP\s*)?[45]\d{2}\s+[A-Z][A-Z0-9_]*\b/g, '')
+    .replace(/\bDEC-[A-Z]+-\d+\b/g, '')
+    .replace(/\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g, '')
+    .replace(/0[1-9]\s*(素材|分类|商品|优惠券|订单|营销|装修|店铺|导航|条款)/g, '$1')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 export interface DecoErrorView {
   status: number;
   code: string;
   message: string;
   banner: string;
+  /** 次级展示的技术信息（错误码 / 字段 / HTTP 状态）。 */
+  codeText: string;
   isForbidden: boolean;
   isConflict: boolean;
   isNotFound: boolean;
@@ -845,36 +958,71 @@ export interface DecoErrorView {
 export function describeDecorationError(err: unknown, fallback = '操作失败，请稍后重试'): DecoErrorView {
   if (err instanceof ApiClientError) {
     const couponBlock = isCouponBlockErrorCode(err.code);
-    // 券阻断错误 message 已含「第 N 个区块 · 优惠券 → #ID」定位，优先保留
+    // 券阻断错误 message 已含「第 N 个区块 · 优惠券 → #ID」定位，优先保留；同时清理可能混入的错误码
     const explain = couponBlock
-      ? (err.message || DECO_ERROR_EXPLAIN[err.code] || fallback)
-      : (DECO_ERROR_EXPLAIN[err.code] || err.message || fallback);
-    const fieldSuffix = !couponBlock && err.field && !explain.includes(err.field) ? `（字段 ${err.field}）` : '';
-    const baseMsg = `${explain || err.message || fallback}${fieldSuffix}`;
-    const head = err.status > 0 ? `${err.status} ${err.code}` : `网络异常 ${err.code}`;
-    const banner = `${head}：${baseMsg}`;
+      ? (merchantFriendlyMessage(err.message) || DECO_ERROR_EXPLAIN[err.code] || fallback)
+      : (DECO_ERROR_EXPLAIN[err.code] || merchantFriendlyMessage(err.message) || fallback);
+    const baseMsg = explain || err.message || fallback;
+    const codeParts = [err.code];
+    if (!couponBlock && err.field) codeParts.push(err.field);
+    if (err.status > 0) codeParts.push(`HTTP ${err.status}`);
     return {
       status: err.status,
       code: err.code,
       message: baseMsg,
-      banner,
+      banner: baseMsg,
+      codeText: codeParts.filter(Boolean).join(' · '),
       isForbidden: err.status === 403 || err.code === 'FORBIDDEN',
       isConflict: err.status === 409,
       isNotFound: err.status === 404,
       isNetwork: err.status === 0 || err.code === 'NETWORK_ERROR',
     };
   }
-  const msg = err instanceof Error ? err.message : fallback;
+  const msg = merchantFriendlyMessage(err instanceof Error ? err.message : '') || fallback;
   return {
     status: 0,
     code: 'UNKNOWN_ERROR',
     message: msg,
-    banner: `网络异常或未知错误：${msg}`,
+    banner: msg,
+    codeText: 'UNKNOWN_ERROR',
     isForbidden: false,
     isConflict: false,
     isNotFound: false,
     isNetwork: true,
   };
+}
+
+/** 解析可配置的小程序预览地址；空值、非法协议或 localhost 均视为未配置。 */
+export function resolveMiniProgramPreviewUrl(raw?: string | null): string {
+  const value = String(raw ?? '').trim();
+  if (!value || !/^https?:\/\//i.test(value)) return '';
+  try {
+    const parsed = new URL(value);
+    if (/^(localhost|127\.0\.0\.1|\[::1\]|::1)$/i.test(parsed.hostname)) return '';
+    return value;
+  } catch {
+    return '';
+  }
+}
+
+export function miniProgramPreviewUrl(): string {
+  try {
+    const env = (import.meta as unknown as { env?: Record<string, unknown> }).env || {};
+    return resolveMiniProgramPreviewUrl(String(env.VITE_MP_PREVIEW_URL || ''));
+  } catch {
+    return '';
+  }
+}
+
+/** QA 探测页需显式开关（环境变量或 ?qa=1）才可见，不进入商户正常导航。 */
+export function isDecorationQaStatesEnabled(query: Record<string, unknown> = {}): boolean {
+  if (String(query.qa ?? '') === '1') return true;
+  try {
+    const env = (import.meta as unknown as { env?: Record<string, unknown> }).env || {};
+    return String(env.VITE_SHOW_DECORATION_STATES || '') === '1';
+  } catch {
+    return false;
+  }
 }
 
 export function pageStatusLabel(status: string): string {

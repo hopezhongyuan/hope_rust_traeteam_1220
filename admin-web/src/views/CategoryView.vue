@@ -417,7 +417,7 @@ watch(() => session.roleKey, () => load());
             <div class="field-hint">固定两级：二级分类不可再创建下级；已有分类归属不可跨级修改</div>
           </div>
           <div class="field">
-            <label>分类图 <span class="req">*</span><span class="chip chip-blue" style="margin-left:6px">05 素材选择器</span></label>
+            <label>分类图 <span class="req">*</span><span class="chip chip-blue" style="margin-left:6px">从素材库选择</span></label>
             <div class="upload-row">
               <div class="upload-fill is-main" :data-asset-id="formImage?.asset_id || ''" data-testid="cat-image-slot">
                 <span class="fill-tag">1:1</span>
@@ -467,7 +467,7 @@ watch(() => session.roleKey, () => load());
       :limit="1"
       :selected-ids="formImage?.asset_id ? [formImage.asset_id] : []"
       title="选择分类图"
-      caller-label="01 分类管理 · 分类图（需 1:1、≥600×600、≤2MB）"
+      caller-label="分类图（需 1:1、≥600×600、≤2MB）"
       confirm-text="使用此分类图"
       @confirm="onImagePicked"
       @close="pickerOpen = false"

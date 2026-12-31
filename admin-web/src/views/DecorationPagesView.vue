@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
 import Icon from '../components/Icon.vue';
+import MiniProgramLink from '../components/decoration/MiniProgramLink.vue';
 import PublishPageDialog from '../components/decoration/PublishPageDialog.vue';
 import VersionsDialog from '../components/decoration/VersionsDialog.vue';
 import {
@@ -9,17 +10,23 @@ import {
   type PagePublishResponse,
   type PageSummary,
 } from '../api/decoration';
+import { marketingApi } from '../api/marketing';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatBeijingDateTime } from '../utils/format';
+import { vFocusTrap } from '../utils/dialogFocus';
 import {
   MAX_PAGES,
+  buildLocateQuery,
   buildPreviewUrl,
   cloneBlocks,
   describeDecorationError,
+  missingCouponCard,
   pageStatusChipClass,
   pageStatusLabel,
+  toCouponCard,
+  type CouponLookupCard,
 } from '../utils/decoration';
 
 const items = ref<PageSummary[]>([]);
@@ -31,8 +38,10 @@ const keyword = ref('');
 const loading = ref(false);
 const refreshing = ref(false);
 const loadError = ref('');
+const loadErrorCode = ref('');
 const refreshError = ref('');
 const actionError = ref('');
+const actionErrorCode = ref('');
 const actionInfo = ref('');
 
 const showCreate = ref(route.query.openCreate === '1');
@@ -40,8 +49,10 @@ const newName = ref('');
 const initialMode = ref<'blank' | 'copy_home'>('blank');
 const creating = ref(false);
 const createError = ref('');
+const createErrorCode = ref('');
 
 const publishOpen = ref(false);
+const publishCouponLookup = reactive<Record<number, CouponLookupCard>>({});
 const publishPage = ref<PageSummary | null>(null);
 const publishBlocks = ref<DecoBlock[]>([]);
 const publishLoadingId = ref<number | null>(null);
@@ -52,10 +63,12 @@ const versionsPageId = ref<number | null>(null);
 const offlineTarget = ref<PageSummary | null>(null);
 const offlineLoading = ref(false);
 const offlineError = ref('');
+const offlineErrorCode = ref('');
 
 const deleteTarget = ref<PageSummary | null>(null);
 const deleteLoading = ref(false);
 const deleteError = ref('');
+const deleteErrorCode = ref('');
 
 const canEdit = computed(() => session.hasPermission('decoration:edit'));
 const canPublish = computed(() => session.hasPermission('decoration:publish'));
@@ -65,6 +78,7 @@ async function load(initial = false): Promise<void> {
   if (initial) loading.value = true;
   else refreshing.value = true;
   loadError.value = '';
+  loadErrorCode.value = '';
   refreshError.value = '';
   try {
     const res = await decorationApi.listPages({
@@ -78,8 +92,12 @@ async function load(initial = false): Promise<void> {
     page.value = res.page;
   } catch (err) {
     const info = describeDecorationError(err, '页面列表加载失败');
-    if (initial || !items.value.length) loadError.value = info.banner;
-    else refreshError.value = `刷新失败，已保留当前列表：${info.banner}`;
+    if (initial || !items.value.length) {
+      loadError.value = info.banner;
+      loadErrorCode.value = info.codeText;
+    } else {
+      refreshError.value = `刷新失败，已保留当前列表：${info.banner}`;
+    }
   } finally {
     loading.value = false;
     refreshing.value = false;
@@ -96,12 +114,14 @@ function openCreate(): void {
   newName.value = '';
   initialMode.value = 'blank';
   createError.value = '';
+  createErrorCode.value = '';
   showCreate.value = true;
 }
 
 async function submitCreate(): Promise<void> {
   if (creating.value) return;
   createError.value = '';
+  createErrorCode.value = '';
   const name = newName.value.trim();
   if (!name) {
     createError.value = '页面名称必填';
@@ -130,7 +150,9 @@ async function submitCreate(): Promise<void> {
     showToast(`已创建草稿「${created.name}」，发布后小程序才可访问`);
     navigate('/admin/decoration/edit', { id: created.id });
   } catch (err) {
-    createError.value = describeDecorationError(err, '新建页面失败').banner;
+    const info = describeDecorationError(err, '新建页面失败');
+    createError.value = info.banner;
+    createErrorCode.value = info.codeText;
   } finally {
     creating.value = false;
   }
@@ -138,6 +160,7 @@ async function submitCreate(): Promise<void> {
 
 async function openPublish(row: PageSummary): Promise<void> {
   actionError.value = '';
+  actionErrorCode.value = '';
   actionInfo.value = '';
   publishLoadingId.value = row.id;
   try {
@@ -145,11 +168,38 @@ async function openPublish(row: PageSummary): Promise<void> {
     publishPage.value = detail;
     publishBlocks.value = cloneBlocks(detail.blocks);
     publishOpen.value = true;
+    const couponIds = new Set<number>();
+    for (const b of detail.blocks || []) {
+      if (b.type !== 'coupon') continue;
+      for (const raw of b.props?.coupon_template_ids || []) {
+        const id = Number(raw);
+        if (Number.isInteger(id) && id > 0) couponIds.add(id);
+      }
+    }
+    for (const id of [...couponIds].slice(0, 30)) {
+      if (publishCouponLookup[id]) continue;
+      try {
+        publishCouponLookup[id] = toCouponCard(await marketingApi.coupon(id));
+      } catch (err) {
+        if ((err as { status?: number })?.status === 404) publishCouponLookup[id] = missingCouponCard(id);
+      }
+    }
   } catch (err) {
-    actionError.value = describeDecorationError(err).banner;
+    const info = describeDecorationError(err);
+    actionError.value = info.banner;
+    actionErrorCode.value = info.codeText;
   } finally {
     publishLoadingId.value = null;
   }
+}
+
+function locateFromPublish(blockIndex: number, couponTemplateId?: number, field?: string): void {
+  if (!publishPage.value || blockIndex < 0) return;
+  publishOpen.value = false;
+  navigate('/admin/decoration/edit', {
+    id: publishPage.value.id,
+    ...buildLocateQuery(blockIndex, couponTemplateId, field),
+  });
 }
 
 function openVersions(row: PageSummary): void {
@@ -171,13 +221,16 @@ async function confirmOffline(): Promise<void> {
   if (!offlineTarget.value || offlineLoading.value) return;
   offlineLoading.value = true;
   offlineError.value = '';
+  offlineErrorCode.value = '';
   try {
     await decorationApi.offlinePage(offlineTarget.value.id);
     showToast(`「${offlineTarget.value.name}」已下线，小程序不可访问，历史版本保留`);
     offlineTarget.value = null;
     void load();
   } catch (err) {
-    offlineError.value = describeDecorationError(err).banner;
+    const info = describeDecorationError(err);
+    offlineError.value = info.banner;
+    offlineErrorCode.value = info.codeText;
   } finally {
     offlineLoading.value = false;
   }
@@ -187,13 +240,16 @@ async function confirmDelete(): Promise<void> {
   if (!deleteTarget.value || deleteLoading.value) return;
   deleteLoading.value = true;
   deleteError.value = '';
+  deleteErrorCode.value = '';
   try {
     await decorationApi.deletePage(deleteTarget.value.id);
     showToast(`已删除「${deleteTarget.value.name}」并解除其素材引用`);
     deleteTarget.value = null;
     void load();
   } catch (err) {
-    deleteError.value = describeDecorationError(err).banner;
+    const info = describeDecorationError(err);
+    deleteError.value = info.banner;
+    deleteErrorCode.value = info.codeText;
   } finally {
     deleteLoading.value = false;
   }
@@ -212,17 +268,21 @@ onMounted(() => {
 <template>
   <section class="page" data-testid="pages-page">
     <Teleport to="#admin-top-actions" defer>
-      <a class="btn btn-secondary" href="http://localhost:5174/#dec1" target="_blank" rel="noopener">看小程序</a>
+      <MiniProgramLink />
         <button type="button" class="btn btn-primary" :disabled="!canEdit" data-testid="create-page-btn" @click="openCreate">新建页面</button>
     </Teleport>
 
 
     <div v-if="!canEdit" class="dec-alert dec-alert-warn">
-      <Icon name="lock" :size="14" /><div>当前角色无 <b>decoration:edit</b> 权限，新建 / 删除草稿入口已禁用。</div>
+      <Icon name="lock" :size="14" /><div>当前账号只有查看权限，新建、编辑和删除草稿入口已禁用。</div>
     </div>
 
     <div v-if="actionError" class="dec-alert dec-alert-error" style="margin-bottom:14px" data-testid="pages-action-error">
-      <Icon name="alert" :size="14" /><div style="flex:1">{{ actionError }}</div>
+      <Icon name="alert" :size="14" />
+      <div style="flex:1">
+        {{ actionError }}
+        <div v-if="actionErrorCode" class="hint dec-error-code" data-testid="pages-action-error-code">错误码：{{ actionErrorCode }}</div>
+      </div>
     </div>
     <div v-if="actionInfo" class="dec-alert dec-alert-success" style="margin-bottom:14px">{{ actionInfo }}</div>
 
@@ -252,7 +312,8 @@ onMounted(() => {
 
       <div v-else-if="loadError" class="empty-state" data-testid="pages-load-error">
         <div style="font-size:15px;font-weight:600;margin-bottom:8px">页面列表加载失败</div>
-        <div class="hint" style="margin:0 auto 16px;max-width:520px">{{ loadError }}</div>
+        <div class="hint" style="margin:0 auto 8px;max-width:520px">{{ loadError }}</div>
+        <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="pages-load-error-code">错误码：{{ loadErrorCode }}</div>
         <button type="button" class="btn btn-primary" data-testid="pages-retry-btn" @click="load(true)">重新加载</button>
       </div>
 
@@ -295,7 +356,7 @@ onMounted(() => {
                   class="btn-link"
                   data-testid="page-publish-btn"
                   :disabled="!canPublish || publishLoadingId === row.id"
-                  :title="!canPublish ? '缺少 decoration:publish 权限' : ''"
+                  :title="!canPublish ? '当前账号无发布权限' : ''"
                   @click="openPublish(row)"
                 >
 {{ publishLoadingId === row.id ? '准备中…' : row.status === 'offline' ? '重新发布' : '发布' }}
@@ -306,7 +367,7 @@ onMounted(() => {
                   style="color:var(--amber)"
                   data-testid="page-offline-btn"
                   :disabled="row.is_home || row.status !== 'published' || !canPublish"
-                  :title="row.is_home ? '首页内置不可下线（400 HOME_PAGE_PROTECTED）' : row.status !== 'published' ? '仅已发布页面可下线' : !canPublish ? '缺少 decoration:publish 权限' : ''"
+                  :title="row.is_home ? '内置首页不可下线' : row.status !== 'published' ? '仅已发布页面可下线' : !canPublish ? '当前账号无发布权限' : ''"
                   @click="offlineTarget = row; offlineError = ''"
                 >
 下线
@@ -317,7 +378,7 @@ onMounted(() => {
                   style="color:var(--red)"
                   data-testid="page-delete-btn"
                   :disabled="row.is_home || !canEdit"
-                  :title="row.is_home ? '首页内置不可删除（400 HOME_PAGE_PROTECTED）' : !canEdit ? '缺少 decoration:edit 权限' : ''"
+                  :title="row.is_home ? '内置首页不可删除' : !canEdit ? '当前账号只有查看权限' : ''"
                   @click="deleteTarget = row; deleteError = ''"
                 >
 删除
@@ -337,7 +398,7 @@ onMounted(() => {
 
     <!-- M1 新建微页面 -->
     <div v-if="showCreate" class="modal-mask" @click.self="!creating && (showCreate = false)">
-      <div class="dialog" role="dialog" aria-label="新建微页面" data-testid="create-page-modal">
+      <div v-focus-trap="() => { if (!creating) showCreate = false; }" class="dialog" role="dialog" aria-label="新建微页面" data-testid="create-page-modal">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">新建微页面</div>
@@ -346,11 +407,14 @@ onMounted(() => {
           <button type="button" class="dialog-close" aria-label="关闭" @click="showCreate = false"><Icon name="close" :size="12" /></button>
         </div>
         <div class="dialog-body">
-          <div v-if="createError" class="dec-alert dec-alert-error" style="margin:0" data-testid="new-page-error">{{ createError }}</div>
+          <div v-if="createError" class="dec-alert dec-alert-error" style="margin:0" data-testid="new-page-error">
+            {{ createError }}
+            <span v-if="createErrorCode" class="hint dec-error-code" style="display:block" data-testid="new-page-error-code">错误码：{{ createErrorCode }}</span>
+          </div>
           <div class="field">
             <label>页面名称 * <span class="hint" style="margin-left:auto">{{ Array.from(newName).length }} / 30</span></label>
             <input v-model="newName" class="input" placeholder="如：双十二活动页（≤30 字，允许重名）" data-testid="new-page-name" @keyup.enter="submitCreate" />
-            <div class="field-hint">允许重名，以页面 ID 区分；页面总数上限 20（含内置首页），超出返回 400 PAGE_LIMIT。</div>
+            <div class="field-hint">允许重名，以页面编号区分；页面总数上限 20 个（含内置首页）。</div>
           </div>
           <div class="field">
             <label>初始内容</label>
@@ -369,14 +433,17 @@ onMounted(() => {
 
     <!-- 下线确认 -->
     <div v-if="offlineTarget" class="modal-mask" @click.self="!offlineLoading && (offlineTarget = null)">
-      <div class="dialog" role="dialog" data-testid="offline-modal">
+      <div v-focus-trap="() => { if (!offlineLoading) offlineTarget = null; }" class="dialog" role="dialog" data-testid="offline-modal">
         <div class="dialog-head">
-          <div><div class="dialog-title">下线「{{ offlineTarget.name }}」</div><div class="dialog-sub">下线后小程序立即不可访问（404），版本记录保留</div></div>
+          <div><div class="dialog-title">下线「{{ offlineTarget.name }}」</div><div class="dialog-sub">下线后小程序立即不可访问，版本记录保留</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="offlineTarget = null"><Icon name="close" :size="12" /></button>
         </div>
         <div class="dialog-body">
-          <div v-if="offlineError" class="dec-alert dec-alert-error" style="margin:0" data-testid="offline-error">{{ offlineError }}</div>
-          <div class="hint">内置首页不可下线（400 HOME_PAGE_PROTECTED）。下线后可在版本历史中查看历史版本，或随时重新发布。</div>
+          <div v-if="offlineError" class="dec-alert dec-alert-error" style="margin:0" data-testid="offline-error">
+            {{ offlineError }}
+            <span v-if="offlineErrorCode" class="hint dec-error-code" style="display:block" data-testid="offline-error-code">错误码：{{ offlineErrorCode }}</span>
+          </div>
+          <div class="hint">内置首页不可下线。下线后可在版本历史中查看历史版本，或随时重新发布。</div>
         </div>
         <div class="dialog-foot">
           <button type="button" class="btn btn-secondary" @click="offlineTarget = null">取消</button>
@@ -387,13 +454,16 @@ onMounted(() => {
 
     <!-- 删除页面确认 -->
     <div v-if="deleteTarget" class="modal-mask" @click.self="!deleteLoading && (deleteTarget = null)">
-      <div class="dialog" role="dialog" data-testid="delete-page-modal">
+      <div v-focus-trap="() => { if (!deleteLoading) deleteTarget = null; }" class="dialog" role="dialog" data-testid="delete-page-modal">
         <div class="dialog-head">
-          <div><div class="dialog-title">删除「{{ deleteTarget.name }}」</div><div class="dialog-sub">软删除页面并解除其全部 05 素材引用</div></div>
+          <div><div class="dialog-title">删除「{{ deleteTarget.name }}」</div><div class="dialog-sub">软删除页面并解除其全部图片素材引用</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="deleteTarget = null"><Icon name="close" :size="12" /></button>
         </div>
         <div class="dialog-body">
-          <div v-if="deleteError" class="dec-alert dec-alert-error" style="margin:0" data-testid="delete-page-error">{{ deleteError }}</div>
+          <div v-if="deleteError" class="dec-alert dec-alert-error" style="margin:0" data-testid="delete-page-error">
+            {{ deleteError }}
+            <span v-if="deleteErrorCode" class="hint dec-error-code" style="display:block" data-testid="delete-page-error-code">错误码：{{ deleteErrorCode }}</span>
+          </div>
           <div class="danger-box">删除后小程序不可访问该页面；若页面被底部导航引用，服务端将隐藏该 tab（剩余不足 2 个回退默认导航）。</div>
         </div>
         <div class="dialog-foot">
@@ -408,8 +478,10 @@ onMounted(() => {
       :page="publishPage"
       :blocks="publishBlocks"
       :can-publish="canPublish"
+      :coupon-lookup="publishCouponLookup"
       @close="publishOpen = false"
       @published="onPublished"
+      @locate="locateFromPublish"
     />
     <VersionsDialog
       :open="versionsOpen"
