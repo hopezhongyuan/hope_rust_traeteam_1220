@@ -2768,7 +2768,7 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 
 ## 31. 店铺装修 P0 券链路整改（第 1 批，后端侧，2026-12-31）
 
-范围：仅后端侧（Rust/API/TECH.md）。基线 `origin/main = 80b6a6a`；工作树 `wt/fix-1-coupon`、分支 `fix/1-coupon-chain`。不改 `local/develop`，不推送、不合并，不新增迁移与依赖。
+范围：后端侧（Rust/API/TECH.md）及 §31.7 前端落点追溯（前端 15 个文件位于 `fix/1-coupon-web`）。基线 `origin/main = 80b6a6a`；后端工作树 `wt/fix-1-coupon`、分支 `fix/1-coupon-chain`；前端工作树 `wt/fix-1-coupon-web`、分支 `fix/1-coupon-web`。不改 `local/develop`，不推送、不合并远端，不新增迁移与依赖。
 
 ### 31.1 现状核对结论（落点）
 
@@ -2782,7 +2782,7 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 
 ### 31.2 契约（先行定义，实现与测试按此执行）
 
-#### 31.2.1 券模板选择器查询（复用既有接口，后端无改动）
+#### 31.2.1 券模板选择器查询（复用既有接口；本批仅调整两读接口鉴权）
 
 - 接口：`GET /api/admin/marketing/coupons?keyword=<券名子串>&status=enabled|disabled&state=active|upcoming|ended|disabled&page=1&page_size=20`
 - 权限（B-lite）：券模板列表/详情只读接口接受 `marketing:read` 或 `decoration:edit` 任一（超管旁路；统一判定 `can_read_coupon_templates`，仅此两口，写接口不变）；无权限 403 `FORBIDDEN` 并写失败操作日志。
@@ -3056,4 +3056,34 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 4. 小程序 `miniprogram/src/utils/decoration.ts::buildBlockViewModels` + `pages/index/index.wxml`：读取 `props.coupons[]`，视图模型保留 `id: template_id` 以兼容 `wx:key="id"`/`data-coupon-id`，复用 `utils/marketing.ts` 的 `money/couponConditionText/couponValidityText` 格式化，与领券中心券卡同字段同视觉；旧缓存无 `coupons` 时回退现有占位。
 5. 口径确认：① 回滚沿用 §15.7 不重跑券校验、不返回券 warning；② 营销网关未联通（降级）时跳过券校验与 warning；③ 仅携带 `blocks` 的保存（含 autosave）触发校验，仅改名不阻断历史草稿；④ 已发布页面若券后置停用，无改动重复发布走幂等早退不再校验，靠运营清单清理后重新保存/发布生效。
 6. 存量：本机 `stage_local` 空清单；UAT/生产只读扫描需另行授权执行并更新运营 CSV。
+
+### 31.7 前端实现落点（04，分支 `fix/1-coupon-web`，功能提交 `e3afbbf`）
+
+前端 15 个文件（10 个 `admin-web` + 5 个 `miniprogram`），与后端 `f7e1375`/`35dc9de` 配合；本轮 03 仅改文档，未改任何前端文件。
+
+| 文件 | 落点摘要 |
+| --- | --- |
+| `admin-web/src/api/decoration.ts` | 封装券模板查询（复用 `GET /admin/marketing/coupons`）、页面详情/预览/保存/发布响应中的 `warnings` 与错误 `details` |
+| `admin-web/src/components/decoration/CouponPickerDialog.vue` | 新增券模板选择器：按名称搜索、最多 6 张、可选显示停用券供存量整改、已选券名回显 |
+| `admin-web/src/components/decoration/BlockPreviewCard.vue` | 预览券区块优先读 `props.coupons` 渲染真实券名/面额/门槛/有效期，缺失时回退编辑器缓存/无裸 ID 占位 |
+| `admin-web/src/components/decoration/PublishPageDialog.vue` | 发布预检含券项；展示后端 `warnings` 与阻断错误 `details.location` 并支持定位（预检仅展示，最终以后端校验为准） |
+| `admin-web/src/views/DecorationEditorView.vue` | 编辑器接入券选择弹层、已选券名卡片/状态标签、保存阻断与警告定位高亮（替换手工券 ID 输入） |
+| `admin-web/src/views/DecorationPreviewView.vue` | 预览页展示真实券卡与 `warnings` 提示 |
+| `admin-web/src/views/MarketingCouponsView.vue` | 营销券列表/弹窗新增「模板 ID」列与复制，便于填入/核对券引用 |
+| `admin-web/src/utils/decoration.ts` | 前端预检/券状态与区块定位工具（错误码 `COUPON_TEMPLATE_NOT_FOUND`/`COUPON_DISABLED`、`details`/`location` 解析、`warnings` 映射） |
+| `admin-web/src/styles/decoration.css` | 券选择器、已选券卡、阻断/警告定位高亮样式 |
+| `admin-web/src/utils/__tests__/decoration06.test.ts` | admin-web 单测：券选择器上限/搜索、定位解析、预览真实券卡/回退 |
+| `miniprogram/src/api/decoration.ts` | 小程序页面数据 `props.coupons` 类型补充 |
+| `miniprogram/src/utils/decoration.ts` | `buildBlockViewModels`/`toCouponCardViews` 读 `props.coupons`，复用 `utils/marketing.ts` 的 `money/couponConditionText/couponValidityText`，保留 `id: template_id` 兼容 `wx:key="id"`，旧缓存回退占位且不展示裸 ID |
+| `miniprogram/src/pages/index/index.wxml` | 首页券区块改用与领券中心一致的 `mk-coupon*` 券卡结构渲染真实券名/面额/门槛/有效期 |
+| `miniprogram/src/app.wxss` | `@import "styles/marketing.wxss"` 复用领券中心券卡样式 |
+| `miniprogram/src/utils/__tests__/decoration06.test.ts` | 小程序单测：`props.coupons` 映射、回退占位不出现「券模板 #」裸 ID |
+
+验证方式（05 独立验收证据见 `QUALITY.md` §27.5/§27.6/§27.9）：
+
+- 前端单测：`npx vitest run --reporter=dot` → 38 文件 / **273 passed / 0 failed**（含两端 `decoration06.test.ts`）。
+- 前端类型与静态：`npm run typecheck`（admin-web `vue-tsc` + miniprogram `tsc` ×2）exit 0；`npm run lint` exit 0。
+- 端到端（真实后端 + 后台前端 + 无头 Chrome）：`e2e-qa.mjs` 19/19、`e2e-qa2.mjs` 15/17（2 项为脚本等待无变更保存的假失败）、`e2e-qa3.mjs` 7/7。
+- 后端联动回归：`decoration_tests` 53 passed / `marketing_tests` 17 passed（隔离库、skip=0）；05 独立权限矩阵 48/48（B-lite）。
+- 未测：小程序真机/微信开发者工具（仅浏览器 375 预览与 WXML/WXSS 同源类名核对）、全量 `npm run test:e2e`、生产/UAT 存量只读扫描；明细见 `QUALITY.md` §27.8/§27.9.6。
 
