@@ -73,6 +73,62 @@ impl ProductService {
         Ok(())
     }
 
+    /// 构造 price_asc / price_desc 的「窄 CTE 分页取 id + 本页回表」单条 SQL。
+    ///
+    /// 三段 CTE：
+    /// - `candidates`（MATERIALIZED，仅窄列 id/price_min_cents/published_at）：候选商品，
+    ///   `push_mp_filters` 在其 `FROM product p` 之后、闭合括号之前调用；
+    /// - `sellable`：只在候选商品范围内求可售最低价——`sku.deleted_at IS NULL AND
+    ///   sku.price_cents IS NOT NULL`、JOIN `inventory_balance` 且 `(on_hand - locked) > 0`、
+    ///   `GROUP BY product_id` 取 `MIN(price_cents)`（本批不新增索引，sku 侧走既有
+    ///   `idx_sku_product` 或顺序扫描，具体计划以实测 EXPLAIN 为准）；
+    /// - `page_ids`：`COALESCE(sellable_min, price_min_cents)` 三级排序 + LIMIT/OFFSET 取本页 id。
+    ///
+    /// 排序键与 Rust 分支严格等价：`COALESCE(可售最低价, price_min_cents)` ASC/DESC NULLS LAST、
+    /// `published_at DESC NULLS LAST`、`id DESC`。外层按 `page_ids` 排序键回表取完整商品列，
+    /// 保证顺序与第 1 步一致；占位符连续编号（过滤参数在前，LIMIT / OFFSET 在后）。
+    fn mp_price_sort_builder(
+        query: &MpProductQuery,
+        ascending: bool,
+        page_size: u32,
+        offset: i64,
+    ) -> Result<QueryBuilder<'static, Postgres>, AppError> {
+        let direction = if ascending { "ASC" } else { "DESC" };
+        let mut qb = QueryBuilder::<Postgres>::new(
+            "WITH candidates AS MATERIALIZED ( \
+               SELECT p.id AS product_id, p.price_min_cents, p.published_at \
+               FROM product p",
+        );
+        Self::push_mp_filters(&mut qb, query)?;
+        qb.push(format!(
+            "), sellable AS ( \
+               SELECT s.product_id AS product_id, MIN(s.price_cents) AS sellable_min \
+               FROM sku s \
+               JOIN inventory_balance ib ON ib.sku_id = s.id \
+               JOIN candidates c ON c.product_id = s.product_id \
+               WHERE s.deleted_at IS NULL AND s.price_cents IS NOT NULL AND (ib.on_hand - ib.locked) > 0 \
+               GROUP BY s.product_id \
+             ), page_ids AS ( \
+               SELECT c.product_id AS page_id, \
+                      COALESCE(sellable.sellable_min, c.price_min_cents) AS sort_price, \
+                      c.published_at AS sort_published_at \
+               FROM candidates c \
+               LEFT JOIN sellable ON sellable.product_id = c.product_id \
+               ORDER BY COALESCE(sellable.sellable_min, c.price_min_cents) {direction} NULLS LAST, \
+               c.published_at DESC NULLS LAST, c.product_id DESC \
+               LIMIT "
+        ))
+        .push_bind(page_size as i64)
+        .push(" OFFSET ")
+        .push_bind(offset)
+        .push(format!(
+            ") SELECT {PRODUCT_COLUMNS} FROM page_ids JOIN product p ON p.id = page_ids.page_id \
+             ORDER BY page_ids.sort_price {direction} NULLS LAST, \
+             page_ids.sort_published_at DESC NULLS LAST, page_ids.page_id DESC"
+        ));
+        Ok(qb)
+    }
+
     pub async fn list_products_mp(
         &self,
         query: MpProductQuery,
@@ -101,9 +157,23 @@ impl ProductService {
             .map_err(Self::db_error)?;
 
         let offset = ((page - 1) as i64) * (page_size as i64);
-        let use_sellable_price_sort =
-            matches!(sort, "price_asc" | "price_desc") && self.inventory.is_connected();
-        let (products, preloaded_stock) = if use_sellable_price_sort {
+        let is_price_sort = matches!(sort, "price_asc" | "price_desc");
+        let inventory_connected = self.inventory.is_connected();
+        // 同库注入实时库存时，价格排序下沉为单条 SQL（CTE 分页 + 回表）；
+        // 未注入 realtime_inventory 时保留原 Rust 全量排序分支（含其 mock/桩语义）。
+        let use_sql_price_sort =
+            is_price_sort && inventory_connected && self.realtime_inventory.is_some();
+        let use_sellable_price_sort = is_price_sort && inventory_connected && !use_sql_price_sort;
+        let (products, preloaded_stock) = if use_sql_price_sort {
+            let ascending = sort == "price_asc";
+            let mut qb = Self::mp_price_sort_builder(&query, ascending, page_size, offset)?;
+            let products = qb
+                .build_query_as::<ProductRow>()
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(Self::db_error)?;
+            (products, None)
+        } else if use_sellable_price_sort {
             let mut all_qb =
                 QueryBuilder::<Postgres>::new(format!("SELECT {PRODUCT_COLUMNS} FROM product p"));
             Self::push_mp_filters(&mut all_qb, &query)?;
@@ -363,5 +433,171 @@ impl ProductService {
             spec_groups,
             skus: mp_skus,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mp_query(category_id: Option<i64>, keyword: Option<&str>, sort: &str) -> MpProductQuery {
+        MpProductQuery {
+            category_id,
+            keyword: keyword.map(str::to_string),
+            sort: Some(sort.to_string()),
+            page: Some(2),
+            page_size: Some(20),
+        }
+    }
+
+    fn assert_placeholders_continuous(sql: &str, expected: usize) {
+        for index in 1..=expected {
+            let marker = format!("${index}");
+            assert_eq!(
+                sql.matches(&marker).count(),
+                1,
+                "占位符 {marker} 应恰好出现一次: {sql}"
+            );
+        }
+        let extra = format!("${}", expected + 1);
+        assert!(!sql.contains(&extra), "不应出现多余占位符 {extra}: {sql}");
+    }
+
+    #[test]
+    fn mp_price_sort_builder_asc_with_filters_keeps_structure_and_placeholder_order() {
+        let query = mp_query(Some(7), Some("针!%_织"), "price_asc");
+        let qb = ProductService::mp_price_sort_builder(&query, true, 20, 40).unwrap();
+        let sql = qb.sql().to_string();
+
+        // 1) 三段 CTE 结构：candidates → sellable → page_ids，外层回表。
+        assert!(
+            sql.starts_with("WITH candidates AS MATERIALIZED ("),
+            "{sql}"
+        );
+        assert!(
+            sql.contains(
+                "SELECT p.id AS product_id, p.price_min_cents, p.published_at FROM product p"
+            ),
+            "{sql}"
+        );
+
+        // 2) push_mp_filters 必须在 candidate 的 FROM product p 之后、闭合括号之前。
+        let from_product = sql
+            .find("FROM product p")
+            .expect("candidate FROM product p");
+        let filter_where = sql
+            .find("WHERE p.deleted_at IS NULL AND p.status = 'on_sale'")
+            .expect("push_mp_filters WHERE");
+        let candidate_close = sql.find("), sellable AS (").expect("candidate close");
+        let sellable_close = sql.find("), page_ids AS (").expect("sellable close");
+        let page_ids_close = sql.find(") SELECT ").expect("page_ids close");
+        let outer_from = sql
+            .find("FROM page_ids JOIN product p")
+            .expect("outer join");
+        assert!(from_product < filter_where, "{sql}");
+        assert!(filter_where < candidate_close, "{sql}");
+        assert!(candidate_close < sellable_close, "{sql}");
+        assert!(sellable_close < page_ids_close, "{sql}");
+        assert!(page_ids_close < outer_from, "{sql}");
+        assert!(sql.contains("AND p.category_id = $1"), "{sql}");
+        assert!(sql.contains("AND p.name ILIKE $2 ESCAPE '!'"), "{sql}");
+
+        // 3) 可售最低价口径：仅候选商品、未删除且有价 SKU、可用库存 > 0，按 product_id 取 MIN。
+        let sellable_sql = &sql[candidate_close..sellable_close];
+        assert!(
+            sellable_sql
+                .contains("SELECT s.product_id AS product_id, MIN(s.price_cents) AS sellable_min"),
+            "{sellable_sql}"
+        );
+        assert!(
+            sellable_sql.contains(
+                "FROM sku s JOIN inventory_balance ib ON ib.sku_id = s.id JOIN candidates c ON c.product_id = s.product_id"
+            ),
+            "{sellable_sql}"
+        );
+        assert!(
+            sellable_sql.contains(
+                "WHERE s.deleted_at IS NULL AND s.price_cents IS NOT NULL AND (ib.on_hand - ib.locked) > 0"
+            ),
+            "{sellable_sql}"
+        );
+        assert!(
+            sellable_sql.contains("GROUP BY s.product_id"),
+            "{sellable_sql}"
+        );
+
+        // 4) 排序键三级语义与分页参数在 page_ids 内，占位符连续：$1 分类、$2 关键词、$3 LIMIT、$4 OFFSET。
+        let page_ids_sql = &sql[sellable_close..page_ids_close];
+        assert!(
+            page_ids_sql.contains(
+                "SELECT c.product_id AS page_id, COALESCE(sellable.sellable_min, c.price_min_cents) AS sort_price, c.published_at AS sort_published_at FROM candidates c LEFT JOIN sellable ON sellable.product_id = c.product_id"
+            ),
+            "{page_ids_sql}"
+        );
+        assert!(
+            page_ids_sql.contains(
+                "ORDER BY COALESCE(sellable.sellable_min, c.price_min_cents) ASC NULLS LAST, c.published_at DESC NULLS LAST, c.product_id DESC LIMIT $3 OFFSET $4"
+            ),
+            "{page_ids_sql}"
+        );
+        assert_placeholders_continuous(&sql, 4);
+
+        // 5) 回表按 page_ids 的排序键还原第 1 步顺序，字段仍取完整商品列，且不再追加绑定参数。
+        let outer_sql = &sql[page_ids_close..];
+        let outer_select = format!(
+            ") SELECT {PRODUCT_COLUMNS} FROM page_ids JOIN product p ON p.id = page_ids.page_id"
+        );
+        assert!(outer_sql.contains(&outer_select), "{outer_sql}");
+        assert!(
+            outer_sql.contains(
+                "ORDER BY page_ids.sort_price ASC NULLS LAST, page_ids.sort_published_at DESC NULLS LAST, page_ids.page_id DESC"
+            ),
+            "{outer_sql}"
+        );
+        assert!(
+            outer_sql
+                .ends_with("page_ids.sort_published_at DESC NULLS LAST, page_ids.page_id DESC"),
+            "{outer_sql}"
+        );
+        assert!(!outer_sql.contains('$'), "{outer_sql}");
+    }
+
+    #[test]
+    fn mp_price_sort_builder_desc_without_filters_uses_desc_and_two_binds() {
+        let query = mp_query(None, None, "price_desc");
+        let qb = ProductService::mp_price_sort_builder(&query, false, 10, 0).unwrap();
+        let sql = qb.sql().to_string();
+        assert!(
+            sql.contains("WHERE p.deleted_at IS NULL AND p.status = 'on_sale'), sellable AS ("),
+            "{sql}"
+        );
+        assert!(
+            sql.contains(
+                "ORDER BY COALESCE(sellable.sellable_min, c.price_min_cents) DESC NULLS LAST, c.published_at DESC NULLS LAST, c.product_id DESC LIMIT $1 OFFSET $2)"
+            ),
+            "{sql}"
+        );
+        assert!(
+            sql.contains(
+                "ORDER BY page_ids.sort_price DESC NULLS LAST, page_ids.sort_published_at DESC NULLS LAST, page_ids.page_id DESC"
+            ),
+            "{sql}"
+        );
+        assert!(!sql.contains("p.category_id"), "{sql}");
+        assert!(!sql.contains("ILIKE"), "{sql}");
+        assert_placeholders_continuous(&sql, 2);
+    }
+
+    #[test]
+    fn mp_price_sort_builder_keyword_only_uses_single_filter_bind() {
+        let query = mp_query(None, Some("衬衫"), "price_asc");
+        let qb = ProductService::mp_price_sort_builder(&query, true, 100, 0).unwrap();
+        let sql = qb.sql().to_string();
+        assert!(sql.contains("AND p.name ILIKE $1 ESCAPE '!'"), "{sql}");
+        assert!(
+            sql.contains("c.published_at DESC NULLS LAST, c.product_id DESC LIMIT $2 OFFSET $3)"),
+            "{sql}"
+        );
+        assert_placeholders_continuous(&sql, 3);
     }
 }

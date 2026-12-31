@@ -4019,3 +4019,198 @@ cargo test -p shop-infra --lib --locked --offline --no-run
 - 仅向本工作树 `QUALITY.md` 追加 §30（当前最大章节号 29 顺延，未撞号）；提交到 `fix/3-pay-test-flake`，**未推送、未合并、未改 `local/develop`**（`local/develop` 仍 `7e16588`）。
 - 05 未修改任何业务代码、测试代码或迁移。隔离产物均在工作树外：基线工作树 `wt\qa05-fix3-base`（detached `3e2a12f`）、`wt\qa05-fix3-target-base`、`wt\qa05-fix3-target-fix`、证据目录、容器 `qa05-fix3-pg`（库 `shopqa` / `shopqa_base` / `shopqa_b2` / `shopqa_b3` / `shopqa_f2` / `shopqa_r1` / `shopqa_r2`），是否清理由 01 决定。
 - 未连接云端、生产或他人库；未读取 `TraeStage3\private` 下他人凭据（05 自建容器与自设口令）。
+
+## 31 2026-12-31 性能优化第二批 2-5 小程序商品列表价格排序下沉同库 SQL（D8-A）独立验收（分支 `perf/2-5-price-sort`；被验 HEAD `2ab8740` = 代码 `2ce139f` + 文档 `2ab8740`；基线 `origin/main` `b1fe82a`；工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-2-5`）
+
+### 31.1 结论（先写）
+
+- **通过（PASS），无 P0、无 P1**。语义等价、迁移、门禁、故障边界均经 05 独立复现成立；03 的「6 场景响应体 sha256 一致」被 05 扩展为 **132 场景全部逐字节一致**，并另用独立书写的规格 SQL 作 oracle 复核 **124 个 200 场景 0 不一致**。
+- **P2-1（需负责人决策，05 不拍板）**：新增部分索引 `idx_sku_active_product_price` **实测收益接近零**（9 次中位数差异在噪声内，且被用时与既有 `idx_sku_product` 代价/行数完全等价、VACUUM 后仍未走 Index Only Scan）。建议删除该迁移以减少运维面，或保留但明确不作为本次提速来源；依据见 §31.5。
+- **P2-2（性能观察）**：收益与候选集规模强相关——全量（18,778 候选）**-92.6%~-93.3%**、分类（937 候选）**-47.8%**，但关键词（112 候选）**+7.1%（略慢）**、28 候选场景持平；03 报的关键词 -19.6% 为 10 候选口径，与 05 的 112 候选口径不同，不构成矛盾但需登记。
+- **P2-3（已接受边界，已如实披露）**：库存子查询 DB 报错由「200 + `inventory_connected=false` 降级」变为 **500**，05 已实证（§31.7）；`TECH.md` §33.5 与 `PROGRESS.md` §1P 表述与实测一致。
+- 门禁（05 自建隔离环境）：`cargo fmt --all -- --check` EXIT=0；`cargo clippy --workspace --all-targets --locked --offline -- -D warnings` EXIT=0；`cargo test --workspace --locked --offline --no-fail-fast -j 4 -- --test-threads=4` **38 目标 756 passed / 2 failed / 758（ignored=0）**，两条失败在基线工作树定向复跑**同名同因**（`os error 10106`）。
+- 未合并 `local/develop`（仍 `7e16588`）、未推送、未部署；本轮仅向本工作树 `QUALITY.md` 追加 §31。
+
+### 31.2 对象、范围与纪律核对
+
+| 项 | 声明 | 05 实测 |
+| --- | --- | --- |
+| 主机 / 用户 / 工作树 / 分支 | HopeRight · leooo；`wt\perf-2-5`；`perf/2-5-price-sort` | 全部一致；`git status --porcelain` 干净（无未跟踪文件） |
+| HEAD / 实现提交 / 基线 | `2ab8740`（文档）/ `2ce139f`（代码）/ `origin/main = b1fe82aff7b027ac767434095b05cd39288b4d66` | `HEAD=2ab87407d757c38a529bbde15f0667b5970ca8c3`、`2ce139fa200cef60c3c9385507258f4432cc708e` 均在 `base..HEAD` 内；`merge-base(HEAD, b1fe82a) = b1fe82a`；`origin/main` 指向 `b1fe82a` |
+| diff 范围 | `mp.rs` + `product_mp_tests.rs` + 迁移对 + `migrations/README` + `TECH` + `PROGRESS` | `git diff --name-status b1fe82a..HEAD` **恰为 7 个文件**（`M PROGRESS.md`、`M TECH.md`、`M crates/api/tests/product_mp_tests.rs`、`M crates/infra/src/product/mp.rs`、`A migrations/20261229120400_*.{up,down}.sql`、`M migrations/README.md`），+750/-5，无夹带 |
+| 依赖 | 未改 | `Cargo.toml` / `Cargo.lock` 无 diff；两侧均 `--locked --offline` 构建 |
+| 旧索引 | 未删 | 基线迁移集（23 条，`qa25_basemig`）索引 **326** 个 → 改后（24 条，`qa25_mig`）**327** 个，`pg_indexes` 全量对比**唯一差异**为新增 `public.sku idx_sku_active_product_price`；`sku` 表上 `idx_sku_product` / `uk_sku_code` / `sku_pkey` 均在 |
+| 既有测试 | 未放宽 | `product_mp_tests.rs` 为**单处尾部追加**（`@@ -559,3 +559,418 @@`），既有 8 项 `FakeInventory` 用例与断言未改；`mp.rs` 仅新增 `mp_price_sort_builder` + 分支判定 + `#[cfg(test)] mod tests`，原 Rust 分支块为 diff 上下文（未改） |
+| CTE 括号与占位符单测 | 有覆盖 | 3 项纯单测覆盖：升序+分类+关键词（`$1..$4` 各恰好一次且无 `$5`、断言三段 CTE 顺序、`push_mp_filters` 位于 `FROM product p` 之后且 `), sellable AS (` 之前、`sellable` 过滤条件、`page_ids` 排序键与 `LIMIT $3 OFFSET $4`、外层无占位符）、降序无过滤（`$1..$2`）、仅关键词（`$1..$3`）。05 复核其连续性断言逻辑（逐号计数 + 拒绝 `$n+1`）与片段断言（锁定顺序）成立 |
+| 注入面 | — | `direction` 由 `bool` 生成 `ASC`/`DESC`；`sort` 先白名单校验；分类/关键词/分页全部 `push_bind`；关键词经 `escape_like` + `ESCAPE '!'`；外层无参数拼接 |
+
+### 31.3 语义等价（05 自行 A/B，不读 03 结论）
+
+环境：独立容器 `qa25-pg`（`postgres:17.12`，`127.0.0.1:55460`）；独立二进制由两个工作树各自构建（`target-perf-2-5` / `target-perf-2-5-baseline`），SHA256：改后 `6E456C592850869236A5CFA0B8ECC6D0FA07AAAE2623D6EE48AC51A7478B53A4`（33,335,808B）、基线 `882C479394427FB19D30C354B4893B3373FADBA1DF2F5E4E414F29E7B98B070C`（33,328,128B）、`migrate` `2DFEFD1B3E2C8325BC8386C7FDB403FFC2A17E496A283908B19408F5FF05671D`；二进制内标记核验：改后含 `WITH candidates AS MATERIALIZED`、基线不含（证明两侧源码归属正确）。
+
+数据（05 自写 `seed_qa25.sql`，与 03 的 `seed_bench.sql` 无关）：`product` 20,030（`on_sale` 18,778）、`sku` 80,033、`inventory_balance` 75,032、`category` 22；`product` 表 137,420,800B（131MB）、`detail_html` 均长 5,751B（180 段 md5 拼接，不可压缩）；新索引 2,531,328B。每商品 4 个 SKU，按 `i % 8` 构造 8 类变体（可售最低价低于/高于/等于 `price_min_cents`、无可售回退、`price_min_cents` 为 NULL 取 SKU 价、排序键 NULL、SKU 价 NULL、无余额行、`published_at` 为 NULL），另设 30 个手工边界商品（分类 `900021`）。
+
+1. **A/B 响应对比（132 场景）**：同一 `qa25_bench`、同一参数，基线二进制与改后二进制逐场景比对状态码与响应体 sha256 → **132/132 完全一致**（含 8 个 400 校验场景：`sort` 非法/大写、`page=0`、`page_size=0/101`、负数、非数字）。覆盖：asc/desc × 首页/第 2 页/第 50 页/末页/越界页、`page_size` 1/2/20/100、分类（含不存在分类、一级分类、`0`）、关键词（`%`、`_`、`!`、空、纯符号、大小写、首尾空格、无匹配）、分类+关键词组合、`comprehensive`/`sales` 对照、`page=100000`。
+2. **独立 oracle（124 个 200 场景）**：05 按口径独立书写 SQL（`sellable` 取 `MIN(price_cents)` over 未软删 + 有价 + `(on_hand-locked)>0`，排序键 `COALESCE(可售最低价, price_min_cents)` ASC/DESC `NULLS LAST`、`published_at DESC NULLS LAST`、`id DESC`，不复用实现的 CTE 分页结构）→ `ids` 顺序、`total`、`has_more`、`page`、`page_size`、`inventory_connected=true`、`sales_pending=true` **全部一致，0 不一致**。
+3. **边界实证（实际响应抽查）**：分类 `900021` 升序首页 ids = `2000010(1) / 2000009(300 回退) / 2000014(600 回退) / 2000015(700, published_at NULL) / 2000016 / 2000017 / 2000018 / 2000006(999, pmin 为 NULL 取 SKU 价) / 2000002(1100 回退, sold_out=true) / 2000004(1200, 同价同时间按 id DESC)`；降序首页以 `2000011(999999999)` 开头；升序第 3 页末尾为 `2000011` 后接 `2000005`（排序键 NULL，**升/降序均 NULLS LAST**）；`total=28`、`has_more` 边界正确；下架 `2000007` 与软删 `2000008` 既不参与排序也不计入 `total`；页面库存字段（`stock_total`/`sold_out`/`inventory_connected`）随页面级查询一致。
+4. **SQL 路径确实被走到（不采信 03 日志）**：开启 PG `log_statement=all`，按标记分段抽取——基线阶段 `WITH candidates AS MATERIALIZED` **0 次**、旧全量 SKU 查询 **3 次**；改后阶段 CTE **3 次**、旧全量 SKU 查询 **0 次**；A/B 全程日志中 CTE 语句 **117 次 = 113 个价格排序 200 场景 + 1 次预热 + 3 次路径核验**，与场景清单精确吻合（基线侧 0 次）。`list_products_mp` 全仓仅 1 处调用（`crates/api/src/product/mp.rs` 的 `GET /mp/products`），爆炸半径限于该接口。
+5. **数据未被污染**：A/B 前后数据指纹一致（`20030/80033/75032/18778/52469433/257592/max(updated_at)=2026-12-31 13:07:30.785868+00`）。
+6. **`realtime_inventory = None` 路径**：diff 中该分支（`use_sellable_price_sort`）块体为上下文未改；既有 8 项 `FakeInventory`（`is_connected()=true`）用例仍走该分支并在全量测试中通过。生产 `shop-api` 通过 `with_realtime_inventory` 注入，故新 SQL 分支在生产生效（已由二进制标记 + 语句日志证实）。
+
+### 31.4 迁移独立验证（`qa25_mig` / `qa25_mig2`，PG 17.12）
+
+| 项 | 05 实测 |
+| --- | --- |
+| 空库从零 migrate | `cargo run --bin migrate` EXIT=0；`_sqlx_migrations` **24 行**、`max(version)=20261229120400`、`success=t` 全部为真 |
+| 索引状态与定义 | `indisvalid=t`、`indisready=t`；`pg_get_indexdef` = `CREATE INDEX idx_sku_active_product_price ON public.sku USING btree (product_id, price_cents) WHERE ((deleted_at IS NULL) AND (price_cents IS NOT NULL))`，与 `.up.sql` 一致 |
+| up 文件格式 | 首字节 `0x2D`（`-- no-transaction\n`）、无 BOM、LF、单文件单条 DDL；因 CIC 成功应用，反证 sqlx 免事务判定生效 |
+| down 幂等 | autocommit 单条执行两次：第一次 `DROP INDEX`，第二次 `NOTICE: index ... does not exist, skipping`（`IF EXISTS` 幂等） |
+| up 非幂等 | 索引已存在时重复 `CREATE INDEX CONCURRENTLY` → `ERROR: 42P07: relation "idx_sku_active_product_price" already exists`（与 README/TECH 口径一致） |
+| 事务内执行 25001 | ① 单条 simple query 内 `BEGIN; DROP INDEX CONCURRENTLY ...; COMMIT;` → `ERROR: 25001 ... LOCATION: PreventInTransactionBlock`；② 显式 `BEGIN` 后单独执行同语句 → 同样 `25001`；③ 事务内 `CREATE INDEX CONCURRENTLY`（up 侧）→ `25001` 且未残留索引。三种方式索引与台账均保持原样 |
+| no-op 陷阱 | 手工 autocommit down 后重跑 `migrate` → EXIT=0（`migrations applied`）但索引**仍缺失**（台账有记录即不补建），与 README 第 1/3 条一致 |
+| runbook 闭环 | autocommit down → `DELETE FROM _sqlx_migrations WHERE version=20261229120400;` → `migrate` → 恢复 **24 行** 且索引 `indisvalid=t`；顺序颠倒风险（先删台账而索引仍在 → `42P07`）已实测 |
+| 规范一致性 | `migrations/README.md` 与 `TECH.md` §3.1/§33 描述的执行/回滚口径与上述实测逐条吻合 |
+
+### 31.5 索引价值判定（关键，05 独立 EXPLAIN）
+
+方法：对同一份数据在「有新索引 `qa25_bench`」与「无新索引 `qa25_noidx`（模板复制后 `DROP INDEX CONCURRENTLY`）」上执行与实现等价的单条 SQL；两侧先 `VACUUM ANALYZE`，再**逐次交错**执行，1 次预热 + **9 次取中位数**，`EXPLAIN (ANALYZE, BUFFERS, TIMING)`。
+
+| 场景（候选数） | 有新索引 | 无新索引 | 新索引是否被用 |
+| --- | --- | --- | --- |
+| 全量 `price_asc` 第 1 页（18,778） | 112.707ms | 111.728ms | 否（`Seq Scan on sku`） |
+| 全量 `price_asc` 第 50 页 | 111.841ms | 111.913ms | 否 |
+| 全量 `price_desc` 第 1 页 | 111.966ms | 109.493ms | 否 |
+| 全量 `price_asc` `page_size=100` | 112.103ms | 105.357ms | 否 |
+| 分类 `900001` 第 1 页（937） | 33.951ms | 33.586ms | 否 |
+| 分类 `900001` 第 47 页 | 34.562ms | 34.589ms | 否 |
+| 分类 `900021` 第 1 页（28） | 0.331ms | 0.338ms | 是（`Index Scan using idx_sku_active_product_price`） |
+| 关键词 `0012` 第 1 页（112） | 31.453ms | 31.997ms | 否 |
+| 关键词 `QA25边界`（28） | 7.910ms | 7.139ms | 是（`Bitmap Index Scan`） |
+| 关键词 `E16`（1） | 6.457ms | 6.747ms | 是 |
+| 关键词 `QA25商品`（18,750） | 113.581ms | 113.475ms | 否 |
+
+判定依据：
+
+1. **只在候选集很小时被选中**（本数据 ≤ ~30 候选）；候选 ≥ ~100 时计划器一律 `Seq Scan on sku`（与 03「全量走既有索引/顺序扫描、新索引只在关键词候选场景被用」方向一致，但 05 的 112 候选关键词场景并未选中该索引）。
+2. **被选中时与既有 `idx_sku_product` 代价等价**：分类 `900021` 两侧 `cost=0.29..15.64 rows=3` vs `cost=0.29..15.65 rows=3`，实际每 loop 耗时同为 ~0.001ms；且**两侧都不是 Index Only Scan**（`VACUUM ANALYZE` 后仍未选 IOS），因此不节省堆访问——该部分索引的潜在价值（覆盖 `product_id, price_cents` 做 IOS）在当前数据形状下未被计划器兑现。
+3. **差异落在噪声内且方向不一致**：被用场景 0.331/0.338、7.910/7.139（有索引更慢）、6.457/6.747；未用场景差 0.1%~6.4%（`page_size=100` 有索引更慢 6.4%）。这些场景的主要成本是 `Seq Scan on product`（关键词 `ILIKE` 扫 2 万行约 6~7ms）与候选集排序，与 `sku` 侧索引无关。
+4. **端到端 2×2 交叉验证**：改后二进制「有/无索引」中位数 50.081/58.875、51.523/52.249、54.221/59.189、32.980/32.756、46.096/48.073、30.890/29.344、对照 32.480/30.939；基线二进制（**完全不使用该索引**）「有/无索引」为 746.041/758.196、732.678/762.539、735.031/742.733、63.228/64.917、43.047/45.626、29.640/29.245、29.955/31.003——基线侧同样呈现 1%~4% 的「无索引更慢」，说明该量级差异是本机顺序执行的环境偏置，**不能归因于索引**；且全量场景计划中根本未引用该索引。
+5. **结论**：现有证据下 `idx_sku_active_product_price` 的收益接近零；本次提速来源是「窄 CTE + 单条 SQL + 仅本页回表」，与该索引无关。
+6. **推荐（供负责人决策，05 不拍板）**：**建议删除该迁移**以减少运维面——少一条 `CREATE INDEX CONCURRENTLY` 迁移、少一套 `25001` / `42P07` / 台账清理 runbook、减少 `sku` 写入时的部分索引维护与存储（本数据 8 万 SKU 约 2.5MB）。**保留的唯一理由**是未来「少量候选 × 大量 SKU 且能走 Index Only Scan」时可能受益；本数据（每商品 4 SKU、`sku` 行窄）未触及该区间，删除后如需可再评估。若负责人选择保留，应在交付说明中明确「该索引非本次提速来源」，避免后续误当作性能资产。
+
+### 31.6 性能独立复测与并发/生产规模风险
+
+取数方式：HTTP 端到端墙钟（Python `urllib`，含 JSON 序列化与传输），同库同参数，`page_size=20`，warmup 3 + 20 次取中位数；debug 构建（`CARGO_PROFILE_DEV_DEBUG=0`）；容器 `postgres:17.12`（aarch64 镜像）；数据量见 §31.3。**属本机隔离合成数据定向对比，非生产压测，不作吞吐/并发承诺。**
+
+| 场景（`page_size=20`） | 基线中位 / p95 | 改后中位 / p95 | 变化 | 响应体 |
+| --- | --- | --- | --- | --- |
+| 全量 `price_asc` 第 1 页（total 18,778） | 746.041 / 832.455ms | **50.081 / 66.690ms** | **-93.3%** | 4 配置 sha256 一致 |
+| 全量 `price_asc` 第 50 页 | 732.678 / 917.091ms | **51.523 / 71.622ms** | **-93.0%** | 一致 |
+| 全量 `price_desc` 第 1 页 | 735.031 / 816.353ms | **54.221 / 184.288ms** | **-92.6%** | 一致 |
+| 分类 `900001` `price_asc`（total 937） | 63.228 / 91.297ms | 32.980 / 48.572ms | -47.8% | 一致 |
+| 关键词 `0012` `price_asc`（total 112） | 43.047 / 67.338ms | 46.096 / 69.106ms | **+7.1%** | 一致 |
+| 分类 `900021` `price_asc`（total 28） | 29.640 / 34.007ms | 30.890 / 40.291ms | +4.2%（噪声） | 一致 |
+| 对照 `comprehensive` 第 1 页 | 29.955 / 47.490ms | 32.480 / 49.772ms | +8.4%（噪声） | 一致 |
+
+与 03 声明对照：全量三场景 03 报 -93.4%/-91.6%/-92.4%，05 实测 -93.3%/-93.0%/-92.6%，**量级一致**；分类 03 报 -53.3%（1,000 候选）、05 为 -47.8%（937 候选），方向一致；关键词 03 报 -19.6%（10 候选）而 05 的 112 候选为 +7.1%，**口径不同**（候选数差一个量级），需登记而非矛盾。四配置（基线/改后 × 有/无索引）7 场景响应体 sha256 全部一致。
+
+并发/生产规模风险（**仅描述，本轮未做压测**）：
+
+1. 每次请求持连接时间由 ~700ms 降至 ~50ms（连接池默认 `max_connections=10`），这是该改动在并发下最实质的收益；旧的「全量宽行 + 全量 SKU + 全量库存」三段读取在高并发下会直接打满连接池。
+2. 单条 SQL 仍需扫描候选集并对候选范围内的 SKU 做聚合 + top-N 排序（`Sort Method: top-N heapsort`，Memory 26kB~164kB）；候选集达百万级时单语句 CPU/内存上限需重新评估，且排序键含 `COALESCE` 无法直接用索引有序性。
+3. 单语句快照读取整张候选集，长事务/高并发下与库存写入的 MVCC 快照、vacuum 压力上升（读不阻塞写，但会延长快照与膨胀窗口）。
+4. `CREATE INDEX CONCURRENTLY` 在生产执行需窗口与监控；失败可能残留 `indisvalid=false` 索引并触发 `42P07`（runbook 已在 §31.4 验证）。
+5. 本轮**未做**并发压测、阶梯/热点/长稳测试，不给吞吐、P95/P99、错误率结论。
+
+### 31.7 故障边界（500）实证与前端影响判断
+
+- 披露核对：`TECH.md` §33.5「已接受的行为变化（不得视为回归）」与 `PROGRESS.md` §1P 均如实写明「库存子查询 DB 报错由旧 200 降级变为 500」，并说明页面级库存汇总降级语义不变、`realtime_inventory=None` 分支保留。**表述与实测一致**。
+- 独立实证（`qa25_edge` 模板库 + 仅 DML 的应用账号 `qa25_app`，`REVOKE SELECT ON inventory_balance`）：
+
+| 场景 | 基线二进制 | 改后二进制 |
+| --- | --- | --- |
+| 全量 `price_asc` / `price_desc` | **200**，`inventory_connected=false`，按 `price_min_cents` 降级排序（首页 ids `2000011, 2000009, 2000014, ...`），`stock_total=null` | **500** `{"code":"INTERNAL_ERROR","message":"数据库操作失败"}` |
+| 分类 `900021` `price_asc` | **200** + `inventory_connected=false` | **500** |
+| `comprehensive` / `sales` | **200** + `inventory_connected=false` | **200** + `inventory_connected=false`（未变） |
+
+- 错误体不含表名、SQL 或凭据（符合脱敏要求）；服务端仍按既有 `tracing::error!` 记录数据库错误。
+- 前端影响判断（**只判断，未改代码、未跑小程序 UI**）：`miniprogram/src/pages/product/list.ts` 与 `pages/category/index.ts` 对 `fetchMpProducts` 均有 `try/catch` 与错误态（`moreError`、首页失败清空 `items`），500 会表现为**加载失败态 + 可重试**，不会崩溃或白屏；影响范围限于「用户主动选择价格排序且库存表不可读」，此时由「降级列表（无库存信息）」变为「错误态」。建议在交付说明补一句该前端预期（不改代码）。
+
+### 31.8 门禁独立执行（05 自建隔离环境，`TEST_DATABASE_URL` → `qa25_it`）
+
+| 门禁 | 05 实测 |
+| --- | --- |
+| `cargo fmt --all -- --check` | EXIT=0 |
+| `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` | EXIT=0（`Finished` 0.38s，为同源码同参数的缓存重校验；非首次编译） |
+| `cargo test --workspace --locked --offline --no-fail-fast -j 4 -- --test-threads=4` | **38 个测试目标，756 passed / 2 failed / 758，ignored=0**（与 03 声明的 756/2/758 一致） |
+| 测试数量独立核对 | `cargo test --workspace -- --list` 改后 **758** / 基线 **752**，差异**恰为 6 个新增**：`price_sort_sql_sellable_min_nulls_ties_fallback_and_exclusions`、`price_sort_sql_pagination_has_more_and_offset_beyond`、`price_sort_sql_applies_category_and_keyword_filters`、`product::mp::tests::mp_price_sort_builder_asc_with_filters_keeps_structure_and_placeholder_order`、`..._desc_without_filters_uses_desc_and_two_binds`、`..._keyword_only_uses_single_filter_bind`；无其它增删改名 |
+| 两条固定失败（同名同因） | 改后：`reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`（`crates/api/tests/payment_recovery_tests.rs:1325`，`stderr=连接数据库失败：... (os error 10106)`）、`plt_x_production_missing_env_and_db_fails_startup`（`crates/api/tests/platform_tests.rs:1957`，`Error: Io(Os { code: 10106, ... })`）；**基线工作树定向复跑同样两条：同名、同行号、同 `os error 10106`**（`cargo test -p shop-api --test ... -- --exact`，两侧 EXIT=101） |
+
+### 31.9 缺陷与观察项分级
+
+- **P0：无。P1：无。**
+- **P2-1（范围/运维面，需负责人决策）**：新部分索引 `idx_sku_active_product_price` 实测收益接近零（§31.5）；建议删除迁移或明确不作为提速来源。**05 不代为拍板**。
+- **P2-2（性能观察）**：候选集 ≤ ~100 时该改动无收益甚至略慢（112 候选关键词 +7.1%；28 候选 +4.2% 噪声内），收益随候选集规模单调上升；如需可考虑对小候选集保留原路径，但会引入双路径维护成本，仅作观察登记。
+- **P2-3（已接受边界，已披露）**：库存子查询 DB 报错 200 → 500 已实证（§31.7），文档表述准确；建议交付说明补前端错误态预期。
+- **P3（口径登记）**：03 的 EXPLAIN 结论基于单次 `EXPLAIN ANALYZE`（7.727 vs 7.941ms），05 为 VACUUM + 交错 + 9 次中位数；03 关键词场景为 10 候选、05 为 112 候选，口径不同。
+- **P3（证据链）**：03 的 `evidence-2-5` 目录、二进制与日志**未被采信**；05 全部使用自建容器/自建库/自写脚本与自构建二进制（SHA256 留证）。
+
+### 31.10 未测项与残留风险（如实，不计为通过）
+
+- 未独立复跑**基线全量** `cargo test --workspace`（仅定向复跑 2 条失败用例确认同名同因）；03 报的基线 750/2/752 未独立复核，但测试枚举（752 → 758，差异恰为 6 个新增）已独立核对。
+- 未做并发压测、阶梯/热点/长稳测试；未在生产或真实数据规模验证；未给吞吐/P95/P99/错误率结论。
+- 未跑前端门禁与小程序 UI 验证（本批无前端改动，仅静态判断错误态行为）。
+- 未验证真实 CI（`ubuntu-latest`）；本轮全部为本机 Windows + 容器 PG 17.12（aarch64 镜像）证据。
+- 未测 release profile；clippy 为缓存重校验而非首次编译。
+- 未验证「少量候选 × 大量 SKU 且可走 Index Only Scan」的数据形状下该索引是否受益（本数据每商品 4 SKU）。
+- 迁移在生产执行/回滚未验证（须单独审批）；`local/develop` 合并后回归未测（未合并）。
+- 残留风险：单条 SQL 的候选集扫描成本随商品规模线性增长；`sort` 非法/分页越界仍为 400（已覆盖），但未覆盖超大 `page` 导致的 offset 溢出边界（本轮 `page=100000` 正常返回空页）。
+
+### 31.11 证据路径与复现命令
+
+证据目录（工作树外）：`C:\My_Project_Leo\TraeStage3\wt\qa25-evidence\`
+
+- 脚本：`seed_qa25.sql`（独立合成数据）、`qa25_ab.py`（132 场景 A/B）、`qa25_oracle.py`（独立 oracle）、`qa25_pathcheck.py` + `pathcheck.ps1`（SQL 路径标记分段）、`qa25_explain.py`（EXPLAIN 交错复测）、`qa25_perf.py`（2×2 耗时）、`qa25_boundary.py`（500 边界）、`mig_cycle.ps1` / `sqlstate.sql`（迁移闭环与 SQLSTATE）、`gate.ps1`（门禁）。
+- 关键日志：`02-indexes-baseline.txt` / `03-indexes-after.txt`（索引集合对比）、`04-migration-cycle.log`、`05-sqlstate.log`、`07-seed.log`、`08-widen-detail.log`、`09-fingerprint-before.txt` / `-after.txt`、`10-ab-run.log` + `ab\report.json`、`13-pathcheck-bracketed.log` + `pg-baseline-phase.log` / `pg-after-phase.log`、`14-oracle.json`、`15-explain.json` / `16-explain-vacuum-interleave.json`、`17-perf-*.json` / `18-perf-*.json`、`19-boundary-*.json`、`20-gate-fmt.log` / `21-gate-clippy.log` / `22-gate-test.log` / `23-gate-summary.log`、`24-testlist-{after,baseline}.txt`。
+
+```powershell
+# 构建两侧二进制（须把 C:\My_Project_Leo\TraeStage3\llvm\SourceDir\LLVM\bin 加入 PATH）
+$env:CARGO_TARGET_DIR='C:\My_Project_Leo\TraeStage3\wt\target-perf-2-5'
+cargo build --manifest-path C:\My_Project_Leo\TraeStage3\wt\perf-2-5\Cargo.toml --bin shop-api --bin migrate --locked --offline
+$env:CARGO_TARGET_DIR='C:\My_Project_Leo\TraeStage3\wt\target-perf-2-5-baseline'
+cargo build --manifest-path C:\My_Project_Leo\TraeStage3\wt\perf-2-5-baseline\Cargo.toml --bin shop-api --locked --offline
+
+# A/B（132 场景）+ oracle + 耗时 + EXPLAIN
+python C:\My_Project_Leo\TraeStage3\wt\qa25-evidence\qa25_ab.py `
+  --baseline C:\My_Project_Leo\TraeStage3\wt\target-perf-2-5-baseline\debug\shop-api.exe `
+  --after    C:\My_Project_Leo\TraeStage3\wt\target-perf-2-5\debug\shop-api.exe `
+  --out      C:\My_Project_Leo\TraeStage3\wt\qa25-evidence\ab
+python C:\My_Project_Leo\TraeStage3\wt\qa25-evidence\qa25_oracle.py
+python C:\My_Project_Leo\TraeStage3\wt\qa25-evidence\qa25_explain.py --vacuum --interleave --runs 9 --out C:\My_Project_Leo\TraeStage3\wt\qa25-evidence\16-explain-vacuum-interleave.json
+
+# 门禁（隔离库）
+& C:\My_Project_Leo\TraeStage3\wt\qa25-evidence\gate.ps1
+```
+
+### 31.12 交付
+
+- 仅向本工作树 `QUALITY.md` 追加 §31（读文件确认当前最大章节号 30，顺延为 31，未撞号；文件内无 §28）；提交到 `perf/2-5-price-sort`，**未推送、未合并、未改 `local/develop`**（`local/develop` 仍 `7e16588`）。
+- 05 未修改任何业务代码、测试代码或迁移。隔离产物均在工作树外：证据目录、容器 `qa25-pg`（库 `qa25_mig` / `qa25_mig2` / `qa25_basemig` / `qa25_bench` / `qa25_noidx` / `qa25_edge` / `qa25_it`，角色 `qa25_app`），是否清理由 01 决定。
+- 未连接云端、生产或他人库；未读取他人凭据（05 自建容器与自设口令）。
+
+### 31.13 定案 A（删除 `20261229120400` 索引迁移）减法复核（2026-12-31；被复核 HEAD `6c951993d85bb7c28b1c713c33e42fa30f0565cd` = `6fca60c` + 减法提交；历史 `2ce139f` → `2ab8740` → `6fca60c` → `6c95199`）
+
+- **结论：通过（PASS），P0 无、P1 无**；新增 1 项 **P3-1（代码注释残留，不阻塞）**。
+- **对象核对**：分支 `perf/2-5-price-sort`，工作树 `wt\perf-2-5`，`git status` 干净；减法提交 `6c95199` 相对 `6fca60c` **仅 5 个文件**：`M PROGRESS.md`（1 行）、`M TECH.md`、删除 `migrations/20261229120400_perf_sku_active_product_price_index.{up,down}.sql`、`M migrations/README.md`。
+
+1. **业务代码与测试零差异（已确认）**：`git diff --stat 6fca60c..HEAD -- crates` **为空**；blob 哈希逐一相同——`crates/infra/src/product/mp.rs` `07de4761`、`crates/api/tests/product_mp_tests.rs` `5178060c`、`crates/infra/src/product/service.rs` `bbf0be74`、`crates/infra/src/product/model.rs` `26c52ada`、`crates/api/src/product/mp.rs` `ea3d1d15`。即 §31.2–§31.8 已验收的代码与测试在减法提交中未被触碰。
+2. **迁移目录与 README 无残留、无空行缺口**：`git diff --name-status b1fe82a..HEAD -- migrations` **为空**（迁移目录与 `migrations/README.md` 与基线**逐字节相同**）；工作树 `23 up / 23 down`；`TECH.md` 相对基线仅 1 个 hunk（`@@ -3132,0 +3133,81 @@`，纯新增 §33），即 §3.1 中 2-5 的索引条目已完全移除、恢复基线内容；`PROGRESS.md` 相对基线仅 1 个 hunk（`@@ -198,0 +199,8 @@`）。
+3. **空库从零迁移（05 独立库 `qa25_mig_a`，用新 HEAD 重建的 `migrate`）**：**23 行、`max(version)=20261229120300`、`success` 全真**；`idx_sku_active_product_price` **不存在**；`sku` 索引集合 = `idx_sku_product / sku_pkey / uk_sku_code`；历史 4 条性能索引（`idx_orders_user_id_desc` / `idx_log_created_id` / `idx_inventory_ledger_created_id` / `idx_inventory_ledger_sku_created_id`）保留；`public` 全量索引 **326 个，与基线迁移库 `qa25_basemig`（326）逐项对比差异 0**。
+4. **文档表述抽查（与 05 实测一致）**：`TECH.md` §33 范围改为「本批不新增迁移、不新增索引，旧索引不变（负责人定案 A）」；§33.3 改为「索引：本批不新增索引（负责人定案 A）」，写明原拟索引仅在候选 ≤30 时被计划器选中、`7.941ms` vs 无索引走既有 `idx_sku_product` `7.727ms` 代价等价、**收益接近零**、提速来源是 SQL 下沉（窄 CTE + 单条 SQL + 仅本页回表）、无新索引状态计划核验与空库 23 条核验；§33.4 耗时表改为无新索引口径，并注明此前有索引 48.3–58.5ms 与无索引 63.3–66.2ms 属同机波动；§33.5 未做项改为「不新增迁移/索引、不改任何旧索引」。`PROGRESS.md` §1P 同步为「本批不新增索引/迁移…按定案 A 已删除该迁移与 README 登记…提速来自 SQL 下沉」。05 独立实测支持这些表述：仅 ≤~30 候选时被选中（28、1 候选被用，112 候选未用）、被用时与 `idx_sku_product` 代价/行数等价且非 Index Only Scan、收益落在噪声内（§31.5）、无索引时全量计划不变、索引集合与基线一致（本节第 3 条）。口径提示（非缺陷）：03 表中关键词 10 候选 `42.197→45.802ms`（+8.5%）与 05 的 112 候选 +7.1% 同向，均说明小候选集无收益。
+5. **门禁依据（未重跑全量）**：因 `crates` 相对 05 已门禁的 `6fca60c` **零差异**（blob 哈希相同），且 `crates` 内无任何测试断言迁移条数/版本/台账（`git grep "20261229120400\|_sqlx_migrations" -- crates` 仅命中 `migrate` bin 的 `println!`），按负责人指示**未重跑全量门禁**；作为补偿，05 在 23 条迁移的全新库上定向复跑 `product_mp_tests` **11/11 通过**、迁移相关目标 `tag_tests` **13/13 通过**（EXIT=0），确认 SQL 下沉行为与迁移集合变更均无回归。03 声明其已在定案 A 后重跑 fmt/clippy/全量（756/2/758），05 **未独立复核该轮全量**。
+6. **行为等价补充**：§31.6 的 2×2 矩阵已证明改后二进制在「无新索引」库上 7 场景响应体 sha256 与「有新索引」及基线**完全一致**，故删除该索引不改变接口结果；本轮代码零差异，无需重跑 A/B。
+
+- **缺陷分级**：**P0：无。P1：无。**
+- **P3-1（注释残留，不阻塞）**：`crates/infra/src/product/mp.rs:83` 文档注释仍写「`GROUP BY product_id` 取 `MIN(price_cents)`（命中部分索引 `idx_sku_active_product_price`）」，该索引已按定案 A 删除，注释与现状不符（仅注释、无行为影响、无测试断言）。建议 03 后续修正为「走既有 `idx_sku_product` 或顺序扫描」，或由负责人决定是否在合并前补一次纯注释提交。
+- **未测项**：本轮未重跑全量门禁（依据见第 5 条）；未复跑 03 定案 A 后的全量门禁日志；未做并发/生产压测（与 §31.10 相同）；未验证合并 `local/develop` 后回归（未合并）；未在真实数据规模验证。
+- **交付**：仅追加本子节 §31.13（§31 现有子节为 31.1–31.12，未撞号、未新开顶层章节号），提交到 `perf/2-5-price-sort`，**未推送、未合并、未改 `local/develop`**（仍 `7e16588`）；05 未修改任何业务代码、测试代码或迁移。

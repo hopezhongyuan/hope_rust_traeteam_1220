@@ -3130,3 +3130,84 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 - P1 整改后验证（分支 `fix/2-preview-links`）：`npm run typecheck`（admin-web + miniprogram）通过；`npm run lint` 通过；`npm run test -- --run` 38 个测试文件 / **278 passed**；`npm run build --workspace=admin-web` 通过；根 `npm run build` 中 miniprogram 因未设置 `MINIPROGRAM_API_BASE_URL` 按既有脚本退出。
 - 已知缺口口径：后端已对 `coupon` 缺目标在保存与发布双路径返回 400 拦截；真正缺口是券目标的存在性与停用状态未校验，列为 P2、不立项。
 
+## 33. 性能优化第二批 2-5：小程序商品列表价格排序下沉同库 SQL（D8-A，2026-12-31）
+
+范围：方向 7 方案 D8-A，仅改 `GET /mp/products` 的 `price_asc` / `price_desc` 分支的 SQL 下沉；**本批不新增迁移、不新增索引，旧索引不变**（负责人定案 A，理由见 §33.3）；不改接口契约、不改 `comprehensive` / `sales`、不改 COUNT/分页公式。分支 `perf/2-5-price-sort`，基线 `origin/main = b1fe82aff7b027ac767434095b05cd39288b4d66`，工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-2-5`，证据目录（工作树外）`C:\My_Project_Leo\TraeStage3\wt\evidence-2-5\`。
+
+### 33.1 契约（不变项与分支选择）
+
+- 请求：`GET /mp/products`，参数 `category_id`、`keyword`（仅名称，`%`/`_` 字面转义）、`sort`（`comprehensive`/`price_asc`/`price_desc`/`sales`，非法值 400）、`page`（默认 1，0 报 400）、`page_size`（默认 20，1–100）；仅 `status='on_sale' AND deleted_at IS NULL`。
+- 响应：`items/page/page_size/total/has_more/sales_pending/inventory_connected` 字段与 `MpProductCard` 结构、`total` 的 COUNT 查询、`has_more = offset + items.len() < total` 公式、空页与 offset 超出行为一律不变；`items[].price_min_cents/price_max_cents/price_display` 仍取 `product` 冗余列，不因排序键改为可售最低价而变化。
+- 分支选择（`list_products_mp`）：
+  1. `sort ∈ {price_asc, price_desc}` 且 `inventory.is_connected()` 且 `realtime_inventory.is_some()`（生产 `shop-api` 与真实库存联调测试环境）→ **新单条 SQL**：`candidates`（窄列）→ `sellable`（可售最低价）→ `page_ids`（排序 + LIMIT/OFFSET）→ 回表 `product`；
+  2. `sort ∈ {price_asc, price_desc}` 且 `inventory.is_connected()` 且 `realtime_inventory.is_none()`（仅测试注入 `FakeInventory` 等 mock/桩）→ **保留原 Rust 分支**（全量商品宽行 + 全量 SKU + 全量库存 + Rust 稳定排序），相关 mock 与既有断言不改；
+  3. `inventory` 未连通 → 保留原通用 SQL 分支（`ORDER BY p.price_min_cents ASC/DESC NULLS LAST, p.published_at DESC NULLS LAST, p.id DESC`）；
+  4. `comprehensive` / `sales` 分支未改动。
+- 本页商品卡片的 `stock_total` / `sold_out` / `inventory_connected` 仍由页面级 SKU 查询 + `fetch_stock_on` 汇总，口径不变。
+
+### 33.2 SQL 结构与等价性
+
+单条 SQL（`ProductService::mp_price_sort_builder`，[mp.rs](crates/infra/src/product/mp.rs)）：
+
+1. `candidates AS MATERIALIZED (SELECT p.id AS product_id, p.price_min_cents, p.published_at FROM product p <push_mp_filters>)`：`push_mp_filters` 在 candidate 的 `FROM product p` 之后、闭合括号之前调用，过滤条件与 COUNT 查询同源；`MATERIALIZED` 只算一次并让计划器知道候选规模。
+2. `sellable AS (SELECT s.product_id, MIN(s.price_cents) AS sellable_min FROM sku s JOIN inventory_balance ib ON ib.sku_id = s.id JOIN candidates c ON c.product_id = s.product_id WHERE s.deleted_at IS NULL AND s.price_cents IS NOT NULL AND (ib.on_hand - ib.locked) > 0 GROUP BY s.product_id)`：只在候选商品范围内求可售最低价。
+3. `page_ids AS (SELECT c.product_id AS page_id, COALESCE(sellable.sellable_min, c.price_min_cents) AS sort_price, c.published_at AS sort_published_at FROM candidates c LEFT JOIN sellable ON sellable.product_id = c.product_id ORDER BY COALESCE(sellable.sellable_min, c.price_min_cents) ASC|DESC NULLS LAST, c.published_at DESC NULLS LAST, c.product_id DESC LIMIT $n OFFSET $m)`：三级排序键与分页参数。
+4. 外层 `SELECT {PRODUCT_COLUMNS} FROM page_ids JOIN product p ON p.id = page_ids.page_id ORDER BY page_ids.sort_price ASC|DESC NULLS LAST, page_ids.sort_published_at DESC NULLS LAST, page_ids.page_id DESC`：按 `page_ids` 排序键回表取完整商品列，仅本页 20 行（或 `page_size` 行）进入宽行与 Rust，顺序与第 1 步严格一致。
+
+等价性对照（旧 Rust 分支 → 新 SQL）：
+
+| 语义 | 旧 Rust 分支 | 新 SQL |
+| --- | --- | --- |
+| 可售 SKU 过滤 | `sku.deleted_at IS NULL`，`price_cents` 为 `None` 跳过 | `s.deleted_at IS NULL AND s.price_cents IS NOT NULL` |
+| 可用库存判定 | `available_stock_on` 返回 `(on_hand - locked).max(0)`，`> 0` 才计入；无余额行视为 0 | `JOIN inventory_balance ib ON ib.sku_id = s.id AND (ib.on_hand - ib.locked) > 0`（无余额行不匹配） |
+| 商品可售最低价 | 每个 `product_id` 取满足条件 SKU 的 `MIN(price_cents)`，无则缺省 | `GROUP BY s.product_id` 取 `MIN(s.price_cents)`，无则 LEFT JOIN 为 NULL |
+| 排序主键 | `sellable_min.or(price_min_cents)`：`Some` 在前、`None` 在后（升/降序均如此），同值按 `a.cmp(b)` 或 `b.cmp(a)` | `COALESCE(sellable.sellable_min, c.price_min_cents) ASC/DESC NULLS LAST` |
+| 次序键 | `published_at` 降序且 `None` 在后（`right.published_at.cmp(&left.published_at)`） | `published_at DESC NULLS LAST` |
+| 末级键 | `right.id.cmp(&left.id)` | `product_id DESC` |
+| 分页切片 | `all_products[offset .. offset+page_size]`，offset 超出为空 | `LIMIT $n OFFSET $m`，offset 超出为空 |
+
+旧实现需要「全量商品宽行（含 `detail_html`）+ 全量 SKU + 全量库存」三条 autocommit SELECT 再在 Rust 排序；新实现为单条 SQL，**不存在旧实现中「分页查询与库存/改价读取之间毫秒级不一致」的窗口**（单语句快照内完成排序与回表；页面级库存汇总仍是随后独立查询，与旧实现一致）。
+
+### 33.3 索引：本批不新增索引（负责人定案 A）
+
+- 原方案拟新增部分索引 `idx_sku_active_product_price ON sku (product_id, price_cents) WHERE deleted_at IS NULL AND price_cents IS NOT NULL`（迁移 `20261229120400`）。隔离库实测结论（`perf25_bench`，20k 商品 / 80k SKU 合成数据）：该新索引仅在候选 ≤30（关键词命中 10 个候选）时被计划器选中，`EXPLAIN ANALYZE` 7.941ms；无该索引时同查询走既有 `idx_sku_product (product_id, deleted_at)` 的 `Bitmap Index Scan`，`EXPLAIN ANALYZE` 7.727ms，计划代价等价，**收益接近零**（`10-explain-kw-without-index.log` / `11-explain-kw-with-index.log`）。
+- 负责人定案 A：不引入该索引，已删除 `migrations/20261229120400_perf_sku_active_product_price_index.{up,down}.sql` 与 `migrations/README.md` 对应登记；**本批无新增迁移，旧索引（`idx_sku_product`、`uk_sku_code` 等）一律不变**。提速来源是 SQL 下沉（窄 CTE + 单条 SQL + 仅本页回表），不是新索引。
+- 无新索引状态核验（`perf25_bench` 已删除该索引；日志 `16-explain-new-noindex.log`、`17-bench-after-noindex.json`）：
+  - 全量 `price_asc` 第 1 页 / 第 50 页 / 分类筛选：计划仍为 `CTE candidates → Hash Left Join → Sort (Sort Method: top-N heapsort, Memory 26kB/164kB/27kB) → Limit → Nested Loop → Index Scan using product_pkey (loops=20)`，回表仅本页 20 行；sku 侧在候选 18,750 / 1,000 行时选 `Seq Scan on sku` + `HashAggregate`。
+  - 关键词筛选（10 个候选，`name ILIKE '%0012%'`）：sku 侧 `Nested Loop → Bitmap Index Scan on idx_sku_product (rows=3 loops=10)`，即走既有索引，`EXPLAIN ANALYZE` 6.801ms。
+  - 空库从零迁移核验（隔离库 `perf25_mig2`，PG 17.12，`18-fresh-migrate-23.log`）：`cargo run --bin migrate` 应用 **23** 条、`max(version)=20261229120300`；`idx_sku_active_product_price` 不存在；`sku` 索引集合仍为 `idx_sku_product / sku_pkey / uk_sku_code`；历史 4 条性能索引（`idx_orders_user_id_desc`、`idx_log_created_id`、`idx_inventory_ledger_created_id`、`idx_inventory_ledger_sku_created_id`）保留。
+- 注：`EXPLAIN ANALYZE` 的 `Execution Time`（全量 137–184ms）包含向 psql 客户端传输 20 行完整 `PRODUCT_COLUMNS`（含 `detail_html`，约 120KB）的时间，不等于接口耗时；接口耗时见 §33.4。
+
+### 33.4 测试、门禁与耗时对比
+
+- 单元测试（纯 SQL 结构断言，`crates/infra/src/product/mp.rs::tests`，3 项）：有过滤升序（断言三段 CTE 顺序、`push_mp_filters` 位于 candidate 的 `FROM product p` 之后且闭合括号之前、`sellable` 过滤条件、`page_ids` 排序键与 `LIMIT $3 OFFSET $4`、占位符 `$1..$4` 连续且外层无占位符、回表排序键）、无过滤降序（`$1..$2`）、仅关键词（`$1..$3`）。
+- 集成测试（`crates/api/tests/product_mp_tests.rs`，`new_with_real_inventory()` 走 SQL 分支；既有 8 项走 `FakeInventory` 的 Rust 分支用例全部保留通过，共 11/11）：
+  - `price_sort_sql_sellable_min_nulls_ties_fallback_and_exclusions`：可售最低价（忽略零库存/无余额/软删 SKU）、全部锁定回退 `price_min_cents`、同价按 `published_at DESC` 与 `id DESC`、`price_min_cents` 为 NULL 但可售 SKU 有价时取 SKU 价、排序键 NULL 在升/降序均 NULLS LAST、二级键 `published_at` NULLS LAST、已下架/软删排除、页面库存字段（`stock_total/sold_out/inventory_connected`）。
+  - `price_sort_sql_pagination_has_more_and_offset_beyond`：`page_size=2` 三页拼接顺序与不重复、`has_more` 边界、`page=4`（offset 6 > total 5）空页且 `total=5/has_more=false`、降序首页、无匹配空结果。
+  - `price_sort_sql_applies_category_and_keyword_filters`：分类、关键词、二者组合在 CTE 内过滤且 `total` 一致。
+- 门禁（本机隔离环境，`CARGO_PROFILE_DEV_DEBUG=0`/`STRIP=debuginfo`/`CARGO_BUILD_JOBS=4`，`TEST_DATABASE_URL` 指向 `perf25_it`；定案 A 删除迁移后重跑，日志 `19-gate-fmt-final.log`、`20-gate-clippy-final.log`、`21-gate-test-workspace-final.log`）：
+  - `cargo fmt --all -- --check` EXIT=0；
+  - `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` EXIT=0；
+  - `cargo test --workspace --locked --offline --no-fail-fast -j 4 -- --test-threads=4`：38 个目标 **756 passed / 2 failed / 758**；基线 `b1fe82a` 只读副本（`wt\perf-2-5-baseline`）同环境同命令 **750 passed / 2 failed / 752**；两轮失败逐名同因：`reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`、`plt_x_production_missing_env_and_db_fails_startup`（Windows `env_clear` `os error 10106`）；净增 6 个通过全为本次新增（3 单测 + 3 集成），既有断言未放宽。
+- 定向前后耗时（同一 `perf25_bench`、同一参数、同机同库；HTTP 端到端墙钟，warmup 3 + 20 次取中位数；基线二进制 `b1fe82a` 与改后二进制均在**无新索引**的同一状态运行（改后即交付代码，未建 `idx_sku_active_product_price`）；6 场景响应体 `sha256` 与基线逐一完全一致）：
+
+| 场景（page_size=20） | 基线中位 | 改后中位 | 变化 | 基线 p95 | 改后 p95 |
+| --- | --- | --- | --- | --- | --- |
+| `price_asc` 全量第 1 页（total 18750） | 731.782ms | 66.169ms | -91.0% | 766.124ms | 83.185ms |
+| `price_asc` 全量第 50 页（offset 980） | 698.614ms | 63.304ms | -90.9% | 744.092ms | 86.946ms |
+| `price_desc` 全量第 1 页 | 726.119ms | 65.823ms | -90.9% | 826.087ms | 101.323ms |
+| `price_asc` 分类 9003（total 1000） | 67.300ms | 36.627ms | -45.6% | 98.364ms | 53.108ms |
+| `price_asc` 关键词 0012（total 10） | 42.197ms | 45.802ms | 同计划噪声范围（均走 `idx_sku_product`） | 57.935ms | 67.197ms |
+| 对照 `comprehensive` 第 1 页 | 28.202ms | 29.455ms | 噪声范围 | 42.822ms | 44.105ms |
+
+（证据：`07-bench-baseline.json`、`17-bench-after-noindex.json`；此前建新索引状态下同机实测中位为 48.3–58.5ms，与无索引的 63.3–66.2ms 差异属同机波动，进一步印证新索引无实质收益，故按定案 A 不引入；结论不依赖该索引。）
+
+数据量口径：`perf25_bench` 合成数据——product 20,000（on_sale 18,750 / off_sale 625 / 软删 625）、`detail_html` 每行 5,760B（180 段 md5，合计原始约 110MB，表总大小 126MB）、sku 80,000（每商品 4 个：1 软删最低价 + 1 零库存最低价 + 2 有库存）、inventory_balance 80,000、category 21。属本机隔离合成数据定向对比，非生产压测，不作为吞吐/并发承诺。
+
+### 33.5 已知边界变化与故障语义
+
+- **已接受的行为变化（不得视为回归）**：`price_asc` / `price_desc` 且 `realtime_inventory.is_some()` 时，新 SQL 直接读同库 `inventory_balance`。若该子查询因数据库错误失败（例如库存表不可读/权限异常），旧实现会在 `fetch_stock_on` 中吞掉错误、按 `price_min_cents` 排序返回 200 且 `inventory_connected=false`；新实现将整条 SQL 失败映射为 500（`AppError::internal`，与其它数据库错误一致）。页面级库存汇总（`fetch_stock_on`）的降级语义不变。
+- `realtime_inventory.is_none()` 的 Rust 全量排序分支与 `FakeInventory` mock 语义完整保留，仅 `new_with_real_inventory()` 等注入同库库存的场景走新 SQL。
+- 单条 SQL 消除了旧实现「全量商品读取 → 全量 SKU 读取 → 全量库存读取 → Rust 排序」三段 autocommit SELECT 之间的改价/库存瞬时不一致窗口；新 SQL 仍读取一次语句快照，排序与回表一致，页面级库存汇总为随后独立查询（与旧实现相同，可能晚于排序快照数毫秒）。
+- 未做：不改 `miniprogram` 前端；不改 `sales`/`comprehensive`；不改 `MpProductCard` 响应字段；不新增迁移/索引、不改任何旧索引；不新增缓存。
+
