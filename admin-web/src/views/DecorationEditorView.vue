@@ -6,7 +6,7 @@ import BlockPreviewCard, { type GoodsDisplayItem } from '../components/decoratio
 import MpTabBarPreview from '../components/decoration/MpTabBarPreview.vue';
 import CategoryPickerDialog from '../components/decoration/CategoryPickerDialog.vue';
 import CouponPickerDialog from '../components/decoration/CouponPickerDialog.vue';
-import LinkTargetInput from '../components/decoration/LinkTargetInput.vue';
+import LinkPicker from '../components/decoration/LinkPicker.vue';
 import ProductPickerDialog from '../components/decoration/ProductPickerDialog.vue';
 import PublishPageDialog from '../components/decoration/PublishPageDialog.vue';
 import VersionsDialog from '../components/decoration/VersionsDialog.vue';
@@ -36,6 +36,7 @@ import {
   MAX_COUPONS,
   blockSummary,
   blockTypeLabel,
+  buildPreviewUrl,
   cloneBlocks,
   couponAmountText,
   couponConditionText,
@@ -52,6 +53,7 @@ import {
   removeAtIndex,
   sanitizeRichHtml,
   toCouponCard,
+  validateBlockLinks,
   type CouponLookupCard,
   type CouponValidationIssue,
 } from '../utils/decoration';
@@ -165,6 +167,15 @@ async function performSave(fromAuto: boolean): Promise<void> {
   if (!name || Array.from(name).length > 30) {
     saveState.value = 'error';
     saveError.value = '页面名称必填且不能超过 30 字，草稿未保存';
+    throw new Error(saveError.value);
+  }
+  const linkCheck = validateBlockLinks(blocks.value);
+  if (!linkCheck.ok) {
+    saveState.value = 'error';
+    saveError.value = `${linkCheck.message}，草稿未保存`;
+    saveIssue.value = null;
+    localDirty.value = true;
+    writeLocalBackup();
     throw new Error(saveError.value);
   }
 
@@ -752,7 +763,7 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <Teleport to="#admin-top-actions" defer>
-        <button type="button" class="btn btn-secondary" data-testid="editor-preview-btn" @click="navigate('/admin/decoration/preview', { id: detail.id })">预览</button>
+        <a class="btn btn-secondary" :href="buildPreviewUrl(detail.id)" target="_blank" rel="noopener" data-testid="editor-preview-btn">预览</a>
           <button type="button" class="btn btn-secondary" data-testid="open-versions-btn" @click="versionsOpen = true">版本历史</button>
           <button type="button" class="btn btn-secondary" :disabled="!canEdit || saveState === 'saving'" data-testid="save-draft-btn" @click="manualSave">保存草稿</button>
           <button type="button" class="btn btn-primary" :disabled="!canPublish" data-testid="publish-btn" @click="publishOpen = true">直接发布</button>
@@ -882,7 +893,7 @@ onBeforeUnmount(() => {
           <div class="card-head" style="padding:13px 16px">
             <div class="card-title" style="font-size:15px">
               区块属性
-              <span v-if="selectedBlock" class="card-sub">· {{ blockTypeLabel(selectedBlock.type) }} {{ selectedBlock.type }}</span>
+              <span v-if="selectedBlock" class="card-sub">· {{ blockTypeLabel(selectedBlock.type) }}</span>
             </div>
             <span v-if="selectedBlock" class="chip chip-gray">第 {{ selectedIndex + 1 }} 个</span>
           </div>
@@ -929,7 +940,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="field">
                   <label>点击跳转（可选）</label>
-                  <LinkTargetInput :model-value="selectedBlock.props.link || null" :allowed-types="['page', 'product', 'category', 'product_list', 'coupon']" test-id="banner-link" @update:model-value="updateSimpleLink" />
+                  <LinkPicker :model-value="selectedBlock.props.link || null" :coupon="true" test-id="banner-link" @update:model-value="updateSimpleLink" />
                 </div>
               </template>
 
@@ -954,7 +965,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="field">
                   <label>点击跳转（可选）</label>
-                  <LinkTargetInput :model-value="selectedBlock.props.link || null" :allowed-types="['page', 'product', 'category', 'product_list', 'coupon']" test-id="image-link" @update:model-value="updateSimpleLink" />
+                  <LinkPicker :model-value="selectedBlock.props.link || null" :coupon="true" test-id="image-link" @update:model-value="updateSimpleLink" />
                 </div>
               </template>
 
@@ -1087,7 +1098,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div class="field">
                   <label>点击跳转（可选）</label>
-                  <LinkTargetInput :model-value="selectedBlock.props.link || null" :allowed-types="['page', 'product', 'category', 'product_list', 'coupon', 'community', 'mine']" test-id="notice-link" @update:model-value="updateNoticeLink" />
+                  <LinkPicker :model-value="selectedBlock.props.link || null" :coupon="true" :community="true" :mine="true" test-id="notice-link" @update:model-value="updateNoticeLink" />
                 </div>
               </template>
 

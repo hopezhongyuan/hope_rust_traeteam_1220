@@ -15,6 +15,7 @@ import {
   describeDecorationError,
   extractCouponIssue,
   makeIdempotencyKey,
+  validateBlockLinks,
   type CouponLookupCard,
   type CouponValidationIssue,
 } from '../../utils/decoration';
@@ -123,6 +124,13 @@ async function runPublish(): Promise<void> {
   if (!props.page || confirming.value) return;
   if (!props.canPublish) {
     errorBanner.value = '403 FORBIDDEN：缺少 decoration:publish 权限，发布未执行（已写失败操作日志）';
+    return;
+  }
+  const linkCheck = validateBlockLinks(props.blocks);
+  if (!linkCheck.ok) {
+    errorBanner.value = linkCheck.message;
+    couponIssue.value = null;
+    conflictMode.value = false;
     return;
   }
   confirming.value = true;

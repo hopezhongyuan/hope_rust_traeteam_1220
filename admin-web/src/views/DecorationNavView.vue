@@ -2,16 +2,15 @@
 import { computed, onMounted, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
-import type { PickerSelected, ProductAdminListItem, CategoryAdminItem } from '../api/types';
-import { decorationApi, type NavAdminResponse } from '../api/decoration';
-import { api } from '../api/endpoints';
+import LinkPicker from '../components/decoration/LinkPicker.vue';
+import type { PickerSelected } from '../api/types';
+import { decorationApi, type DecorationLink, type NavAdminResponse } from '../api/decoration';
 import { route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatBeijingDateTime } from '../utils/format';
 import {
   MAX_NAV_ITEMS,
-  NAV_TARGET_LABELS,
   describeDecorationError,
   moveItemInArray,
   navItemLink,
@@ -43,11 +42,6 @@ const canPublish = computed(() => session.hasPermission('decoration:publish'));
 const localDirty = computed(() => JSON.stringify(items.value) !== savedSig.value);
 const hasUnpublished = computed(() => Boolean(navInfo.value?.has_unpublished || localDirty.value));
 
-const pages = ref<Array<{ id: number; name: string; status: string }>>([]);
-const products = ref<ProductAdminListItem[]>([]);
-const categories = ref<CategoryAdminItem[]>([]);
-const themePrimary = ref('#0071E3');
-
 const publishDraftCheck = computed(() => validateNavClient(items.value, 'publish'));
 
 async function load(): Promise<void> {
@@ -65,19 +59,6 @@ async function load(): Promise<void> {
   } finally {
     loading.value = false;
   }
-}
-
-async function loadTargets(): Promise<void> {
-  const [pg, pr, ct, th] = await Promise.all([
-    decorationApi.listPages({ page_size: 100 }).catch(() => ({ items: [], total: 0, page: 1, page_size: 100 })),
-    api.products({ status: 'on_sale', page: 1, page_size: 100 }).catch(() => ({ items: [] as ProductAdminListItem[], total: 0, page: 1, page_size: 100 })),
-    api.categories().catch(() => ({ items: [] as CategoryAdminItem[] })),
-    decorationApi.getTheme().catch(() => null),
-  ]);
-  pages.value = pg.items;
-  products.value = pr.items;
-  categories.value = ct.items.filter((c) => c.status === 1);
-  if (th) themePrimary.value = th.primary_color;
 }
 
 function addTab(): void {
@@ -102,35 +83,23 @@ function moveTab(idx: number, delta: -1 | 1): void {
   if (next) items.value = next;
 }
 
-function onTabTypeChange(item: Record<string, any>, ev: Event): void {
-  const type = (ev.target as HTMLSelectElement).value;
-  item.link = { type, target_id: null };
-  item.link_type = type;
-  item.target_id = null;
-}
-
-function onTabTargetChange(item: Record<string, any>, ev: Event): void {
-  const raw = (ev.target as HTMLSelectElement).value;
-  const id = raw ? Number(raw) : null;
-  const type = navItemLink(item).type;
-  item.link = { type, target_id: id };
-  item.target_id = id;
-}
-
-function targetOptions(item: Record<string, any>): Array<{ value: number; label: string }> {
+function navLinkOf(item: Record<string, any>): DecorationLink | null {
   const link = navItemLink(item);
-  const cur = link.target_id;
-  if (link.type === 'page') {
-    const list = pages.value.filter((p) => p.status === 'published' || p.id === cur).map((p) => ({ value: p.id, label: `${p.name}（#${p.id}${p.status === 'published' ? '' : '，未上线不可发布'}）` }));
-    return list;
+  if (!link.type) return null;
+  return { type: link.type as DecorationLink['type'], target_id: link.target_id };
+}
+
+function onNavLinkChange(item: Record<string, any>, link: DecorationLink | null): void {
+  if (!link || !link.type) {
+    item.link = { type: '', target_id: null };
+    item.link_type = '';
+    item.target_id = null;
+    return;
   }
-  if (link.type === 'product') {
-    return products.value.map((p) => ({ value: p.id, label: `${p.name}（#${p.id}）` }));
-  }
-  if (link.type === 'category') {
-    return categories.value.map((c) => ({ value: c.id, label: `${c.name}（#${c.id}）` }));
-  }
-  return [];
+  const targetId = link.target_id ?? null;
+  item.link = { type: link.type, target_id: targetId };
+  item.link_type = link.type;
+  item.target_id = targetId;
 }
 
 function openIconPicker(idx: number): void {
@@ -196,7 +165,6 @@ async function confirmPublishNav(): Promise<void> {
 
 onMounted(() => {
   void load();
-  void loadTargets();
 });
 </script>
 
@@ -247,21 +215,22 @@ onMounted(() => {
                 <span class="hint num" style="width:44px;text-align:right">{{ Array.from(String(it.text || '')).length }}/6</span>
               </div>
               <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-                <select class="select" style="width:128px" :value="navItemLink(it).type" :data-testid="`nav-type-${idx}`" @change="onTabTypeChange(it, $event)">
-                  <option v-for="(label, key) in NAV_TARGET_LABELS" :key="key" :value="key">{{ label }}</option>
-                </select>
-                <select
-                  v-if="['page', 'product', 'category'].includes(navItemLink(it).type)"
-                  class="select"
-                  style="flex:1;min-width:160px"
-                  :value="navItemLink(it).target_id || ''"
-                  :data-testid="`nav-target-${idx}`"
-                  @change="onTabTargetChange(it, $event)"
-                >
-                  <option value="">请选择具体目标</option>
-                  <option v-for="opt in targetOptions(it)" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
-                </select>
-                <span v-else class="hint" data-testid="nav-link-hint">跳转站内{{ NAV_TARGET_LABELS[navItemLink(it).type] }}<template v-if="navItemLink(it).type !== 'cart'">（仅跳转，不渲染其内容）</template></span>
+                <LinkPicker
+                  :model-value="navLinkOf(it)"
+                  :coupon="false"
+                  :community="true"
+                  :mine="true"
+                  :cart="true"
+                  :allow-empty="false"
+                  :inline="true"
+                  :show-unpublished-pages="true"
+                  :show-summary-hint="false"
+                  :test-id="`nav-link-${idx}`"
+                  :type-test-id="`nav-type-${idx}`"
+                  :target-test-id="`nav-target-${idx}`"
+                  hint-test-id="nav-link-hint"
+                  @update:model-value="onNavLinkChange(it, $event)"
+                />
               </div>
             </div>
 

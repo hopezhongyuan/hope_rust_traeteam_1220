@@ -20,7 +20,7 @@ import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatFullTime, formatBeijingDateTime } from '../utils/format';
-import { buildPublishChecks, toCouponCard, type CouponLookupCard } from '../utils/decoration';
+import { blockTypeLabel, buildPublishChecks, toCouponCard, type CouponLookupCard } from '../utils/decoration';
 
 const pageId = computed(() => Number(route.query.id));
 const detail = ref<PageDetail | null>(null);
@@ -92,6 +92,9 @@ async function loadAll(): Promise<void> {
     const [d, p] = await Promise.all([decorationApi.getPage(pageId.value), decorationApi.previewPage(pageId.value)]);
     detail.value = d;
     preview.value = p;
+    // 默认模式由有无未发布修改决定：无修改默认线上快照，有未发布修改保持草稿预览
+    mode.value = p.unpublished ? 'draft' : 'online';
+    if (mode.value === 'online') void loadOnline();
     const [t, n] = await Promise.all([decorationApi.getTheme().catch(() => null), decorationApi.getOnlineNav().catch(() => null)]);
     theme.value = t;
     onlineNav.value = n;
@@ -129,14 +132,12 @@ function onPublished(res: PagePublishResponse): void {
   showToast(res.idempotent ? `内容无变化，线上仍为 v${res.version_no}` : `已发布 v${res.version_no}，小程序立即生效`);
   publishWarnings.value = Array.isArray(res.warnings) ? res.warnings : [];
   void loadAll();
-  if (mode.value === 'online') void loadOnline();
 }
 
 function onRolledback(res: PagePublishResponse): void {
   showToast(`已回滚并生成新版本 v${res.version_no}，立即生效`);
   publishWarnings.value = [];
   void loadAll();
-  if (mode.value === 'online') void loadOnline();
 }
 
 onMounted(() => { void loadAll(); });
@@ -159,7 +160,7 @@ onMounted(() => { void loadAll(); });
       <span class="chip" :class="preview.unpublished ? 'chip-amber' : 'chip-green'" style="height:28px;font-size:12px" data-testid="preview-badge">{{ preview.badge }} · {{ preview.unpublished ? '未发布修改或未上线' : '与线上一致' }}</span>
           <button type="button" class="btn btn-secondary" data-testid="preview-back-edit" @click="navigate('/admin/decoration/edit', { id: detail.id })">返回编辑</button>
           <button type="button" class="btn btn-secondary" @click="versionsOpen = true">版本历史</button>
-          <button type="button" class="btn btn-primary" :disabled="!canPublish" data-testid="preview-publish-btn" @click="publishOpen = true">发布</button>
+          <button type="button" class="btn btn-primary" :disabled="!canPublish || !preview.unpublished" :title="!preview.unpublished ? '草稿与线上一致，无需发布' : !canPublish ? '缺少 decoration:publish 权限' : ''" data-testid="preview-publish-btn" @click="publishOpen = true">发布</button>
     </Teleport>
 
       <div style="display:grid;grid-template-columns:1fr 425px;gap:20px;align-items:start">
@@ -174,13 +175,17 @@ onMounted(() => { void loadAll(); });
             </div>
             <div class="card-body">
               <template v-if="mode === 'draft'">
-                <div class="dec-alert dec-alert-info">
+                <div v-if="preview.unpublished" class="dec-alert dec-alert-info" data-testid="preview-draft-banner">
                   <Icon name="info" :size="14" />
                   <div>预览使用草稿数据；小程序线上仍是 {{ detail.published_version_no ? `v${detail.published_version_no}` : '未发布' }}，直到点击发布。草稿仅后台可见（小程序直接访问未发布页返回 404）。</div>
                 </div>
+                <div v-else class="dec-alert dec-alert-success">
+                  <Icon name="check" :size="14" />
+                  <div>当前草稿与线上版本一致，无未发布修改。</div>
+                </div>
                 <div v-if="preview.degraded" class="dec-alert dec-alert-warn">部分引用（商品下架 / 分类停用 / 券停用）已按降级规则隐藏或跳过，不影响其它区块渲染。</div>
                 <div class="dec-version-blocks">
-                  <span v-for="(b, i) in preview.blocks" :key="i" class="chip chip-gray">{{ i }} · {{ b.type }}</span>
+                  <span v-for="(b, i) in preview.blocks" :key="i" class="chip chip-gray">{{ i }} · {{ blockTypeLabel(b.type) }}</span>
                 </div>
               </template>
               <template v-else>

@@ -15,8 +15,10 @@ import {
   describeDecorationError,
   describeLink,
   extractCouponIssue,
+  findInvalidBlockLinks,
   insertBlockAtEnd,
   isValidHex6,
+  linkTypesForCapabilities,
   makeIdempotencyKey,
   missingCouponCard,
   moveItemInArray,
@@ -25,6 +27,7 @@ import {
   removeAtIndex,
   sanitizeRichHtml,
   toCouponCard,
+  validateBlockLinks,
   validateNavClient,
   validateShopClient,
   type CouponLookupCard,
@@ -107,6 +110,52 @@ describe('06 装修后台纯逻辑', () => {
     expect(validateNavClient(items, 'publish')).toEqual({ ok: true });
     const badLink = items.map((it, i) => (i === 2 ? { ...it, link: { type: 'unknown', target_id: null } } : it));
     expect(validateNavClient(badLink, 'publish').code).toBe('LINK_INVALID');
+  });
+
+  it('跳转类型按能力配置且中文标签一致（coupon 显示优惠券，底导不含 coupon）', () => {
+    expect(NAV_TARGET_LABELS.coupon).toBe('优惠券');
+    const base = linkTypesForCapabilities();
+    expect(base).toEqual(['page', 'product', 'category', 'product_list']);
+    const block = linkTypesForCapabilities({ coupon: true });
+    expect(block).toEqual(['page', 'product', 'category', 'product_list', 'coupon']);
+    expect(block.map((t) => NAV_TARGET_LABELS[t])).toEqual(['微页面', '商品', '分类', '商品列表', '优惠券']);
+    const notice = linkTypesForCapabilities({ coupon: true, community: true, mine: true });
+    expect(notice).toContain('coupon');
+    expect(notice).toContain('community');
+    expect(notice).toContain('mine');
+    expect(notice).not.toContain('cart');
+    const nav = linkTypesForCapabilities({ community: true, mine: true, cart: true });
+    expect(nav).toEqual(['page', 'product', 'category', 'product_list', 'community', 'mine', 'cart']);
+    expect(nav).not.toContain('coupon');
+    expect(nav).toContain('cart');
+    expect(nav.map((t) => NAV_TARGET_LABELS[t]).every((label) => Boolean(label) && /^[\u4e00-\u9fa5]+$/.test(label))).toBe(true);
+    expect(describeLink({ type: 'coupon', target_id: 5039 })).toBe('优惠券 #5039');
+    expect(describeLink({ type: 'coupon', target_id: undefined })).toBe('优惠券');
+    const navWithCoupon = [
+      { text: '首页', icon_asset_id: 11, link: { type: 'page', target_id: 1 } },
+      { text: '优惠券', icon_asset_id: 12, link: { type: 'coupon', target_id: null } },
+    ];
+    expect(validateNavClient(navWithCoupon, 'draft')).toMatchObject({ ok: false, code: 'LINK_INVALID' });
+  });
+
+  it('区块跳转目标校验：类型非空但目标为空阻断，清掉空目标无旧目标残留', () => {
+    expect(validateBlockLinks([{ key: 'i1', type: 'image', props: { link: { type: 'coupon' } } }])).toMatchObject({ ok: false, blockIndex: 0 });
+    const missing = findInvalidBlockLinks([{ key: 'i1', type: 'image', props: { link: { type: 'coupon', target_id: undefined } } }]);
+    expect(missing).toHaveLength(1);
+    expect(missing[0].message).toContain('优惠券');
+    expect(missing[0].message).toContain('未选择跳转目标');
+    expect(missing[0].message).not.toContain('5039');
+    expect(validateBlockLinks([{ key: 'i1', type: 'image', props: { link: { type: 'coupon', target_id: 101 } } }]).ok).toBe(true);
+    expect(validateBlockLinks([{ key: 'i1', type: 'image', props: { link: { type: 'product_list', target_id: null } } }]).ok).toBe(true);
+    expect(validateBlockLinks([{ key: 'n1', type: 'notice', props: { link: { type: 'mine', target_id: null } } }]).ok).toBe(true);
+
+    const checks = buildPublishChecks([{ key: 'i1', type: 'image', props: { link: { type: 'coupon' } } }]);
+    const linkCheck = checks.find((c) => c.key === 'link');
+    expect(linkCheck).toMatchObject({ ok: false, code: 'LINK_INVALID', blockIndex: 0 });
+    expect(linkCheck?.label).toContain('跳转目标');
+    expect(linkCheck?.detail).toContain('优惠券');
+    const okCheck = buildPublishChecks([{ key: 'i1', type: 'image', props: { link: { type: 'coupon', target_id: 101 } } }]).find((c) => c.key === 'link');
+    expect(okCheck?.ok).toBe(true);
   });
 
   it('商品列表类型可与分类并列用于导航与装修链接且不要求目标 ID', () => {

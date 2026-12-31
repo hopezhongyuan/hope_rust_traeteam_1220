@@ -15,6 +15,7 @@ import { showToast } from '../stores/toast';
 import { formatBeijingDateTime } from '../utils/format';
 import {
   MAX_PAGES,
+  buildPreviewUrl,
   cloneBlocks,
   describeDecorationError,
   pageStatusChipClass,
@@ -286,7 +287,7 @@ onMounted(() => {
             <td>
               <div class="ops">
                 <button type="button" class="btn-link" data-testid="page-edit-btn" @click="navigate('/admin/decoration/edit', { id: row.id })">编辑</button>
-                <button type="button" class="btn-link" data-testid="page-preview-btn" @click="navigate('/admin/decoration/preview', { id: row.id })">预览</button>
+                <a class="btn-link" :href="buildPreviewUrl(row.id)" target="_blank" rel="noopener" data-testid="page-preview-btn">预览</a>
                 <button type="button" class="btn-link" data-testid="page-versions-btn" @click="openVersions(row)">版本</button>
                 <button
                   v-if="canPublish || !row.is_home"

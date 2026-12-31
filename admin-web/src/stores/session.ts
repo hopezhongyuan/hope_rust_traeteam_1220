@@ -11,28 +11,72 @@ interface StoredProfile {
   mustChangePassword: boolean;
 }
 
-function readStorage(key: string): string | null {
+function storageOf(kind: 'local' | 'session'): Storage | null {
   try {
-    return window.sessionStorage.getItem(key);
+    if (typeof window === 'undefined') return null;
+    return kind === 'local' ? window.localStorage : window.sessionStorage;
   } catch {
     return null;
   }
 }
 
+function readStorage(key: string): string | null {
+  for (const kind of ['local', 'session'] as const) {
+    try {
+      const value = storageOf(kind)?.getItem(key);
+      if (value !== null && value !== undefined) return value;
+    } catch {
+      // ignore storage failures and continue with the other source
+    }
+  }
+  return null;
+}
+
 function writeStorage(key: string, value: string): void {
   try {
-    window.sessionStorage.setItem(key, value);
+    storageOf('local')?.setItem(key, value);
+  } catch {
+    // ignore storage failures
+  }
+  // localStorage 为唯一会话存储来源，写新值后清理旧 sessionStorage 遗留
+  try {
+    storageOf('session')?.removeItem(key);
   } catch {
     // ignore storage failures
   }
 }
 
 function removeStorage(key: string): void {
-  try {
-    window.sessionStorage.removeItem(key);
-  } catch {
-    // ignore storage failures
+  for (const kind of ['local', 'session'] as const) {
+    try {
+      storageOf(kind)?.removeItem(key);
+    } catch {
+      // ignore storage failures
+    }
   }
+}
+
+/** 一次性迁移旧版 sessionStorage 会话到 localStorage，并删除旧值。 */
+function migrateLegacySessionStorage(): void {
+  const local = storageOf('local');
+  const legacy = storageOf('session');
+  if (!local || !legacy) return;
+  for (const key of [TOKEN_KEY, PROFILE_KEY]) {
+    try {
+      const legacyValue = legacy.getItem(key);
+      if (legacyValue === null) continue;
+      if (local.getItem(key) === null) local.setItem(key, legacyValue);
+      legacy.removeItem(key);
+    } catch {
+      // ignore storage failures
+    }
+  }
+}
+
+function isExpiredAt(expiresAt: string): boolean {
+  if (!expiresAt) return false;
+  const ts = Date.parse(expiresAt);
+  return Number.isFinite(ts) && ts <= Date.now();
 }
 
 function readStoredProfile(): StoredProfile | null {
@@ -47,7 +91,13 @@ function readStoredProfile(): StoredProfile | null {
   return null;
 }
 
-const cached = readStoredProfile();
+migrateLegacySessionStorage();
+let cached = readStoredProfile();
+if (cached && isExpiredAt(cached.expiresAt)) {
+  removeStorage(PROFILE_KEY);
+  removeStorage(TOKEN_KEY);
+  cached = null;
+}
 
 const baseState = reactive({
   token: readStorage(TOKEN_KEY) || '',
@@ -178,13 +228,13 @@ function applyProfile(user: AdminProfile, permissions: string[], mustChange: boo
 }
 
 function hasPermissionCode(permission: string): boolean {
-  if (!baseState.user || !baseState.token) return false;
+  if (!baseState.user || !baseState.token || isExpiredAt(baseState.expiresAt)) return false;
   if (baseState.user.is_super) return true;
   return baseState.permissions.includes(permission);
 }
 
 export const session = Object.assign(baseState, {
-  isAuthenticated: computed<boolean>(() => Boolean(baseState.token && baseState.user)),
+  isAuthenticated: computed<boolean>(() => Boolean(baseState.token && baseState.user) && !isExpiredAt(baseState.expiresAt)),
   isSuperAdmin: computed<boolean>(() => Boolean(baseState.user?.is_super)),
   canWrite: computed<boolean>(() => hasPermissionCode('product:write')),
   canSchedule: computed<boolean>(() => hasPermissionCode('product:schedule')),
