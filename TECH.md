@@ -3087,3 +3087,33 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 - 后端联动回归：`decoration_tests` 53 passed / `marketing_tests` 17 passed（隔离库、skip=0）；05 独立权限矩阵 48/48（B-lite）。
 - 未测：小程序真机/微信开发者工具（仅浏览器 375 预览与 WXML/WXSS 同源类名核对）、全量 `npm run test:e2e`、生产/UAT 存量只读扫描；明细见 `QUALITY.md` §27.8/§27.9.6。
 
+## 32. 第 2 批前端实现落点
+
+范围：店铺装修 P0/P1 预览与链接整改（第 2 批，前端侧）。基线 `origin/main = f5c2377`；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-2-preview`，分支 `fix/2-preview-links`，提交 `981d5e3`；不改 `local/develop` 与 fix-1 工作树，不推送、不合并远端，不改 Rust，不新增依赖与迁移。
+
+### 32.1 改动文件与职责（10 个）
+
+| 文件 | 变更 | 职责摘要 |
+| --- | --- | --- |
+| `admin-web/src/components/decoration/LinkPicker.vue` | 新增 | 统一跳转选择器：轮播图/图片/公告/底部导航四处共用；类型集合按能力配置（基础含 `page/product/category/product_list/coupon`，公告开启社区/我的，底导开启社区/我的/购物车）；`coupon` 统一显示「优惠券」；切换类型清空旧目标、清空目标不残留旧目标提示；支持内联布局与自定义 testid |
+| `admin-web/src/components/decoration/LinkTargetInput.vue` | 删除 | 旧的三处区块专用选择器移除，能力由 LinkPicker 统一承载 |
+| `admin-web/src/utils/decoration.ts` | 修改 | `NAV_TARGET_LABELS` 补齐 `coupon: '优惠券'`；新增 `linkTypesForCapabilities` / `linkRequiresTarget`；新增 `findInvalidBlockLinks` / `validateBlockLinks`（类型非空且为 `page/product/category/coupon` 时目标必须为正整数，`product_list/community/mine/cart` 不要求目标）；`buildPublishChecks` 新增 `link` 校验项；新增 `buildPreviewUrl`（新标签页 hash 路由）；导航发布预检复用目标必填规则 |
+| `admin-web/src/views/DecorationPreviewView.vue` | 修改 | 默认模式由 `preview.unpublished` 决定：无未发布修改默认线上快照、隐藏「直到点击发布」蓝条并禁用发布按钮；有未发布修改保持草稿预览；区块索引改用 `blockTypeLabel` 中文名 |
+| `admin-web/src/views/DecorationEditorView.vue` | 修改 | 预览按钮改为 `target="_blank"` 新标签页；保存草稿前前端拦截无效跳转并展示定位错误；三处跳转选择器（轮播图/图片/公告）改用 LinkPicker 并去掉硬编码类型数组；属性标题去除英文类型键名 |
+| `admin-web/src/views/DecorationPagesView.vue` | 修改 | 页面列表预览入口改为新标签页打开 |
+| `admin-web/src/views/DecorationNavView.vue` | 修改 | 底部导航接入 LinkPicker（内联、开启社区/我的/购物车能力、展示未上线页面标记）；移除原有内联类型下拉、目标下拉与重复的页面/商品/分类加载逻辑 |
+| `admin-web/src/components/decoration/PublishPageDialog.vue` | 修改 | 发布提交前调用 `validateBlockLinks` 前端拦截，返回 `400 LINK_INVALID` 定位提示，不发送发布请求 |
+| `admin-web/src/styles/decoration.css` | 修改 | 新增 `.dec-link-picker-inline` 内联选择器布局样式 |
+| `admin-web/src/utils/__tests__/decoration06.test.ts` | 修改 | 新增单测：四类入口中文标签与能力类型集合（`coupon` 显示「优惠券」）、区块跳转目标校验与旧目标不残留、发布校验 `link` 项 |
+
+### 32.2 接口与数据结论
+
+- 线上快照复用既有公开接口 `GET /api/page/:id`（`decorationApi.getOnlinePage`），预览页 `unpublished` 已由 `GET /admin/pages/:id/preview` 返回，**无需新增后端接口或数据迁移**。
+- 后端口径核对：`crates/infra/src/decoration/service.rs::validate_link_target_on` 已在保存与发布阶段对 `page/product/category` 缺目标返回 `400 LINK_INVALID`；前端预检与后端保持同向，并额外覆盖本轮要求阻止的 `coupon` 缺目标场景。
+
+### 32.3 已知缺口与验证
+
+- **已知缺口**：后端 `validate_link_target_on` 对 `coupon` 缺目标不拦截（`coupon` 分支为空操作），本轮仅前端在保存草稿与发布入口双拦截；服务端硬约束待另行立项补充后端校验。
+- 验证结果（分支 `fix/2-preview-links`，提交 `981d5e3`）：`npm run typecheck`（admin-web + miniprogram）通过；`npm run lint` 通过；`npm run test -- --run` 38 个测试文件 / **275 passed**；`npm run build --workspace=admin-web` 通过；根 `npm run build` 中 miniprogram 因未设置 `MINIPROGRAM_API_BASE_URL` 按既有脚本退出（本轮未改小程序代码）。
+- 未执行：e2e、后端 Rust 测试；状态：已实现、待 05 验收。
+

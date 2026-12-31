@@ -168,6 +168,20 @@
 | 前端：装修后台券模板选择器、发布校验/警告展示与区块定位、预览真实券卡、小程序券卡字段对齐（15 个前端文件，落点见 TECH §31.7） | 04 多端前端工程师 | 已实现、05 复验通过、待合并 | `fix/1-coupon-web`：功能提交 `e3afbbf`；已并入后端 `35dc9de`（merge `b9b2a37`；其后 `b8e7c5e` 仅追加 `QUALITY.md` §27.9，未改前端）；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-1-coupon-web` | [TECH.md](TECH.md) §31.7、[QUALITY.md](QUALITY.md) §27.5/§27.6/§27.9；前端单测 273 passed、typecheck/lint exit 0、e2e 验收见 QUALITY §27.6（未测项见 §27.8） |
 | 权限（B-lite）：`GET /admin/marketing/coupons` 与 `GET /admin/marketing/coupons/{id}` 只读接受 `marketing:read` 或 `decoration:edit` 任一；统一判定 `can_read_coupon_templates` / `require_coupon_read`；所有写接口维持 `marketing:coupon` 不变；两者都无仍 403 并写失败日志 | 03 Rust 架构与数据库 | 已实现、05 复验通过、待合并 | `fix/1-coupon-chain`：`35dc9de` | [TECH.md](TECH.md) §31.2.1/§31.6、[QUALITY.md](QUALITY.md) §27.9（05 独立权限矩阵 48/48）、[marketing_tests.rs](crates/api/tests/marketing_tests.rs) `mkt_coupon_read_permission_b_lite_matrix`；[coupon.rs](crates/infra/src/marketing/coupon.rs)、[admin.rs](crates/api/src/marketing/admin.rs) |
 
+## 1N. 店铺装修 P0/P1 预览与链接整改（第 2 批，前端侧）
+
+> 本机隔离开发，基线 `origin/main = f5c2377`；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-2-preview`，分支 `fix/2-preview-links`；不动 `local/develop`、fix-1 工作树，未推送、未合并远端。
+
+| 序号 | 改动 | 责任 | 状态 | 分支/提交 | 证据 |
+| --- | --- | --- | --- | --- | --- |
+| 1 | 预览默认模式由有无未发布修改决定：无修改默认线上快照，隐藏「直到点击发布」蓝条并禁用发布按钮；有未发布修改保持草稿预览 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/2-preview-links`：`981d5e3` | [TECH.md](TECH.md) §32；[DecorationPreviewView.vue](admin-web/src/views/DecorationPreviewView.vue) |
+| 2 | 预览入口（编辑器与页面列表）改为新标签页打开，不丢失编辑现场 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/2-preview-links`：`981d5e3` | [TECH.md](TECH.md) §32；[DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue)、[DecorationPagesView.vue](admin-web/src/views/DecorationPagesView.vue) |
+| 3 | 发布校验补「跳转目标」：类型非空但目标为空阻断；编辑器保存与发布弹层前端双拦截，并新增发布校验项 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/2-preview-links`：`981d5e3` | [TECH.md](TECH.md) §32；[decoration.ts](admin-web/src/utils/decoration.ts)、[PublishPageDialog.vue](admin-web/src/components/decoration/PublishPageDialog.vue) |
+| 4 | 抽统一 LinkPicker 组件（轮播图/图片/公告/底部导航四处共用），`coupon` 显示「优惠券」，类型集合按能力配置，移除四套硬编码；切换或清空目标不残留旧目标提示 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/2-preview-links`：`981d5e3` | [TECH.md](TECH.md) §32；[LinkPicker.vue](admin-web/src/components/decoration/LinkPicker.vue)、[decoration.ts](admin-web/src/utils/decoration.ts) |
+| 5 | 预览区块索引与属性标题改纯中文，不出现英文键名 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/2-preview-links`：`981d5e3` | [TECH.md](TECH.md) §32；[DecorationPreviewView.vue](admin-web/src/views/DecorationPreviewView.vue)、[DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue) |
+
+验证：`npm run typecheck`（admin-web + miniprogram）通过；`npm run lint` 通过；`npm run test -- --run` 38 个测试文件 / **275 passed**；`npm run build --workspace=admin-web` 通过（根 `npm run build` 中 miniprogram 因未设置 `MINIPROGRAM_API_BASE_URL` 按既有脚本退出，本轮未改小程序代码）。未执行 e2e；已知缺口：后端 `validate_link_target_on` 对 `coupon` 缺目标不拦截，本轮仅前端双拦截，服务端硬约束待立项。
+
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |
