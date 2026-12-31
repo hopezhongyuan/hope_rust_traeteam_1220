@@ -3593,3 +3593,23 @@ cargo test -p shop-api --test qa24_measure --locked --offline -j 2 -- --nocaptur
 - **未测项（更新）**：服务层「同一请求连续两次 `Abandoned`」的接管上限场景（代码 + 单测覆盖，未做服务层确定性复现）；阶梯 / 长稳 / 热点压测（无获批并发、吞吐与停止线）；多实例 / 多进程；非 Windows 平台；前端 / 小程序路径。
 - **证据**（`C:\My_Project_Leo\TraeStage3\wt\evidence\qa-2-4\`，工作树外）：`02-qa24-reverify.log`（整改后 A–M 全量 `QA24_SUMMARY`）、`03-gates-fmt-clippy.log`（fmt / clippy 含强制重跑）、`04-test-workspace-package.log`（733/2/735）、`05-test-workspace-baseline.log`（719/2/721）、`qa24_measure.rs`（05 自写脚手架副本）。基线对照复现：`git worktree add --detach C:\My_Project_Leo\TraeStage3\wt\qa-2-4-baseline 61455ed` 后以 `CARGO_TARGET_DIR=C:\My_Project_Leo\TraeStage3\wt\target-qa-2-4-baseline` 执行同一条全量命令（复验完成后 05 已删除该工作树与 target 目录，机器状态已恢复）。
 - **交付**：本小节仅向本工作树 `QUALITY.md` 追加（不新开编号，§27 预留）；未修改业务代码与迁移、未推送、未合并、未建 PR；`git status` 仅 ` M QUALITY.md`。
+
+### 26.8 整合范围核对（2026-12-31；被核对 HEAD `046461c`，merge commit，双亲 `fb5e09e` + `7250183`；**仅范围核对，未重跑全量**）
+
+#### 26.8.1 结论（先写）
+
+**通过**：① 双亲正确、未 rebase / 未改写历史；② `git diff origin/main...HEAD` **恰好 8 个文件、无夹带**；③ 2-4 的 5 个 Rust 文件（`singleflight.rs` / `mod.rs` / `queries.rs` / `dimensions.rs` / `analytics_tests.rs`）**零差异**，仅 `Cargo.toml` 有 1 行**非语义**差异（feature 顺序），**判定无需重跑定向复验**；④ `QUALITY.md` §24 / §25 原样保留、§26 与 `fb5e09e` **逐字一致**；⑤ `Cargo.toml` 相对 `origin/main` 无差异、`sync` 无重复、`Cargo.lock` 无变化。未发现夹带改动或 2-4 功能代码变化。
+
+#### 26.8.2 逐项核对
+
+1. **双亲与历史**：`git log -1 --format=%P HEAD` = `fb5e09eaa39fd8fe5239832e2888220f43d738bb 72501832348455dd528652765b7a4ab9a34514fd`；`97c96c1` / `646d094` / `b8d431a` / `fb5e09e` / `7250183` 均为 HEAD 祖先；first-parent 链 `046461c → fb5e09e → b8d431a → 646d094 → 97c96c1 → 61455ed` 完整——**未 rebase、未改写历史**。
+2. **范围（`git diff --name-status origin/main...HEAD`，merge-base = `7250183`）**：恰 8 个文件——`M PROGRESS.md`、`M QUALITY.md`、`M TECH.md`、`M crates/api/tests/analytics_tests.rs`、`M crates/infra/src/analytics/dimensions.rs`、`M crates/infra/src/analytics/mod.rs`、`M crates/infra/src/analytics/queries.rs`、`A crates/infra/src/analytics/singleflight.rs`；**无** `Cargo.toml` / `Cargo.lock` / 迁移 / 其它文件。
+3. **2-4 代码是否变化（`fb5e09e..HEAD`）**：`git diff --stat fb5e09e HEAD -- crates/infra/src/analytics crates/api/tests/analytics_tests.rs` = **空**（5 个 Rust 文件零差异）；唯一差异在 `Cargo.toml` 1 行：`features = ["rt-multi-thread","macros","signal","time","net","sync"]` → `["rt-multi-thread","macros","signal","sync","time","net"]`（采用 `origin/main` / 2-2 的写法，**feature 集合完全相同、无重复**，`Cargo.lock` 无变化）。合并引入的 8 个文件（`fb5e09e..HEAD`）中，除 3 个文档与 `Cargo.toml` 外均为 2-2 自身文件（HEAD 与 `origin/main` 仅在上述 8 个 2-4 文件上不同，故其余文件与 `origin/main` 逐字一致）。**判定：功能代码自 §26.7 通过后无变化，无需重跑定向复验与全量门禁。**
+4. **QUALITY.md**：vs `origin/main` = `154 / 0`（仅新增 §26，**0 删除** → §24 / §25 原样保留）；vs `fb5e09e` = `323 / 0`（仅新增 2-2 的 §24 / §25 等，**0 删除** → §26 未被改动）；§26 段（`## 26 ` 至文件末）HEAD 与 `fb5e09e` **逐字一致**（各 153 行，`Compare-Object` 无差异）；`## 24` / `## 25` / `## 26` 标题各出现 **1 次**，无重复、无冲突标记（`<<<<<<<` / `=======` / `>>>>>>>` 扫描为空）。
+5. **依赖**：`git diff origin/main...HEAD -- Cargo.toml` = 空；HEAD 的 tokio 行为 `tokio = { version = "1", features = ["rt-multi-thread", "macros", "signal", "sync", "time", "net"] }`（`sync` 仅 1 次）；`git diff fb5e09e HEAD -- Cargo.lock` = 空。
+6. **另两个文档的双向核对**：`PROGRESS.md` vs `origin/main` `6/0`、vs `fb5e09e` `16/0`（1K 与 1L 均在，1L 保留 2-4 措辞「等待超时立即自行…」）；`TECH.md` vs `origin/main` `18/0`（§17.8 完整保留，含「等待超时 → 立即自行 `compute()` 回源，不重新登记」与「P1 整改（05 复核 QUALITY.md §26）」条目）、vs `fb5e09e` `12/1`——**唯一删除行属 2-2 自身内容**（`/admin/auth/login` 接口表行被 2-2 改写），**不在 §17.8 内**，非 2-4 内容丢失。
+
+#### 26.8.3 未做与交付
+
+- 按指示**未重跑**全量门禁与定向复验（③ 已判定无需）；未推送、未合并、未触碰 `local/develop`；被核对工作树 `git status` 干净。
+- **交付**：本小节仅向本工作树 `QUALITY.md` 追加（不新开编号，§27 预留）；未修改业务代码与迁移、未推送、未合并、未建 PR；`git status` 仅 ` M QUALITY.md`。
