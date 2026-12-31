@@ -3116,3 +3116,105 @@ $h='C:\My_Project_Leo\TraeStage3\wt\target-rev-2-1-harness\debug\rev21.exe'
 & $h bench2 'postgres://rev_app:revapp@127.0.0.1:55444/rev21_bench' plan force_generic_plan 8
 ```
 - **交付**：本节仅在 §22 之后向本工作树 `QUALITY.md` 追加章节；未修改业务代码与迁移、未推送、未合并、未建 PR。
+
+## 26 2026-12-31 性能优化第二批 2-4「分析接口请求合并（SingleFlight，D10-B）」独立复核（被复核 HEAD `97c96c1`；分支 `perf/2-4-analytics-singleflight`；工作树 `C:\My_Project_Leo\TraeStage3\wt\perf-2-4`；基线 `origin/main` `61455ed` 只读引用）
+
+> 本轮为 05 独立复核：全程只读被复核工作树，**未改实现、未改既有测试、未切换/未合并基线、未触碰 `local/develop`、未推送**。独立环境为 05 自建容器 `qa24-pg`（PG 17.12，`127.0.0.1:55447`，库 `qa24_it`）与 `qa24-redis`（`127.0.0.1:56387`），与实现方 `perf24-pg` / `perf24-redis` 无关；实测脚手架为 05 自写（`crates/api/tests/qa24_measure.rs`，验证完成后已从工作树删除，副本留存工作树外 `C:\My_Project_Leo\TraeStage3\wt\evidence\qa-2-4\`）。主机 HopeRight · leooo 核对通过：工作树干净（`git status --porcelain` 空）、`HEAD=97c96c1`、`origin/main=61455ed`、`git diff --name-status 61455ed..97c96c1` 恰为任务所述 8 个文件（`Cargo.toml` M、`PROGRESS.md` M、`TECH.md` M、`crates/api/tests/analytics_tests.rs` M、`crates/infra/src/analytics/dimensions.rs` M、`crates/infra/src/analytics/mod.rs` M、`crates/infra/src/analytics/queries.rs` M、`crates/infra/src/analytics/singleflight.rs` A），`Cargo.lock` 未变。
+
+### 26.1 结论（先写）
+
+**不通过（阻断）**：**1 项 P1**（等待方超时未按批准口径「立即自行回源」，实测等待 2 轮 ≈ 2×`wait_timeout`）、**无 P0**、4 项 P2、2 项观察。要点 1 / 2 / 3 / 6 独立复现成立；要点 4 中「leader 失败 → 等待方同一错误」「取消不泄漏登记」「登记清零」成立，**「等待超时 8000+200ms 后自行回源」不成立**；要点 5（fmt / clippy / 全量测试门禁）**本轮未独立复跑**（发现 P1 后按指示立即停止，见 26.5）。按团队规范「高风险未解决或关键路径无证据则阻断」，**不建议合并**。
+
+### 26.2 范围与代码事实（只读核对）
+
+- **合并键**：`crates/infra/src/analytics/mod.rs:389-403` `merge_key_for(cache_key, actor) = "{cache_key 原文}|actor:{role_id}:{operator_id}:{is_super}"`；`cache_key` 为 `None`（纯历史区间）→ 返回 `None` → 不合并。与口径 D10-B 一致，且比 cache key 更严格（actor 维度）。
+- **接入面**：`coalesce` 仅出现在 `queries.rs:1053`（overview）与 `dimensions.rs:468 / 816 / 1212 / 1636`（goods / category / distributors / users）共 5 处，且全部包在 `merge_key_for(...)` 的 `Some` 分支；`None` 分支直接 `origin().await`。`admin_meta`、导出、其它模块未接入（全仓 `grep coalesce` 另仅命中 `marketing/recalc.rs` 的跑批 `coalesced`，语义无关）。
+- **每请求仍各自执行**：`require_read` → `authorize_scope`（含拒绝日志）→ 参数解析/归一化 → 分类越权校验（goods/category，含拒绝日志）→ 生成 `cache_key` → `cache_get` → 才进入合并。授权与审计未被合并。
+- **cache key / TTL 未变**：`dimensions.rs` / `queries.rs` 的 key 拼装与 `cache_get` / `cache_set` 位置未改（`git diff -w` 仅新增包裹闭包与 `probe_compute`）；`CACHE_TTL_SECONDS = 300` 未改；合并层不写 Redis、不落库、无迁移。
+- **计数口径**：`probe_compute()` 仅加在 5 个 `compute_*_inner` 入口（`queries.rs:1152`、`dimensions.rs:491 / 843 / 1232 / 1651`）；`degraded_overview` 等降级路径不计。`AnalyticsServiceDeps` 字段未改（既有全字段字面量构造点不受影响），仅新增 `with_compute_probe()` / `compute_calls()` / `in_flight_len()`。
+- **状态机**：`singleflight.rs` `Mutex<HashMap<String, Arc<Flight>>>`（锁内不 await、`into_inner` 兜底毒锁）；`LeaderGuard::finish` 先按 `Arc::ptr_eq` 精确移除登记再 `watch` 广播 `Done`；`Drop` 在未发布时广播 `Abandoned` 并移除登记；等待方 `timeout(query_timeout_ms + 200ms, wait_terminal)`。**无 stale 缓存、无旧值兜底、无分布式锁**（符合「明确不做」）。
+- **依赖**：workspace `tokio` 增加 `sync` feature（`Cargo.toml`），未新增 crate、未升级版本。
+
+### 26.3 独立实测（05 自写脚手架 + 自建隔离容器；空库仅迁移；连接池 20；门控 = 目标表 `ACCESS EXCLUSIVE` 锁，等全部请求登记后统一释放）
+
+| 场景 | 请求 | compute | 其它关键实测 | 判定 |
+|---|---|---|---|---|
+| A 冷缓存 64 并发同参同 actor（门控） | 64 | **1** | 释放前 `cache_gets=64`、`in_flight=1`；`miss=64 / hit=0`；**64 份响应体 `distinct_bodies=1`（逐字节一致）**；`cache_sets=1`；`in_flight_after=0`；写缓存 key 恰 1 个 `anl:overview:v1:2026-12-31:2026-12-31:all::0:true`、TTL 300 | ✅ 要点 2 |
+| B 对照 64 个不同 actor 同参（门控，无合并） | 64 | **64** | `in_flight=64`、`cache_sets=64`、`distinct_bodies=1`、归一化后与 A **完全一致**（`normalized_same_as_merge=true`，证明对照仅 actor 不同、响应口径相同） | ✅ 对照成立 |
+| C 8 组参数 × 8 并发（goods，门控） | 64 | **8** | 释放前 `in_flight=8`；`group_mismatch=0`（各组与单独请求归一化后一致，无跨组串数据）；`cache_sets=8`；`in_flight_after=0` | ✅ 要点 2 |
+| D actor 隔离（门控，2 并发同参同 scope） | 2×3 | **2 / 2 / 2** | d1 不同 `operator_id`、d2 不同 `role_id`、d3 不同 `is_super` 均 `compute=2`、`in_flight=2`；三者响应体 `distinct_bodies=1`（scope 相同），证明隔离来自 actor 维度而非 scope 差异 | ✅ 要点 1/2 |
+| E 命中路径 | 1+5 | 1（命中 0 回源） | key 与预期字符串**完全一致**、无 `|actor:` 后缀写入缓存；记录 TTL=300 且**原生 Redis `TTL` 实测 300**；5 次命中 `hit=true`、`ttl_seconds=300`、`compute` 保持 1、`sets` 保持 1 | ✅ 要点 3 |
+| F 回源报错（隐藏 `stat_reconciliation` + 门控 `stat_etl_batch`） | 32 | **1** | **32 份全部 Err 且错误体唯一**（`INTERNAL_ERROR|数据分析查询失败`）；`cache_sets=0`；`in_flight_after_error=0`；恢复后重试成功（`retry_compute=2`、`retry_sets=1`、`in_flight=0`） | ✅ 要点 4 |
+| G 既有降级（`query_timeout_ms=1`） | 32 | 1 | 全部 `degraded=true`、响应体唯一（含归一化后唯一）、`cache_sets=0`、`in_flight=0` | ✅ 口径不变 |
+| H 领跑者取消（`abort`） | 1+4 | 2 | `leader_cancelled=true`；abort 后 `in_flight=1`（接管者新登记，非泄漏）；4 等待方全部 200；`in_flight_after_waiters=0`；后续请求可重新回源 | ✅ 要点 4 |
+| I 等待方全部取消（6 个 `abort`） | 1+6 | 1 | 取消后 `in_flight=1`（条目属领跑者）；领跑者完成后 `in_flight=0`；**无 permit / 登记泄漏**（实现未使用 permit） | ✅ 要点 4 |
+| J **等待方超时**（`query_timeout_ms=300` → `wait_timeout=500ms`，锁 `stat_daily` 使领跑者无法完成） | 3 | 3 | 领跑者回源起点 **16.6ms**；两个等待方自行回源起点 **1048.0ms**，Δ=**1031ms ≈ 2×`wait_timeout`**（口径要求 ≈ 1×）；全部降级响应一致、`cache_sets=0`、`in_flight=0` | ❌ **P1** |
+| K Redis 不可用（读/写全部 `Err`） | 64 | **1** | 全部 200、响应体唯一、归一化后与正常冷缓存响应**一致**（`normalized_same_as_merge=true`）；写尝试 1 次且失败被吞；`in_flight=0` | ✅ 要点 3 |
+| L 纯历史区间（不含今天） | 3 | 3 | `cache_gets=0`、`cache_sets=0`、`in_flight=0`（不合并、不落缓存） | ✅ 要点 1 |
+| M 自然并发（无门控）合并 | 64 | 1 | `miss=64 / hit=0`、响应体唯一、`cache_sets=1` | ✅ |
+
+**性能口径（要点 6，05 本机实测，允许波动）**
+
+| 口径 | p50 | p95 | p99 | max |
+|---|---|---|---|---|
+| 冷缓存对照（无合并，门控同口径，B） | **208.21ms** | **214.37ms** | **214.95ms** | 215.37ms |
+| 合并后（门控同口径，A） | **60.25ms** | **61.61ms** | **61.68ms** | 61.80ms |
+| 合并后（自然并发，无门控，M） | 52.99ms | 55.52ms | 56.11ms | 56.68ms |
+
+- 05 实测与实现方自测（对照 303.4/315.6/315.7ms、合并 70.3/71.6/71.7ms）**方向一致、量级可比**（05 约 3.4× 改善，实现方约 4.3×），绝对值差异来自本机/容器状态不同（05 隔离库为空库仅迁移、测量时机器空闲）。**以 05 实测为准记录**；未做阶梯/长稳/热点压测（无获批并发、吞吐与停止线）。
+- 单元层面旁证：`analytics::singleflight::tests::waiter_timeout_falls_back_to_own_compute_without_leak`（`wait_timeout=50ms`）整进程耗时 **285.6ms**，同批 `coalesce_runs_compute_once_without_contention` 45.2ms、`leader_result_is_shared_with_waiters` 39.9ms → 与「≥2 轮等待」一致；该用例只断言 `calls==1`，**无法发现多等一轮**。
+
+### 26.4 缺陷分级与整改建议
+
+**P0：无。**
+
+**P1（阻断）— 等待方超时未按口径立即自行回源，而是重新登记再等一整轮**
+
+- **代码事实**：`crates/infra/src/analytics/singleflight.rs:168-180`，等待方分支把 `timeout(...)` 的 `Err(超时)` 与 `Ok(FlightState::Abandoned)` 走同一路径：`if takeovers >= MAX_TAKEOVERS { return compute().await }` 否则 `takeovers += 1` 后 `loop` 重新 `acquire(key)`。领跑者仍在登记表中时，重新 `acquire` 得到的仍是 `Role::Waiter`，于是**再等一整轮 `wait_timeout`**，`MAX_TAKEOVERS = 1` 用尽后才自行回源。
+- **实测证据**：场景 J，`query_timeout_ms=300` / `wait_timeout=500ms` 下等待方自行回源起点 **1048.0ms**（领跑者 16.6ms，Δ 1031ms ≈ 2×`wait_timeout`），`compute_calls_total=3`（领跑者 + 2 等待方各回源一次）。日志：`C:\My_Project_Leo\TraeStage3\wt\evidence\qa-2-4\01-qa24-measure.log`（`j_waiter_timeout`）。
+- **与口径/文档不符**：实现方 `DESIGN.md` §3.4「超时（默认 8000 + 200 = 8200 ms）→ **自行回源**」；本分支 `TECH.md` §17.8「超时 → 自行回源（走原有 timeout + 既有降级逻辑）」；而 `PROGRESS.md` 1L 写成「超时或领跑者放弃后最多接管 1 次、超出自行回源」，与 TECH.md 自相矛盾（另见 P2-1）。
+- **影响**：生产默认 `QUERY_TIMEOUT_MS = 8000` → `wait_timeout = 8200ms`，等待方最坏需等 **≈16.4s** 才自行回源，其后还要执行自身回源（自身 `timeout(8000ms)` + 既有降级），最坏约 24s；改前单请求约 8s + 降级。`crates/api/src` **未发现请求级超时层**（无 `TimeoutLayer` / `tower_http`），故不会在进程内转 504，但上游/网关超时会截断，**在本功能目标场景（缓存过期 + DB 抖动）下把尾延迟放大约一倍**。不产生错误数据、不跨 actor 泄漏、不污染缓存（场景 J：降级响应一致、`cache_sets=0`、`in_flight=0`），故定为 P1 而非 P0。
+- **整改建议**：
+  1. `coalesce` 区分两种终态：`Err(_elapsed)`（超时）→ **立即 `compute().await`，不重新登记**；仅 `Ok(FlightState::Abandoned)` 才走接管（上限 1 次）。
+  2. 若产品上确实希望「超时后再宽限等待」，必须改为**有界短宽限**（如 ≤200ms）并重新走口径确认，同时同步 `TECH.md` §17.8 与 `PROGRESS.md` 1L。
+  3. 补回归测试：领跑者永不完成 + `wait_timeout=50ms`，断言等待方自行回源起点 ≤ 约 1×`wait_timeout`（现用例只断言 `calls==1`）。
+  4. 修复后请 05 定向复验（场景 J + 全量门禁）。
+
+**P2（不阻断，建议同批处理）**
+
+1. **文档自相矛盾**：`PROGRESS.md` 1L「超时或领跑者放弃后最多接管 1 次」与 `TECH.md` §17.8「超时 → 自行回源」不一致；与 P1 同源，修 P1 时一并统一。
+2. **可观测性**：回源失败 / 降级 / 缓存写失败的 `tracing` 日志与告警网关调用只由领跑者产生（`queries.rs:1036`、`cache_set` warn、`alert`），等待方复用结果不再各自记录；建议在等待方复用点补 debug 计数或指标（合并命中数 / 等待超时数 / 接管数），便于容量与故障定位。
+3. **「仅领跑者写一次缓存」在异常路径不成立**：等待方超时或接管后自行回源成功时会再次执行 `origin`（内含 `cache_set`），即再写一次缓存；建议在 `TECH.md` 明确「正常路径仅领跑者写一次，超时/接管路径允许再写一次」，或加写前判断。
+4. **合并键未包含权限位**（`can_read` / `can_export`）：当前授权在合并前逐请求执行（`require_read` / `authorize_scope`），**不构成越权**；但若将来把授权下沉到合并层需重新评估。
+
+**观察（不判缺陷）**
+
+1. 任务描述称 `singleflight.rs` 新增 389 行，`git diff --numstat` 实为 **391** 行新增（文件 391 行），差 2 行，不影响功能。
+2. `SingleFlight` 单表承载 5 个接口，键前缀已区分接口；类型擦除 `downcast` 失败会静默回落到接管/回源（当前键不会碰撞）。
+
+### 26.5 未验证项（单列，不计为通过）
+
+- **未独立复跑门禁**：`cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、`cargo test --workspace --locked --no-fail-fast` **均未由 05 复跑**（发现 P1 后按指示立即停止）。实现方日志声称 fmt/clippy `exit=0` 与 **732 通过 / 2 失败 / 734**，本轮**未采信、未复核**。
+- **未独立复跑基线** `origin/main 61455ed` 的 719 / 2 / 721（按指示不切换、不合并基线）。仅做算术交叉核对：本分支相对基线**只新增测试、无删除、无断言放宽**（`analytics_tests.rs` +292/-0 共 5 项；`singleflight.rs` 7 项 + `mod.rs` 1 项 = 8 项），与 721 → 734（+13）一致；两个固定失败用例名在本树确实存在（`payment_recovery_tests.rs:1262`、`platform_tests.rs:1853`），但**同名同因本轮未实测**。
+- 未做阶梯 / 长稳 / 热点压测（无获批并发、吞吐、P95/P99 目标与停止线）；仅按任务要求的冷缓存对照口径做单次门控测量。
+- 未验证多实例 / 多进程行为（设计声明单实例合并、未引入分布式锁）；未验证前端 / 小程序路径；未在非 Windows 平台复跑。
+- 未验证与 2-2 的 `tokio sync` feature 重复添加在合并时的冲突处置。
+
+### 26.6 证据路径与复现命令
+
+- **本轮证据**（`C:\My_Project_Leo\TraeStage3\wt\evidence\qa-2-4\`，工作树外）：`01-qa24-measure.log`（全量 `QA24_SUMMARY` JSON，含 A–M 全部场景）、`qa24_measure.rs`（05 自写脚手架副本）。
+- **复现命令摘要**：
+```powershell
+# 05 自建隔离环境（本轮 Docker Desktop 启动后仅新建 qa24-* 两个容器，其余容器保持 Exited 未触碰）
+docker run -d --name qa24-pg -e POSTGRES_PASSWORD=qa24pass -e POSTGRES_USER=postgres -e POSTGRES_DB=qa24 -p 127.0.0.1:55447:5432 postgres:17.12
+docker exec qa24-pg psql -U postgres -c "CREATE DATABASE qa24_it;"
+docker run -d --name qa24-redis -p 127.0.0.1:56387:6379 redis:7-alpine
+$env:Path = "$env:USERPROFILE\.cargo\bin;C:\My_Project_Leo\TraeStage3\llvm\SourceDir\LLVM\bin;$env:Path"
+$env:CARGO_PROFILE_DEV_DEBUG='0'; $env:CARGO_PROFILE_DEV_STRIP='debuginfo'; $env:CARGO_BUILD_JOBS='2'
+$env:CARGO_TARGET_DIR='C:\My_Project_Leo\TraeStage3\wt\perf-2-4\target'
+$env:QA24_DATABASE_URL='postgres://postgres:qa24pass@127.0.0.1:55447/qa24_it'
+$env:QA24_REDIS_BASE='redis://127.0.0.1:56387'
+# 临时脚手架：crates/api/tests/qa24_measure.rs（验证后已删除，副本见证据目录）
+cargo test -p shop-api --test qa24_measure --locked --offline -j 2 -- --nocapture --test-threads=1
+```
+- **交付**：本节仅向本工作树 `QUALITY.md` 追加 §26（该分支当前无 §24 / §25，按指示使用 §26 编号）；未修改业务代码与迁移、未推送、未合并、未建 PR；`git status` 仅 ` M QUALITY.md`。
