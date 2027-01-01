@@ -4372,3 +4372,121 @@ node p5-focus-nav.mjs; node p5b-focus-cycle.mjs; node p5c-confirm.mjs; node p5d-
 - **结论：通过。P1-1 已修复并复验通过，上轮未执行项（「看小程序」三态、四项回归）全部补跑通过，门禁与 04 自报一致（285 条），本轮无 P0/P1 → 判定「可合并」**；合并与推送仍须 01 / 负责人另行授权，05 不执行合并。
 - 仅向本工作树 `QUALITY.md` 追加 §32.8–§32.9（未新开顶层章节号、未撞号）；提交到 `fix/3-ux-p1`，**未推送、未合并、未改 `local/develop`**（仍 `7e16588`）。
 - 05 未修改任何业务代码、测试代码或迁移；隔离产物（stub、探针、JSON、日志）均在工作树外证据目录 `c:\Users\leooo\.trae-cn\team\projects\temp_20261231_22\evidence-3-ux\`，dev server 与 stub 进程已停止，是否清理由 01 决定。
+
+## 33 店铺装修 PC 后台 P2 整改独立验收（2027-01-01）
+
+### 33.1 结论
+
+- **结论：有条件通过；未发现 P0/P1。** 八条口径中 **6 条完全通过**（口径 2 / 3 / 4 / 5 / 6 / 7）、**2 条部分通过**（口径 1、口径 8）；门禁自跑全部 EXIT=0，admin-web 单跑 **23 文件 / 166 passed**，与 04 自报 166 条一致；上一批 P1 五项回归全部通过。
+- 口径 1 未完全达成：预览页线上空态**本批新增**文案「该页面尚未发布」含裸「页面」，与「术语统一微页面」冲突（**D4**）。
+- 口径 8 未完全达成：左栏 / 行内「更多」菜单的真实点击、Enter/Space 展开、Esc 收起（焦点在「更多」按钮上时焦点保留）均通过；但**焦点位于菜单项时按 Esc 收起后焦点落到 `<body>`**（**D1**），**长列表滚到底时末项菜单被列表容器裁剪不可见**（**D3**）。
+- 缺陷分级：**P0 无、P1 无**；**P2 × 4（D1–D4）**、既有 **P3 × 1（D5，非本批引入）**。D1–D4 均不阻断关键路径（所有操作仍可完成），但 D1 直接违反本批验收点「Esc 收起、焦点不丢」。**若负责人将该验收点视为硬门槛，D1 应升级为 P1 并阻断本批**；是否合并由 01 / 负责人决定，05 不执行合并。
+
+### 33.2 对象与环境核对
+
+- 主机 `HOPERIGHT` / `leooo`；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-4-ux`；分支 `fix/4-ux-p2`；HEAD `10050bc4def8bb236eb3dcddd3659067a4a94118`（单提交 `10050bc`）；基线 `origin/main = cd42c1832981040b1705c35e8289dfd925418a9e`，`merge-base HEAD origin/main = cd42c18`（HEAD 直接基于基线）；验收开始时 `git status` 干净。
+- 变更范围 `git diff cd42c18..HEAD`：**14 个文件 / +649 −128** = `admin-web/src` 12 个（AssetPickerDialog、PublishPageDialog、VersionsDialog、decoration.css、decoration.ts、decorationP2.test.ts 新增、DecorationEditorView、DecorationNavView、DecorationPagesView、DecorationPreviewView、DecorationShopView、DecorationThemeView）+ `PROGRESS.md` + `TECH.md`。**无 Rust、无接口契约、无迁移、无依赖（package.json / lock / Cargo）变更**；`shared/`、`miniprogram/`、`e2e/`、`QUALITY.md` 均不在本批变更内。
+- 验收环境（05 自建隔离）：stub 后端 `127.0.0.1:18981`（自造脱敏数据：14 页含首页 / 待整改页 / 已发布页 / 16 区块长页 / 多券对照页 / 已下线页 / 填充页，6 类券，10 素材，4 导航项）+ admin-web dev server `127.0.0.1:5173`（`API_PROXY_TARGET` 指向 stub）+ playwright-core 驱动本机 headless Chrome，视口 **1440×900**。未连接云端、生产或他人库；未读取他人凭据。
+
+### 33.3 门禁（05 自跑，不采信 04 日志）
+
+| 命令 | 结果 |
+| --- | --- |
+| `npm run typecheck`（admin-web `vue-tsc` + miniprogram `tsc` ×2） | EXIT=0 |
+| `npm run lint`（eslint admin-web/src miniprogram/src miniprogram/preview shared e2e） | EXIT=0 |
+| `npm test`（根，全量） | **40 文件 / 299 passed** |
+| `npm run test --workspace=admin-web` | **23 文件 / 166 passed**（与 04 自报 166 一致） |
+| `npm run test:unit --workspace=miniprogram` | **15 文件 / 116 passed** |
+| `npm run build --workspace=admin-web` | EXIT=0（296 modules；>500 kB chunk 提示为既有告警） |
+
+- 根跑 40 文件 = admin-web 23 + miniprogram 15 + `shared/time.test.ts` 1 + `miniprogram/scripts/scan-dist.test.mjs` 1（后者仅根跑包含，3 条）；299 = 166 + 116 + 14 + 3。
+
+### 33.4 八条口径逐条验证（真实浏览器端到端）
+
+1. **术语统一「微页面」+ 按钮文案 —— 部分通过**
+   - 8 个装修页面（列表 / 编辑器 / 预览已发布态 / 导航 / 主题 / 店铺 / 条款 / 同意记录）**可见文本**裸「页面」命中 **0**、内部标识（`PAGE_NOT_PUBLISHED` / `DEC-E-*` / `idempotency_key` / snake_case 等）命中 **0**；另扫 10 个弹层与菜单（新建微页面、列表版本历史、列表更多菜单、下线确认、删除确认、区块库、编辑器更多菜单、删除区块确认、发布确认、素材选择器）可见文本内部标识命中 **0**（发布确认内 `idempotency_key` 仅在折叠「技术详情」）。
+   - 文案：编辑器 `立即保存` / `发布…` / 自动保存时间「草稿已自动保存 2026-12-31 18:00:00」+ 提示「立即保存不改变线上版本…」；列表 14 行按钮统一 `发布页面`（无「重新发布」）、`新建微页面`；导航 `立即保存` / `发布导航`；结构标题「微页面结构 · 7 上限 20」。
+   - **未达成**：预览页线上空态新增文案「该页面尚未发布」含裸「页面」（D4）；静态扫描（剥离 script / details / 注释）全装修模块仅此 1 处。
+2. **编号 1 基展示 + 定位参数 0 基不变 —— 通过**
+   - 长列表页（16 区块时）：左栏标题 `1 · 轮播图` … `16 · 轮播图`、画布角标 1 基、右侧面板「第 1 个 / 第 5 个」、预览草稿态标签「第 1 个 · 轮播图」、发布校验「第 2 个区块 · 优惠券」；后续探针把该页扩到 20 区块，末项（index 19）仍按 1 基展示。
+   - 定位参数仍 0 基且行为不变：发布弹层「定位」→ 左栏高亮「2 · 优惠券」、焦点落到 `coupon-remove-902`、字段错误「已停用」；列表侧定位 → URL `#dec-editor?id=5&block=1&coupon=999&field=coupon-999` → 高亮「2 · 优惠券」、焦点 `coupon-remove-999`；深链 `block=0` → 「1 · 轮播图」、`block=2` → 「3 · 公告」、`block=99` → 忽略且无报错。1 基展示与 0 基参数并存未串号。
+3. **列表页与编辑器共用同一套发布校验 —— 通过**
+   - 多券对照页（券 #901 启用 / #902 停用 / #999 不存在）：两侧均 **10 项**，key 序列 / 文案 / 通过状态 / 未通过文案 / 确认按钮禁用态**完全一致**（摘要均「8 / 10 通过」，确认按钮均禁用）；券**按张拆**为 3 条（`coupon-1-901/902/999`），**无合并行**「优惠券引用存在且启用」；未通过项**逐条带定位**（仅 `count` 与 `nav` 无区块上下文故无定位）。
+   - 全部通过页（#1）：两侧均 13 项、摘要「13 / 13 通过」、确认按钮均可用。
+   - 强制解除禁用后点击确认：两侧均被前端拦截并提示「仍有 N 项未通过，请先修复」，弹层未关闭、无发布请求。
+4. **单图模式 —— 通过**
+   - 单图：字段标签「图片 · 1 / 1」；选择器标题「选择图片（单图）」+「单选」+「已选 1 / 1 张；再次点击已选素材可取消」；**无**「多选 · 最多 10 张」、**无**顺序角标（`.as-order-badge` / `.as-mini-order` 均 0）；未选卡片 `aria-disabled="true"`，真实点击被拒并提示「已达选择上限（最多 1 张）…」，选择未变；取消已选后改选另一张 → **只回填 1 张**。
+   - 切双列：标签「图片 · 1 / 10」、选择器「选择图片（双列，最多 10 张）」+「多选 · 最多 10 张」+ 顺序角标 1/2/3，再选 2 张 → 回填 3 张；切回单图 → 收敛为首张、标签「图片 · 1 / 1」。
+   - 空图片区块：标签「图片 · 0 / 1」，选 1 张后回填 1 张。
+   - 未测：双列回填顺序依赖后端 `/admin/assets/picker` 的 `selected` 顺序（05 的 stub 按素材 id 排序），未在真实后端验证。
+5. **预览入口 from 与返回 —— 通过**
+   - 列表：href `#dec-preview?id=1&from=pages` → 新标签页返回按钮 `preview-back-list`「返回列表」→ 点击后 `#dec-pages`。
+   - 编辑器（选中 index 2）：href `from=editor&block=2` → 返回按钮 `preview-back-edit`「返回编辑」→ 点击后 `#dec-editor?id=1&block=2`，左栏高亮「3 · 商品列表」、画布高亮 index 2。
+   - 无 `from`（直接打开预览）：默认「返回编辑」；编辑器未显式选中时带 `block=0`（默认选中首块）。
+6. **未发布徽标与线上空态 —— 通过（含 D4 文案问题）**
+   - 从未发布页：徽标**仅**「未发布」；草稿蓝条存在；切线上 → 空态标题「该页面尚未发布」+ 说明「发布后，这里会显示小程序线上效果。当前草稿仅后台可见。」
+   - **正文可见文本**无 `PAGE_NOT_PUBLISHED`、无 `404`、无 `DEC-E-01/E-02`；错误码仅存在于默认收起的 `<details>技术详情</details>`（`open=false`），展开后可见「错误码：PAGE_NOT_PUBLISHED」。
+   - 已发布且无未发布修改页徽标「线上快照 · 与线上一致」。
+7. **版本历史 —— 通过**
+   - 0 版本页（从未发布）：弹层副标题「尚未发布」，**无**「当前线上 v0」；v3 页「当前线上 v3」；v1 页「当前线上 v1」；回滚确认文案含「当前线上 v3 的内容将被替换」。
+8. **更多菜单收纳 + 右侧唯一操作带 + 字号/浅灰 —— 部分通过**
+   - 左栏：`.dec-struct-ops` 行内操作 **0** 处；真实点击验证 上移 / 下移 / 下方插入（插入位置 = index+1）/ 复制 / 删除（保留二次确认：取消后不变、确认后删除）全部生效；首项「上移」、末项「下移」禁用；点外部关闭、同时只开一个菜单。
+   - 键盘：Enter 展开、Space 展开、Esc 收起（焦点在「更多」按钮上时**焦点保留**）；Tab 覆盖 5 个菜单项后进入下一个「更多」按钮，Shift+Tab 可回退；菜单项 Enter / Space 均可触发。
+   - 列表：菜单外 `page-offline-btn` / `page-delete-btn` **0** 处（15 行 / 15 个「更多」按钮）；首页行「下线 / 删除」均禁用、草稿行「下线」禁用、已发布行均可用；下线 / 删除均保留二次确认（取消不变、确认后状态变更 / 行移除）。
+   - 右侧唯一一套操作：`prop-move-up` / `prop-move-down` / `prop-copy-block` / `prop-delete-block` 各 **1** 处，分隔线 `prop-ops-sep` 1 处（1×18px、`rgb(214,214,220)`，DOM 与视觉上均在「删除」之前）。
+   - 字号 / 浅灰：8 个装修页面根内计算样式 **11px = 0 处**、`rgb(142,142,147)` = 0 处、`--text-3 = #6e6e73`；样本 `.hint` 12px、`.dec-struct-sub` 12px 且色值 `rgb(110,110,115)`、`.dec-more-item` 12px。
+   - **未达成**：D1（菜单项内 Esc 焦点丢失）、D3（长列表末项菜单被裁剪）。
+
+### 33.5 上一批 P1 回归（全部通过）
+
+1. **焦点困守与 Esc**：11 个弹层（区块库 11 / 素材选择器 28 / 商品选择器 6 / 分类选择器 4 / 优惠券选择器 5 / 版本历史 4 / 发布确认 14 / 删除区块 3 / 新建微页面 6 / 列表版本历史 4 / 导航发布 3）正反向 Tab **n/n 全覆盖、无逃逸**、Esc 关闭并**归还焦点到触发按钮**；单图 / 分类图标单选入口在缩略图失败态稳定后复核 **14/14、12/12 全覆盖**（未选卡片 `aria-disabled="true"` 被 Tab 跳过属正确行为）。**唯一例外为菜单项触发的弹层（D2）**。
+2. **定位滚动高亮**：预览页未通过项「定位」→ 编辑器左栏 `is-located` + 画布 `is-located`；长页深链 `block=<末项>&field=text` → 画布 `scrollTop>0` 且目标区块在画布可视区内。
+3. **拖拽排序与任意插入**：真实 `dragAndDrop`（item3 → item0）顺序生效；插入位置 0 / 2 / 末尾三次均落在预期索引。
+4. **字段级即时校验与确认按钮禁用**：公告清空 → 立即报错、回填即消失；轮播间隔 99 → 报错、回到 4 消失；分类名 21 字 → 报错、恢复「生鲜」消失；未触碰字段无错误；发布弹层存在未通过项时确认按钮禁用。
+5. **底导字数拦截**：8 字文本 → 立即计数与错误提示；点击「立即保存」被拦截（错误横幅）；「发布导航」弹层预检失败且确认按钮禁用；stub 请求日志中 `/admin/nav` 的 PUT / POST **0 次**。
+6. **黑话清理**：见 §33.4 第 1 条（可见文本内部标识命中 0）。
+
+### 33.6 缺陷分级、复现与证据
+
+- **D1（P2，违反本批验收点「Esc 收起、焦点不丢」）**：「更多」菜单展开后焦点位于**菜单项**时按 Esc，菜单收起但焦点落到 `<body>`。
+  - 复现（编辑器）：`#dec-editor?id=4` → `focus('[data-testid="block-more-5"]')` → `Enter` → `Tab`（焦点 `block-up-5`）→ `Esc` → `document.activeElement` = `BODY`、`block-more-menu-5` 已关闭；对照：焦点在 `block-more-6` 上按 Esc → 焦点仍在 `block-more-6`。
+  - 复现（列表）：`#dec-pages` → `page-more-btn-5` → `Enter` → `Tab`（焦点 `page-delete-btn`）→ `Esc` → `activeElement` = `BODY`。
+  - 同类：菜单项执行内联动作后焦点同样丢失（上移 / 复制后 `activeElement` = `BODY`）。
+  - 证据：`p8d-esc-focus.json`、`p8c-keyboard-focus.json`。
+- **D2（P2，P1「Esc 归还焦点」在新增入口失效）**：由**菜单项**触发的弹层，Esc 关闭后焦点未归还（`BODY`）：删除区块（键盘与鼠标两条路径）、下方插入（区块库）、列表下线、列表删除。
+  - 对照（未回归）：`add-block-btn` → 区块库、`prop-delete-block` → 删除区块、`page-versions-btn` → 版本历史、`publish-btn` → 发布确认、`create-page-btn` → 新建微页面、`nav-publish-btn` → 导航发布、素材 / 商品 / 分类 / 优惠券选择器等 **11 个弹层**均正确归还。
+  - 根因：`v-focus-trap` 在 `mounted` 记录 `document.activeElement`（此时为菜单项），菜单在打开弹层的同一 tick 关闭（`runBlockMenuAction` / `closePageMenu()`），`unmounted` 因 `previous.isConnected === false` 不归还焦点。
+  - 证据：`p8c-keyboard-focus.json`、`p8b-list-menu.json`、`admin-web/src/utils/dialogFocus.ts:211-245`。
+- **D3（P2）**：长列表（20 区块）滚到底后点击**末项**「更多」，菜单完全落在 `.dec-struct-list`（`max-height:640px; overflow-y:auto`）可视区之外，5 个菜单项均不可见。
+  - 实测：列表可视区 `292–932`、菜单 `930–1098`、`menuWithinList=false`、5 项 `elementFromPoint` 均未命中；首项 / 中部项菜单正常可见。
+  - 继续滚动到新底部后菜单进入可视区（`754–922`），真实鼠标点击「删除」成功弹出确认；键盘路径（Tab 进入菜单项）浏览器自动滚动，菜单可见。
+  - 列表页表格末行菜单容器底边超出 1440×900 视口 2px，但两个菜单项均可见可点（不构成缺陷）。
+  - 证据：`p8-editor-menu.json`、`d3-clip-confirm.json`、`d3b-click-check.json`。
+- **D4（P2 / 口径待裁定）**：预览页线上空态文案「该页面尚未发布」含**裸「页面」**，与口径 1「术语统一微页面」冲突；本批新增单测 `decorationP2.test.ts` 的裸「页面」断言仅覆盖 Editor / Pages / Nav / Shop / Theme，**未覆盖 `DecorationPreviewView.vue`**。另：已下线页（`status=offline`）线上空态同样显示「该页面尚未发布」，与实际状态不符（应为已下线）。
+  - 证据：`p567-preview-versions.json`（`barePageInOnlineMode` / `offlinePage`）、`scan-terminology.json`（全模块唯一 1 处）。
+- **D5（P3，既有，非本批引入）**：下线确认弹层固定显示提示「内置首页不可下线。下线后可在版本历史中查看历史版本，或随时重新发布。」，对非首页同样展示（`DecorationPagesView.vue` 该行在基线已存在，本批仅改其上方 title 文案 页面 → 微页面）。
+
+### 33.7 e2e 脚本修改（测试脚本，非业务改动）
+
+- 背景：`e2e/decoration06-verify.mjs` 因下线 / 删除 / 上移 / 下移移入「更多」菜单而失效。05 按要求改为**先展开菜单再操作**，共 5 处：
+  1. 首页行：`page-more-btn-${homeId}` 展开 → 断言 `page-offline-btn` / `page-delete-btn` 禁用 → `Esc` 收起并等待菜单卸载。
+  2. 编辑器下移：`block-more-0` → `block-more-menu-0` → `block-down-0`。
+  3. 编辑器删除：`block-more-2` → `block-more-menu-2` → `block-remove-2`。
+  4. 列表下线：`page-more-btn-${id}` → `page-more-menu-${id}` → `page-offline-btn`。
+  5. **额外修复（既有失效，非本批菜单引起）**：编辑器预览入口为 `target="_blank"`，原脚本在原页面等待 `preview-page` 必然超时；改为 `Promise.all([adminCtx.waitForEvent('page'), p.click(...)])`，在新标签页完成徽标 / 草稿画布 / 线上画布断言与截图后 `close()`。
+- 校验：`node --check e2e/decoration06-verify.mjs` EXIT=0；`npm run lint` EXIT=0；5 处改动步骤在真实浏览器按脚本选择器序列**逐步回放通过**（`e2e-replay.json`：首页菜单禁用态与 Esc 收起、更多 → 下移后结构与画布一致、更多 → 删除弹层含「仅从当前草稿移除」、列表更多 → 下线二次确认、预览新标签页徽标「未发布」且草稿画布含草稿文案 / 线上画布不含）。
+- **未执行**：`e2e/verify.mjs` 全量（需真实后端 + 小程序预览服务），本轮仅回放改动步骤；其余既有 e2e 未复跑。
+
+### 33.8 未测项（如实）
+
+- 未在真实后端（Rust + PG + Redis）验证；全部浏览器证据来自 05 自建隔离 stub（自造脱敏数据）。
+- 未复跑 `e2e/verify.mjs` 全量；未验证真实后端下发布 / 回滚 / 权限码 / 幂等与对账。
+- 双列多选回填顺序（依赖后端 `selected` 顺序）、已下线页预览徽标（依赖后端 preview 的 badge 口径）未在真实后端验证。
+- 小程序端本批无变更，未做开发者工具 / 真机验证；未做多浏览器、性能与并发测试；未验证合并 `local/develop` 后回归（未合并）。
+- 视口为 1440×900；其他分辨率下菜单可见性未逐一验证（D3 与视口相关的部分已注明）。
+
+### 33.9 交付
+
+- 仅向本工作树 `QUALITY.md` 追加 §33（读文件确认当前最大章节号为 32，顺延为 33，未撞号）。
+- 提交：`e2e/decoration06-verify.mjs` 单独一个提交（测试脚本修改，见 §33.7），`QUALITY.md` 单独一个提交；均在 `fix/4-ux-p2`，**未推送、未合并、未改 `local/develop`**。
+- 05 未修改任何业务代码、迁移或单元测试（仅上述 e2e 脚本与本文件）；隔离产物（stub、探针、JSON、日志）均在工作树外证据目录 `c:\Users\leooo\.trae-cn\team\projects\temp_20270101_04\evidence-4-ux\`，dev server 与 stub 进程在本轮结束时停止，是否清理由 01 决定。
