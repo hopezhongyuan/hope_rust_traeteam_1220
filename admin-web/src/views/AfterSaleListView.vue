@@ -13,15 +13,17 @@ import {
   afterSaleStatusChip,
   afterSaleStatusLabel,
   afterSaleTypeLabel,
+  defaultRecentRange,
 } from '../utils/order';
 
 import { sanitizeMerchantMessage } from '../utils/merchantError';
+const defaultRange = defaultRecentRange(30);
 const filters = reactive({
   order_no: String(route.query.order_no || ''),
   status: String(route.query.status || ''),
   type: String(route.query.type || ''),
-  from: String(route.query.from || ''),
-  to: String(route.query.to || ''),
+  from: String(route.query.from || defaultRange.from),
+  to: String(route.query.to || defaultRange.to),
 });
 
 const page = ref(Math.max(1, Number(route.query.page) || 1));
@@ -31,6 +33,9 @@ const total = ref(0);
 const loading = ref(true);
 const loadError = ref('');
 const counts = reactive<{ pending: number | null; returning: number | null }>({ pending: null, returning: null });
+const countsLoaded = ref(false);
+const isDefaultRecent30 = computed(() => filters.from === defaultRange.from && filters.to === defaultRange.to);
+const hasDateRange = computed(() => Boolean(filters.from || filters.to));
 
 const hasFilters = computed(() => Boolean(filters.order_no.trim() || filters.status || filters.type || filters.from || filters.to));
 const tableMode = computed<'loading' | 'error' | 'empty' | 'success'>(() => {
@@ -104,7 +109,20 @@ async function loadCounts(): Promise<void> {
     counts.returning = returning.total;
   } catch {
     // 概览计数失败不影响列表
+  } finally {
+    countsLoaded.value = true;
   }
+}
+
+function toggleAllTime(): void {
+  if (hasDateRange.value) {
+    filters.from = '';
+    filters.to = '';
+  } else {
+    filters.from = defaultRange.from;
+    filters.to = defaultRange.to;
+  }
+  applyFilters();
 }
 
 function applyQuickRange(days: number): void {
@@ -124,8 +142,8 @@ function resetFilters(): void {
   filters.order_no = '';
   filters.status = '';
   filters.type = '';
-  filters.from = '';
-  filters.to = '';
+  filters.from = defaultRange.from;
+  filters.to = defaultRange.to;
   page.value = 1;
   syncListUrl();
   void loadList();
@@ -162,11 +180,11 @@ function openOrder(item: AfterSaleListItem): void {
       </div>
       <button type="button" class="o-stat-card o-stat-btn" @click="filters.status = 'pending'; applyFilters()">
         <div class="o-stat-k">待处理（48 小时 SLA）</div>
-        <div class="o-stat-v num o-stat-amber" data-testid="as-stat-pending">{{ counts.pending ?? '—' }} <small>笔</small></div>
+        <div class="o-stat-v num o-stat-amber" data-testid="as-stat-pending"><span v-if="!countsLoaded" class="skeleton o-stat-skeleton" data-testid="as-stat-pending-loading"></span><template v-else>{{ counts.pending ?? '—' }} <small>笔</small></template></div>
       </button>
       <button type="button" class="o-stat-card o-stat-btn" @click="filters.status = 'returning'; applyFilters()">
         <div class="o-stat-k">退货中 / 待退货确认</div>
-        <div class="o-stat-v num o-stat-blue" data-testid="as-stat-returning">{{ counts.returning ?? '—' }} <small>笔</small></div>
+        <div class="o-stat-v num o-stat-blue" data-testid="as-stat-returning"><span v-if="!countsLoaded" class="skeleton o-stat-skeleton" data-testid="as-stat-returning-loading"></span><template v-else>{{ counts.returning ?? '—' }} <small>笔</small></template></div>
       </button>
     </div>
 
@@ -210,6 +228,11 @@ function openOrder(item: AfterSaleListItem): void {
           <button type="button" data-testid="as-quick-today" @click="applyQuickRange(1)">今天</button>
           <button type="button" data-testid="as-quick-7d" @click="applyQuickRange(7)">近 7 天</button>
           <button type="button" data-testid="as-quick-30d" @click="applyQuickRange(30)">近 30 天</button>
+        </div>
+        <div class="quick-range" style="margin-top:8px" data-testid="as-range-banner">
+          <span class="hint" v-if="hasDateRange">当前时间范围：{{ filters.from || '不限' }} 至 {{ filters.to || '不限' }}（北京时间）<template v-if="isDefaultRecent30"> · 默认展示近 30 天</template></span>
+          <span class="hint" v-else>当前时间范围：全部时间</span>
+          <button type="button" data-testid="as-view-all-time" @click="toggleAllTime">{{ hasDateRange ? '查看全部时间' : '只看近 30 天' }}</button>
         </div>
       </div>
 
@@ -269,3 +292,7 @@ function openOrder(item: AfterSaleListItem): void {
     </div>
   </section>
 </template>
+
+<style scoped>
+.o-stat-skeleton { display: inline-block; width: 56px; height: 22px; vertical-align: middle; border-radius: 6px; }
+</style>

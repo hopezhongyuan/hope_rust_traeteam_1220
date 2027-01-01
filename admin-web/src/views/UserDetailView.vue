@@ -214,6 +214,18 @@ function openOrdersTip(): void {
   showToast('我的订单功能暂未开放');
 }
 
+function statusText(value: number | null): string {
+  if (value === 1) return '正常';
+  if (value === 0) return '禁用';
+  return '—';
+}
+
+function pointSourceText(remark: string | null): string {
+  const raw = (remark || '').trim();
+  if (!raw) return '积分规则';
+  return raw.replace(/^\d{2}\s*/, '') || '积分规则';
+}
+
 async function confirmDisable(payload: { reason: string; note: string }): Promise<void> {
   if (!detail.value || actionLoading.value) return;
   actionLoading.value = true;
@@ -359,7 +371,7 @@ async function confirmEnable(): Promise<void> {
               <Icon name="lock" :size="14" /><div>{{ phoneError }}</div>
             </div>
             <div class="u-kv-grid">
-              <div class="u-kv"><div class="u-kv-label">用户 ID</div><div class="u-kv-value num">{{ detail.user_no }}</div></div>
+              <div class="u-kv"><div class="u-kv-label">用户编号</div><div class="u-kv-value num">{{ detail.user_no }}</div></div>
               <div class="u-kv">
                 <div class="u-kv-label">手机号</div>
                 <div class="u-kv-value num">
@@ -379,34 +391,41 @@ async function confirmEnable(): Promise<void> {
                 </div>
               </div>
               <div class="u-kv"><div class="u-kv-label">昵称</div><div class="u-kv-value">{{ detail.nickname }}</div></div>
-              <div class="u-kv">
-                <div class="u-kv-label">头像来源</div>
-                <div class="u-kv-value">{{ detail.avatar_is_default ? '默认头像（资料未完善）' : '微信头像 · 已转存 OSS' }}</div>
-              </div>
-              <div class="u-kv"><div class="u-kv-label">openid（脱敏）</div><div class="u-kv-value num">{{ activeIdentity?.openid_masked || '未绑定' }}</div></div>
-              <div class="u-kv"><div class="u-kv-label">unionid（脱敏）</div><div class="u-kv-value num">{{ activeIdentity?.unionid_masked || '可空 · 未提供' }}</div></div>
-              <div class="u-kv"><div class="u-kv-label">绑定时间</div><div class="u-kv-value num">{{ formatFullTime(activeIdentity?.bound_at) }}</div></div>
+              <div class="u-kv"><div class="u-kv-label">会员等级</div><div class="u-kv-value">{{ detail.level_name }}</div></div>
+              <div class="u-kv"><div class="u-kv-label">注册时间</div><div class="u-kv-value num">{{ formatFullTime(detail.registered_at) }}</div></div>
               <div class="u-kv"><div class="u-kv-label">最近登录</div><div class="u-kv-value num">{{ formatFullTime(detail.last_login_at) }}</div></div>
             </div>
 
-            <div v-if="detail.identities.length" class="u-id-list" data-testid="user-identities">
-              <div class="u-id-row" style="background:transparent;padding:0 2px;font-weight:600;color:var(--text)">
-                <span>微信绑定记录（含换绑历史）</span><span>状态</span>
+            <details v-if="session.isSuperAdmin" class="section-fold" style="margin-top:14px" data-testid="user-tech-details">
+              <summary>技术详情</summary>
+              <div class="section-fold-body">
+                <div class="u-kv-grid">
+                  <div class="u-kv"><div class="u-kv-label">头像来源</div><div class="u-kv-value">{{ detail.avatar_is_default ? '默认头像（资料未完善）' : '微信头像 · 已转存 OSS' }}</div></div>
+                  <div class="u-kv"><div class="u-kv-label">openid（脱敏）</div><div class="u-kv-value num">{{ activeIdentity?.openid_masked || '未绑定' }}</div></div>
+                  <div class="u-kv"><div class="u-kv-label">unionid（脱敏）</div><div class="u-kv-value num">{{ activeIdentity?.unionid_masked || '未提供' }}</div></div>
+                  <div class="u-kv"><div class="u-kv-label">绑定时间</div><div class="u-kv-value num">{{ formatFullTime(activeIdentity?.bound_at) }}</div></div>
+                </div>
+                <div v-if="detail.identities.length" class="u-id-list" data-testid="user-identities">
+                  <div class="u-id-row" style="background:transparent;padding:0 2px;font-weight:600;color:var(--text)">
+                    <span>微信绑定记录（含换绑历史）</span><span>状态</span>
+                  </div>
+                  <div v-for="idn in detail.identities" :key="idn.id" class="u-id-row" :data-identity-id="idn.id" :data-active="idn.active ? '1' : '0'">
+                    <span class="num">openid {{ idn.openid_masked }} · 绑定 {{ formatBeijingDateTime(idn.bound_at) }}</span>
+                    <span :class="idn.active ? 'chip chip-green' : 'chip chip-gray'">{{ idn.active ? '当前绑定' : `已解绑 ${formatBeijingDateTime(idn.unbound_at)}` }}</span>
+                  </div>
+                </div>
+                <p class="hint" style="margin:10px 0 0;line-height:1.6">手机号以密文 + 哈希存储，检索走哈希与前缀匹配；更换微信在登录流程中完成换绑并写审计；本期不提供重置登录态操作。</p>
               </div>
-              <div v-for="idn in detail.identities" :key="idn.id" class="u-id-row" :data-identity-id="idn.id" :data-active="idn.active ? '1' : '0'">
-                <span class="num">openid {{ idn.openid_masked }} · 绑定 {{ formatBeijingDateTime(idn.bound_at) }}</span>
-                <span :class="idn.active ? 'chip chip-green' : 'chip chip-gray'">{{ idn.active ? '当前绑定' : `已解绑 ${formatBeijingDateTime(idn.unbound_at)}` }}</span>
-              </div>
-            </div>
+            </details>
           </div>
-          <div class="u-card-foot">手机号以密文 + 哈希存储，检索走哈希与前缀匹配；更换微信在登录流程中完成换绑并写审计。</div>
+          <div class="u-card-foot">更换微信在登录流程中完成换绑并记录操作日志。</div>
         </div>
 
         <div class="card">
           <div class="card-head"><div class="card-title">状态与操作</div></div>
           <div class="card-body u-status-box">
             <div class="u-status-line"><span class="k">当前状态</span><span :class="detail.status === 1 ? 'chip chip-green' : 'chip chip-red'">{{ detail.status === 1 ? '正常' : '禁用' }}</span></div>
-            <div class="u-status-line"><span class="k">登录态</span><b>{{ detail.status === 1 ? '有效 · 7 天' : '已撤销（禁用即刻失效）' }}</b></div>
+            <div v-if="session.isSuperAdmin" class="u-status-line"><span class="k">登录态</span><b>{{ detail.status === 1 ? '有效 · 7 天' : '已撤销（禁用即刻失效）' }}</b></div>
             <div class="u-status-line"><span class="k">最近状态变更</span><span>{{ detail.latest_status_log ? `${statusActionLabel(detail.latest_status_log.action)} · ${formatBeijingDateTime(detail.latest_status_log.created_at)}` : '无' }}</span></div>
 
             <div v-if="detail.status === 0" class="u-reason-box" data-testid="user-disable-info">
@@ -442,7 +461,7 @@ async function confirmEnable(): Promise<void> {
 {{ canWrite ? '启用账号' : '启用账号（无权限）' }}
 </button>
           </div>
-          <div class="u-card-foot">禁用 / 启用 / 换绑均记录操作人、时间与原因；本期不提供重置登录态操作。</div>
+          <div class="u-card-foot">禁用 / 启用 / 换绑均记录操作人、时间与原因。</div>
         </div>
       </div>
 
@@ -469,7 +488,7 @@ async function confirmEnable(): Promise<void> {
           </div>
           <div class="tg-utag-groups">
             <div class="tg-utag-group" data-testid="user-auto-tags">
-              <div class="tg-utag-title">自动标签 <span>由规则计算，重算不命中自动移除；不可人工增删（T-10）</span></div>
+              <div class="tg-utag-title">自动标签 <span>由规则计算，重算不命中自动移除；不可人工增删</span></div>
               <div v-if="!autoTags.length" class="tg-utag-empty">暂无自动标签</div>
               <div v-else class="tg-utag-list">
                 <div v-for="t in autoTags" :key="t.id" class="tg-utag-item" :data-tag-id="t.id" data-testid="user-auto-tag-item">
@@ -521,7 +540,7 @@ async function confirmEnable(): Promise<void> {
             <button type="button" class="u-tab" :class="{ 'is-active': ledgerTab === 'points' }" data-testid="user-tab-points" @click="switchTab('points')">积分流水</button>
             <button type="button" class="u-tab" :class="{ 'is-active': ledgerTab === 'balance' }" data-testid="user-tab-balance" @click="switchTab('balance')">余额流水</button>
           </div>
-          <span class="hint">每页 20 条 · 按 id 倒序</span>
+          <span class="hint">每页 20 条 · 最新优先</span>
         </div>
 
         <template v-if="ledgerTab === 'points'">
@@ -547,7 +566,7 @@ async function confirmEnable(): Promise<void> {
                   <td :class="row.change_amount >= 0 ? 'u-amt-plus' : 'u-amt-minus'">{{ formatSignedPoints(row.change_amount) }}</td>
                   <td class="num">{{ formatPoints(row.balance_after) }}</td>
                   <td class="num">{{ row.biz_id }}</td>
-                  <td class="muted td-right" style="font-size:12px">{{ row.remark || '10 营销' }}</td>
+                  <td class="muted td-right" style="font-size:12px">{{ pointSourceText(row.remark) }}</td>
                 </tr>
               </tbody>
             </table>
@@ -587,7 +606,7 @@ async function confirmEnable(): Promise<void> {
                   <td :class="row.change_cents >= 0 ? 'u-amt-plus' : 'u-amt-minus'">{{ formatSignedYuan(row.change_cents) }}</td>
                   <td class="num">{{ formatCents(row.balance_after_cents) }}</td>
                   <td class="num">{{ row.biz_id }}</td>
-                  <td class="muted td-right" style="font-size:12px">{{ row.biz_type === 'commission' ? '04 佣金' : '04 退款回冲' }}</td>
+                  <td class="muted td-right" style="font-size:12px">{{ row.biz_type === 'commission' ? '佣金入账' : '退款回冲' }}</td>
                 </tr>
               </tbody>
             </table>
@@ -615,7 +634,7 @@ async function confirmEnable(): Promise<void> {
               <b>{{ statusActionLabel(log.action) }}<span class="muted" style="font-weight:400"> · 操作人 {{ log.operator_name }}</span></b>
               <span class="muted num">{{ formatFullTime(log.created_at) }}</span>
             </div>
-            <div class="u-audit-reason">{{ log.reason || '无补充说明' }}<span v-if="log.before_status !== null && log.after_status !== null"> · 状态 {{ log.before_status }} → {{ log.after_status }}</span></div>
+            <div class="u-audit-reason">{{ log.reason || '无补充说明' }}<span v-if="log.before_status !== null && log.after_status !== null"> · 状态 {{ statusText(log.before_status) }} → {{ statusText(log.after_status) }}</span></div>
           </div>
         </div>
       </div>

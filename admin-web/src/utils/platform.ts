@@ -642,7 +642,7 @@ export function fieldDisplayValue(field: PlatformFieldView): { primary: string; 
   const spec = fieldSpecOf(field.field);
   const meta = field.metadata;
   if (field.field === 'wechat_pay_private_key') {
-    if (!field.configured) return { primary: '未配置', secondary: '仅超管可上传或替换 · 不可查看 / 下载' };
+    if (!field.configured) return { primary: '未配置', secondary: '仅超级管理员可上传或替换 · 不可查看 / 下载' };
     return {
       primary: '已上传 · 不可查看',
       secondary: `${meta?.rsa_bits ? `RSA ${meta.rsa_bits} 位` : 'RSA 私钥'} · 不可复制 / 下载`,

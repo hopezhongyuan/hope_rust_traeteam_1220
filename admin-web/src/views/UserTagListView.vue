@@ -116,7 +116,7 @@ function onSaved(payload: { tag: TagDetail; ruleChanged: boolean; recalculated: 
   const { tag, ruleChanged, recalculated } = payload;
   if (recalculated) {
     notice.kind = 'blue';
-    notice.text = `已保存「${tag.name}」${ruleChanged ? '（规则已更新）' : ''}并已即时重算，当前人数 ${tag.member_count} 人，规则版本 v${tag.rule_version}。`;
+    notice.text = `已保存「${tag.name}」${ruleChanged ? '（规则已更新）' : ''}并已即时重算，当前人数 ${tag.member_count} 人。`;
     showToast(`已保存「${tag.name}」并已即时重算`);
   } else {
     notice.kind = 'green';
@@ -214,9 +214,9 @@ async function runRecalculate(row: TagDetail): Promise<void> {
             </div>
           </div>
           <div class="field">
-            <label>层级</label>
+            <label>类型</label>
             <select v-model="filters.layer" class="select" data-testid="tag-filter-layer">
-              <option value="">全部层</option>
+              <option value="">全部类型</option>
               <option v-for="l in TAG_LAYER_OPTIONS" :key="l.value" :value="l.value">{{ l.label }}</option>
             </select>
           </div>
@@ -257,7 +257,7 @@ async function runRecalculate(row: TagDetail): Promise<void> {
 
       <div v-if="tableState === 'loading'" class="tbl-wrap" data-state="loading" data-testid="tag-list-loading">
         <table class="tbl">
-          <thead><tr><th>名称</th><th>层级</th><th>产生方式</th><th>规则摘要</th><th>当前人数</th><th>最近重算</th><th>状态</th><th>操作</th></tr></thead>
+          <thead><tr><th>名称</th><th>类型</th><th>产生方式</th><th>规则摘要</th><th>当前人数</th><th>最近重算</th><th>状态</th><th>操作</th></tr></thead>
           <tbody>
             <tr v-for="i in 6" :key="i"><td colspan="8"><div class="skeleton" style="height:24px;width:100%"></div></td></tr>
           </tbody>

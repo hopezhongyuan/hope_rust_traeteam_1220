@@ -1,6 +1,15 @@
 import { ApiClientError } from '../api/client';
 import type { AddressSnapshotView, AfterSaleDetail, OrderLogView, ShipmentView } from '../api/orders';
 import { permissionLabel, sanitizeMerchantMessage } from './merchantError';
+import { beijingDateOffset, beijingTodayDateStr } from './time';
+
+/** 订单/售后列表默认近 30 天（含今日，北京时间自然日），可一键切回全部时间。 */
+export function defaultRecentRange(days = 30, nowMs: number = Date.now()): { from: string; to: string } {
+  return {
+    from: beijingDateOffset(-(days - 1), nowMs),
+    to: beijingTodayDateStr(nowMs),
+  };
+}
 
 export const ORDER_STATUS_OPTIONS = [
   { value: 'pending_pay', label: '待支付' },

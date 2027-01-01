@@ -205,7 +205,7 @@ export function validateTagDraft(input: TagDraftInput): TagDraftErrors {
     conds.forEach((c, idx) => {
       const spec = ruleFieldSpec(c.field);
       if (!spec || spec.layer !== input.layer) {
-        conditionErrors[idx] = '字段不在当前标签层的白名单内';
+        conditionErrors[idx] = '当前标签类型不支持该规则字段';
         return;
       }
       if (seen.has(c.field)) {

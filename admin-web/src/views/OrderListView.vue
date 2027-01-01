@@ -16,18 +16,20 @@ import {
   canAdminCancelOrder,
   canShipOrder,
   closeReasonLabel,
+  defaultRecentRange,
   orderStatusChip,
   orderStatusLabel,
   snapshotPhone,
 } from '../utils/order';
 
 import { sanitizeMerchantMessage } from '../utils/merchantError';
+const defaultRange = defaultRecentRange(30);
 const filters = reactive({
   order_no: String(route.query.order_no || ''),
   keyword: String(route.query.keyword || ''),
   status: String(route.query.status || ''),
-  from: String(route.query.from || ''),
-  to: String(route.query.to || ''),
+  from: String(route.query.from || defaultRange.from),
+  to: String(route.query.to || defaultRange.to),
 });
 
 const page = ref(Math.max(1, Number(route.query.page) || 1));
@@ -43,6 +45,9 @@ const stats = reactive<{ today: number | null; paid: number | null; shipped: num
   shipped: null,
   afterSalePending: null,
 });
+const statsLoaded = ref(false);
+const isDefaultRecent30 = computed(() => filters.from === defaultRange.from && filters.to === defaultRange.to);
+const hasDateRange = computed(() => Boolean(filters.from || filters.to));
 
 const shipTarget = ref<OrderListItem | null>(null);
 const cancelTarget = ref<OrderListItem | null>(null);
@@ -134,7 +139,20 @@ async function loadStats(): Promise<void> {
     stats.afterSalePending = asPending.total;
   } catch {
     // 概览统计失败不阻断主列表展示
+  } finally {
+    statsLoaded.value = true;
   }
+}
+
+function toggleAllTime(): void {
+  if (hasDateRange.value) {
+    filters.from = '';
+    filters.to = '';
+  } else {
+    filters.from = defaultRange.from;
+    filters.to = defaultRange.to;
+  }
+  applyFilters();
 }
 
 function applyFilters(): void {
@@ -147,8 +165,8 @@ function resetFilters(): void {
   filters.order_no = '';
   filters.keyword = '';
   filters.status = '';
-  filters.from = '';
-  filters.to = '';
+  filters.from = defaultRange.from;
+  filters.to = defaultRange.to;
   page.value = 1;
   syncListUrl();
   void loadList();
@@ -187,19 +205,19 @@ function onDialogCompleted(label: string): void {
     <div class="o-stat-grid">
       <div class="o-stat-card">
         <div class="o-stat-k">今日订单（北京时间）</div>
-        <div class="o-stat-v num" data-testid="stat-today">{{ stats.today ?? '—' }} <small>笔</small></div>
+        <div class="o-stat-v num" data-testid="stat-today"><span v-if="!statsLoaded" class="skeleton o-stat-skeleton" data-testid="stat-today-loading"></span><template v-else>{{ stats.today ?? '—' }} <small>笔</small></template></div>
       </div>
       <button type="button" class="o-stat-card o-stat-btn" @click="filters.status = 'paid'; applyFilters()">
         <div class="o-stat-k">待发货</div>
-        <div class="o-stat-v num o-stat-blue" data-testid="stat-paid">{{ stats.paid ?? '—' }} <small>笔</small></div>
+        <div class="o-stat-v num o-stat-blue" data-testid="stat-paid"><span v-if="!statsLoaded" class="skeleton o-stat-skeleton" data-testid="stat-paid-loading"></span><template v-else>{{ stats.paid ?? '—' }} <small>笔</small></template></div>
       </button>
       <button type="button" class="o-stat-card o-stat-btn" @click="filters.status = 'shipped'; applyFilters()">
         <div class="o-stat-k">待收货</div>
-        <div class="o-stat-v num">{{ stats.shipped ?? '—' }} <small>笔</small></div>
+        <div class="o-stat-v num"><span v-if="!statsLoaded" class="skeleton o-stat-skeleton"></span><template v-else>{{ stats.shipped ?? '—' }} <small>笔</small></template></div>
       </button>
       <button type="button" class="o-stat-card o-stat-btn" @click="navigate('/admin/after-sale', { status: 'pending' })">
         <div class="o-stat-k">售后待处理</div>
-        <div class="o-stat-v num o-stat-amber" data-testid="stat-as-pending">{{ stats.afterSalePending ?? '—' }} <small>笔</small></div>
+        <div class="o-stat-v num o-stat-amber" data-testid="stat-as-pending"><span v-if="!statsLoaded" class="skeleton o-stat-skeleton" data-testid="stat-as-pending-loading"></span><template v-else>{{ stats.afterSalePending ?? '—' }} <small>笔</small></template></div>
       </button>
     </div>
 
@@ -239,6 +257,11 @@ function onDialogCompleted(label: string): void {
           <button type="button" data-testid="order-quick-today" @click="applyQuickRange(1)">今天</button>
           <button type="button" data-testid="order-quick-7d" @click="applyQuickRange(7)">近 7 天</button>
           <button type="button" data-testid="order-quick-30d" @click="applyQuickRange(30)">近 30 天</button>
+        </div>
+        <div class="quick-range" style="margin-top:8px" data-testid="order-range-banner">
+          <span class="hint" v-if="hasDateRange">当前时间范围：{{ filters.from || '不限' }} 至 {{ filters.to || '不限' }}（北京时间）<template v-if="isDefaultRecent30"> · 默认展示近 30 天</template></span>
+          <span class="hint" v-else>当前时间范围：全部时间</span>
+          <button type="button" data-testid="order-view-all-time" @click="toggleAllTime">{{ hasDateRange ? '查看全部时间' : '只看近 30 天' }}</button>
         </div>
       </div>
 
@@ -336,3 +359,7 @@ function onDialogCompleted(label: string): void {
     />
   </section>
 </template>
+
+<style scoped>
+.o-stat-skeleton { display: inline-block; width: 56px; height: 22px; vertical-align: middle; border-radius: 6px; }
+</style>

@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
+import { internalToolsVisible } from '../stores/internalAccess';
+
+const internalToolsOn = computed(() => internalToolsVisible());
 import Icon from '../components/Icon.vue';
 import { api } from '../api/endpoints';
 import { navigate } from '../router';
@@ -42,7 +45,7 @@ function verifyReadonlyRedirect(): void {
 
 <template>
   <section class="page" data-testid="inventory-states-page">
-<div class="state-wall">
+<div v-if="internalToolsOn" class="state-wall">
       <div class="state-card">
         <div class="state-kicker">LOADING / EMPTY</div>
         <div class="state-title">加载骨架与筛选空态</div>
@@ -119,7 +122,7 @@ function verifyReadonlyRedirect(): void {
       </div>
     </div>
 
-    <div class="card" style="margin-top:16px">
+    <div v-if="internalToolsOn" class="card" style="margin-top:16px">
       <div class="card-body" style="display:flex;align-items:center;gap:12px">
         <Icon name="shield" :size="18" />
         <div style="font-size:12px;color:var(--text-2)">说明：本页只提供真实功能入口与规则说明，不伪造库存余额、单据号或服务端响应；所有业务结果以服务端返回为准。</div>

@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { navigate } from '../router';
+import { internalToolsVisible } from '../stores/internalAccess';
 import { MARKETING_STATES_GUIDE, UNOPENED_MARKETING_ITEMS } from '../utils/marketing';
+
+const internalToolsOn = computed(() => internalToolsVisible());
 </script>
 
 <template>
@@ -23,7 +27,7 @@ import { MARKETING_STATES_GUIDE, UNOPENED_MARKETING_ITEMS } from '../utils/marke
       </div>
     </div>
 
-    <div class="card" style="margin-top:16px">
+    <div v-if="internalToolsOn" class="card" style="margin-top:16px">
       <div class="card-body" style="display:flex;align-items:center;justify-content:space-between;gap:16px">
         <div><b>去真实页面验证权限、409 与四态</b><div class="hint">子账号权限配置请在「设置 → 角色与权限」调整 marketing:read / config / coupon / community。</div></div>
         <div style="display:flex;gap:10px">

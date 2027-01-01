@@ -23,10 +23,10 @@ export const OVERVIEW_PATH = '/admin/overview';
 export const NAV_MODULES: NavModule[] = [
   {
     key: 'overview',
-    label: '概览',
+    label: '功能导航',
     icon: 'overview',
     tabs: [
-      { key: 'overview', label: '概览', path: OVERVIEW_PATH, permission: OVERVIEW_PERMISSION, matchPaths: [OVERVIEW_PATH], testid: 'tab-overview' },
+      { key: 'overview', label: '功能导航', path: OVERVIEW_PATH, permission: OVERVIEW_PERMISSION, matchPaths: [OVERVIEW_PATH], testid: 'tab-overview' },
     ],
   },
   {

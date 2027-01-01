@@ -8,6 +8,7 @@ import { analyticsApi, type FreshnessView, type MetaResponse, type OverviewRespo
 import { ApiClientError } from '../api/client';
 import { navigate } from '../router';
 import { session } from '../stores/session';
+import { internalToolsVisible } from '../stores/internalAccess';
 import {
   batchStatusLabel,
   checkRange,
@@ -28,6 +29,7 @@ const end = ref(q.end || defaultRange.end);
 const preset = ref<RangePreset>(q.start ? 'custom' : initialPreset);
 
 const meta = ref<MetaResponse | null>(null);
+const internalToolsOn = computed(() => internalToolsVisible());
 const loading = ref(true);
 const error = ref('');
 const errorCode = ref('');
@@ -283,7 +285,7 @@ onMounted(load);
         </div>
 
         <div class="an-two-col an-banner-stack an-states-grid">
-          <div class="card" data-testid="range-probe-card">
+          <div v-if="internalToolsOn" class="card" data-testid="range-probe-card">
             <div class="card-head"><div><div class="card-title">时间跨度与区间边界验证</div><div class="card-sub">365 / 366 天允许，367 天返回 RANGE_TOO_LONG；反向区间由服务端返回 RANGE_INVALID</div></div></div>
             <div class="card-body">
               <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px">
@@ -308,7 +310,7 @@ onMounted(load);
             </div>
           </div>
 
-          <div class="card" data-testid="scope-and-degrade-probe-card">
+          <div v-if="internalToolsOn" class="card" data-testid="scope-and-degrade-probe-card">
             <div class="card-head"><div><div class="card-title">越权范围与超时降级验证</div><div class="card-sub">越权请求触发全局 403 页面；超时降级读取真实 degraded 标记</div></div></div>
             <div class="card-body">
               <div class="field" style="margin-bottom:10px">

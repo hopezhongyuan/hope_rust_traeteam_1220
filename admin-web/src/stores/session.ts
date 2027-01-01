@@ -121,7 +121,7 @@ function syncDerived(): void {
   baseState.role = {
     operatorId: user?.id || 0,
     name: user?.name || '未登录',
-    roleLabel: user ? (user.is_super ? '超管 · 全权限' : user.role_name) : '未登录',
+    roleLabel: user ? (user.is_super ? '超级管理员 · 全部权限' : user.role_name) : '未登录',
     avatar: user ? user.name.trim().slice(0, 1) || '管' : '—',
     permissions: [...baseState.permissions],
   };

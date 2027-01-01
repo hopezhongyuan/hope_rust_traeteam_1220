@@ -2,7 +2,10 @@
 import { computed, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import { navigate } from '../router';
+import { internalToolsVisible } from '../stores/internalAccess';
 import { DIST_STATES_GUIDE, formatRateInput, validateRatePair } from '../utils/distribution';
+
+const internalToolsOn = computed(() => internalToolsVisible());
 
 const demoL1 = ref('60.00%');
 const demoL2 = ref('50.00%');
@@ -27,7 +30,7 @@ const actions: Record<string, { label: string; path: string; perm?: string }> = 
 
 <template>
   <section class="page" data-testid="dist-states-page">
-<div class="card" style="margin-bottom:16px">
+<div v-if="internalToolsOn" class="card" style="margin-bottom:16px">
       <div class="card-head">
         <div class="card-title">比例规则本地预检 <span class="card-sub">纯前端试算，不调用接口、不写入数据；真实保存冲突请在佣金配置弹层验证</span></div>
       </div>

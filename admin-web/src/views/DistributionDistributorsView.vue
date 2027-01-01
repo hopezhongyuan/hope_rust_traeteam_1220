@@ -11,6 +11,7 @@ import {
 } from '../api/distribution';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
+import { internalToolsVisible } from '../stores/internalAccess';
 import { showToast } from '../stores/toast';
 import { formatCents, formatBeijingDateTime } from '../utils/format';
 import {
@@ -41,6 +42,7 @@ const tableMode = computed<'loading' | 'error' | 'empty' | 'success'>(() => {
   if (!items.value.length) return 'empty';
   return 'success';
 });
+const internalToolsOn = computed(() => internalToolsVisible());
 const activeOnPage = computed(() => items.value.filter((i) => i.status === 'active').length);
 const withdrawableOnPage = computed(() => items.value.reduce((s, i) => s + i.withdrawable_amount, 0));
 
@@ -180,7 +182,7 @@ async function submitStatus(): Promise<void> {
 <template>
   <section class="page" data-testid="distributors-page">
     <Teleport to="#admin-top-actions" defer>
-      <button type="button" class="btn btn-secondary" data-testid="distributors-states-link" @click="navigate('/admin/distribution/states')">异常与冲突说明</button>
+      <button v-if="internalToolsOn" type="button" class="btn btn-secondary" data-testid="distributors-states-link" @click="navigate('/admin/distribution/states')">异常与冲突说明</button>
         <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="distributors-refresh-btn" @click="loadList(); loadPendingCount()">
           <Icon name="refresh" :size="14" />刷新
         </button>
