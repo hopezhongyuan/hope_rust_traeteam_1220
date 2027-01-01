@@ -112,11 +112,23 @@ export function formatYuan(cents: number | null | undefined, empty = false, with
   return withSymbol ? `¥${text}` : text;
 }
 
-/** 指标卡大金额用万元缩写（保留 2 位小数），title/表格仍展示精确到分的金额。 */
+/** 指标卡大金额用万 / 亿缩写（保留 2 位小数），title/表格仍展示精确到分的金额。 */
 export function formatCardMoney(cents: number | null | undefined, empty = false): string {
   if (cents === null || cents === undefined || !Number.isFinite(cents) || empty) return '—';
-  if (Math.abs(cents) >= 1_000_000) return `¥${(cents / 1_000_000).toFixed(2)} 万`;
+  const abs = Math.abs(cents);
+  if (abs >= 10_000_000_000) return `¥${(cents / 10_000_000_000).toFixed(2)} 亿`;
+  if (abs >= 1_000_000) return `¥${(cents / 1_000_000).toFixed(2)} 万`;
   return formatYuan(cents);
+}
+
+/** 商户可见文案清洗：去掉内部模块序号、文档条款与错误码编号。 */
+export function sanitizeAnalyticsCopy(text: string | null | undefined): string {
+  return String(text || '')
+    .replace(/\bTECH\s*§[\d.]+/gi, '')
+    .replace(/\b(?:ANL|DEC|BR)-[A-Z]?-?\d+\b/g, '')
+    .replace(/\s*0[2-9]\s+(?=[\u4e00-\u9fa5])/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 export function formatBps(value: number | null | undefined): string {

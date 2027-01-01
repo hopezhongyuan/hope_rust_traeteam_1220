@@ -15,6 +15,7 @@ import {
   rangeDays,
   resolveForbiddenHomeTarget,
   resolveForbiddenSourceTarget,
+  sanitizeAnalyticsCopy,
   scopeFilterLabel,
   scopeKindLabel,
   shanghaiToday,
@@ -106,6 +107,8 @@ describe('07 金额、比率与空值展示（零分母不显示 0/NaN）', () =
     expect(formatCardMoney(100_000_000)).toBe('¥100.00 万');
     expect(formatCardMoney(9_400_000)).toBe('¥9.40 万');
     expect(formatCardMoney(12_340)).toBe('¥123.40');
+    expect(formatCardMoney(1_234_500_000_000)).toBe('¥123.45 亿');
+    expect(formatCardMoney(1_234_500_000_000)).not.toContain('万');
     expect(formatYuan(null)).toBe('—');
     expect(formatCardMoney(undefined)).toBe('—');
     expect(formatYuan(Number.NaN)).toBe('—');
@@ -137,5 +140,11 @@ describe('07 金额、比率与空值展示（零分母不显示 0/NaN）', () =
     expect(scopeFilterLabel({ kind: 'category', category_ids: [1, 2] })).toBe('指定分类（2 个）');
     expect(batchStatusLabel('failed')).toBe('跑批失败');
     expect(exportStatusChipClass('expired')).toBe('chip-gray');
+  });
+
+  it('商户口径文案清洗：去掉内部模块编号、文档条款与错误码编号', () => {
+    expect(sanitizeAnalyticsCopy('退款先扣 02 余额至 0，差额记 04 佣金')).toBe('退款先扣余额至 0，差额记佣金');
+    expect(sanitizeAnalyticsCopy('口径依据 TECH §12.3 与 ANL-E-04')).toBe('口径依据 与');
+    expect(sanitizeAnalyticsCopy('退款先扣 02 余额至 0')).not.toMatch(/0[2-9]\s|TECH|ANL-E|BR-/);
   });
 });

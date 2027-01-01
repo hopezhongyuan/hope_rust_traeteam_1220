@@ -22,6 +22,7 @@ import {
   presetRange,
   readHashQuery,
   replaceHashQuery,
+  sanitizeAnalyticsCopy,
   type RangePreset,
 } from '../utils/analytics';
 import { sanitizeMerchantMessage } from '../utils/merchantError';
@@ -41,7 +42,15 @@ const error = ref('');
 const errorCode = ref('');
 const errorStatus = ref(0);
 const exportOpen = ref(false);
+const defsOpen = ref(false);
 let seq = 0;
+
+const turnoverDisplay = computed(() => {
+  const t = data.value?.stock_turnover;
+  if (!t || !t.available) return '—';
+  if (!t.begin_stock || t.begin_stock <= 0) return '—';
+  return formatTurnoverDays(t.turnover_days_bps);
+});
 
 function syncUrl() {
   replaceHashQuery('/admin/analytics/overview', {
@@ -297,6 +306,7 @@ onMounted(load);
           <button type="button" @click="scrollToSection('an-stock-turnover')">库存周转</button>
           <button type="button" @click="scrollToSection('an-trend')">趋势与环比</button>
           <button type="button" @click="scrollToSection('an-compare-detail', true)">明细对比</button>
+          <button type="button" data-testid="overview-definitions-btn" @click="defsOpen = true">口径说明</button>
         </nav>
 
         <div id="an-overview-metrics" class="an-metric-grid" data-testid="overview-metric-grid">
@@ -323,9 +333,10 @@ onMounted(load);
         <div id="an-stock-turnover" class="card an-turnover-card" data-testid="stock-turnover-card">
           <div class="an-turnover-main">
             <div class="an-metric-label">库存周转 · {{ data.stock_turnover.label }}</div>
-            <div class="an-metric-value num">{{ data.stock_turnover.available ? formatTurnoverDays(data.stock_turnover.turnover_days_bps) : '—' }}</div>
+            <div class="an-metric-value num">{{ turnoverDisplay }}</div>
             <div class="an-metric-foot">
-              <template v-if="data.stock_turnover.available">周转率 {{ formatBps(data.stock_turnover.turnover_ratio_bps) }} · 周期 {{ data.stock_turnover.start }} 至 {{ data.stock_turnover.end }}（{{ data.stock_turnover.period_days }} 天）</template>
+              <template v-if="data.stock_turnover.available && data.stock_turnover.begin_stock > 0">周转率 {{ formatBps(data.stock_turnover.turnover_ratio_bps) }} · 周期 {{ data.stock_turnover.start }} 至 {{ data.stock_turnover.end }}（{{ data.stock_turnover.period_days }} 天）</template>
+              <template v-else-if="data.stock_turnover.available">期初库存为 0，暂不计算周转天数</template>
               <template v-else>当前「仅本人」数据范围不开放全仓库存周转指标</template>
             </div>
           </div>
@@ -410,17 +421,29 @@ onMounted(load);
           </div>
         </details>
 
-        <details class="section-fold">
-          <summary>指标口径说明 <span class="tag" style="font-weight:400">当前口径 {{ data.cal_version }}</span></summary>
-          <div class="section-fold-body an-def-grid">
-            <div v-for="def in data.definitions" :key="def.code" class="an-def-item">
-              <b>{{ def.name }}</b>
-              <p>{{ def.definition }}</p>
-            </div>
-          </div>
-        </details>
       </template>
     </AsyncState>
+
+    <div v-if="defsOpen && data" class="modal-mask" data-testid="overview-definitions-modal" @click.self="defsOpen = false">
+      <div v-focus-trap="() => (defsOpen = false)" class="dialog" style="width:680px" role="dialog" aria-modal="true" aria-labelledby="overview-defs-title">
+        <div class="dialog-head">
+          <div>
+            <div id="overview-defs-title" class="dialog-title">指标口径说明 <span class="tag" style="font-weight:400">当前口径 {{ data.cal_version }}</span></div>
+            <div class="dialog-sub">口径变更只对新数据生效，历史数据不会自动重算。</div>
+          </div>
+          <button type="button" class="dialog-close" aria-label="关闭" @click="defsOpen = false"><Icon name="close" :size="12" /></button>
+        </div>
+        <div class="dialog-body an-def-grid">
+          <div v-for="def in data.definitions" :key="def.code" class="an-def-item">
+            <b>{{ sanitizeAnalyticsCopy(def.name) }}</b>
+            <p>{{ sanitizeAnalyticsCopy(def.definition) }}</p>
+          </div>
+        </div>
+        <div class="dialog-foot">
+          <button type="button" class="btn btn-secondary" @click="defsOpen = false">关闭</button>
+        </div>
+      </div>
+    </div>
 
     <ExportCreateModal
       :open="exportOpen"
