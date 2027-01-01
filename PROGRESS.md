@@ -218,6 +218,34 @@ P1 整改（负责人定案）：① 会话存储由 sessionStorage 迁至 local
 
 验证：`npm run typecheck`（admin-web + miniprogram）通过；`npm run lint` 通过（0 errors / 0 warnings）；`npm test` **39 个测试文件 / 285 passed**（`decorationUx.test.ts` 7 项，含 P1-1 素材选择器 Tab 困守用例；`decoration06.test.ts` 14 项；`navigation.test.ts` 5 项）；`npm run build --workspace=admin-web` 通过。未执行浏览器端 e2e/真机；未验证项见 TECH §34.4、P1-1 修复记录见 TECH §34.5。
 
+## 1S. 2026-12-31 PC 后台店铺装修 P2 八条整改（前端侧）
+
+> 本机隔离开发，基线 `origin/main = cd42c1832981040b1705c35e8289dfd925418a9e`；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-4-ux`，分支 `fix/4-ux-p2`；不动 `local/develop`，未推送、未合并远端；只改 admin-web 前端与文档，不改 Rust、接口契约、迁移与依赖。
+
+| 走查条目 | 改动 | 责任 | 状态 | 分支/提交 | 证据 |
+| --- | --- | --- | --- | --- | --- |
+| 1 术语统一 | 装修可见文案统一「微页面」；「保存草稿」→「立即保存」并保留「草稿已自动保存 HH:mm:ss」；「直接发布」→「发布…」；列表「发布页面」、导航「发布导航」 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/4-ux-p2`（本行所在提交） | [TECH.md](TECH.md) §35.2、[DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue)、[DecorationPagesView.vue](admin-web/src/views/DecorationPagesView.vue) |
+| 2 编号 1 基 | 左栏结构标题/画布角标/预览区块标签/右侧第 N 个/校验文案保持 1 基；定位 URL `block` 仍 0 基不改定位行为 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/4-ux-p2`（本行所在提交） | [decorationP2.test.ts](admin-web/src/utils/__tests__/decorationP2.test.ts)、[decoration.ts](admin-web/src/utils/decoration.ts) |
+| 3 发布校验统一 | 列表与编辑器共用 `PublishPageDialog` + `buildPublishChecks`（券按张拆开、每条带定位），无列表侧合并版「优惠券引用存在且启用」；列表打开弹层刷新引用券缓存，两侧确认发布可用状态一致 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/4-ux-p2`（本行所在提交） | [PublishPageDialog.vue](admin-web/src/components/decoration/PublishPageDialog.vue)、[DecorationPagesView.vue](admin-web/src/views/DecorationPagesView.vue)、[decorationP2.test.ts](admin-web/src/utils/__tests__/decorationP2.test.ts) |
+| 4 单图模式 | 面板计数 `x / 1`；单图打开单选选择器（无「多选 · 最多 10 张」与顺序角标）只回填 1 张；切双列才多选 10 张并显示顺序角标 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/4-ux-p2`（本行所在提交） | [AssetPickerDialog.vue](admin-web/src/components/assets/AssetPickerDialog.vue)、[DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue) |
+| 5 预览来源 | 列表 `from=pages`、编辑器 `from=editor&block=当前区块`；预览返回按来源显示「返回列表」/「返回编辑」并跳对目标 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/4-ux-p2`（本行所在提交） | [DecorationPreviewView.vue](admin-web/src/views/DecorationPreviewView.vue)、[decoration.ts](admin-web/src/utils/decoration.ts) |
+| 6 预览未发布 | 徽标简化为「未发布」；线上空态「该页面尚未发布」+「发布后，这里会显示小程序线上效果。当前草稿仅后台可见。」；`PAGE_NOT_PUBLISHED` 等收进「技术详情」折叠，正文无 404 与 DEC-E-01/E-02 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/4-ux-p2`（本行所在提交） | [DecorationPreviewView.vue](admin-web/src/views/DecorationPreviewView.vue) |
+| 7 版本历史 v0 | `current_version_no` 为 0/空显示「尚未发布」，有版本保持「当前线上 vN」（仅前端映射） | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/4-ux-p2`（本行所在提交） | [VersionsDialog.vue](admin-web/src/components/decoration/VersionsDialog.vue)、[decoration.ts](admin-web/src/utils/decoration.ts) |
+| 8 操作密度与字号 | 左栏常驻拖拽手柄 + 「更多」菜单；右侧属性面板唯一一套操作且删除前分隔；列表下线/删除收进更多菜单并保留二次确认；11px→12px、浅灰 `#8e8e93`→`#6e6e73`、12/13/14 字号节奏 | 04 多端前端工程师 | 已实现、待 05 验收 | `fix/4-ux-p2`（本行所在提交） | [decoration.css](admin-web/src/styles/decoration.css)、[DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue)、[DecorationPagesView.vue](admin-web/src/views/DecorationPagesView.vue) |
+
+验证：`npm run typecheck`（admin-web）通过；`npm run lint` 通过（0 errors / 0 warnings）；`npx vitest run` **23 个测试文件 / 166 passed**（新增 `decorationP2.test.ts` 14 项；既有 `decorationUx.test.ts` 7 项、`decoration06.test.ts` 14 项等全部通过）；`npm run build --workspace=admin-web` 通过。未执行浏览器 e2e/真机/开发者工具；P1 成果保持（焦点困守与 Esc、定位滚动高亮、拖拽排序与任意插入、发布校验逐条定位与按钮禁用、底导字数即时校验、黑话清理）；风险与未测项见 TECH §35.5（既有 e2e 脚本需先点开更多菜单再操作，本轮未改 e2e）。
+
+复验整改（05 复核 QUALITY §33：6 条完全通过、2 条部分通过、无 P0/P1，需修 D1–D4；保留 05 的 `QUALITY.md` 与 `e2e/decoration06-verify.mjs` 改动不动）：
+
+| 编号 | 整改 | 责任 | 状态 | 分支/提交 | 证据 |
+| --- | --- | --- | --- | --- | --- |
+| D1 | 「更多」菜单 Esc / 点外部 / 执行动作后焦点归还对应「更多」按钮；上移/下移/复制按动作后新索引定位，目标已变回退就近可聚焦元素（编辑器与列表一致） | 04 多端前端工程师 | 已实现、待 05 定向复验 | `fix/4-ux-p2`（本行所在提交） | [dialogFocus.ts](admin-web/src/utils/dialogFocus.ts) `restoreFocusTo`、[DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue)、[DecorationPagesView.vue](admin-web/src/views/DecorationPagesView.vue) |
+| D2 | 菜单项触发弹层（删除区块、下方插入、列表下线/删除）关闭后焦点回到触发「更多」按钮；`vFocusTrap` 支持 `returnFocus` 解析并保留既有函数绑定兼容 | 04 多端前端工程师 | 已实现、待 05 定向复验 | `fix/4-ux-p2`（本行所在提交） | [dialogFocus.ts](admin-web/src/utils/dialogFocus.ts)、[DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue)、[DecorationPagesView.vue](admin-web/src/views/DecorationPagesView.vue) |
+| D3 | 左栏/列表菜单展开后 `scrollIntoView({block:'nearest'})` 自动滚入可视区；左栏菜单内联展开不被滚动容器裁剪 | 04 多端前端工程师 | 已实现、待 05 定向复验 | `fix/4-ux-p2`（本行所在提交） | [DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue)、[DecorationPagesView.vue](admin-web/src/views/DecorationPagesView.vue)、[decoration.css](admin-web/src/styles/decoration.css) |
+| D4 | 预览线上空态改「该微页面尚未发布」；`status==='offline'` 区分显示「该微页面已下线」；预览可见文本无裸「页面」，补单测覆盖 | 04 多端前端工程师 | 已实现、待 05 定向复验 | `fix/4-ux-p2`（本行所在提交） | [DecorationPreviewView.vue](admin-web/src/views/DecorationPreviewView.vue)、[decorationP2.test.ts](admin-web/src/utils/__tests__/decorationP2.test.ts) |
+
+复验整改后验证：`npm run typecheck`（admin-web）exit 0；`npm run lint` exit 0（0 errors / 0 warnings）；`npm test` **40 个测试文件 / 303 passed**（`decorationP2.test.ts` 18 项，含 `restoreFocusTo` 纯函数用例与 D1–D4 断言；`decorationUx.test.ts` 7 项、`decoration06.test.ts` 14 项全过）；`npm run build --workspace=admin-web` 通过（`index-DdgFiO9A.js` 1,355.54 kB）。未跑浏览器 e2e，D1–D3 真实焦点与滚动定位待 05 定向复验（见 TECH §35.6）。
+
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |

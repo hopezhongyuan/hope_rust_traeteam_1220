@@ -247,8 +247,13 @@ export async function runDecoration06E2e(ctx) {
       await p.waitForSelector('[data-testid="pages-table"]');
       const homeRow = p.locator(`[data-testid="page-row"][data-page-id="${homeId}"]`);
       assert((await homeRow.locator('[data-testid="builtin-chip"]').innerText()).includes('内置'), '首页应有「内置」标记');
+      // 下线/删除已收进行内「更多」菜单，需先展开菜单再断言禁用态
+      await homeRow.locator(`[data-testid="page-more-btn-${homeId}"]`).click();
+      await p.waitForSelector(`[data-testid="page-more-menu-${homeId}"]`);
       assert(await homeRow.locator('[data-testid="page-offline-btn"]').isDisabled(), '首页下线按钮必须禁用');
       assert(await homeRow.locator('[data-testid="page-delete-btn"]').isDisabled(), '首页删除按钮必须禁用');
+      await p.keyboard.press('Escape');
+      await p.waitForSelector(`[data-testid="page-more-menu-${homeId}"]`, { state: 'detached' });
       await auditVisual(p, 'admin-06-pages', '[data-testid="pages-page"]');
       await shootAdmin(p, '06-admin-pages.png');
 
@@ -321,7 +326,9 @@ export async function runDecoration06E2e(ctx) {
       assert(!previewHtml.includes('<script') && previewHtml.includes('品牌故事正文'), '富文本预览必须过滤 script 并保留正文');
 
       assert(await p.locator('[data-testid="structure-item"]').count() === 5, '编辑器应有 5 个区块');
-      // 下移第 1 个区块：banner 0 移到 index 1
+      // 下移第 1 个区块：banner 0 移到 index 1（上移/下移已收进左栏「更多」菜单，需先展开）
+      await p.click('[data-testid="block-more-0"]');
+      await p.waitForSelector('[data-testid="block-more-menu-0"]');
       await p.click('[data-testid="block-down-0"]');
       await p.waitForTimeout(150);
       const structTypes = await p.locator('[data-testid="structure-item"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-block-type')));
@@ -329,7 +336,9 @@ export async function runDecoration06E2e(ctx) {
       const canvasTypes = await p.locator('[data-testid="canvas-block"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-block-type')));
       assert(JSON.stringify(canvasTypes) === JSON.stringify(structTypes), `画布渲染顺序与结构不一致：${canvasTypes.join(',')}`);
 
-      // 删除第 3 个区块（index 2，category），二次确认后剩 4 个
+      // 删除第 3 个区块（index 2，category），二次确认后剩 4 个（删除已收进左栏「更多」菜单，需先展开）
+      await p.click('[data-testid="block-more-2"]');
+      await p.waitForSelector('[data-testid="block-more-menu-2"]');
       await p.click('[data-testid="block-remove-2"]');
       await p.waitForSelector('[data-testid="delete-block-modal"]');
       assert((await p.textContent('[data-testid="delete-block-modal"]')).includes('仅从当前草稿移除'), '删除区块弹层需提示仅影响当前草稿');
@@ -384,15 +393,19 @@ export async function runDecoration06E2e(ctx) {
       const mpOnlineV1 = await mpApi('GET', `/api/page/${mainPageId}`);
       assert(JSON.stringify(mpOnlineV1.body.blocks).includes('直接发布的新公告V1') && !JSON.stringify(mpOnlineV1.body.blocks).includes('v2 草稿修改公告'), '保存草稿不得改变小程序线上内容');
 
-      // A3 预览标注未发布 + 线上快照对比
-      await p.click('[data-testid="editor-preview-btn"]');
-      await p.waitForSelector('[data-testid="preview-page"]');
-      assert((await p.textContent('[data-testid="preview-badge"]')).includes('未发布'), '草稿预览必须标注未发布');
-      assert((await p.textContent('[data-testid="preview-canvas"]')).includes('v2 草稿修改公告'), '草稿预览应显示最新草稿文本');
-      await p.click('[data-testid="preview-mode-online"]');
-      await p.waitForTimeout(700);
-      assert((await p.textContent('[data-testid="preview-canvas"]')).includes('直接发布的新公告V1'), '线上快照预览应显示 v1 内容');
-      await auditVisual(p, 'admin-06-preview', '[data-testid="preview-page"]');
+      // A3 预览标注未发布 + 线上快照对比（预览入口为 target="_blank"，需在新标签页上断言）
+      const [previewTab] = await Promise.all([
+        adminCtx.waitForEvent('page'),
+        p.click('[data-testid="editor-preview-btn"]'),
+      ]);
+      await previewTab.waitForSelector('[data-testid="preview-page"]');
+      assert((await previewTab.textContent('[data-testid="preview-badge"]')).includes('未发布'), '草稿预览必须标注未发布');
+      assert((await previewTab.textContent('[data-testid="preview-canvas"]')).includes('v2 草稿修改公告'), '草稿预览应显示最新草稿文本');
+      await previewTab.click('[data-testid="preview-mode-online"]');
+      await previewTab.waitForTimeout(700);
+      assert((await previewTab.textContent('[data-testid="preview-canvas"]')).includes('直接发布的新公告V1'), '线上快照预览应显示 v1 内容');
+      await auditVisual(previewTab, 'admin-06-preview', '[data-testid="preview-page"]');
+      await previewTab.close();
 
       await p.goto(`${ADMIN}/#dec-editor?id=${mainPageId}`, { waitUntil: 'networkidle' });
       await p.waitForSelector('[data-testid="publish-btn"]');
@@ -778,7 +791,10 @@ export async function runDecoration06E2e(ctx) {
       assert((await mpApi('GET', `/api/page/${pubPage.id}`)).status === 200, '发布后可访问');
       await adminPage.goto(`${ADMIN}/#dec-pages`, { waitUntil: 'networkidle' });
       await adminPage.waitForSelector(`[data-testid="page-row"][data-page-id="${pubPage.id}"]`);
-      await adminPage.locator(`[data-testid="page-row"][data-page-id="${pubPage.id}"] [data-testid="page-offline-btn"]`).click();
+      // 下线已收进行内「更多」菜单，需先展开菜单再点击
+      await adminPage.locator(`[data-testid="page-more-btn-${pubPage.id}"]`).click();
+      await adminPage.waitForSelector(`[data-testid="page-more-menu-${pubPage.id}"]`);
+      await adminPage.locator(`[data-testid="page-more-menu-${pubPage.id}"] [data-testid="page-offline-btn"]`).click();
       await adminPage.waitForSelector('[data-testid="offline-modal"]');
       await adminPage.click('[data-testid="confirm-offline-btn"]');
       await adminPage.waitForSelector('[data-testid="offline-modal"]', { state: 'detached' });

@@ -367,12 +367,13 @@ onBeforeUnmount(() => {
         <div>
           <div class="as-picker-title">
             {{ title }}
-            <span v-if="effectiveMode === 'single'" class="chip chip-gray">单选 · 上限 1</span>
+            <span v-if="effectiveMode === 'single'" class="chip chip-gray">单选</span>
             <span v-else class="chip chip-amber">多选 · 最多 {{ effectiveLimit }} 张</span>
           </div>
           <div class="as-picker-sub">
             <span v-if="callerLabel">{{ callerLabel }} · </span>
-            已选 <b class="num">{{ selected.length }}</b> / {{ effectiveLimit }} 张；再次点击已选素材可取消，确认顺序即回填顺序
+            <template v-if="effectiveMode === 'single'">已选 <b class="num">{{ selected.length }}</b> / 1 张；再次点击已选素材可取消</template>
+            <template v-else>已选 <b class="num">{{ selected.length }}</b> / {{ effectiveLimit }} 张；再次点击已选素材可取消，确认顺序即回填顺序</template>
           </div>
         </div>
         <div class="as-picker-head-actions">
@@ -509,7 +510,7 @@ onBeforeUnmount(() => {
             >
               <AssetThumb :id="item.id" :src="assetThumbSrc(item)" :alt="item.name" :width="item.width" :height="item.height" :show-dim="true">
                 <span v-if="currentSelectedIds.includes(item.id)" class="as-seldot"><Icon name="check" :size="11" /></span>
-                <span v-if="currentSelectedIds.includes(item.id)" class="as-order-badge num">{{ orderBadge(item.id) }}</span>
+                <span v-if="effectiveMode === 'multiple' && currentSelectedIds.includes(item.id)" class="as-order-badge num">{{ orderBadge(item.id) }}</span>
               </AssetThumb>
               <div class="as-card-body">
                 <div class="as-card-name">{{ item.name }}</div>
@@ -537,7 +538,7 @@ onBeforeUnmount(() => {
           <div class="as-mini-stack">
             <div v-for="item in selected.slice(0, 5)" :key="item.asset_id" class="as-mini-thumb" :title="item.name">
               <img :src="assetThumbSrc(item)" :alt="item.name" />
-              <span class="as-mini-order num">{{ currentSelectedIds.indexOf(item.asset_id) + 1 }}</span>
+              <span v-if="effectiveMode === 'multiple'" class="as-mini-order num">{{ currentSelectedIds.indexOf(item.asset_id) + 1 }}</span>
             </div>
             <div v-if="selected.length > 5" class="as-mini-more num">+{{ selected.length - 5 }}</div>
           </div>

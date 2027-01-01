@@ -93,7 +93,7 @@ async function save(): Promise<void> {
     form.service_phone = res.service_phone;
     form.business_hours = res.business_hours;
     applySavedShopBrand(res.name, res.logo_url);
-    successMsg.value = '店铺信息已保存，小程序「店铺信息」页与首页头部即时读取最新内容（无需重新发布页面）。';
+    successMsg.value = '店铺信息已保存，小程序「店铺信息」页与首页头部即时读取最新内容（无需重新发布微页面）。';
     showToast('店铺信息已保存并即时生效');
   } catch (err) {
     const info = describeDecorationError(err, '店铺信息保存失败');
@@ -203,7 +203,7 @@ onMounted(() => { void load(); });
               </div>
               <div class="hint" style="margin-top:12px;text-align:center">信息来自后台「店铺信息」，保存后即时更新</div>
             </div>
-            <div class="dec-canvas-foot"><div style="width:100%;text-align:center;font-size:11px;color:var(--text-3)">联系客服</div></div>
+            <div class="dec-canvas-foot"><div style="width:100%;text-align:center;font-size:12px;color:var(--text-3)">联系客服</div></div>
           </div>
         </div>
       </div>
