@@ -4601,7 +4601,7 @@ node p5-focus-nav.mjs; node p5b-focus-cycle.mjs; node p5c-confirm.mjs; node p5d-
 
 （被验 HEAD `767f389fa085aa2af2415a6ed1f90914b7e1e93e`；分支 `fix/ux-p1-batch2`；工作树 `C:\My_Project_Leo\TraeStage3\wt\ux-p1`；上一轮被验 HEAD `e199c1d8fc4f0dcf50b93e433d2426f8417317da`；基线 `origin/main` = `686012d7f639bd30e185093f5bc47d6031e5713b`）
 
-1. **结论（先写）**：**可以合并**（本批 G-03 清理范围内 P0 0 项、P1 0 项；上轮 7 处残留全部修复并实测通过；门禁四项全绿；303 条单测未删未放宽）。**合并前需 01 决定 1 件事**：本轮按授权更新的 4 处 e2e 断言尚未提交（按「只提交 QUALITY.md」执行），另有 8 处陈旧 e2e 断言（6 处由本批引入、2 处既有）会使 e2e 失败，需授权更新或由 04 更新后再合并（见第 7、8 项）。
+1. **结论（先写）**：**可以合并**（本批 G-03 清理范围内 P0 0 项、P1 0 项；上轮 7 处残留全部修复并实测通过；门禁四项全绿；303 条单测未删未放宽）。**合并前需 01 决定 1 件事**：本轮按授权更新的 4 处 e2e 断言尚未提交（按「只提交 QUALITY.md」执行），另有 7 处陈旧 e2e 断言（6 处由本批引入、1 处既有）会使 e2e 失败，需授权更新或由 04 更新后再合并（见第 7、8 项）。
 2. **对象与环境核对（通过）**：HEAD `767f389`（与 04 报一致）、分支 `fix/ux-p1-batch2`、复验前工作区干净；相对 `e199c1d` 变更 **58 文件（+250 / −174）**，全部位于 `admin-web/src`，**无 Rust / 迁移 / 依赖 / 接口契约变更**；提交信息 `fix(admin-web): 清理 G-03 残留技术文案并统一清洗商户可见错误信息`。
 3. **门禁（05 自跑）**：`npm run typecheck` EXIT=0；`npm run lint` EXIT=0（覆盖 `e2e`，含本轮 4 处断言改动后复跑）；根 `npm test` **40 文件 / 303 用例全部通过**；`npm run build --workspace=admin-web` EXIT=0。
    - **单测未删未放宽**：按文件逐一比对基线与 HEAD 的 `it(` / `test(` 计数，**base=303 / head=303，41 个测试文件无一差异**；7 个被改测试文件的断言改动全部为「改为断言商户文案 + 新增 `not.toMatch(/状态码|错误码|权限码|HTTP/)` 反向断言」，无删除断言、无放宽。
@@ -4636,12 +4636,27 @@ node p5-focus-nav.mjs; node p5b-focus-cycle.mjs; node p5c-confirm.mjs; node p5d-
    - **P2-07** 订单列表仍无默认时间范围（O-03 / G-12）。
    - **P2-08** 佣金与结算「冲抵」统计卡可点击但无 `title` 提示（D-03）。
    - **P2-09** 顶栏面包屑与页签重复（G-10）。
-   - **P2-10 e2e 陈旧断言 8 处（会使 e2e 失败；未在授权范围内，未修改）**：`order03-verify.mjs:296`（断言 `409` + `ALREADY_SHIPPED`）、`:310`（断言 `409`）、`:667`（断言 `409`）、`:708`（断言 `order:aftersale`）、`product-batch-verify.mjs:413`（断言 `403 FORBIDDEN` + `product:write` + 后端原文）、`decoration06-verify.mjs:649`（断言 `ASSET_IN_USE` + `409`）为本批清洗后失配；`decoration06-verify.mjs:557`（断言 `shop:manage`）为既有失配（店铺页横幅已改为「当前账号只有查看权限，无法修改店铺信息。」）。建议改为断言商户文案 + 反向断言不含技术码。
+   - **P2-10 e2e 陈旧断言 7 处（会使 e2e 失败；已按 01 授权全部修复，见 §34.1）**：`order03-verify.mjs:296`（断言 `409` + `ALREADY_SHIPPED`）、`:310`（断言 `409`）、`:667`（断言 `409`）、`:708`（断言 `order:aftersale`）、`product-batch-verify.mjs:413`（断言 `403 FORBIDDEN` + `product:write` + 后端原文）、`decoration06-verify.mjs:649`（断言 `ASSET_IN_USE` + `409`）为本批清洗后失配；`decoration06-verify.mjs:557`（断言 `shop:manage`）为既有失配（店铺页横幅已改为「当前账号只有查看权限，无法修改店铺信息。」）。建议改为断言商户文案 + 反向断言不含技术码。
    - **证据路径（全部在工作树外）**：`C:\My_Project_Leo\TraeStage3\wt\evidence-qa-ux-p1\` 下 `gate3-typecheck.log`、`gate3-lint.log`、`gate3-test.log`、`gate3-build.log`、`probe-g03b.cjs` / `probe-g03b.json`、`probe-g03c.cjs` / `probe-g03c.json`、`probe-g03d.cjs` / `probe-g03d.json`、`probe-ux.cjs` / `probe-ux.json` 及 `g03b-*.png`、`g03c-*.png` 截图。浏览器验证全程本地 stub（`context.route` 拦截全部 `/admin/**` 与 `/api/**`），**未连接任何真实后端、未产生真实写请求**。
 8. **e2e 断言更新与回放**
    - 按授权更新 4 处（均**保留原断言意图并新增反向断言**，未删断言、未放宽）：`marketing10-verify.mjs:199`（断言「该阈值已被占用」且不含 `LEVEL_THRESHOLD_DUPLICATE` / `409`）、`product-batch-verify.mjs:346`（断言原因文案且不含 `SCHEDULE_ACTION_NOT_ALLOWED`）、`analytics07-verify.mjs:708`（保留 `overviewReqCount === 0`，改为断言「结束日期不能早于开始日期」且不含 `RANGE_INVALID`）、`order03-verify.mjs:694`（断言「退款/取消订单」+「联系管理员」且不含 `order:refund` / `403`）。403 页 `forbidden-perm` 断言（`order03:728`、`analytics07:561/577`）按 01 裁定**维持现状未改**。
    - **未回放**：`e2e/*.mjs` 需真实 shop-api + PostgreSQL + 种子数据（脚本头部声明），本轮为纯前端批次、未启动后端，无法在隔离环境回放；仅 `npm run lint`（覆盖 `e2e`）通过以确认语法与风格。
    - 4 处 e2e 改动**未提交**（按「只提交 QUALITY.md」执行），工作区当前为 4 个 e2e 文件已修改。
 9. **未测项与理由**：真实后端与 `e2e/verify.mjs` 全量（无后端环境）；S-04 新建子账号弹层（需超管 + 角色列表数据）；G-13 登录页与修改密码弹层小字对比度（需无会话上下文）；标签页可见文本（验收账号无 `user:read`）；分销员详情 / 佣金与结算主内容（stub 数据不足，仅渲染页签，D-02 公式文案与 D-03 样式为静态核验）；平台参数 / 角色与权限 / 经营总览的**实际页面高度**（stub 数据为空，仅核验折叠 / 锚点 / 开关存在性）；多浏览器、性能与 1440×900 以外视口；合并 `local/develop` 后回归（未合并）。
-10. **提交范围建议（供 06 执行）**：分支 `fix/ux-p1-batch2`；提交范围 = `767f389fa085aa2af2415a6ed1f90914b7e1e93e` + 本轮 `QUALITY.md` 追加提交；目标 `main`。**不含**本轮 4 处 e2e 断言更新（未提交）与 P2-10 的 8 处陈旧断言修复；01 若要求合并后 e2e 可跑通，需先授权提交 e2e 改动并同步修复 P2-10。
+10. **提交范围建议（供 06 执行）**：分支 `fix/ux-p1-batch2`；提交范围 = `767f389fa085aa2af2415a6ed1f90914b7e1e93e` + 本轮 `QUALITY.md` 追加提交；目标 `main`。**不含**本轮 4 处 e2e 断言更新（未提交）与 P2-10 的 7 处陈旧断言修复；01 若要求合并后 e2e 可跑通，需先授权提交 e2e 改动并同步修复 P2-10。
 11. **05 交付说明**：本轮仅向本工作树 `QUALITY.md` 追加 §34 并提交该文件；**未修改任何业务代码**；4 处 e2e 断言按授权修改但未提交；**未推送、未合并、未改动 `local/develop`**。
+
+### 34.1 追加：e2e 断言同步提交与回放状态（2027-01-02，01 授权后追加）
+
+1. **计数更正**：§34 第 1、7、10 项中的「8 处」实为 **7 处**（`order03` 4 处、`product-batch` 1 处、`decoration06` 2 处），其中 6 处由本批 `767f389` 清洗引入、1 处（`decoration06-verify.mjs:557` 店铺页横幅）为既有失配。
+2. **e2e 断言提交（两个独立提交，均只改 `e2e/` 脚本，未改业务代码）**：
+   - `b0357a6b44c1571b0e1e1d3d90de0f465f233f54`（`test(e2e): 断言改为商户可读文案并新增不含技术码的反向断言（11 处）`）：上轮 4 处 + 本轮授权 7 处，共 11 条断言，5 个文件（`analytics07` / `marketing10` / `order03` / `product-batch` / `decoration06`）。
+   - `a48cfeaee1a574d8a0eb4f3aefbaf4d1350913e2`（`test(e2e): 补修分销/标签/自助重置 3 处陈旧断言为商户文案加反向断言`）：`dist04-verify.mjs:286`、`tags12-verify.mjs:560`、`self-reset-verify.mjs:273`。
+3. **3 处补修的判定依据（确属断言陈旧，非缺陷）**：
+   - `dist04:286`：`DistributionRulesView.vue:171` 使用 `distributionErrorMessage`，`RATE_SUM_EXCEEDS` 命中 `DIST_ERROR_MAP` → 「两级比例合计超过 100%，本次未保存，原规则保持不变」（后端消息「两级比例合计 11000 超过上限 10000（100%）」被商户文案替换）；单测已断言不含 `409` / `RATE_SUM_EXCEEDS` / `HTTP`。
+   - `tags12:560`：`TagFormModal.vue:191` 使用 `formatTagError`，403 分支固定返回「当前角色没有标签管理权限，请联系管理员。」；单测已断言不含 `403` / `FORBIDDEN` / `tag:manage`。
+   - `self-reset:273`：`SettingsSelfResetView.vue:73` 使用 `mapSelfResetError`，403 分支返回「仅超级管理员可使用自助重置，当前账号没有该权限」；单测已断言不含 `403` / `FORBIDDEN`。
+   - 三处均改为「断言商户可读文案 + 反向断言不含状态码 / 错误码 / 权限码」，未删断言、未放宽为仅判断元素存在。
+4. **回放状态：e2e 未回放**。本机无 PostgreSQL / Redis（`postgres`、`psql`、`redis-server` 均不存在，无相关服务），Docker 守护进程未运行（`docker info` 连接 `dockerDesktopLinuxEngine` 失败），仓库无 `.env`（仅 `.env.example`），无 Rust 预编译产物（`target\debug` 不存在）；且 `e2e/*.mjs` 须由 `e2e/verify.mjs` 在既有 76 项通过后驱动并依赖种子数据。**本轮 e2e 结论仅基于 `npm run lint`（覆盖 `e2e`，EXIT=0）+ 三方核对（前端实现源码、后端 Rust 真实错误消息、既有单测断言），未声称任何 e2e 用例已通过。**
+5. **最终状态**：分支 `fix/ux-p1-batch2` 提交链 `767f389`（业务）→ `11eef83`（QUALITY.md §34）→ `b0357a6`（e2e 11 处）→ `a48cfea`（e2e 3 处）→ 本次 QUALITY.md 更正提交；工作区干净；**未推送、未合并、未改动 `local/develop`**。§34 第 8、10、11 项中「4 处 e2e 改动未提交」的表述以本节为准（已全部提交）。
+6. **遗留**：合并后仍需在具备 PostgreSQL / Redis / 种子数据的环境执行 `e2e/verify.mjs` 全量回归，重点覆盖本次改动的 14 条断言；`order03:440/453/582` 与 `marketing10:401` 为小程序端文本（本批未改 `miniprogram`），已核对不受影响。
