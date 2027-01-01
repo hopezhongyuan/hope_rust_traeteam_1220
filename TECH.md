@@ -3426,3 +3426,24 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 - 验证：`npm run typecheck` exit 0（admin-web + miniprogram）；`npm run lint` exit 0（0 errors / 0 warnings）；根目录全量 `npm test` **40 文件 / 303 用例全过**；`npm run build --workspace=admin-web` exit 0（`index-zlZq4oDB.css` 135.89 kB，`index-BsJ0YqLU.js` 1,361.44 kB）。
 - 已知遗留（不在本次可改范围）：`e2e/marketing10-verify.mjs:199` 与 `e2e/product-batch-verify.mjs:346` 仍断言界面包含 `LEVEL_THRESHOLD_DUPLICATE` / `SCHEDULE_ACTION_NOT_ALLOWED`，需由 QA 在 e2e 侧按新文案更新；未推送未合并，未动 `QUALITY.md` 与 `local/develop`。
 
+
+## 40. 商户文案规范（G-03 落地）
+
+适用于 `admin-web` 商户可见正文、按钮、表头、提示、空态、弹层、Toast 与确认文案；仅改展示层与文案，不改接口契约、鉴权模型与数据结构。
+
+- 硬规则一：不出现模块序号与内部编号（如 02/04/05/08/09、TECH §、BR-、ANL-E-、DEC-E-、T-10 等）。
+- 硬规则二：不出现权限码（如 `order:refund`）、HTTP 状态码、英文错误码（如 `409 RATE_SUM_EXCEEDS`）、幂等键、表名与字段名。
+- 硬规则三：错误提示用中文业务语，说明「发生了什么、会怎样、该怎么做」；原始码与字段名只进入折叠的「技术详情 / 高级信息」，且该折叠区统一按 `session.isSuperAdmin` 门控。
+- 错误消息清洗统一沿用 `admin-web/src/utils/merchantError.ts` 的 `sanitizeMerchantMessage`；原始 `status` / `code` 仅保留在对象上供内部判断与超管技术详情使用。
+- 内部验收页签、探测按钮与幂等验证按钮仅超级管理员可见，且默认隐藏，需在侧边栏显式开启「内部验收」后才显示；不删除代码。
+- 不承诺未实现能力；不出现「本页不伪造数据」「另立需求」「XX 不承接」等研发过程口吻说明。
+- 全站禁止 emoji；徽标与状态统一中文业务词。
+- 范围说明：券发放的「按标签 / 等级圈选用户」列为二期，不在本批实现；本批用户选择器复用现有用户列表接口（分页 + 关键词搜索），并保留直接填写用户编号的入口。
+
+## 41. 术语与格式约定（G-11 落地）
+
+- 角色：统一称「超级管理员」，不使用「超管」「系统超管」。
+- 金额：统一「¥」+ 千分位 + 两位小数并右对齐（如 `¥1,234.50`）；输入框单位用「元」；接口金额以分存储，由前端统一格式化。
+- 积分：统一「积分」；积分返还比例单位统一「积分/元」，范围 0–10、步进 0.1，删除百分比表述。
+- 时间：统一北京时间 24 小时制 `YYYY-MM-DD HH:mm:ss`，日期筛选使用 `YYYY-MM-DD`；接口返回的 ISO 时间由前端 `formatFullTime` / `formatBeijingDateTime` 统一格式化，正文不直接展示 ISO 字符串。
+- 口径：当前页统计必须明确标注「本页 / 当前页」，不冒充全量；口径说明收进「口径说明」弹层或折叠区。
