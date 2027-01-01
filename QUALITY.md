@@ -4528,3 +4528,38 @@ node p5-focus-nav.mjs; node p5b-focus-cycle.mjs; node p5c-confirm.mjs; node p5d-
 - **结论：D1–D4 修复复验通过并关闭，门禁与 04 自报一致（303 条），无 P0/P1 → 判定「可合并」**；合并与推送仍须 01 / 负责人另行授权，05 不执行合并。
 - 仅向本工作树 `QUALITY.md` 追加 §33.10–§33.11（**未新开顶层章节号**）；提交到 `fix/4-ux-p2`，**未推送、未合并、未改 `local/develop`**（仍 `7e16588`）。
 - 05 未修改任何业务代码、单元测试或迁移；`e2e/decoration06-verify.mjs` 保持上一轮提交 `06594ab` 未再改动；隔离产物（stub、探针、JSON、日志）均在工作树外证据目录 `c:\Users\leooo\.trae-cn\team\projects\temp_20270101_04\evidence-4-ux\`，stub 与 dev server 进程已停止，是否清理由 01 决定。
+
+### 33.12 PC 后台体验整改第一批（P0 + 全局弹层键盘）独立验收（2027-01-01；被验 HEAD `0b3e7f9221ac0b561abfac821883af129038893a`，分支 `fix/ux-p0-clean`，基线 `origin/main` = `35e1207091eb1998daf09de3f8890f93081043da`）
+
+1. **结论（先写）**：**有条件通过**。P0 0 项、P1 0 项；P2 3 项（2 项文案残留导致第 5 项验收标准未完全达标，1 项为既有 URL 级内部验收页暴露）；未测项 5 项。G-01 权限隔离、G-02 抽样键盘行为、提交中 Esc、U-01（筛选 / 搜索 / 重置）均实测通过；门禁除既有 `platform.test.ts` 失败外全绿。建议：修复 P2-01 / P2-02 后定向复验即可关闭文案项；未测项须在可驱动数据的隔离环境补测后再判定「可合并」。
+2. **对象与环境核对（通过）**：主机 HopeRight / leooo；工作树 `C:\My_Project_Leo\TraeStage3\wt\ux-p0`；分支 `fix/ux-p0-clean`；HEAD `0b3e7f9`（与授权一致）；基线 `origin/main` = `35e1207`（与授权一致）；验收前工作区干净。变更 87 文件（+892 / −572），仅 `admin-web/src` + `PROGRESS.md` + `TECH.md`；按路径与内容双向核对**无 Rust（`.rs` / `Cargo.*`）、无 `migrations`、无 `package.json` / lock、无接口契约变更**。走查依据 `wt\audit-20270101\report.html`（44 条：P0 4 / P1 25 / P2 15）。
+3. **门禁（05 自跑，不采信 04 日志）**
+   - `npm run typecheck` EXIT=0（admin-web + miniprogram）；`npm run lint` EXIT=0；`npm run build --workspace=admin-web` EXIT=0。
+   - 根 `npm test`：40 文件 / 303 用例，**302 passed、1 failed**（唯一失败 `admin-web/src/utils/__tests__/platform.test.ts`）。
+   - **`platform.test.ts` 失败定性：既有失败，非本批引入（已独立确认）**
+     - 失败点：`platform.test.ts:166`，`validateFieldInput('wechat_pay_platform_public_key', CERT_WARN_7D_5D).info?.expiryStatus` 期望 `warn_7d`、实得 `undefined`。
+     - 独立复现：基线只读副本（`git archive origin/main` 35e1207 → `wt\qa05-baseline-35e1207`，仅链接 node_modules，不改动仓库）运行同一文件 → **1 failed / 14 passed，断言与行号完全一致**。
+     - 根因证据（`cert-dates.cjs` 解析夹具 X509）：`CERT_WARN_7D_5D` notAfter = `2027-01-01 09:25:41 GMT`，当前 UTC `2027-01-01T16:02Z` 已过期 0.28 天 → 本地校验返回 `PLATFORM_CERT_EXPIRED` 且不带 `info`；`CERT_VALID_60D`（剩 54.7 天）、`CERT_WARN_30D_18D`（剩 12.7 天）仍通过。04 的「证书时间夹具在系统日期 2027-01-01 已过期」说法**属实**。
+     - 依赖闭包核对：`platform.test.ts`、`platformFixtures.ts`、`platform.ts`、`time.ts`、`format.ts`、`api/platform.ts`、`api/types.ts` 与基线**逐文件无差异**，本批未触及该测试任何依赖。
+     - 附带风险（不属本批）：`CERT_WARN_30D_18D` 于 2027-01-14 后、`CERT_VALID_60D` 于 2027-02-25 后将陆续失效，失败面会继续扩大；建议 01 派 04 把夹具改为相对当前时间生成。
+4. **逐项复验结果**
+   - **4.1 G-01 / A-02 / I-01 内部验收页与探测按钮（实测通过）**：普通账号侧边栏无「异常与边界态 / 边界说明 / 异常与冲突处理 / 数据范围 / 批次与对账」（泄漏 0）、无「内部验收」开关；5 个路径直接访问**全部跳转 403**；页面内探测按钮 0 个。超管默认无「内部验收」分组、开关显示「默认隐藏」、侧边栏无内部页签；开启后分组出现 **5 个入口**（库存·异常与边界态 / 营销·边界说明 / 分销·异常与冲突处理 / 数据·数据范围 / 数据·批次与对账）；开关开启时数据范围页出现「验证行级范围拒绝（400）」（1 个）、素材中心出现「单选选择器 / 多选选择器」（2 个）；关闭后探测按钮 **0** 且分组消失；开启状态（分组 5 入口）登出后重新登录，分组不出现、开关回到「默认隐藏」；刷新页面即回到默认隐藏（状态不持久化）。「再次提交（幂等验证）」**仅静态核验**（`StockInEditView.vue:276` / `StockOutEditView.vue:321` / `StocktakeEntryView.vue:310` 均为 `v-if="internalToolsOn && …"`），未做浏览器实测。
+   - **4.2 G-02 弹层键盘（抽样 17 个弹层 / 抽屉实测通过，覆盖 7/9 模块；订单、售后未实测）**：统一协议 = 打开后焦点进入弹层、`role="dialog"`、`aria-modal="true"`、有可访问名称、Tab 与 Shift+Tab 各循环（可聚焦数 + 3）次**零逃逸**、Esc 关闭、焦点归还触发元素。实测通过清单（可聚焦数）：设置 5 个（修改密码 6 / 新建子账号 10 / 平台参数编辑组 5 / 操作日志详情抽屉 2 / 新建角色 6）、商品 1 个（分类新建 7）、用户 1 个（禁用账号 5）、库存 1 个（新建盘点 7）、营销 4 个（会员等级 7 / 优惠券 13 / 弹窗广告 12 / 选择券模板 3）、分销 1 个（按分类批量设置 7）、数据 1 个（新建导出 6）、装修 3 个（新建微页面 6 / 版本历史 3 / 底部导航发布 2）。
+   - **4.3 提交中按 Esc 不关闭（实测通过）**：修改密码弹层提交请求挂起时按钮显示「提交中…」，按 Esc 后弹层仍为 1 个；请求返回后弹层正常关闭（0 个）。
+   - **4.4 装修模块回归（未完成）**：仅 3 个弹层实测通过；20+ 弹层、素材选择器、区块库、发布确认、Tab 30+ 项全覆盖**未实测**（编辑器在本地 mock 数据下未能渲染）。静态核验：装修 5 个弹层组件 + 8 处页内弹层全部挂 `v-focus-trap` 且带提交态守卫；`dialogFocus.ts` 本批仅**新增**弹层栈（`activeTrapStack`，嵌套时仅最上层响应 Esc / Tab）与 `role="dialog"` 兜底，未删除或放宽既有逻辑；`decorationUx.test.ts` 7 条在根 `npm test` 中通过。
+   - **4.5 U-01（筛选 / 搜索 / 重置实测通过；翻页未实测）**：勾选后「已选 N 位用户」出现、批量打标可用；改筛选（关键词 + 查询）后计数消失、批量打标 `disabled=true`；重置后同样清空并禁用。翻页未实测（本地 mock 仅 1 页，分页按钮禁用）；静态核验 `goPage()` 调用 `clearSelection()`（清空选择 + 关闭批量弹层）。
+   - **4.6 文案（8 个抽查面中 6 个达标，2 个有残留）**：商品新建 / 编辑、标签、佣金、操作日志、角色权限、平台参数**正文已无权限码 / 错误码 / 模块序号 / 幂等键 / 表名**（权限码、原始动作码、对象 ID、错误码、幂等键、组标识、字段键、来源码均移入仅超管可见的「技术详情」折叠）；积分单位由「分」改为「积分」、余额副标题去掉错误单位；库存阈值文案改为「低库存标准：可用库存 ≤ 10」；日志动作新增 41 条中文映射并对未知动作码按业务前缀兜底，原始动作码仅超管可见；ISO 时间统一走 `formatFullTime`。**残留见 5.1 / 5.2**。
+5. **缺陷分级、复现与证据**
+   - **P2-01 会员等级页正文残留内部字段名**：营销 → 会员等级，「会员数合计」卡片副标题仍显示「来自服务端各等级 member_count」（`admin-web/src/views/MarketingLevelsView.vue:106`）。走查 G-03 原文即以此为例，本批未改。复现：进入会员等级页查看该卡片副标题。
+   - **P2-02 库存单据正文仍显示服务端错误码**：入库 / 出库 / 盘点单详情页红色错误条在文案前拼接原始错误码（`StockInEditView.vue:298`、`StockOutEditView.vue:347`、`StocktakeEntryView.vue:337`），新建盘点弹层仍显示「服务端错误码：{{ errorCode }}」（`components/NewStocktakeDialog.vue:134`），与本批「平台参数错误码仅超管可见」的做法不一致。复现：在入库 / 出库 / 盘点单触发一次失败操作（如库存不足提交）查看错误条。
+   - **P2-03（既有，非本批引入）装修内部验收页仅凭 URL 参数即可打开且含真实探测按钮**：`/admin/decoration/states?qa=1` 对任何具备 `decoration:read` 的普通账号可访问（`utils/decoration.ts:1065` 仅判断 `query.qa === '1'` 或 `VITE_SHOW_DECORATION_STATES`），页面含 5 个「真实接口非破坏探测」按钮（`views/DecorationStatesView.vue:81-88`）。不在本批 5 个内部页范围内、也不在菜单中，但与 G-01 同类；请 01 定级。
+   - **观察项（P3，不阻塞）**：① 超管在开关关闭时仍可直接访问 5 个内部页路径（页面可打开、探测按钮隐藏），比走查建议的「仅研发可见调试入口 + 二次确认」偏宽；② `PublishPageDialog` 内 `<details>` 技术详情的 `<summary>` 不在焦点陷阱可聚焦选择器内，键盘无法展开；③ `OrderModalShell` 仍保留 window 级 Esc 监听（与指令重复），当前因指令在 document 捕获阶段 `stopPropagation` 未造成双关；④ `RulePopover`（`role="dialog"`，非模态）无 aria-modal 与焦点陷阱，属既有设计；⑤ 用户标签合并成功提示仍展示内部标签 ID（`UserTagListView.vue:141` 的 `#${source_tag_id}` / `#${target_tag_id}`）。
+   - **静态全覆盖核验**：`admin-web/src` 内 47 个文件、69 处弹层 / 抽屉容器（66 处 `modal-mask` + 3 处抽屉）**全部**挂 `v-focus-trap`，与容器数一一对应无遗漏；含提交态的弹层均带 `if (!saving / submitting / loading / …)` 守卫，无守卫的均为只读 / 预览 / 结果 / 选择器类（无提交态）。
+6. **未测项（如实）**：订单、售后模块弹层的浏览器实测（本地 mock 数据形状不匹配、视图未渲染；仅静态核验）；嵌套弹层「仅最上层响应 Esc」（仅静态核验 `activeTrapStack`）；装修 20+ 弹层 / 素材选择器 / 区块库 / 发布确认 / Tab 30+ 项全覆盖；U-01 翻页清空；「再次提交（幂等验证）」按钮的浏览器实测；真实后端（Rust + PG + Redis）与 `e2e/verify.mjs` 全量；合并 `local/develop` 后回归（未合并）；视口仅 1440×900，未做多浏览器与性能测试。
+7. **证据路径（全部在工作树外）**：`C:\My_Project_Leo\TraeStage3\wt\evidence-qa-ux-p0\` 下 `gate-1-typecheck.log`、`gate-2-lint.log`、`gate-3-test.log`、`gate-4-build.log`、`gate-summary.txt`、`verify.cjs` / `verify-result.txt`、`verify2.cjs` / `verify2-result.txt`、`verify3.cjs` / `verify3-result.txt`、`cert-dates.cjs`；基线只读副本 `C:\My_Project_Leo\TraeStage3\wt\qa05-baseline-35e1207`。浏览器验证全程本地 mock（`context.route` 拦截全部 `/admin/**` 请求），**未连接任何真实后端、未产生任何真实写请求**（脚本统计：GET 182 次、非 GET 2 次均为本地拦截应答，覆盖 35 个接口）。
+
+### 33.13 本轮结论与交付
+
+- **结论：有条件通过（无 P0 / 无 P1）**。可合并前置条件建议：① 修复 P2-01、P2-02 两处文案残留并定向复验（对应第 5 项验收标准）；② P2-03 由 01 定级；③ 未测项（订单 / 售后弹层、嵌套弹层、装修 20+ 与 30+ 可聚焦项、U-01 翻页、再次提交按钮）在可驱动数据的隔离环境补测。**在未测项补齐前，05 不对「G-02 全量、装修回归、U-01 翻页」给出已验收结论。**
+- 05 仅向本工作树 `QUALITY.md` 追加 §33.12–§33.13；**未修改任何业务代码、测试或迁移**；提交到 `fix/ux-p0-clean`，**未推送、未合并、未改动 `local/develop`**。
+- 与 04 自报的差异说明：04 报「`platform.test.ts` 1 条失败」经 05 独立确认为**既有失败**（基线只读副本可复现、依赖文件与基线无差异），不计入本批缺陷。
