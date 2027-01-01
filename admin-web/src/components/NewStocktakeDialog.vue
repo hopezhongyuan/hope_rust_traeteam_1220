@@ -6,6 +6,7 @@ import Icon from './Icon.vue';
 import { api } from '../api/endpoints';
 import { ApiClientError } from '../api/client';
 import type { CategoryAdminItem, InventoryBalanceItem, StocktakeOrderDetail } from '../api/types';
+import { session } from '../stores/session';
 import { MAX_STOCKTAKE_SKUS } from '../utils/inventory';
 
 const props = defineProps<{ open: boolean; categories: CategoryAdminItem[] }>();
@@ -131,7 +132,10 @@ async function submit(): Promise<void> {
       <input v-model="remark" class="input" maxlength="255" placeholder="选填，例如盘点事由" />
     </div>
 
-    <div v-if="errorCode" class="field-hint mono">服务端错误码：{{ errorCode }}</div>
+    <details v-if="errorCode && session.isSuperAdmin" class="tech-details">
+      <summary>技术详情</summary>
+      <div class="tech-details-body"><span class="mono">错误码：{{ errorCode }}</span></div>
+    </details>
     <div class="notice">
       <Icon name="clock" :size="14" />
       <div>保存快照后仍可正常出入库；提交时会校验快照差异并要求重算后再确认。同一 SKU 同时仅允许一张草稿盘点单。</div>

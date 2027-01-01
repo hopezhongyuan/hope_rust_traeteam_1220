@@ -3370,3 +3370,5 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 未测项：P2-03 的浏览器直访/开关路径与库存错误横幅真实渲染未在本机跑 e2e，待 05 定向复验；未推送、未合并、未动 `local/develop`、未改 `QUALITY.md`。
 
+补充（P2-04 残留，2027-01-02）：`admin-web/src/components/NewStocktakeDialog.vue` 移除对所有账号展示的「服务端错误码：{{ errorCode }}」行，正文仅保留 `InventoryModal` 的商户可读错误提示，错误码收进仅超级管理员可见的 `<details>`「技术详情」折叠区；仅改该组件，未动其它文件。后续批次 P3（本批不动，已登记）：① 装修「发布页面」弹层 Esc 关闭后焦点落在 `main` 而非触发按钮；② 超级管理员新开会话直访内部页时 403 文案误用普通账号措辞。
+

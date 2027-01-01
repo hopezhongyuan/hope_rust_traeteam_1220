@@ -259,6 +259,8 @@ P1 整改（负责人定案）：① 会话存储由 sessionStorage 迁至 local
 - 落点详见 [TECH.md](TECH.md) §37：会员等级页 `member_count` 字段名改商户语言并收进超管「技术详情」；库存入库/出库/盘点单据错误横幅移除错误码原文并收进超管「技术详情」、盘点残留 `SNAPSHOT_STALE` 改商户提示；`/admin/decoration/states` 纳入内部验收口径（仅超管且显式开启「内部验收」可访问，普通账号直访 403，5 个探测按钮门控，代码保留）；`platformFixtures.ts` 证书夹具改为相对当前时间动态生成，不改业务代码与断言。
 - 验证：typecheck 通过；lint 0 errors/0 warnings；根目录全量 `npm test` **40 文件 / 303 用例全部通过**；admin-web build 通过。
 - 状态：待 05 定向复验（含浏览器直访 `/admin/decoration/states?qa=1` 与库存错误横幅）；未推送、未合并。
+- P2-04 残留已补：`NewStocktakeDialog.vue` 错误码收进仅超管「技术详情」折叠区（详见 [TECH.md](TECH.md) §37 补充）；全量测试 303 全过。
+- 后续批次 P3（本批不动，仅登记）：装修「发布页面」弹层 Esc 后焦点落在 main 而非触发按钮；超管新开会话直访内部页时 403 文案误用普通账号措辞。
 
 ## 2. 业务模块状态
 
