@@ -295,7 +295,14 @@ onMounted(() => {
 
     <template v-else>
       <div v-if="actionError" class="inv-banner is-red" data-testid="in-action-error">
-        <Icon name="alert" :size="15" /><div><b>{{ actionErrorCode ? `${actionErrorCode}：` : '' }}</b>{{ actionError }}</div>
+        <Icon name="alert" :size="15" />
+        <div>
+          <div>{{ actionError }}</div>
+          <details v-if="session.isSuperAdmin && actionErrorCode" class="tech-details">
+            <summary>技术详情</summary>
+            <div class="tech-details-body"><span class="mono">错误码：{{ actionErrorCode }}</span></div>
+          </details>
+        </div>
       </div>
       <div v-else-if="status === 'submitted'" class="inv-banner is-green">
         <Icon name="check" :size="15" /><div>单据已提交并生效，内容只读。<template v-if="internalToolsOn">可点击「再次提交（幂等验证）」验证重复提交只返回原结果。</template></div>

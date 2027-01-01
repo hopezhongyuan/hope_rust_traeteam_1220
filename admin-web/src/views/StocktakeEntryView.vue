@@ -334,7 +334,14 @@ onMounted(() => {
         <div><b>快照差异 {{ staleItems.length }} 项：</b>快照保存后部分 SKU 发生出入库（{{ staleItems.slice(0, 2).map((i) => `${i.sku_code} 快照 ${i.snapshot_qty} → 当前 ${i.current_on_hand}`).join('；') }}）。直接提交会提示库存已变化，请重算差异或点击下方提交进入重算确认。</div>
       </div>
       <div v-if="actionError" class="inv-banner is-red" data-testid="stocktake-action-error">
-        <Icon name="alert" :size="15" /><div><b v-if="actionErrorCode">{{ actionErrorCode }}：</b>{{ actionError }}</div>
+        <Icon name="alert" :size="15" />
+        <div>
+          <div>{{ actionError }}</div>
+          <details v-if="session.isSuperAdmin && actionErrorCode" class="tech-details">
+            <summary>技术详情</summary>
+            <div class="tech-details-body"><span class="mono">错误码：{{ actionErrorCode }}</span></div>
+          </details>
+        </div>
       </div>
       <div v-else-if="recalcHint" class="inv-banner is-green"><Icon name="check" :size="15" /><div>{{ recalcHint }}</div></div>
       <div v-if="isReadonly" class="inv-banner is-blue"><Icon name="lock" :size="14" /><div>{{ detail.status === 'submitted' ? '已提交盘点单只读，不可再修改实盘数；差异为 0 的明细未写盈亏流水。' : '当前账号仅可查看盘点单，无法修改。' }}</div></div>
@@ -368,7 +375,7 @@ onMounted(() => {
             </tbody>
           </table>
           <div class="line-foot">
-            <span>盘点期间可正常出入库；快照差异未处理将返回 <span class="mono">SNAPSHOT_STALE</span>。</span>
+            <span>盘点期间可正常出入库；快照差异未处理时无法直接提交，请先重算差异。</span>
             <span>按快照净差异 <b :style="{ color: summaryStats.net < 0 ? 'var(--red)' : summaryStats.net > 0 ? 'var(--green)' : 'var(--text)' }">{{ formatSignedQty(summaryStats.net) }}</b></span>
           </div>
         </div>

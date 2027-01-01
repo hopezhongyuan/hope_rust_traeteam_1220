@@ -3355,3 +3355,18 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 未做项 / 留第二批：G-09 导航「概览」更名；S-03 平台参数按 02 业务分组完整重命名与折叠结构；部分页面次要文案（如 `MarketingCouponGrantsView` 渠道英文括注、`SettingsAccountView` 其余提示、`AssetPickerDialog` 角色提示）仍有个别研发口吻；内部验收页（已隐藏）正文未逐条改写；未跑浏览器 e2e 与 05 独立验收（弹层键盘焦点与内部验收入口需 05 在浏览器复验）。
 
+## 37. 05 复验整改 4 项（P2-01 / P2-02 / P2-03 / 测试夹具时间漂移，2027-01-02）
+
+在 §36 基础上追加，仅改 `admin-web` 前端与其测试、文档，未改业务代码、`QUALITY.md`、Rust/依赖，未推送未合并。
+
+| 编号 | 落点 |
+| --- | --- |
+| P2-01 | `MarketingLevelsView.vue` 会员数合计卡片提示由「来自服务端各等级 member_count」改为「按各等级会员数汇总」，原始字段名 `member_count` 仅保留在仅超级管理员可见的 `<details>`「技术详情」折叠区；同卡片「折扣率为万分比（9000 = 9 折）」改为「折扣率如 90 表示 9 折」。 |
+| P2-02 | `StockInEditView.vue`（`in-action-error`）、`StockOutEditView.vue`（`out-action-error`）、`StocktakeEntryView.vue`（`stocktake-action-error`）错误横幅正文只展示商户可读提示，服务端错误码移入仅超级管理员可见的「技术详情」折叠区；`StocktakeEntryView.vue` 明细区底部残留的 `SNAPSHOT_STALE` 原文改为「快照差异未处理时无法直接提交，请先重算差异」。 |
+| P2-03 | `App.vue` 路由守卫与 `activeView` 将 `/admin/decoration/states` 纳入内部验收口径：仅 `session.isSuperAdmin && internalAccessState.enabled`（侧边栏显式开启「内部验收」）且 `isDecorationQaStatesEnabled(route.query)` 为真时才渲染 `DecorationStatesView`；普通账号直访重定向 `/admin/403`（「该页面为内部验收工具，仅超级管理员可见。」），超级管理员未开启开关时提示「内部验收工具默认隐藏，请在侧边栏开启「内部验收」后进入。」；`DecorationStatesView.vue` 的 5 个探测按钮与探测结果区加 `internalToolsVisible()` 门控（未开启时显示一行提示，代码保留不删）；`isDecorationQaStatesEnabled` 纯函数与既有装修测试不变。 |
+| 测试夹具时间漂移 | `admin-web/src/utils/__tests__/platformFixtures.ts` 的 4 个证书夹具改为以模块加载时 `Date.now()` 为基准动态生成有效期：`CERT_VALID_60D`（+60 天）、`CERT_WARN_30D_18D`（+18 天）、`CERT_WARN_7D_5D`（+5 天）、`CERT_EXPIRED`（−5 天），notBefore 统一为 −1 天（过期证书为 −60 天）；实现为仅替换 X.509 DER 中固定 13 字节的 UTCTime，序列号（如 `5B90D2E7A1C47F38`）、RSA 位数、公钥与签名等字节不变，`platform.test.ts` 断言与覆盖未降级，未改业务代码。 |
+
+验证（本机工作树 `wt/ux-p0`）：`npm run typecheck --workspace=admin-web` exit 0；`npm run lint` exit 0（0 errors / 0 warnings）；根目录全量 `npm test`（admin-web + miniprogram）**40 个测试文件 / 303 用例全部通过（303 passed / 0 failed）**；`npm run build --workspace=admin-web` exit 0（297 modules，`index-C0g-Owrh.js` 1,359.03 kB）。
+
+未测项：P2-03 的浏览器直访/开关路径与库存错误横幅真实渲染未在本机跑 e2e，待 05 定向复验；未推送、未合并、未动 `local/develop`、未改 `QUALITY.md`。
+

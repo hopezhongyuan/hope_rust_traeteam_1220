@@ -249,9 +249,12 @@ watch(
   () => `${route.fullKey}|${session.roleKey}|${session.mustChangePassword}|${session.permissions.join(',')}`,
   () => {
     if (!session.isAuthenticated || session.mustChangePassword || route.path === '/admin/login') return;
-    if (isInternalPath(route.path) && !session.isSuperAdmin) {
+    const internalRoute = isInternalPath(route.path) || route.path === '/admin/decoration/states';
+    if (internalRoute && !(session.isSuperAdmin && internalAccessState.enabled)) {
       navigate('/admin/403', {
-        message: '该页面为内部验收工具，仅超级管理员可见。',
+        message: session.isSuperAdmin
+          ? '内部验收工具默认隐藏，请在侧边栏开启「内部验收」后进入。'
+          : '该页面为内部验收工具，仅超级管理员可见。',
         from: route.fullKey,
       }, { replace: true });
       return;
@@ -344,7 +347,7 @@ const brandDisplayName = computed(() => brandState.name.trim() || '管理后台'
 
 const activeView = computed(() => {
   if (route.path === '/admin/403' || routeDeniedPermission.value) return ForbiddenView;
-  if (isInternalPath(route.path) && !session.isSuperAdmin) return ForbiddenView;
+  if ((isInternalPath(route.path) || route.path === '/admin/decoration/states') && !internalOn.value) return ForbiddenView;
   if (route.path === '/admin/overview') return OverviewView;
   if (route.path === '/admin/category') return CategoryView;
   if (route.path === '/admin/product') return ProductListView;
@@ -386,7 +389,7 @@ const activeView = computed(() => {
   if (route.path === '/admin/decoration/shop') return DecorationShopView;
   if (route.path === '/admin/decoration/terms') return DecorationTermsView;
   if (route.path === '/admin/decoration/consents') return DecorationConsentsView;
-  if (route.path === '/admin/decoration/states') return isDecorationQaStatesEnabled(route.query) ? DecorationStatesView : DecorationPagesView;
+  if (route.path === '/admin/decoration/states') return internalOn.value && isDecorationQaStatesEnabled(route.query) ? DecorationStatesView : DecorationPagesView;
   if (route.path === '/admin/marketing/levels') return MarketingLevelsView;
   if (route.path === '/admin/marketing/points') return MarketingPointsRuleView;
   if (route.path === '/admin/marketing/exchange-goods') return MarketingExchangeGoodsView;

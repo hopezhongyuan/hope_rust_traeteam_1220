@@ -344,7 +344,14 @@ onMounted(() => { if (initialId) void loadDetail(initialId); });
         <div><b>{{ overLines.length }} 行超出可用库存：</b><span v-for="(row, i) in overLines" :key="row.key">{{ i > 0 ? '；' : '' }}{{ row.sku_code }} 可用 {{ availableOf(row.sku_id) }} 件，申请 {{ rowQty(row) }} 件</span>。整单不会落库，请调整数量或先入库。</div>
       </div>
       <div v-else-if="actionError" class="inv-banner is-red" data-testid="out-action-error">
-        <Icon name="alert" :size="15" /><div><b v-if="actionErrorCode">{{ actionErrorCode }}：</b>{{ actionError }}</div>
+        <Icon name="alert" :size="15" />
+        <div>
+          <div>{{ actionError }}</div>
+          <details v-if="session.isSuperAdmin && actionErrorCode" class="tech-details">
+            <summary>技术详情</summary>
+            <div class="tech-details-body"><span class="mono">错误码：{{ actionErrorCode }}</span></div>
+          </details>
+        </div>
       </div>
       <div v-else-if="status === 'submitted'" class="inv-banner is-green">
         <Icon name="check" :size="15" /><div>出库单已提交并生效，内容只读。同一单据不会重复扣减库存。</div>

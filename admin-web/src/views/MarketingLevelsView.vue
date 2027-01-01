@@ -103,7 +103,15 @@ async function save() {
 
 
     <div class="mkt-stat-grid" style="grid-template-columns:repeat(3,1fr)">
-      <div class="card mkt-stat"><div class="mkt-stat-label">会员数合计（按当前等级归属）</div><div class="mkt-stat-value num">{{ formatPoints(totalMembers) }}</div><div class="hint">来自服务端各等级 member_count</div></div>
+      <div class="card mkt-stat">
+        <div class="mkt-stat-label">会员数合计（按当前等级归属）</div>
+        <div class="mkt-stat-value num">{{ formatPoints(totalMembers) }}</div>
+        <div class="hint">按各等级会员数汇总</div>
+        <details v-if="session.isSuperAdmin" class="tech-details">
+          <summary>技术详情</summary>
+          <div class="tech-details-body"><span class="mono">member_count</span>：各等级会员数</div>
+        </details>
+      </div>
       <div class="card mkt-stat"><div class="mkt-stat-label">等级配置</div><div class="mkt-stat-value num">{{ items.length }} 级</div><div class="hint">启用 {{ enabledCount }} 级 · 停用等级不参与重算</div></div>
       <div class="card mkt-stat"><div class="mkt-stat-label">计算顺序</div><div class="mkt-stat-value" style="font-size:17px">商品价 → 会员折扣 → 优惠券 → 实付</div><div class="hint">商品「不参与会员折扣」按原价计算</div></div>
     </div>
@@ -112,7 +120,7 @@ async function save() {
 
     <div class="card" style="margin-top:16px">
       <div class="card-head">
-        <div class="card-title">等级配置 <span class="card-sub">阈值不可重复 · 折扣率为万分比（9000 = 9 折）</span></div>
+        <div class="card-title">等级配置 <span class="card-sub">阈值不可重复 · 折扣率如 90 表示 9 折</span></div>
       </div>
       <div class="tbl-wrap">
         <table class="tbl tbl-wide" style="min-width:1002px" data-testid="level-table">

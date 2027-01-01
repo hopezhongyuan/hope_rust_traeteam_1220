@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import { decorationApi } from '../api/decoration';
 import { navigate } from '../router';
+import { internalToolsVisible } from '../stores/internalAccess';
 import { describeDecorationError } from '../utils/decoration';
 
+const internalToolsOn = computed(() => internalToolsVisible());
 const probeRunning = ref('');
 const probeResult = ref('');
 
@@ -80,14 +82,15 @@ const guides = [
 <div class="card" style="margin-bottom:16px">
       <div class="card-head"><div class="card-title">真实接口非破坏探测 <span class="card-sub">以下请求均被服务端拒绝、不会修改线上配置；结果实时展示</span></div></div>
       <div class="card-body">
-        <div style="display:flex;flex-wrap:wrap;gap:8px">
+        <div v-if="internalToolsOn" style="display:flex;flex-wrap:wrap;gap:8px">
           <button type="button" class="btn btn-secondary btn-sm" data-testid="probe-color-invalid" @click="runProbe('color')">主题 #GGGGGG（COLOR_INVALID）</button>
           <button type="button" class="btn btn-secondary btn-sm" data-testid="probe-terms-empty" @click="runProbe('terms')">空条款发布（TERMS_EMPTY）</button>
           <button type="button" class="btn btn-secondary btn-sm" data-testid="probe-home-protected" @click="runProbe('home')">首页下线（HOME_PAGE_PROTECTED）</button>
           <button type="button" class="btn btn-secondary btn-sm" data-testid="probe-version-not-found" @click="runProbe('version')">回滚 v999999（VERSION_NOT_FOUND）</button>
           <button type="button" class="btn btn-secondary btn-sm" data-testid="probe-draft-404" @click="runProbe('draft404')">探测未发布页线上读取</button>
         </div>
-        <div v-if="probeResult" class="dec-alert dec-alert-info" style="margin-top:12px;margin-bottom:0" data-testid="probe-result">{{ probeResult }}</div>
+        <div v-else class="hint">探测入口仅超级管理员在侧边栏开启「内部验收」后显示。</div>
+        <div v-if="internalToolsOn && probeResult" class="dec-alert dec-alert-info" style="margin-top:12px;margin-bottom:0" data-testid="probe-result">{{ probeResult }}</div>
       </div>
     </div>
 
