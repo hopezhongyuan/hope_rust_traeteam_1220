@@ -95,8 +95,19 @@ export async function runMarketing10E2e(ctx) {
     await p.goto(`${ADMIN}/${hash.startsWith('#') ? hash : `#${hash}`}`, { waitUntil: 'networkidle' });
   }
 
-  async function openMp(mp, token, hash) {
-    if (token) {
+  // G-01：内部验收页默认隐藏，仅系统超管开启侧边栏「内部验收」后可达；开关不持久化，需同文档切换 hash
+  async function openInternalAdmin(p, tokenProfile, hash) {
+    await openAdmin(p, tokenProfile, '#ov');
+    const clean = hash.startsWith('#') ? hash : `#${hash}`;
+    await p.evaluate((h) => { window.location.hash = h; }, clean);
+    await p.waitForTimeout(500);
+    assert((await p.evaluate(() => window.location.hash)).startsWith('#403'), `内部验收页默认应被拦截到 403：${clean}`);
+    await p.click('[data-testid="internal-access-toggle"]');
+    await p.waitForSelector('[data-testid="internal-nav-group"]', { timeout: 10000 });
+    await p.evaluate((h) => { window.location.hash = h; }, clean);
+  }
+
+  async function openMp(mp, token, hash) {    if (token) {
       await mp.goto(`${MP_PREVIEW}/#/pages/login/index`, { waitUntil: 'domcontentloaded' });
       await mp.evaluate((t) => window.localStorage.setItem('hope.mp.token', t), token);
       await mp.goto('about:blank');
@@ -158,11 +169,12 @@ export async function runMarketing10E2e(ctx) {
       ['#mk-popup', 'marketing-ads-page'], ['#mk-audit', 'marketing-community-page'], ['#mkt-states', 'marketing-states-page'],
     ];
     for (const [hash, testid] of adminRoutes) {
-      await openAdmin(page, null, hash);
+      if (hash === '#mkt-states') await openInternalAdmin(page, null, hash);
+      else await openAdmin(page, null, hash);
       await page.waitForSelector(`[data-testid="${testid}"]`, { timeout: 15000 });
       assert(await page.evaluate(() => document.body.scrollWidth === 1440), `${hash} 应固定 1440`);
     }
-    await openAdmin(page, null, '#mkt-states');
+    await openInternalAdmin(page, null, '#mkt-states');
     const unopenedRows = await page.locator('[data-testid="unopened-table"] tbody tr').allTextContents();
     assert(unopenedRows.length === 6 && unopenedRows.every((t) => t.includes('未开放')), `未开放能力须明确标记未开放：${JSON.stringify(unopenedRows)}`);
     const unopenedNames = unopenedRows.join('|');
@@ -677,7 +689,18 @@ export async function runMarketing10E2e(ctx) {
     await page.waitForSelector('[data-testid="ad-modal"]');
     const adTitle = `E2E礼遇弹窗${runTag}`;
     await page.fill('[data-testid="ad-title-input"]', adTitle);
-    await page.fill('[data-testid="ad-asset-input"]', String(adAsset.id));
+    // M-02：素材 ID 输入框改为只读，必须通过素材选择器选择后回填
+    assert((await page.getAttribute('[data-testid="ad-asset-input"]', 'readonly')) !== null, 'M-02 素材 ID 输入框应只读，不得手填');
+    await page.click('[data-testid="ad-pick-image-btn"]');
+    await page.waitForSelector('[data-testid="picker-grid"]', { timeout: 15000 });
+    if (adAsset.name) {
+      await page.fill('[data-testid="picker-keyword"]', adAsset.name);
+      await page.waitForTimeout(900);
+    }
+    await page.click(`[data-testid="picker-item-${adAsset.id}"]`);
+    await page.click('[data-testid="picker-confirm-btn"]');
+    await page.waitForSelector('[data-testid="asset-picker-modal"]', { state: 'detached', timeout: 15000 });
+    assert((await page.inputValue('[data-testid="ad-asset-input"]')) === String(adAsset.id), 'M-02 选择素材后应回填素材 ID');
     await page.selectOption('[data-testid="ad-jump-type"]', 'product');
     await page.fill('[data-testid="ad-jump-target"]', String(productIdForCleanup));
     await page.fill('[data-testid="ad-start-input"]', bjInputOffset(-30));

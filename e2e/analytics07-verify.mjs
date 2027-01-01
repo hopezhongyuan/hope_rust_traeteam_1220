@@ -150,6 +150,19 @@ export async function runAnalytics07E2e(ctx) {
     if (selector) await page.waitForSelector(selector, { timeout: 15000 });
   }
 
+  // G-01/A-02：内部验收页默认隐藏，仅系统超管开启侧边栏「内部验收」后可达；开关不持久化，需同文档切换 hash
+  async function gotoInternalAdmin(page, hash, selector, baseUrl = ADMIN) {
+    await gotoAdmin(page, '#ov', null, baseUrl);
+    const clean = hash.startsWith('#') ? hash.slice(1) : hash;
+    await page.evaluate((h) => { window.location.hash = h; }, clean);
+    await page.waitForTimeout(500);
+    assert((await page.evaluate(() => window.location.hash)).startsWith('#403'), `内部验收页默认应被拦截到 403：#${clean}`);
+    await page.click('[data-testid="internal-access-toggle"]');
+    await page.waitForSelector('[data-testid="internal-nav-group"]', { timeout: 10000 });
+    await page.evaluate((h) => { window.location.hash = h; }, clean);
+    if (selector) await page.waitForSelector(selector, { timeout: 15000 });
+  }
+
   // ---------------- 测试库夹具准备（07 自有表） ----------------
   runSql(`
     DELETE FROM stat_goods_daily WHERE stat_date IN ('${D1}','${D_GDS17}','${D_DRILL}','${D_PAGE}','${D_ROW}');
@@ -296,7 +309,7 @@ export async function runAnalytics07E2e(ctx) {
     pass('07 ANL-OV-03：库存周转展示周转天数、默认近 14 天统计周期与期初/期末/出库数量');
 
     // 7. N-09 365 / 366 天边界
-    await gotoAdmin(superPage, '#an-states', '[data-testid="range-probe-card"]');
+    await gotoInternalAdmin(superPage, '#an-states', '[data-testid="range-probe-card"]');
     await superPage.click('[data-testid="probe-fill-365"]');
     await superPage.click('[data-testid="states-range-probe"]');
     await superPage.waitForSelector('[data-testid="states-probe-result"][data-status="200"]');
@@ -683,7 +696,7 @@ export async function runAnalytics07E2e(ctx) {
     }
 
     // 21. E-03 / E-04 367/730 RANGE_TOO_LONG 与主筛选反向区间不发起请求
-    await gotoAdmin(superPage, '#an-states', '[data-testid="range-probe-card"]');
+    await gotoInternalAdmin(superPage, '#an-states', '[data-testid="range-probe-card"]');
     await superPage.click('[data-testid="probe-fill-367"]');
     await superPage.click('[data-testid="states-range-probe"]');
     await superPage.waitForSelector('[data-testid="states-probe-result"][data-status="400"][data-code="RANGE_TOO_LONG"]');
@@ -708,7 +721,7 @@ export async function runAnalytics07E2e(ctx) {
     assert(overviewReqCount === 0 && rangeErrText.includes('结束日期不能早于开始日期') && !rangeErrText.includes('RANGE_INVALID'), `反向区间应本地拦截不发请求且提示商户可读文案：req=${overviewReqCount} ${rangeErrText}`);
     const revApi = await adminApi('/admin/analytics/overview?start=2026-12-31&end=2026-01-01');
     assert(revApi.status === 400 && revApi.body.code === 'RANGE_INVALID', '服务端反向区间未返回 400 RANGE_INVALID');
-    await gotoAdmin(superPage, '#an-states', '[data-testid="range-probe-card"]');
+    await gotoInternalAdmin(superPage, '#an-states', '[data-testid="range-probe-card"]');
     await superPage.click('[data-testid="probe-fill-reverse"]');
     await superPage.click('[data-testid="states-range-probe"]');
     await superPage.waitForSelector('[data-testid="states-probe-result"][data-code="RANGE_INVALID"]');
@@ -860,20 +873,22 @@ export async function runAnalytics07E2e(ctx) {
 
     // 29. E-11 越权 scope=all 走 403 页 + 越权分类下钻 403 页
     await adminApi(`/admin/analytics/roles/${catAcc.roleId}/scope`, 'PUT', { data_scope: 'category', category_ids: [leafCatId], reason: '恢复分类范围' });
-    await gotoAdmin(catPage, '#an-states', '[data-testid="states-scope-select"]');
-    await catPage.selectOption('[data-testid="states-scope-select"]', 'all');
-    await catPage.click('[data-testid="states-scope-probe"]');
-    await catPage.waitForSelector('[data-testid="forbidden-card"]', { timeout: 15000 });
-    const scope403Text = await catPage.locator('[data-testid="forbidden-card"]').innerText();
-    assert(scope403Text.includes('数据范围越权') && scope403Text.includes('FORBIDDEN'), `越权 scope 403 页内容异常：${scope403Text}`);
-    pass('07 ANL-E-11 / BR-AUTH-02：分类角色发送越权 scope=all 请求返回真实 403 并进入 403 页面，不返回部分指标');
+    // G-01：批次与对账为内部验收页，非超管深链应被拦截（反向断言）
+    await gotoAdmin(catPage, '#an-states', null);
+    await catPage.waitForTimeout(500);
+    assert((await catPage.evaluate(() => window.location.hash)).startsWith('#403'), '非超管深链进入内部验收页应被拦截到 403');
+    // 保留原意图：分类角色发送越权 scope=all 请求必须返回真实 403 且不返回部分指标（内部页已对非超管隐藏，改由同源 API 断言）
+    const scopeAllProbe = await adminApi(`/admin/analytics/overview?scope=all&start=${D1}&end=${D1}`, 'GET', undefined, catAcc.token);
+    assert(scopeAllProbe.status === 403 && JSON.stringify(scopeAllProbe.body).includes('FORBIDDEN'), `越权 scope=all 应返回真实 403：${scopeAllProbe.status} ${JSON.stringify(scopeAllProbe.body).slice(0, 200)}`);
+    assert(!scopeAllProbe.body?.metrics, '越权 scope=all 不得返回部分指标');
+    pass('07 ANL-E-11 / BR-AUTH-02：分类角色发送越权 scope=all 请求返回真实 403 且不返回部分指标；内部验收页对非超管默认隐藏并拦截深链');
 
     await gotoAdmin(catPage, `#/admin/analytics/goods?category_id=${otherRootId}`, '[data-testid="forbidden-card"]');
     assert((await catPage.locator('[data-testid="forbidden-card"]').innerText()).includes('分类筛选超出当前角色授权数据范围'), '越权分类下钻未显示服务端范围原因');
     pass('07 ANL-AUTH-02/03：指定分类角色下钻未授权分类 ID 返回真实 403（category_scope_denied）并进入 403 页');
 
     // 30. E-18 行级拒绝 & 超管固定
-    await gotoAdmin(superPage, '#perms', '[data-testid="role-scope-table"]');
+    await gotoInternalAdmin(superPage, '#perms', '[data-testid="role-scope-table"]');
     assert(await superPage.locator('[data-testid="super-scope-locked"]').isVisible() && await superPage.locator('[data-testid="scope-edit-1"]').count() === 0, '超管角色未固定全部');
     await superPage.click('[data-testid="scopes-test-row-level"]');
     await superPage.waitForSelector('[data-testid="scope-boundary-result"]');
@@ -899,12 +914,14 @@ export async function runAnalytics07E2e(ctx) {
     const scopeLogCount = Number(querySql(`SELECT COUNT(*) FROM operation_log WHERE action='analytics.scope_change' AND created_at > now() - interval '10 minutes'`));
     assert(scopeLogCount >= 2, `范围变更审计日志未写入：count=${scopeLogCount}`);
 
-    await gotoAdmin(catPage, '#perms', '[data-testid="role-scope-table"]');
-    assert(await catPage.locator('[data-testid="scope-edit-2"]').isDisabled(), '无 role:write 配置按钮未禁用');
-    await catPage.click('[data-testid="scope-probe-role-write"]');
-    await catPage.waitForSelector('[data-testid="scope-boundary-result"]');
-    assert((await catPage.locator('[data-testid="scope-boundary-result"]').innerText()).includes('403'), '无 role:write 探测未显示 403');
-    pass('07 ANL-AUTH-04 / role:write：有 role:write 可在矩阵修改角色范围并写日志；无 role:write 按钮禁用且接口返回真实 403');
+    // G-01：数据范围为内部验收页，非超管深链应被拦截（反向断言）
+    await gotoAdmin(catPage, '#perms', null);
+    await catPage.waitForTimeout(500);
+    assert((await catPage.evaluate(() => window.location.hash)).startsWith('#403'), '非超管深链进入数据范围内部验收页应被拦截到 403');
+    // 保留原意图：无 role:write 账号调用范围修改接口必须返回真实 403（内部页已对非超管隐藏，改由同源 API 断言）
+    const noWriteProbe = await adminApi(`/admin/analytics/roles/${catAcc.roleId}/scope`, 'PUT', { data_scope: 'all', reason: '07 e2e 越权探测' }, catAcc.token);
+    assert(noWriteProbe.status === 403, `无 role:write 账号修改范围应返回真实 403，实测 ${noWriteProbe.status}`);
+    pass('07 ANL-AUTH-04 / role:write：有 role:write 可在矩阵修改角色范围并写日志；无 role:write 接口返回真实 403；内部验收页对非超管默认隐藏并拦截深链');
 
     // 32. E-13 独立超时后端（ANALYTICS_QUERY_TIMEOUT_MS=0）真实降级
     const shopBinCandidates = [process.env.E2E_SHOP_API_BIN, path.join(ROOT, 'target/debug/shop-api'), '/home/trae/analytics07-target/debug/shop-api'].filter(Boolean);
