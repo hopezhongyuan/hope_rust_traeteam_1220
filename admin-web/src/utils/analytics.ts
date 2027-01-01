@@ -121,12 +121,27 @@ export function formatCardMoney(cents: number | null | undefined, empty = false)
   return formatYuan(cents);
 }
 
-/** 商户可见文案清洗：去掉内部模块序号、文档条款与错误码编号。 */
+const ANALYTICS_FIELD_LABELS: Array<[RegExp, string]> = [
+  [/\s*\buser_id\b/g, '用户编号'],
+  [/\s*\bgoods_id\b/g, '商品编号'],
+  [/\s*\bcategory_id\b/g, '分类编号'],
+  [/\s*\bdistributor_id\b/g, '分销员编号'],
+  [/\s*\b(?:spu_id|sku_id)\b/g, '规格编号'],
+  [/\s*\border_id\b/g, '订单编号'],
+  [/\s*\bscope_type\b/g, '数据范围类型'],
+  [/\s*\brole_code\b/g, '角色编码'],
+];
+
+/** 商户可见文案清洗：去掉内部模块序号、文档条款、错误码编号与字段名，统一商户语言。 */
 export function sanitizeAnalyticsCopy(text: string | null | undefined): string {
-  return String(text || '')
+  let out = String(text || '')
     .replace(/\bTECH\s*§[\d.]+/gi, '')
     .replace(/\b(?:ANL|DEC|BR)-[A-Z]?-?\d+\b/g, '')
     .replace(/\s*0[2-9]\s+(?=[\u4e00-\u9fa5])/g, '')
+    .replace(/\s*\+\s*level\b\s*/gi, ' + 层级');
+  for (const [pattern, label] of ANALYTICS_FIELD_LABELS) out = out.replace(pattern, label);
+  return out
+    .replace(/（分）/g, '（元）')
     .replace(/\s{2,}/g, ' ')
     .trim();
 }

@@ -243,7 +243,7 @@ function onDeleteError(code: string): void {
         <Icon name="shield" :size="14" /><strong>超级管理员视图</strong>
         <span class="chip chip-blue">仅超级管理员可修改</span>
       </div>
-      <div class="plt-banner-detail">整组配置一起保存，保存后自动自检；凭据与证书变更需二次确认；移除库内配置需输入确认词。</div>
+      <div class="plt-banner-detail">整组配置一起保存，保存后自动自检；凭据与证书变更需二次确认；移除库内覆盖值需输入确认词。</div>
     </div>
 
     <!-- 证书到期预警条 -->

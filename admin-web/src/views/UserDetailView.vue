@@ -222,8 +222,7 @@ function statusText(value: number | null): string {
 
 function pointSourceText(remark: string | null): string {
   const raw = (remark || '').trim();
-  if (!raw) return '积分规则';
-  return raw.replace(/^\d{2}\s*/, '') || '积分规则';
+  return raw || '积分规则';
 }
 
 async function confirmDisable(payload: { reason: string; note: string }): Promise<void> {
@@ -566,7 +565,7 @@ async function confirmEnable(): Promise<void> {
                   <td :class="row.change_amount >= 0 ? 'u-amt-plus' : 'u-amt-minus'">{{ formatSignedPoints(row.change_amount) }}</td>
                   <td class="num">{{ formatPoints(row.balance_after) }}</td>
                   <td class="num">{{ row.biz_id }}</td>
-                  <td class="muted td-right" style="font-size:12px">{{ pointSourceText(row.remark) }}</td>
+                  <td class="muted td-right" style="font-size:12px;white-space:normal;word-break:break-all;max-width:200px" :title="pointSourceText(row.remark)">{{ pointSourceText(row.remark) }}</td>
                 </tr>
               </tbody>
             </table>

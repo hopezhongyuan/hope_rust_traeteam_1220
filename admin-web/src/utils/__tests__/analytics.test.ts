@@ -142,9 +142,16 @@ describe('07 金额、比率与空值展示（零分母不显示 0/NaN）', () =
     expect(exportStatusChipClass('expired')).toBe('chip-gray');
   });
 
-  it('商户口径文案清洗：去掉内部模块编号、文档条款与错误码编号', () => {
+  it('商户口径文案清洗：去掉内部模块编号、文档条款、错误码编号与字段名', () => {
     expect(sanitizeAnalyticsCopy('退款先扣 02 余额至 0，差额记 04 佣金')).toBe('退款先扣余额至 0，差额记佣金');
     expect(sanitizeAnalyticsCopy('口径依据 TECH §12.3 与 ANL-E-04')).toBe('口径依据 与');
     expect(sanitizeAnalyticsCopy('退款先扣 02 余额至 0')).not.toMatch(/0[2-9]\s|TECH|ANL-E|BR-/);
+    expect(sanitizeAnalyticsCopy('用户按 user_id、商品按 goods_id、分类按 category_id、分销员按 distributor_id + level 归集')).toBe(
+      '用户按用户编号、商品按商品编号、分类按分类编号、分销员按分销员编号 + 层级归集',
+    );
+    expect(sanitizeAnalyticsCopy('用户按 user_id、商品按 goods_id、分类按 category_id、分销员按 distributor_id + level 归集')).not.toMatch(
+      /user_id|goods_id|category_id|distributor_id|\blevel\b/,
+    );
+    expect(sanitizeAnalyticsCopy('支付成功订单实付金额合计（分）')).toBe('支付成功订单实付金额合计（元）');
   });
 });

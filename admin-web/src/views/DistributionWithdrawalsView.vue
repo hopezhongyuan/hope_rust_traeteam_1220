@@ -225,6 +225,18 @@ async function runAction(action: WithdrawAction): Promise<void> {
 function withdraw_noLine(w: WithdrawItem): string {
   return w.withdraw_no;
 }
+
+function applyPendingCard(): void {
+  filters.status = 'pending';
+  applyFilters();
+  showToast('已筛选「待审核」提现单：审核期间金额冻结，审核通过后进入待打款');
+}
+
+function applyApprovedCard(): void {
+  filters.status = 'approved';
+  applyFilters();
+  showToast('已筛选「待打款」提现单：含人工重打中的失败单，打款完成后状态变为已打款');
+}
 </script>
 
 <template>
@@ -236,15 +248,27 @@ function withdraw_noLine(w: WithdrawItem): string {
     </Teleport>
 
     <div class="d-stat-grid">
-      <button type="button" class="d-stat-card" data-testid="withdraw-stat-pending" @click="filters.status = 'pending'; applyFilters()">
+      <button
+        type="button"
+        class="d-stat-card"
+        title="点击筛选待审核提现单：审核期间金额冻结，审核通过后进入待打款"
+        data-testid="withdraw-stat-pending"
+        @click="applyPendingCard"
+      >
         <div class="d-stat-k">待审核（全部）</div>
         <div class="d-stat-v num" style="color:var(--amber)">{{ counts.pending ?? '—' }} <small style="font-size:13px;font-weight:400;color:var(--text-3)">笔</small></div>
-        <div class="d-stat-sub">审核期间金额冻结</div>
+        <div class="d-stat-sub">审核期间金额冻结 · 点击筛选待审核</div>
       </button>
-      <button type="button" class="d-stat-card" data-testid="withdraw-stat-approved" @click="filters.status = 'approved'; applyFilters()">
+      <button
+        type="button"
+        class="d-stat-card"
+        title="点击筛选待打款提现单：含人工重打中的失败单，打款完成后状态变为已打款"
+        data-testid="withdraw-stat-approved"
+        @click="applyApprovedCard"
+      >
         <div class="d-stat-k">待打款（全部）</div>
         <div class="d-stat-v num" style="color:var(--blue-deep)" data-testid="withdraw-count-approved">{{ counts.approved ?? '—' }} <small style="font-size:13px;font-weight:400;color:var(--text-3)">笔</small></div>
-        <div class="d-stat-sub">含人工重打中的失败单</div>
+        <div class="d-stat-sub">含人工重打中的失败单 · 点击筛选待打款</div>
       </button>
       <div class="d-stat-card">
         <div class="d-stat-k">当前筛选总笔数</div>

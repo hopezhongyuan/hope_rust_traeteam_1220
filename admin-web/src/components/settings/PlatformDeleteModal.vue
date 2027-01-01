@@ -85,7 +85,7 @@ async function submitDelete(): Promise<void> {
         </div>
 
         <div v-if="field.field === 'wechat_pay_private_key'" class="plt-banner plt-banner-gray">
-          商户 API 私钥删除后不会展示任何历史私钥内容；如需恢复只能重新上传或由环境变量提供。
+          商户 API 私钥移除后不会展示任何历史私钥内容；如需恢复只能重新上传或由环境变量提供。
         </div>
 
         <div v-if="errorText" class="auth-error" data-testid="platform-delete-error" role="alert">
@@ -113,13 +113,13 @@ async function submitDelete(): Promise<void> {
             :disabled="deleting"
             data-testid="platform-delete-confirm-input"
           />
-          <div v-if="spec" class="field-hint">移除后不可撤销，并写入操作日志（仅字段名与来源）</div>
+          <div v-if="spec" class="field-hint">移除后回退到环境变量配置，且不可撤销，并写入操作日志（仅字段名与来源）</div>
         </div>
       </form>
 
       <div class="dialog-foot">
         <button type="button" class="btn btn-secondary" :disabled="deleting" data-testid="platform-delete-cancel" @click="close">取消</button>
-        <button type="button" class="btn btn-secondary" :disabled="!canConfirm" data-testid="platform-delete-submit" @click="submitDelete">
+        <button type="button" class="btn btn-danger" :disabled="!canConfirm" data-testid="platform-delete-submit" @click="submitDelete">
           {{ deleting ? '移除中…' : '确认移除库内覆盖值' }}
         </button>
       </div>

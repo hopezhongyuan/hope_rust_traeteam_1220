@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { PermissionNode } from '../../api/types';
 import {
   AUTHORITATIVE_BUSINESS_CODES,
+  AUTHORITATIVE_PERMISSION_NAMES,
   actionLabel,
   allBusinessCodes,
   buildPermissionPayload,
@@ -14,6 +15,8 @@ import {
   logDiffRows,
   nodeCheckState,
   passwordChecks,
+  permissionChangeSummary,
+  splitPermissionSelection,
   toggleNodeSelection,
   validateAccountFields,
 } from '../settings';
@@ -41,12 +44,19 @@ const tree: PermissionNode[] = [
 ];
 
 describe('09 权限与密码纯函数', () => {
-  it('权威业务码为 32 个（含 platform:read）且无菜单结构码 / 清单外码', () => {
-    expect(AUTHORITATIVE_BUSINESS_CODES).toHaveLength(32);
-    expect(new Set(AUTHORITATIVE_BUSINESS_CODES).size).toBe(32);
+  it('权威业务码为 35 个（含 platform:read 与用户标签三权限）且与后端名称逐项一致、无菜单结构码 / 清单外码', () => {
+    expect(AUTHORITATIVE_BUSINESS_CODES).toHaveLength(35);
+    expect(new Set(AUTHORITATIVE_BUSINESS_CODES).size).toBe(35);
     expect(AUTHORITATIVE_BUSINESS_CODES).toContain('platform:read');
     expect(AUTHORITATIVE_BUSINESS_CODES).toContain('user:phone:read');
     expect(AUTHORITATIVE_BUSINESS_CODES).toContain('role:write');
+    expect(AUTHORITATIVE_BUSINESS_CODES).toContain('tag:read');
+    expect(AUTHORITATIVE_BUSINESS_CODES).toContain('tag:manage');
+    expect(AUTHORITATIVE_BUSINESS_CODES).toContain('tag:assign');
+    expect(AUTHORITATIVE_PERMISSION_NAMES['tag:read']).toBe('查看标签');
+    expect(AUTHORITATIVE_PERMISSION_NAMES['tag:manage']).toBe('管理标签');
+    expect(AUTHORITATIVE_PERMISSION_NAMES['tag:assign']).toBe('用户打标');
+    expect(Object.keys(AUTHORITATIVE_PERMISSION_NAMES).sort()).toEqual([...AUTHORITATIVE_BUSINESS_CODES].sort());
     expect(AUTHORITATIVE_BUSINESS_CODES).not.toContain('product:menu');
     expect(AUTHORITATIVE_BUSINESS_CODES).not.toContain('inventory:internal');
     expect(AUTHORITATIVE_BUSINESS_CODES).not.toContain('order:export');
@@ -94,6 +104,125 @@ describe('09 权限与密码纯函数', () => {
     const payload = buildPermissionPayload([...checked, 'product:menu', 'order:export'], tree);
     expect(payload).toEqual(['order:read', 'product:schedule', 'product:write']);
     expect(allBusinessCodes(tree)).toEqual(['order:read', 'product:schedule', 'product:write']);
+    const split = splitPermissionSelection([...checked, 'product:menu', 'order:export'], tree);
+    expect(split.payload).toEqual(['order:read', 'product:schedule', 'product:write']);
+    expect(split.unknown).toEqual(['order:export']);
+  });
+
+  it('勾选三项（含 tag:assign）→ payload 含三项 → 摘要与实际提交载荷一致', () => {
+    const tagTree: PermissionNode[] = [
+      ...tree,
+      {
+        code: 'user:menu',
+        name: '用户管理',
+        type: 'menu',
+        module: 'user',
+        children: [
+          { code: 'tag:assign', name: '用户打标', type: 'button', module: 'user', children: [] },
+          { code: 'tag:manage', name: '管理标签', type: 'button', module: 'user', children: [] },
+        ],
+      },
+      {
+        code: 'analytics:menu',
+        name: '数据分析',
+        type: 'menu',
+        module: 'analytics',
+        children: [
+          { code: 'analytics:export', name: '导出数据', type: 'button', module: 'analytics', children: [] },
+        ],
+      },
+    ];
+    const selected = toggleNodeSelection(tagTree.find((n) => n.code === 'user:menu')!, true, []);
+    const picked = toggleNodeSelection(tagTree.find((n) => n.code === 'analytics:menu')!, true, selected);
+    const before = ['product:write'];
+    const summary = permissionChangeSummary(picked, tagTree, before);
+    expect(summary.payload).toEqual(['analytics:export', 'tag:assign', 'tag:manage']);
+    expect(summary.payload).toHaveLength(3);
+    expect(summary.unknown).toEqual([]);
+    expect(summary.added).toEqual(['analytics:export', 'tag:assign', 'tag:manage']);
+    expect(summary.removed).toEqual(['product:write']);
+    expect(summary.added.length).toBe(3);
+    expect(summary.added.length).toBe(summary.payload.length);
+    expect(summary.added.every((code) => summary.payload.includes(code))).toBe(true);
+    expect(buildPermissionPayload(picked, tagTree)).toEqual(summary.payload);
+  });
+
+  it('后端 35 个业务权限码的展示名、勾选结果与提交载荷逐项一致', () => {
+    const fullTree: PermissionNode[] = [
+      {
+        code: 'all:menu',
+        name: '全部业务权限',
+        type: 'menu',
+        module: 'all',
+        children: Object.entries(AUTHORITATIVE_PERMISSION_NAMES).map(([code, name]) => ({
+          code,
+          name,
+          type: 'button',
+          module: 'all',
+          children: [],
+        })),
+      },
+    ];
+    const selected = toggleNodeSelection(fullTree[0], true, []);
+    expect(selected.sort()).toEqual([...AUTHORITATIVE_BUSINESS_CODES].sort());
+    const split = splitPermissionSelection(selected, fullTree);
+    expect(split.payload).toEqual([...AUTHORITATIVE_BUSINESS_CODES].sort());
+    expect(split.unknown).toEqual([]);
+    expect(allBusinessCodes(fullTree)).toEqual([...AUTHORITATIVE_BUSINESS_CODES].sort());
+  });
+
+  it('操作日志后端动作码补齐中文映射，未命中仍回退原码', () => {
+    for (const code of [
+      'tag.assign',
+      'user.phone_view',
+      'inventory.in.submit',
+      'inventory.stocktake.recalculate',
+      'asset_group.create',
+      'ad.create',
+      'coupon.grant',
+      'level.recalc_finish',
+      'exchange_goods.update',
+      'community.hide',
+      'analytics.role_scopes',
+      'export.retry',
+      'theme.save',
+      'nav.publish',
+      'terms.publish',
+      'order.aftersale_return_confirm',
+      'product.schedule_execute.off_sale',
+      'category.move.up',
+      'distribution.withdraw_reject',
+      'shop.update',
+    ]) {
+      const label = actionLabel(code);
+      expect(label).not.toBe(code);
+      expect(label).toMatch(/[\u4e00-\u9fa5]/);
+    }
+    expect(actionLabel('brand_new.action')).toBe('brand_new.action');
+  });
+
+  it('遇到未知码不被静默丢弃：显式进入 unknown，且摘要按实际 payload 计算', () => {
+    const exportTree: PermissionNode[] = [
+      {
+        code: 'analytics:menu',
+        name: '数据分析',
+        type: 'menu',
+        module: 'analytics',
+        children: [
+          { code: 'analytics:export', name: '导出数据', type: 'button', module: 'analytics', children: [] },
+        ],
+      },
+    ];
+    const selected = ['tag:assign', 'future:unknown', 'analytics:export'];
+    const summary = permissionChangeSummary(selected, exportTree, []);
+    expect(summary.unknown).toEqual(['future:unknown', 'tag:assign']);
+    expect(summary.payload).toEqual(['analytics:export']);
+    expect(summary.added).toEqual(['analytics:export']);
+    expect(summary.added).not.toContain('future:unknown');
+    const split = splitPermissionSelection(selected, exportTree);
+    expect(split.unknown).toContain('future:unknown');
+    expect(split.unknown).toContain('tag:assign');
+    expect(split.payload).not.toContain('future:unknown');
   });
 
   it('platform:read 虽为菜单型种子但参与子账号鉴权，可勾选与提交', () => {

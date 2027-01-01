@@ -168,7 +168,7 @@ export function fieldSpecOf(field: string): PlatformFieldSpecMeta | undefined {
 
 export const PRIVATE_KEY_MAX_BYTES = 8 * 1024;
 export const PLATFORM_CERT_MAX_BYTES = 16 * 1024;
-export const DELETE_CONFIRM_WORD = '确认删除';
+export const DELETE_CONFIRM_WORD = '确认移除';
 
 const HIGH_RISK_FIELDS = new Set([
   'wechat_app_secret',

@@ -18,8 +18,8 @@ import { navigate } from '../router';
 import { formatFullTime } from '../utils/format';
 import {
   allBusinessCodes,
-  buildPermissionPayload,
   nodeCheckState,
+  permissionChangeSummary,
   selectAllBusiness,
   toggleNodeSelection,
 } from '../utils/settings';
@@ -110,13 +110,16 @@ function codeName(code: string): string {
   return code;
 }
 
-const changeSummary = computed(() => {
-  const before = new Set(currentRole.value?.permission_codes || []);
-  const now = selectedSet.value;
-  const added = selectedCodes.value.filter((c) => !before.has(c)).map(codeName);
-  const removed = (currentRole.value?.permission_codes || []).filter((c) => !now.has(c)).map(codeName);
-  return { added, removed };
-});
+const selectionSummary = computed(() =>
+  permissionChangeSummary(selectedCodes.value, permTree.value, currentRole.value?.permission_codes || []),
+);
+const unknownCodes = computed(() => selectionSummary.value.unknown);
+const changeSummary = computed(() => ({
+  added: selectionSummary.value.added.map(codeName),
+  removed: selectionSummary.value.removed.map(codeName),
+  unknown: selectionSummary.value.unknown,
+  payload: selectionSummary.value.payload,
+}));
 
 onMounted(() => {
   void initPage();
@@ -184,9 +187,15 @@ function resetSelected(): void {
 
 async function onSavePermissions(): Promise<void> {
   if (!currentRole.value || isTreeLocked.value || savingPerm.value) return;
-  savingPerm.value = true;
   saveError.value = '';
-  const payload = buildPermissionPayload(selectedCodes.value, permTree.value);
+  if (unknownCodes.value.length > 0) {
+    saveError.value = session.isSuperAdmin
+      ? `存在未识别的权限码：${unknownCodes.value.join('、')}。这些权限项不在当前权限清单内，已阻止保存，请核对后再提交。`
+      : '当前勾选包含系统未识别的权限项，已阻止保存，请联系超级管理员核对权限清单。';
+    return;
+  }
+  savingPerm.value = true;
+  const payload = selectionSummary.value.payload;
   try {
     const updated = await saveRolePermissions(currentRole.value.id, payload);
     currentRole.value = updated;
@@ -496,16 +505,31 @@ function goReassign(): void {
           <div v-if="isDirty && !isTreeLocked" class="notice" style="margin:0 20px 10px" data-testid="perm-change-summary">
             <Icon name="info" :size="14" />
             <span>
-              保存前变更摘要：新增 <b class="num">{{ changeSummary.added.length }}</b> 项，移除 <b class="num">{{ changeSummary.removed.length }}</b> 项。
+              保存前变更摘要（按实际提交 {{ changeSummary.payload.length }} 项计算）：新增 <b class="num">{{ changeSummary.added.length }}</b> 项，移除 <b class="num">{{ changeSummary.removed.length }}</b> 项。
               <template v-if="changeSummary.added.length">新增：{{ changeSummary.added.join('、') }}。</template>
               <template v-if="changeSummary.removed.length">移除：{{ changeSummary.removed.join('、') }}。</template>
+              <template v-if="changeSummary.unknown.length">未识别权限码 {{ changeSummary.unknown.length }} 项，不会提交。</template>
             </span>
           </div>
+
+          <div v-if="unknownCodes.length" class="alert-banner" data-testid="perm-unknown-codes">
+            <Icon name="alert" :size="14" />
+            <span v-if="session.isSuperAdmin">发现未识别的权限码：{{ unknownCodes.join('、') }}。这些权限码不在当前权限清单内，保存时会被阻止，请核对权限清单或联系研发处理。</span>
+            <span v-else>当前勾选包含系统未识别的权限项，无法保存，请联系超级管理员核对权限清单。</span>
+          </div>
+
+          <details v-if="session.isSuperAdmin" class="section-fold" style="margin:0 20px 10px" data-testid="role-tech-details">
+            <summary>技术详情</summary>
+            <div class="section-fold-body">
+              <div>实际提交权限码（{{ changeSummary.payload.length }} 项）：<span class="mono">{{ changeSummary.payload.join('、') || '—' }}</span></div>
+              <div style="margin-top:6px">未识别的权限码（{{ unknownCodes.length }} 项）：<span class="mono" data-testid="perm-unknown-tech">{{ unknownCodes.join('、') || '无' }}</span></div>
+            </div>
+          </details>
 
           <div v-if="saveError" class="alert-banner" data-testid="role-perm-save-error">
             <Icon name="alert" :size="14" />
             <span>{{ saveError }}</span>
-            <button type="button" class="btn-link" style="margin-left:auto" @click="onSavePermissions">重试</button>
+            <button v-if="!unknownCodes.length" type="button" class="btn-link" style="margin-left:auto" @click="onSavePermissions">重试</button>
           </div>
 
           <div class="perm-anchors" data-testid="perm-anchors">
