@@ -130,7 +130,7 @@ function toggle(item: CouponTemplateItem): void {
     next.delete(item.id);
   } else {
     if (next.size >= props.max) {
-      limitHint.value = `最多选择 ${props.max} 张券，第 ${props.max + 1} 张不可选（超出返回 400 COUPON_LIMIT）`;
+      limitHint.value = `最多选择 ${props.max} 张券，已达上限`;
       return;
     }
     next.set(item.id, item);

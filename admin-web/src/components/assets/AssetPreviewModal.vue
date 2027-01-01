@@ -7,6 +7,7 @@ import AssetReferenceList from './AssetReferenceList.vue';
 import { formatBytes, formatDimension, sizeAdvice } from '../../utils/asset';
 import { formatFullTime } from '../../utils/format';
 import { showToast } from '../../stores/toast';
+import { sanitizeMerchantMessage } from '../../utils/merchantError';
 
 const props = defineProps<{
   open: boolean;
@@ -37,7 +38,7 @@ async function load(): Promise<void> {
     const res = await assetApi.detail(props.asset.id);
     if (seq === requestSeq) detail.value = res;
   } catch (err) {
-    if (seq === requestSeq) loadError.value = err instanceof Error ? err.message : '详情加载失败';
+    if (seq === requestSeq) loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '详情加载失败') : '详情加载失败';
   } finally {
     if (seq === requestSeq) loading.value = false;
   }
@@ -59,7 +60,7 @@ async function copyUrl(): Promise<void> {
   if (!props.asset) return;
   try {
     await navigator.clipboard.writeText(props.asset.url);
-    showToast('原图 URL 已复制');
+    showToast('原图链接已复制');
   } catch {
     const ta = document.createElement('textarea');
     ta.value = props.asset.url;
@@ -67,7 +68,7 @@ async function copyUrl(): Promise<void> {
     ta.select();
     document.execCommand('copy');
     ta.remove();
-    showToast('原图 URL 已复制');
+    showToast('原图链接已复制');
   }
 }
 </script>
@@ -118,13 +119,13 @@ async function copyUrl(): Promise<void> {
             :href="asset.url"
             target="_blank"
             rel="noopener"
-            title="在新窗口打开原图 URL"
+            title="在新窗口打开原图"
           >打开原图</a>
         </div>
 
         <div class="as-meta-grid">
           <div class="as-meta-row">
-            <span class="as-meta-k">格式 / MIME</span>
+            <span class="as-meta-k">格式 / 类型</span>
             <span class="as-meta-v">{{ asset.ext }} · {{ asset.mime }}</span>
           </div>
           <div class="as-meta-row">
@@ -144,11 +145,11 @@ async function copyUrl(): Promise<void> {
             <span class="as-meta-v num">#{{ asset.uploaded_by }}</span>
           </div>
           <div class="as-meta-row">
-            <span class="as-meta-k">对象 Key</span>
+            <span class="as-meta-k">存储路径</span>
             <span class="as-meta-v as-code-sm">{{ asset.object_key }}</span>
           </div>
           <div class="as-meta-row" style="grid-column:span 2">
-            <span class="as-meta-k">原图 URL</span>
+            <span class="as-meta-k">原图链接</span>
             <span class="as-meta-url">{{ asset.url }}</span>
           </div>
         </div>
@@ -177,7 +178,7 @@ async function copyUrl(): Promise<void> {
 
       <div class="dialog-foot as-preview-foot">
         <button type="button" class="btn btn-sm btn-secondary" data-testid="copy-asset-url" @click="copyUrl">
-          <Icon name="copy" :size="13" />复制 URL
+          <Icon name="copy" :size="13" />复制图片链接
         </button>
         <template v-if="canManage && asset.status !== 'deleted'">
           <button type="button" class="btn btn-sm btn-secondary" @click="emit('move', [asset])">移动到分组</button>

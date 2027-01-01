@@ -1,6 +1,7 @@
 import type { BatchOperationItem, BatchOperationResponse, ProductAdminListItem } from '../api/types';
 import { ApiClientError } from '../api/client';
 import { formatFullTime, formatBeijingDateTime } from './format';
+import { permissionLabel, sanitizeMerchantMessage } from './merchantError';
 
 export const BATCH_PRODUCT_LIMIT = 100;
 export const SCHEDULE_MIN_LEAD_MS = 5 * 60_000;
@@ -85,13 +86,12 @@ export function batchResponseLabel(action: string, scheduledAt?: string | null):
   return batchActionLabel(action);
 }
 
-/** 复用后端 code/message 的中文口径；message 优先，code 补充中文兜底。 */
+/** 复用后端 message 的商户可读口径，不向界面拼接错误码。 */
 export function batchFailureReason(item: Pick<BatchOperationItem, 'code' | 'message'>): string {
-  const message = (item.message || '').trim();
+  const message = sanitizeMerchantMessage(item.message, '');
   const code = (item.code || '').trim();
-  if (message && code) return `${message}（${code}）`;
   if (message) return message;
-  if (code) return BATCH_ERROR_CODE_LABELS[code] || code;
+  if (code) return BATCH_ERROR_CODE_LABELS[code] || '操作失败，请稍后重试';
   return '操作失败（未返回原因）';
 }
 
@@ -172,16 +172,14 @@ export function scheduleStatusLabel(
   return `${verb} ${formatBeijingDateTime(item.scheduled_at)}`;
 }
 
-/** 请求级错误文案：403 明确提示缺失权限码，BATCH_LIMIT 明确提示上限。 */
+/** 请求级错误文案：403 提示所需操作权限，BATCH_LIMIT 明确提示上限。 */
 export function formatBatchRequestError(
   err: unknown,
   permission: 'product:write' | 'product:schedule',
 ): string {
   if (err instanceof ApiClientError) {
     if (err.status === 403) {
-      const code = err.code || 'FORBIDDEN';
-      const reason = err.message || '无权限执行该操作';
-      return `无权限执行该操作（403 ${code}）：${reason}。请联系超管为当前角色授予 ${permission} 权限。`;
+      return `当前角色没有${permissionLabel(permission)}权限，请联系管理员。`;
     }
     if (err.code === 'BATCH_LIMIT') {
       const limit = typeof err.details?.limit === 'number' ? err.details.limit : BATCH_PRODUCT_LIMIT;
@@ -190,8 +188,7 @@ export function formatBatchRequestError(
         ? `一次最多操作 ${limit} 个商品（当前提交 ${count} 个），整批未处理`
         : `一次最多操作 ${limit} 个商品，整批未处理`;
     }
-    const message = err.message || '操作失败';
-    return err.code ? `${message}（${err.code}）` : message;
+    return sanitizeMerchantMessage(err.message, '操作失败，请稍后重试');
   }
-  return err instanceof Error && err.message ? err.message : '操作失败，请重试';
+  return err instanceof Error && err.message ? sanitizeMerchantMessage(err.message, '操作失败，请重试') : '操作失败，请重试';
 }

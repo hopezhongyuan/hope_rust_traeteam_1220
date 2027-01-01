@@ -8,6 +8,7 @@ import AssetThumb from './AssetThumb.vue';
 import AssetReferenceList from './AssetReferenceList.vue';
 import { formatBytes, formatDimension } from '../../utils/asset';
 
+import { sanitizeMerchantMessage } from '../../utils/merchantError';
 const props = defineProps<{
   open: boolean;
   asset: AssetItem | null;
@@ -34,7 +35,7 @@ async function load(): Promise<void> {
   } catch (err) {
     if (seq !== requestSeq) return;
     detail.value = null;
-    errorMessage.value = err instanceof Error ? err.message : '引用来源加载失败';
+    errorMessage.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '引用来源加载失败') : '引用来源加载失败';
     errorStatus.value = err instanceof ApiClientError ? err.status : 0;
   } finally {
     if (seq === requestSeq) loading.value = false;

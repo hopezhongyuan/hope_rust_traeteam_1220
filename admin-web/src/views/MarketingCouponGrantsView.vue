@@ -7,7 +7,7 @@ import { marketingApi, type AdminCouponGrantItem, type CouponTemplateItem } from
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { formatBeijingDateTime } from '../utils/format';
-import { channelLabel, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, parsePositiveInt } from '../utils/marketing';
+import { channelLabel, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, operatorLabel, parsePositiveInt } from '../utils/marketing';
 
 const filters = reactive({
   templateId: String(route.query.template_id || ''),
@@ -91,13 +91,13 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
       <div class="tbl-wrap">
         <table class="tbl tbl-wide" style="min-width:996px" data-testid="coupon-grants-table">
           <thead><tr><th style="width:132px" class="sticky-col sticky-edge">用户</th><th style="width:136px">券</th><th style="width:96px">渠道</th><th style="width:96px">操作人</th><th style="width:86px">券状态</th><th style="width:170px">有效期</th><th style="width:120px">领取 / 发放时间</th><th style="width:160px">使用订单</th></tr></thead>
-          <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="8" :message="loadError" :has-filters="hasFilters" empty-text="暂无发放或领取记录" @retry="loadList" @reset="resetFilters" />
+          <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="8" :message="loadError" :has-filters="hasFilters" empty-text="暂无发放或领取记录" empty-desc="发放优惠券或用户领取后，记录会显示在这里。" @retry="loadList" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-grant-id="item.id">
-              <td class="sticky-col sticky-edge"><div class="cell-ellipsis" :title="item.nickname || '—'">{{ item.nickname || '—' }}</div><div class="hint num">{{ item.user_no }}（#{{ item.user_id }}）</div></td>
+              <td class="sticky-col sticky-edge"><div class="cell-ellipsis" :title="item.nickname || '—'">{{ item.nickname || '—' }}</div><div class="hint num">{{ item.user_no }}</div></td>
               <td><b class="cell-ellipsis" :title="item.template_name">{{ item.template_name }}</b><div class="hint num">实例 #{{ item.instance_id }}</div></td>
               <td><span class="chip chip-blue">{{ channelLabel(item.channel) }}</span></td>
-              <td><div class="cell-ellipsis" :title="item.operator">{{ item.operator }}</div></td>
+              <td><div class="cell-ellipsis" :title="operatorLabel(item.operator)">{{ operatorLabel(item.operator) }}</div></td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
               <td class="num" style="font-size:12px">{{ formatBeijingDateTime(item.valid_from) }}<br />至 {{ formatBeijingDateTime(item.valid_to) }}</td>
               <td class="num muted">{{ formatBeijingDateTime(item.created_at) }}</td>

@@ -38,9 +38,8 @@ const emit = defineEmits<{ retry: [] }>();
 
   <div v-else-if="error" class="an-error-state" :class="{ 'is-compact': compact }" role="alert" data-testid="an-error-state">
     <div class="empty-icon" style="background:var(--red-soft);color:var(--red)"><Icon name="alert" :size="28" /></div>
-    <div class="empty-title">{{ errorStatus ? `请求失败（HTTP ${errorStatus}）` : '数据加载失败' }}</div>
-    <p class="empty-desc">{{ error }}</p>
-    <div v-if="errorCode" class="an-error-code">错误码：<span class="num" data-testid="an-error-code">{{ errorCode }}</span></div>
+    <div class="empty-title">数据加载失败</div>
+    <p class="empty-desc">{{ error || '请稍后重试，或联系管理员检查服务状态。' }}</p>
     <button type="button" class="btn btn-primary btn-sm" data-testid="an-retry-btn" @click="emit('retry')">重试</button>
   </div>
 

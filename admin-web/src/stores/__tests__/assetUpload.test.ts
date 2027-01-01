@@ -203,7 +203,9 @@ describe('OSS 未配置、失败重试幂等、尺寸建议与 429 退避', () =
     expect(manager.items[0].status).toBe('failed');
     expect(manager.items[0].errorCode).toBe('OSS_NOT_CONFIGURED');
     expect(manager.items[0].assetId).toBeNull();
-    expect(manager.ossConfigError).toContain('503');
+    expect(manager.ossConfigError).toContain('素材存储暂不可用');
+    expect(manager.ossConfigError).not.toMatch(/503|OSS_NOT_CONFIGURED|HTTP/);
+    expect(manager.items[0].errorMessage).not.toMatch(/503|HTTP/);
     expect(manager.summary.success).toBe(0);
   });
 

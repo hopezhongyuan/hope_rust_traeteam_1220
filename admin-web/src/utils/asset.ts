@@ -80,7 +80,7 @@ export function validateUploadFile(file: { name: string; size: number; type?: st
       ok: false,
       code: mime === 'image/gif' && file.name.toLowerCase().endsWith('.gif') ? 'ASSET_TYPE_UNSUPPORTED' : 'ASSET_MIME_MISMATCH',
       status: 415,
-      message: mime === 'image/gif' ? '仅支持 jpg / png / webp，不支持 GIF 动图' : `文件 MIME（${mime}）与扩展名 ${ext} 不一致`,
+      message: mime === 'image/gif' ? '仅支持 jpg / png / webp，不支持 GIF 动图' : '文件类型与扩展名不一致，请重新选择图片',
       retryable: false,
     };
   }
@@ -203,7 +203,7 @@ export function referencePresentation(ref: AssetReferenceView): ReferencePresent
       positionLabel,
       objectLabel,
       title: `${moduleLabel} ${objectNo}`,
-      subtitle: `${positionLabel} · 对象 ID ${ref.target_id}`,
+      subtitle: `${positionLabel} · 对象编号 ${ref.target_id}`,
       canNavigate: true,
       path: '/admin/product/edit',
       query: { id: ref.target_id },
@@ -215,7 +215,7 @@ export function referencePresentation(ref: AssetReferenceView): ReferencePresent
       positionLabel,
       objectLabel,
       title: `${moduleLabel} ${objectNo}`,
-      subtitle: `${positionLabel} · 分类 ID ${ref.target_id}`,
+      subtitle: `${positionLabel} · 分类编号 ${ref.target_id}`,
       canNavigate: true,
       path: '/admin/category',
       query: {},
@@ -227,8 +227,8 @@ export function referencePresentation(ref: AssetReferenceView): ReferencePresent
         moduleLabel: '装修',
         positionLabel,
         objectLabel,
-        title: `06 装修 · ${objectNo}`,
-        subtitle: `${positionLabel} · 微页面 ID ${ref.target_id}`,
+        title: `装修 · ${objectNo}`,
+        subtitle: `${positionLabel} · 微页面编号 ${ref.target_id}`,
         canNavigate: true,
         path: '/admin/decoration/edit',
         query: { id: ref.target_id },
@@ -239,7 +239,7 @@ export function referencePresentation(ref: AssetReferenceView): ReferencePresent
         moduleLabel: '装修',
         positionLabel,
         objectLabel: '装修 · 底部导航',
-        title: '06 装修 · 底部导航',
+        title: '装修 · 底部导航',
         subtitle: `${positionLabel} · 导航项`,
         canNavigate: true,
         path: '/admin/decoration/nav',
@@ -251,7 +251,7 @@ export function referencePresentation(ref: AssetReferenceView): ReferencePresent
         moduleLabel: '装修',
         positionLabel,
         objectLabel: `装修 · ${ref.target_no || '店铺 Logo'}`,
-        title: '06 装修 · 店铺信息',
+        title: '装修 · 店铺信息',
         subtitle: `${positionLabel} · 店铺 Logo`,
         canNavigate: true,
         path: '/admin/decoration/shop',
@@ -259,15 +259,14 @@ export function referencePresentation(ref: AssetReferenceView): ReferencePresent
       };
     }
   }
-  const moduleCode = ref.module === 'decoration' ? '06 装修' : '10 营销/社区';
   return {
     moduleLabel,
     positionLabel,
     objectLabel,
     title: objectLabel,
-    subtitle: `${positionLabel} · ${targetLabel} ID ${ref.target_id}`,
+    subtitle: `${positionLabel} · ${targetLabel}编号 ${ref.target_id}`,
     canNavigate: false,
-    unavailableReason: `${moduleCode} 前端模块尚未上线，暂不能跳转到对象编辑页`,
+    unavailableReason: '相关编辑页尚未上线，暂不能跳转到对象编辑页',
   };
 }
 

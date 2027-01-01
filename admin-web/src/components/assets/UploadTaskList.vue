@@ -3,12 +3,34 @@ import { ref } from 'vue';
 import Icon from '../Icon.vue';
 import { uploadStore, type UploadTask } from '../../stores/assetUpload';
 import { formatBytes, formatDimension } from '../../utils/asset';
+import { sanitizeMerchantMessage } from '../../utils/merchantError';
 
 defineProps<{
   tasks: UploadTask[];
   compact?: boolean;
   groupName?: (id: number | null) => string;
 }>();
+
+const FAILURE_CODE_LABELS: Record<string, string> = {
+  STORAGE_UNAVAILABLE: '存储服务暂时不可用，请稍后重试',
+  OSS_NOT_CONFIGURED: '存储服务暂时不可用，请联系管理员',
+  ASSET_TYPE_UNSUPPORTED: '图片格式不支持',
+  ASSET_TOO_LARGE: '图片超过大小上限',
+  ASSET_MIME_MISMATCH: '图片格式与扩展名不一致',
+  VALIDATION_ERROR: '图片校验未通过',
+  UPLOAD_CANCELLED: '已取消上传',
+  UPLOAD_NETWORK_ERROR: '网络异常，上传失败',
+  OSS_NETWORK_ERROR: '网络异常，上传失败',
+  NETWORK_ERROR: '网络异常，上传失败',
+};
+
+function failureLabel(task: UploadTask): string {
+  return FAILURE_CODE_LABELS[task.errorCode] || sanitizeMerchantMessage(task.errorMessage, '上传失败，请重试');
+}
+
+function failureMessage(task: UploadTask): string {
+  return sanitizeMerchantMessage(task.errorMessage, '') || FAILURE_CODE_LABELS[task.errorCode] || '上传失败，请重试';
+}
 
 const brokenPreviews = ref<Set<string>>(new Set());
 
@@ -50,7 +72,7 @@ function onPreviewError(id: string): void {
 
         <template v-if="task.status === 'failed'">
           <div class="as-file-error">
-            {{ task.errorMessage }}；<b>未入库</b>
+            {{ failureMessage(task) }}；<b>未入库</b>
           </div>
           <div class="as-progress-bar is-bad"><i style="width:8%"></i></div>
         </template>
@@ -68,7 +90,7 @@ function onPreviewError(id: string): void {
       <div class="as-file-state">
         <span v-if="task.status === 'success'" class="chip chip-green"><span class="dot"></span>已入库</span>
         <template v-else-if="task.status === 'failed'">
-          <span class="chip chip-red">{{ task.httpStatus ? `${task.httpStatus} ` : '' }}{{ task.errorCode }}</span>
+          <span class="chip chip-red">{{ failureLabel(task) }}</span>
           <button v-if="task.retryable" type="button" class="btn-link" @click="uploadStore.retry(task.id)">重试</button>
           <span v-else class="as-file-hint">调整后重新选择</span>
           <button type="button" class="btn-link muted-link" @click="uploadStore.remove(task.id)">移除</button>

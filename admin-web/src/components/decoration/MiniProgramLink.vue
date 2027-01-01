@@ -19,7 +19,7 @@ const url = computed(() => miniProgramPreviewUrl());
     type="button"
     class="btn btn-secondary"
     disabled
-    title="未配置小程序预览地址，请在构建环境变量 VITE_MP_PREVIEW_URL 中配置"
+    title="未配置小程序预览地址，请联系管理员配置"
     data-testid="mp-preview-placeholder"
   >
     看小程序（未配置地址）

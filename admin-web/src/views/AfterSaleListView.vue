@@ -7,6 +7,7 @@ import { listAdminAfterSales, type AfterSaleListItem } from '../api/orders';
 import { navigate } from '../router';
 import { route } from '../router';
 import { formatCents, formatBeijingDateTime } from '../utils/format';
+import { beijingDateOffset, beijingTodayDateStr } from '../utils/time';
 import {
   AFTER_SALE_STATUS_OPTIONS,
   afterSaleStatusChip,
@@ -14,6 +15,7 @@ import {
   afterSaleTypeLabel,
 } from '../utils/order';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const filters = reactive({
   order_no: String(route.query.order_no || ''),
   status: String(route.query.status || ''),
@@ -86,7 +88,7 @@ async function loadList(): Promise<void> {
     }
   } catch (err) {
     if (seq !== loadSeq) return;
-    loadError.value = err instanceof Error ? err.message : '售后列表加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '售后列表加载失败') : '售后列表加载失败';
   } finally {
     if (seq === loadSeq) loading.value = false;
   }
@@ -103,6 +105,13 @@ async function loadCounts(): Promise<void> {
   } catch {
     // 概览计数失败不影响列表
   }
+}
+
+function applyQuickRange(days: number): void {
+  const today = beijingTodayDateStr();
+  filters.from = days <= 1 ? today : beijingDateOffset(-(days - 1));
+  filters.to = today;
+  applyFilters();
 }
 
 function applyFilters(): void {
@@ -196,6 +205,12 @@ function openOrder(item: AfterSaleListItem): void {
             <button type="button" class="btn btn-secondary" data-testid="as-filter-reset" @click="resetFilters">重置</button>
           </div>
         </form>
+        <div class="quick-range" style="margin-top:10px">
+          <span class="hint">快捷日期（北京时间）：</span>
+          <button type="button" data-testid="as-quick-today" @click="applyQuickRange(1)">今天</button>
+          <button type="button" data-testid="as-quick-7d" @click="applyQuickRange(7)">近 7 天</button>
+          <button type="button" data-testid="as-quick-30d" @click="applyQuickRange(30)">近 30 天</button>
+        </div>
       </div>
 
       <div class="o-list-toolbar">
@@ -218,7 +233,7 @@ function openOrder(item: AfterSaleListItem): void {
               <th class="th-right" style="width:110px">退款金额</th>
               <th style="width:100px">状态</th>
               <th style="width:120px">申请时间</th>
-              <th class="th-right" style="width:100px">操作</th>
+              <th class="th-right sticky-right sticky-right-edge" style="width:100px">操作</th>
             </tr>
           </thead>
           <InventoryTableState
@@ -227,7 +242,8 @@ function openOrder(item: AfterSaleListItem): void {
             :columns="8"
             :message="loadError"
             :has-filters="hasFilters"
-            empty-text="暂无符合条件的售后单"
+            empty-text="暂无售后单"
+            empty-desc="买家在订单完成后 7 天内可申请售后，待处理售后请在 48 小时内响应；新申请会显示在这里。"
             @retry="loadList"
             @reset="resetFilters"
           />
@@ -243,7 +259,7 @@ function openOrder(item: AfterSaleListItem): void {
               <td class="td-right num o-amount">{{ formatCents(item.amount) }}</td>
               <td><span class="chip" :class="afterSaleStatusChip(item.status)">{{ afterSaleStatusLabel(item.status) }}</span></td>
               <td class="num" style="font-size:12px;color:var(--text-3)">{{ formatBeijingDateTime(item.created_at) }}</td>
-              <td class="td-right"><button type="button" class="btn-link" @click="openDetail(item)">详情</button></td>
+              <td class="td-right sticky-right sticky-right-edge"><button type="button" class="btn-link" @click="openDetail(item)">详情</button></td>
             </tr>
           </tbody>
         </table>

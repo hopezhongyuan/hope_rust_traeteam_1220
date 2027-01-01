@@ -1,5 +1,6 @@
 import { ApiClientError } from '../api/client';
 import { centsToYuanInput, yuanToCents } from './format';
+import { sanitizeMerchantMessage } from './merchantError';
 
 export const MARKETING_STATUS_LABEL: Record<string, string> = {
   enabled: '启用',
@@ -66,6 +67,13 @@ export function formatMoney(cents: number | null | undefined): string {
   const neg = value < 0;
   const abs = Math.abs(Math.trunc(value));
   return `${neg ? '-' : ''}¥${Math.floor(abs / 100).toLocaleString('en-US')}.${String(abs % 100).padStart(2, '0')}`;
+}
+
+/** 操作人展示：系统自动处理统一显示为“系统”，避免暴露内部账号名。 */
+export function operatorLabel(operator: string | null | undefined): string {
+  const raw = (operator || '').trim();
+  if (!raw || raw.toLowerCase() === 'system') return '系统';
+  return raw;
 }
 
 export function channelLabel(channel: string): string {
@@ -215,31 +223,32 @@ export function highlightSegments(text: string, hitWords: string[]): Array<{ tex
 }
 
 const ERROR_TEXT: Record<string, string> = {
-  FORBIDDEN: '当前角色缺少操作权限（403 FORBIDDEN），本次操作已写入失败日志。',
-  LEVEL_THRESHOLD_DUPLICATE: '成长值阈值已存在（409 LEVEL_THRESHOLD_DUPLICATE），请换一个唯一阈值。',
-  LEVEL_NAME_DUPLICATE: '等级名称已存在（409 LEVEL_NAME_DUPLICATE），请修改名称。',
-  TOTAL_QTY_BELOW_ISSUED: '发放总量不能小于已发放数量（409 TOTAL_QTY_BELOW_ISSUED）。',
-  COUPON_OFF_SHELF: '优惠券已停用，不可领取或发放（409 COUPON_OFF_SHELF）。',
-  COUPON_EXPIRED: '优惠券已过期（409 COUPON_EXPIRED）。',
-  COUPON_LIMIT_EXCEEDED: '已达到每人限领上限（409 COUPON_LIMIT_EXCEEDED）。',
-  COUPON_SOLD_OUT: '优惠券发放量已领完（409 COUPON_SOLD_OUT）。',
-  COMMUNITY_STATUS_INVALID: '当前状态不支持该审核动作（409 COMMUNITY_STATUS_INVALID），列表已刷新请重试。',
-  EXCHANGE_GOODS_UNAVAILABLE: '兑换商品已下架、绑定商品不可售或规格已失效（409 EXCHANGE_GOODS_UNAVAILABLE）。',
-  SKU_NOT_FOUND: '所选 SKU 不存在或已删除，请重新搜索并选择有效规格（404 SKU_NOT_FOUND）。',
-  PRODUCT_NOT_ON_SALE: '绑定商品未上架或已下架，请选择已上架的可售商品（409 PRODUCT_NOT_ON_SALE）。',
-  SKU_PRODUCT_MISMATCH: '所选规格不属于当前绑定商品，请重新选择商品与规格（409 SKU_PRODUCT_MISMATCH）。',
-  EXCHANGE_SKU_DUPLICATE: '该 SKU 已被其他启用中的兑换商品绑定，请更换规格或先停用原绑定项（409 EXCHANGE_SKU_DUPLICATE）。',
-  EXCHANGE_STOCK_INSUFFICIENT: 'SKU 可售库存不足，无法创建、绑定或启用，请先补充库存或更换规格（409 EXCHANGE_STOCK_INSUFFICIENT）。',
-  ASSET_IN_USE: '素材正在被引用，不能删除（409 ASSET_IN_USE）。',
+  FORBIDDEN: '当前角色没有该操作权限，请联系管理员。',
+  DB_UNAVAILABLE: '数据库暂时不可用，请稍后重试。',
+  LEVEL_THRESHOLD_DUPLICATE: '该阈值已被占用，请换一个数值。',
+  LEVEL_NAME_DUPLICATE: '等级名称已存在，请修改名称。',
+  TOTAL_QTY_BELOW_ISSUED: '发放总量不能小于已发放数量。',
+  COUPON_OFF_SHELF: '优惠券已停用，不可领取或发放。',
+  COUPON_EXPIRED: '优惠券已过期。',
+  COUPON_LIMIT_EXCEEDED: '已达到每人限领上限。',
+  COUPON_SOLD_OUT: '优惠券发放量已领完。',
+  COMMUNITY_STATUS_INVALID: '当前状态不支持该审核动作，列表已刷新请重试。',
+  EXCHANGE_GOODS_UNAVAILABLE: '兑换商品已下架、绑定商品不可售或规格已失效。',
+  SKU_NOT_FOUND: '所选 SKU 不存在或已删除，请重新搜索并选择有效规格。',
+  PRODUCT_NOT_ON_SALE: '绑定商品未上架或已下架，请选择已上架的可售商品。',
+  SKU_PRODUCT_MISMATCH: '所选规格不属于当前绑定商品，请重新选择商品与规格。',
+  EXCHANGE_SKU_DUPLICATE: '该 SKU 已被其他启用中的兑换商品绑定，请更换规格或先停用原绑定项。',
+  EXCHANGE_STOCK_INSUFFICIENT: 'SKU 可售库存不足，无法创建、绑定或启用，请先补充库存或更换规格。',
+  ASSET_IN_USE: '素材正在被引用，不能删除。',
 };
 
 export function marketingErrorMessage(err: unknown, fallback = '操作失败，请稍后重试'): string {
   const e = err as { code?: string; status?: number; message?: string; field?: string | null } | null;
   const code = e?.code || '';
   if (ERROR_TEXT[code]) return ERROR_TEXT[code];
+  if (e?.status === 403) return ERROR_TEXT.FORBIDDEN;
   if (err instanceof ApiClientError || (e && typeof e.message === 'string')) {
-    const prefix = e?.status ? `HTTP ${e.status}${code ? ` · ${code}` : ''}：` : '';
-    return `${prefix}${e?.message || fallback}${e?.field ? `（字段 ${e.field}）` : ''}`;
+    return sanitizeMerchantMessage(e?.message, fallback);
   }
   return fallback;
 }

@@ -146,27 +146,29 @@ async function reconcileAfterError(err: unknown): Promise<void> {
     <Teleport to="#admin-top-actions" defer>
       <template v-if="detail">
 <button type="button" class="btn btn-secondary" :disabled="loading" @click="loadDetail"><Icon name="refresh" :size="14" />刷新</button>
-        <button
-          type="button"
-          class="btn btn-secondary"
-          :disabled="!canManage || !detail.parent"
-          :title="!canManage ? '当前账号无分销员管理权限' : !detail.parent ? '当前无上级关系' : '解绑与上级关系'"
-          data-testid="detail-unbind-btn"
-          @click="openUnbind"
-        >
+        <span class="danger-group" aria-label="危险操作">
+          <button
+            type="button"
+            class="btn btn-danger-outline"
+            :disabled="!canManage || !detail.parent"
+            :title="!canManage ? '当前账号无分销员管理权限' : !detail.parent ? '当前无上级关系' : '解绑与上级关系'"
+            data-testid="detail-unbind-btn"
+            @click="openUnbind"
+          >
 解绑关系
 </button>
-        <button
-          type="button"
-          class="btn"
-          :class="detail.status === 'active' ? 'btn-danger' : 'btn-primary'"
-          :disabled="!canManage"
-          :title="canManage ? '' : '当前账号无分销员管理权限'"
-          data-testid="detail-toggle-status-btn"
-          @click="openStatus(detail.status === 'active' ? 'disable' : 'enable')"
-        >
+          <button
+            type="button"
+            class="btn"
+            :class="detail.status === 'active' ? 'btn-danger' : 'btn-primary'"
+            :disabled="!canManage"
+            :title="canManage ? '' : '当前账号无分销员管理权限'"
+            data-testid="detail-toggle-status-btn"
+            @click="openStatus(detail.status === 'active' ? 'disable' : 'enable')"
+          >
 {{ detail.status === 'active' ? '停用分销员' : '启用分销员' }}
 </button>
+        </span>
       </template>
     </Teleport>
 
@@ -351,7 +353,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
             </table>
             <div v-else class="empty-state" style="padding:34px 20px" data-testid="detail-settlement-empty">
               <div class="empty-title">暂无结算批次</div>
-              <div class="empty-desc">订单完成满 T+7 后，每日 02:00（上海时间）批量入账生成结算记录；仅记录成功批次。</div>
+              <div class="empty-desc">订单完成满 7 天后，每日 02:00（北京时间）自动入账生成结算记录。</div>
             </div>
           </div>
 
@@ -361,14 +363,14 @@ async function reconcileAfterError(err: unknown): Promise<void> {
                 <div class="d-log-dot" :style="log.action === 'unbind' ? 'background:var(--red)' : ''"></div>
                 <div style="flex:1">
                   <div style="font-size:13px;font-weight:500">{{ bindLogText(log) }}</div>
-                  <div class="cell-sub num">{{ formatBeijingDateTime(log.created_at) }} · 动作 {{ log.action }} · 操作人 {{ log.operator || 'system' }}</div>
+                  <div class="cell-sub num">{{ formatBeijingDateTime(log.created_at) }} · 操作人 {{ log.operator && log.operator !== 'system' ? log.operator : '系统' }}</div>
                 </div>
                 <span class="chip" :class="log.action === 'unbind' ? 'chip-red' : 'chip-green'">{{ log.action === 'unbind' ? '解绑' : '绑定' }}</span>
               </div>
             </div>
             <div v-else class="empty-state" style="padding:34px 20px" data-testid="detail-bindlog-empty">
               <div class="empty-title">暂无绑定日志</div>
-              <div class="empty-desc">绑定与解绑日志只追加，不可修改或删除。</div>
+              <div class="empty-desc">记录上级绑定与解绑历史，按时间倒序展示。</div>
             </div>
           </div>
         </div>

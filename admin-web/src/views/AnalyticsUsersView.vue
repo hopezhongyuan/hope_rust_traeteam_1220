@@ -20,6 +20,7 @@ import {
   replaceHashQuery,
   type RangePreset,
 } from '../utils/analytics';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 
 const q = readHashQuery();
 const initialPreset = (['today', 'yesterday', '7d', '30d'].includes(q.preset) ? q.preset : '7d') as Exclude<RangePreset, 'custom'>;
@@ -57,7 +58,7 @@ async function load() {
   } catch (err) {
     if (current !== seq) return;
     if (err instanceof ApiClientError) {
-      error.value = err.message;
+      error.value = sanitizeMerchantMessage(err.message, '加载用户分析失败');
       errorCode.value = err.code;
       errorStatus.value = err.status;
     } else {
@@ -215,14 +216,14 @@ onMounted(load);
           <div class="card">
             <div class="card-head"><div><div class="card-title">新老客构成</div><div class="card-sub">按支付 GMV 构成 · 新客 / 老客金额与占比</div></div></div>
             <div class="an-donut-wrap" data-testid="user-composition">
-              <svg viewBox="0 0 160 160" class="an-donut-svg" aria-label="新老客构成环形图" style="font-size:11px">
+              <svg viewBox="0 0 160 160" class="an-donut-svg" aria-label="新老客构成环形图" style="font-size: 12px">
                 <circle cx="80" cy="80" r="52" fill="none" stroke="#f0f0f3" stroke-width="18" />
                 <template v-if="donutDash">
                   <circle cx="80" cy="80" r="52" fill="none" stroke="#0071e3" stroke-width="18" :stroke-dasharray="`${donutDash.oldLen} ${circumference}`" transform="rotate(-90 80 80)" />
                   <circle cx="80" cy="80" r="52" fill="none" stroke="#34c759" stroke-width="18" :stroke-dasharray="`${donutDash.newLen} ${circumference}`" :stroke-dashoffset="-donutDash.oldLen" transform="rotate(-90 80 80)" />
                 </template>
                 <text x="80" y="78" text-anchor="middle" fill="#1d1d1f" font-size="15" font-weight="600">{{ formatBps(oldRatio) }}</text>
-                <text x="80" y="96" text-anchor="middle" fill="#8e8e93" font-size="11">老客 GMV 占比</text>
+                <text x="80" y="96" text-anchor="middle" fill="#6e6e73" font-size="11">老客 GMV 占比</text>
               </svg>
               <div class="an-donut-legend">
                 <div class="an-donut-item"><span class="an-legend-dot" style="background:#0071e3"></span><div><b>老客 · {{ formatBps(oldRatio) }}</b><p class="an-cell-sub" style="margin:3px 0 0">GMV {{ formatYuan(data.composition.old_gmv, noPeriodData) }} · 支付用户 {{ formatInt(data.summary.old_customers, noPeriodData) }}</p></div></div>

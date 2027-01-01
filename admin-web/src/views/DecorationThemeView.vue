@@ -92,7 +92,6 @@ onMounted(() => { void load(); });
       <Icon name="alert" :size="14" />
       <div style="flex:1">
         {{ saveError }}
-        <div v-if="saveErrorCode" class="hint dec-error-code" data-testid="theme-save-error-code">错误码：{{ saveErrorCode }}</div>
       </div>
     </div>
     <div v-if="saveSuccess" class="dec-alert dec-alert-success" data-testid="theme-save-success"><Icon name="check" :size="14" /><div>{{ saveSuccess }}</div></div>
@@ -100,7 +99,6 @@ onMounted(() => { void load(); });
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:380px"></div></div>
     <div v-else-if="loadError" class="card empty-state" data-testid="theme-load-error">
       <div>{{ loadError }}</div>
-      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin-top:6px" data-testid="theme-load-error-code">错误码：{{ loadErrorCode }}</div>
       <button type="button" class="btn btn-primary" style="margin-top:14px" data-testid="theme-retry-load" @click="load">重试</button>
     </div>
 

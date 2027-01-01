@@ -340,7 +340,8 @@ async function openOrder(item: AdminCommissionItem): Promise<void> {
               :columns="9"
               :message="loadError"
               :has-filters="hasFilters"
-              empty-text="暂无符合条件的佣金流水"
+              empty-text="暂无佣金流水"
+              empty-desc="订单支付并产生佣金后会显示在这里；结算成功后可在“结算批次”查看。"
               @retry="loadList"
               @reset="resetFilters"
             />
@@ -428,7 +429,8 @@ async function openOrder(item: AdminCommissionItem): Promise<void> {
               :columns="6"
               :message="loadError"
               :has-filters="sHasFilters"
-              empty-text="暂无结算批次（T+7 任务每日 02:00 执行且仅记录成功批次）"
+              empty-text="暂无结算批次"
+              empty-desc="订单完成满 7 天后，每日 02:00 自动生成结算批次，成功后会显示在这里。"
               @retry="loadSettlements"
               @reset="resetFilters"
             />

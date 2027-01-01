@@ -13,6 +13,7 @@ import { showToast } from '../stores/toast';
 import { dayEndIso, dayStartIso, formatFullTime } from '../utils/format';
 import { creatorLabel, docStatusMeta, formatQty, INVENTORY_IN, sourceTypeLabel } from '../utils/inventory';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const LIST_PATH = '/admin/inventory/in';
 const items = ref<StockInOrderDto[]>([]);
 const total = ref(0);
@@ -67,7 +68,7 @@ async function load(): Promise<void> {
     pageSize.value = res.page_size;
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    loadError.value = err instanceof Error ? err.message : '加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '加载失败') : '加载失败';
   } finally {
     loading.value = false;
   }
@@ -137,7 +138,7 @@ async function confirmDelete(): Promise<void> {
     await load();
   } catch (err) {
     if (!(err instanceof ApiClientError && err.status === 403)) {
-      deleteError.value = err instanceof Error ? err.message : '删除失败';
+      deleteError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '删除失败') : '删除失败';
     }
   } finally {
     deleteLoading.value = false;
@@ -185,7 +186,7 @@ watch(() => route.fullKey, () => {
         <table class="inv-table" data-testid="stock-in-table">
           <colgroup><col style="width:158px" /><col style="width:98px" /><col style="width:65px" /><col style="width:95px" /><col style="width:98px" /><col style="width:105px" /><col style="width:148px" /><col /><col style="width:155px" /></colgroup>
           <thead><tr><th>单据号</th><th>来源</th><th>明细</th><th class="th-right">合计数量</th><th>状态</th><th>制单人</th><th>提交时间</th><th>备注</th><th class="th-right">操作</th></tr></thead>
-          <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无入库单" @retry="load" @reset="resetFilters" />
+          <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无入库单" empty-desc="点击右上角“新建入库单”录入入库；提交后库存即时增加。" @retry="load" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-doc-id="item.id">
               <td class="mono ellipsis" :title="item.doc_no">{{ item.doc_no }}</td>

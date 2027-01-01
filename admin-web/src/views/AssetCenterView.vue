@@ -26,6 +26,7 @@ import {
   type BlockedReferenceGroup,
 } from '../utils/asset';
 import { formatFullTime, formatBeijingDateTime } from '../utils/format';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 
 const groups = ref<AssetGroupItem[]>([]);
 const internalToolsOn = computed(() => internalToolsVisible());
@@ -178,7 +179,7 @@ async function loadList(): Promise<void> {
     }
   } catch (err) {
     if (seq !== listSeq) return;
-    loadError.value = err instanceof Error ? err.message : '素材列表加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '素材列表加载失败') : '素材列表加载失败';
     loadErrorStatus.value = err instanceof ApiClientError ? err.status : 0;
     items.value = [];
     total.value = 0;
@@ -202,7 +203,7 @@ async function loadGroups(): Promise<void> {
     groups.value = [];
     totalActiveCount.value = 0;
     ungroupedCount.value = 0;
-    groupsError.value = err instanceof Error ? err.message : '分组加载失败';
+    groupsError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '分组加载失败') : '分组加载失败';
   }
 }
 
@@ -276,7 +277,7 @@ function showForbidden(required: string, err?: ApiClientError): void {
     open: true,
     required,
     code: err?.code || 'FORBIDDEN',
-    message: err?.message || '当前账号没有执行该操作的权限。',
+    message: sanitizeMerchantMessage(err?.message, '当前账号没有执行该操作的权限。'),
   };
 }
 
@@ -286,7 +287,7 @@ function handleActionError(err: unknown, required: string, fallback: string): st
       showForbidden(required, err);
       return '';
     }
-    return `${err.status ? `${err.status} ${err.code}：` : ''}${err.message}`;
+    return sanitizeMerchantMessage(err.message, fallback);
   }
   return fallback;
 }
@@ -385,7 +386,7 @@ async function submitGroupForm(): Promise<void> {
   if (groupFormSaving.value) return;
   const localErr = validateGroupNameInput(groupFormName.value);
   if (localErr) {
-    groupFormError.value = `${localErr}（GROUP_NAME_INVALID）`;
+    groupFormError.value = localErr;
     return;
   }
   groupFormSaving.value = true;
@@ -404,8 +405,10 @@ async function submitGroupForm(): Promise<void> {
       showToast(`分组已重命名为「${updated.name}」`);
     }
   } catch (err) {
-    if (err instanceof ApiClientError && (err.code === 'GROUP_NAME_DUPLICATE' || err.code === 'GROUP_NAME_INVALID')) {
-      groupFormError.value = `${err.status} ${err.code}：${err.message}`;
+    if (err instanceof ApiClientError && err.code === 'GROUP_NAME_DUPLICATE') {
+      groupFormError.value = '该分组名称已存在，请换一个。';
+    } else if (err instanceof ApiClientError && err.code === 'GROUP_NAME_INVALID') {
+      groupFormError.value = sanitizeMerchantMessage(err.message, '分组名称不符合要求，请修改后重试。');
     } else {
       groupFormError.value = handleActionError(err, 'asset:manage', '保存分组失败');
       if (!groupFormError.value) groupFormOpen.value = false;
@@ -439,7 +442,7 @@ async function submitGroupDelete(): Promise<void> {
     if (err instanceof ApiClientError && err.status === 409 && err.code === 'GROUP_NOT_EMPTY') {
       current.mode = 'blocked';
       current.assetCount = err.details?.asset_count ?? current.group.asset_count;
-      current.message = err.message;
+      current.message = sanitizeMerchantMessage(err.message, '分组内仍有素材，请先移出后再删除。');
     } else {
       const msg = handleActionError(err, 'asset:manage', '删除分组失败');
       if (msg) {
@@ -520,7 +523,7 @@ async function handleDeleteError(err: unknown, targets: AssetItem[], fromConfirm
       title: targets.length > 1 ? '无法删除：部分素材被引用' : '无法删除：素材被引用',
       subtitle: `${targets.length === 1 ? targets[0].name : `批量删除 ${targets.length} 个素材`} · 共 ${totalRefs || err.details?.ref_count || targets[0].ref_count} 处有效引用`,
       code: err.code,
-      message: err.message,
+      message: sanitizeMerchantMessage(err.message, '素材正被引用，无法删除。'),
       groups: groupsData,
     };
     deleteConfirmTargets.value = [];
@@ -553,7 +556,7 @@ function onPickerConfirm(itemsValue: PickerSelected[]): void {
   lastPickerResult.value = itemsValue;
   pickerOpen.value = false;
   void loadList();
-  showToast(`已回填 ${itemsValue.length} 个素材（asset_id 与原图 URL，按选择顺序）`);
+  showToast(`已回填 ${itemsValue.length} 个素材（素材编号与原图链接，按选择顺序）`);
 }
 
 function closePicker(): void {
@@ -586,7 +589,7 @@ async function copyPickerResult(): Promise<void> {
   );
   try {
     await navigator.clipboard.writeText(payload);
-    showToast('已复制回填 JSON');
+    showToast('已复制回填内容');
   } catch {
     showToast('复制失败，请手动复制');
   }
@@ -662,17 +665,17 @@ onBeforeUnmount(() => {
       <div class="card-head" style="padding:11px 16px">
         <div class="card-title" style="font-size:13px">
           选择器回填结果（{{ lastPickerResult.length }} 项，按选择顺序）
-          <span class="chip chip-green">已回填 asset_id + url</span>
+          <span class="chip chip-green">已回填素材编号与链接</span>
         </div>
         <div style="display:flex;gap:10px">
-          <button type="button" class="btn-link" @click="copyPickerResult"><Icon name="copy" :size="12" />复制 JSON</button>
+          <button type="button" class="btn-link" @click="copyPickerResult"><Icon name="copy" :size="12" />复制回填内容</button>
           <button type="button" class="btn-link muted-link" @click="lastPickerResult = []">收起</button>
         </div>
       </div>
       <div class="as-result-list">
         <div v-for="(entry, index) in lastPickerResult" :key="entry.asset_id" class="as-result-item">
           <span class="chip chip-blue num">{{ index + 1 }}</span>
-          <b class="num">asset_id: {{ entry.asset_id }}</b>
+          <b class="num">素材编号：{{ entry.asset_id }}</b>
           <span class="as-result-url">{{ entry.url }}</span>
         </div>
       </div>
@@ -804,7 +807,6 @@ onBeforeUnmount(() => {
 
         <div v-else-if="loadErrorStatus === 403" class="as-page-state" data-testid="asset-403-state">
           <div class="empty-icon"><Icon name="lock" :size="28" /></div>
-          <div class="forbidden-code" style="font-size:22px">403</div>
           <div class="empty-title">无权限查看素材</div>
           <div class="empty-desc">当前角色「{{ session.role.roleLabel }}」没有查看素材的权限，请联系管理员开通。</div>
           <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:14px">
@@ -1057,7 +1059,7 @@ onBeforeUnmount(() => {
           <div class="field">
             <label>素材名称 <span class="req">*</span></label>
             <input v-model="renameValue" class="input" maxlength="120" data-testid="rename-input" @keydown.enter="submitRename" />
-            <div class="field-hint">≤60 字，允许同名（以素材 ID 区分）；不支持替换原图 URL 或文件内容</div>
+            <div class="field-hint">≤60 字，允许同名（以素材编号区分）；不支持替换原图或文件内容</div>
           </div>
           <div v-if="renameError" class="alert-banner" style="margin:0" data-testid="rename-error"><Icon name="alert" :size="14" /><div>{{ renameError }}</div></div>
           <div class="notice"><Icon name="info" :size="14" /><div>改名不会改变素材 ID（#A-{{ renameTarget.id }}），已引用该素材的商品与装修页仍指向原记录。</div></div>

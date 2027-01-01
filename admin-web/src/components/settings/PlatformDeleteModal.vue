@@ -3,6 +3,7 @@ import { computed, ref, watch } from 'vue';
 import Icon from '../Icon.vue';
 import { deletePlatformField, type PlatformFieldView, type PlatformSettingsResponse } from '../../api/platform';
 import { ApiClientError } from '../../api/client';
+import { session } from '../../stores/session';
 import { DELETE_CONFIRM_WORD, fieldSpecOf, serverFormErrorMessage, sourceText } from '../../utils/platform';
 
 const props = defineProps<{
@@ -91,7 +92,10 @@ async function submitDelete(): Promise<void> {
           <Icon name="alert" :size="14" />
           <div>
             <div>{{ errorText }}</div>
-            <div v-if="errorCode" class="mono" style="font-size:11px;margin-top:4px">{{ errorCode }}</div>
+            <details v-if="errorCode && session.isSuperAdmin" style="font-size: 12px;margin-top:4px">
+              <summary>技术详情</summary>
+              <div class="mono">{{ errorCode }}</div>
+            </details>
           </div>
         </div>
 

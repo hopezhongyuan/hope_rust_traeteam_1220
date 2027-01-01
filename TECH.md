@@ -3372,3 +3372,57 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 补充（P2-04 残留，2027-01-02）：`admin-web/src/components/NewStocktakeDialog.vue` 移除对所有账号展示的「服务端错误码：{{ errorCode }}」行，正文仅保留 `InventoryModal` 的商户可读错误提示，错误码收进仅超级管理员可见的 `<details>`「技术详情」折叠区；仅改该组件，未动其它文件。后续批次 P3（本批不动，已登记）：① 装修「发布页面」弹层 Esc 关闭后焦点落在 `main` 而非触发按钮；② 超级管理员新开会话直访内部页时 403 文案误用普通账号措辞。
 
+## 38. PC 后台体验整改第二批（P1 纯前端项，2027-01-02）
+
+依据 `wt/audit-20270101/report.html` 与 `decisions.md`（全部取 B 侧口径），在基线 `origin/main = 686012d7f639bd30e185093f5bc47d6031e5713b` 上新建工作树 `wt/ux-p1`、分支 `fix/ux-p1-batch2`；仅改 `admin-web` 前端与文档，未改 Rust、接口契约、迁移、依赖、`miniprogram`、`QUALITY.md`，未推送未合并。
+
+| 报告编号 | 落点 |
+| --- | --- |
+| G-04 | `main.css` 新增 `.sticky-right` / `.sticky-right-edge`；商品列表 `ProductListView.vue` 表格 `min-width` 1216→1140、压缩列宽并拆出「SKU 数」「库存」列，操作列吸附右侧；优惠券列表 `MarketingCouponsView.vue` 1180→1080 并吸附操作列；订单、售后、兑换商品、兑换记录、操作日志操作/详情列同样吸附；`inventory.css` `.inv-table-wrap` 由 `overflow:hidden` 改 `overflow-x:auto`（库存流水/盘点/入库/出库原列宽已可容纳 1440 容器）。 |
+| G-05 | `main.css` 文字变量 `--text-2` #6e6e73→#5f5f66、`--text-3` #8e8e93→#6e6e73（白底/浅灰底对比度 ≥4.5:1）；非装修样式与 Vue 内联 `11px`→`12px`、`9–10.5px`→`11px`（含徽标、表头、辅助说明）；`.thumb` / `.upload-fill` 占位文字加深；`decoration.css` 与装修页面未改。 |
+| G-06 | 商品列表新增「紧凑模式」切换（隐藏次行、缩小缩略图与行高）；角色权限页 `.perm-scroll` 改 `max-height: calc(100vh - 300px); overflow-y:auto`；经营总览新增页内锚点按钮（核心指标/库存周转/趋势与环比/明细对比，避免改写 hash 路由），「销售与订单明细对比」「指标口径说明」改为 `<details>` 折叠；平台参数底部「配置来源与操作日志说明」折叠，默认聚焦首屏。 |
+| G-07 | 新增 `components/DateTime24Input.vue`（文本输入，固定展示 `YYYY-MM-DD HH:mm` 24 小时制，兼容 `T`/空格分隔，保留原 `data-testid`），替换商品定时/批量定时、弹窗广告起止、优惠券起止共 4 处原生 `datetime-local`；`main.css` 日期输入 `min-width:140px`、`inventory.css` 日期区间输入 `min-width:136px` 防占位截断；订单/售后筛选新增「今天/近 7 天/近 30 天」快捷区间（北京时间）；`DateRangeFilter.vue`「时区 Asia/Shanghai」改「北京时间（UTC+8）」，定时/广告/券弹层统一标注「北京时间，24 小时制」并给格式提示；基线中已无「UTC ISO」提示。 |
+| G-08 | `InventoryTableState.vue` 新增 `emptyDesc` 属性与 `empty-action` 插槽，区分「筛选无结果（清除筛选）」与「暂无数据（原因+下一步）」；补齐订单、售后、优惠券发放记录、弹窗广告、兑换商品、兑换记录、社区内容、佣金流水、结算批次、提现申请、库存流水、盘点/入库/出库单的空态说明；分类页与经营总览移除错误码后缀；空态不出现内部错误码。 |
+| P-02 | 商品列表价格副标题「单价格」改「统一价/规格价」；「SKU / 库存」拆为「SKU 数（个）」与「库存（件，千分位）」两列；缩略图占位「1:1」改「暂无图片」；定时状态列不再被裁切。 |
+| P-03 | `CategoryView.vue` 摘要移除「二级缩进 24px」、提示移除「按 ID 兜底」、表头「分类名称 / 分类图」、行内移除 ID、「占位图」改「待补分类图」、占位符「1:1」改「无图」、弹层移除「未删除」、选图 toast 不再暴露 `asset_id`、保存/删除错误仅展示可读提示。 |
+| P-04 | 基线已由上一批处理：素材中心测试入口由 `internalToolsVisible()` 门控默认隐藏、分组删除/上传队列文案已改业务语言；本批复核未回退。`stores/assetUpload.ts` 中 429/503 字符串因现有 `assetUpload.test.ts` 断言 `ossConfigError` 含 `503` 保留。 |
+| O-01 | 订单列表工具栏仅保留「手机号脱敏展示」与权限置灰提示，「全场包邮」移入 `pageRules.ts` 订单规则弹层；发货/取消按钮在缺少 `order:ship`/`order:refund` 时置灰并提示「无操作权限」。 |
+| O-02 | 订单详情时间线副标题「订单日志只追加」改「记录关键操作」；地址说明改「收货地址以下单时填写为准；订单发货后不能再修改。」；内部备注提示改「仅后台可见，不通知买家；最多 200 字。」；售后空态补充 7 天申请/48 小时响应说明并新增快捷日期。 |
+| O-03 | 订单/售后可点击 KPI 卡片新增 hover 边框、阴影与箭头（`order.css`）；列表默认近 30 天属 G-12 口径，本批未改默认筛选，留待后续。 |
+| I-03 | 盘点列表提示收短为「提交即生效，无需审核」，「无需审核/不冻结交易」并入 `pageRules.ts` 盘点规则弹层；库存流水「幂等键」列基线已移除；库存各列表补空态说明。 |
+| M-05 | `utils/marketing.ts` 新增 `operatorLabel`，发放记录操作人 `system` 显示「系统」；用户列仅显示昵称 + 用户编号，移除 `（#user_id）`；社区/兑换空态补原因与下一步。 |
+| D-02 | 分销员详情绑定日志操作人 `system` 显示「系统」并移除原始动作码；解绑关系/停用分销员改为红色危险操作分组（分隔线隔离，保留二次确认与既有 `data-testid` 直点）；公式与「直属上级」基线已改文字；结算空态改北京时间表述。未折叠进「更多」菜单以避免破坏既有 e2e 直接点击。 |
+| D-03 | 可点击分销统计卡片新增 hover 与箭头（`distribution.css`）；分段切换基线已是胶囊页签；佣金流水/结算批次/提现空态补业务说明。 |
+| A-03 | 导出中心错误提示基线已改业务语言；工具栏提示「仅显示当前账号创建的任务，他人任务不可见」改「仅展示本账号创建的导出任务」。 |
+| S-04 | 账号角色下拉仅显示中文角色名，英文角色标识移到下方辅助说明；初始密码/重置密码提示与创建 toast 改为用户视角（仅本次显示、线下告知、首次登录修改）。 |
+| G-10 | 顶栏面包屑改为单级（仅当前页名，移除父模块与分隔符，保留 `crumb-current` 以兼容既有导航 e2e）；`RulePopover.vue` 移除底部「悬停、焦点或点击查看…」交互提示。 |
+| G-13 | 登录页安全说明改为用户视角（连续输错 5 次锁定 15 分钟 / 停用账号联系超级管理员 / 登录记录写入操作日志）；修改密码弹层提示改「新密码不能与当前密码或最近 3 次相同；修改成功后其他设备需重新登录」；安全说明样式已随 G-05 提升至 12px 并加深颜色。 |
+
+跳过 / 未纳入本批（逐条）：
+- 需产品口径或后端配合、且不在本批明确列表：G-12（含 O-03 默认近 30 天）、S-01、S-02、S-03、M-01~M-04、D-01、A-01、A-02、I-02、P-01 等，未改。
+- G-03 残留：`utils/marketing.ts`、`utils/order.ts` 等错误映射原含错误码字符串；已按 05 复验阻断在 §39 修复（单测断言同步更新，仍 303 全过）。
+- P-04 上传队列 429/503 文案受既有单测断言约束保留（见上）。
+- D-02「更多」折叠菜单未做，改为危险操作红色分组，原因见上。
+- U-02、I-01 等不在本批明确列表，基线已由上一批覆盖或保持原状。
+
+验证（本机工作树 `wt/ux-p1`）：`npm run typecheck` exit 0（admin-web + miniprogram）；`npm run lint` exit 0（0 errors / 0 warnings）；根目录全量 `npm test` **40 个测试文件 / 303 用例全部通过（303 passed / 0 failed）**；`npm run build --workspace=admin-web` exit 0（299 modules，`index-w6eCOXFx.css` 135.85 kB，`index-BylwWb3W.js` 1,364.13 kB）。本地为跑测试从 `wt/ux-p0` 复制 `node_modules`（已 gitignore，未提交）。
+
+未测项：未启动后端与浏览器/真机，1440 宽表格吸附、24 小时输入交互、折叠与空态的真实渲染待 05 独立复验；未推送、未合并、未动 `local/develop`、未改 `QUALITY.md`。
+
+## 39. G-03 复验阻断修复：商户可见正文去除状态码/错误码/权限码/幂等键（2027-01-02）
+
+针对 05 复验 5 处实证与同类回退前缀，新增 `admin-web/src/utils/merchantError.ts`（`sanitizeMerchantMessage` / `permissionLabel`），统一清洗 HTTP 4xx/5xx、英文错误码、权限码、字段名与幂等键；原始 `status` / `code` 仍保留在对象上供逻辑判断与超管技术详情使用。
+
+- `utils/marketing.ts`：`ERROR_TEXT` 全部改为商户可读文案（如 `LEVEL_THRESHOLD_DUPLICATE` →「该阈值已被占用，请换一个数值。」）；新增 `DB_UNAVAILABLE` →「数据库暂时不可用，请稍后重试。」；`marketingErrorMessage` 去掉 `HTTP {status} · {code}：` 回退前缀与 `（字段 xxx）` 后缀，403 统一无权限提示，其余经 `sanitizeMerchantMessage` 清洗。
+- `utils/order.ts`：`formatOrderActionError` 403 按权限映射为「当前角色没有发货/退款取消/售后处理权限，请联系管理员。」（不再输出 `403 FORBIDDEN` 与 `order:xxx`）；409 改为「订单状态已变化：…，请刷新后重试。」；弱网保留「结果未知/最新订单状态」指引且不含 `NETWORK_ERROR`；售后时间线退款节点移除「幂等键 idem-…」，待退款显示「退款处理中」，失败原因经清洗。
+- `utils/distribution.ts`：`FORBIDDEN` 映射去码；`distributionErrorMessage` 去掉 `[HTTP xxx CODE] ` 标签与未知 code 拼接，409/403/网络异常均输出可读文案。
+- `utils/productBatch.ts`：`batchFailureReason` 不再拼接 `（CODE）`；`formatBatchRequestError` 403 输出「当前角色没有商品编辑/上下架/商品定时权限，请联系管理员。」，通用错误不再拼接错误码。
+- `utils/tag.ts`：`formatTagError` 403 去 `403 FORBIDDEN` 与 `tag:read/manage/assign` 权限码，其他错误仅保留清洗后的业务消息。
+- `utils/selfReset.ts`：403 文案改「仅超级管理员可使用自助重置，当前账号没有该权限」。
+- `stores/assetUpload.ts`：移除排队文案「（429）」、`OSS_NOT_CONFIGURED` 的「503 OSS_NOT_CONFIGURED」、直传失败「（HTTP x）」；任务错误消息经清洗。`api/client.ts`、`api/analytics.ts`、`stores/session.ts` 兜底文案改「请求失败，请稍后重试」「下载失败，请稍后重试」。
+- `components/analytics/AsyncState.vue`：错误态标题固定「数据加载失败」，移除 `请求失败（HTTP xxx）` 与 `错误码：...` 展示；`views/AnalyticsGoodsView.vue` 刷新错误去掉错误码后缀；`views/MarketingCommunityDetailView.vue` 去掉「（404）」。
+- 装修视图（Consents/Editor/Nav/Pages/Preview/Shop/Terms/Theme、`PublishPageDialog`、`VersionsDialog`）移除商户可见的「错误码：...」展示行；`DecorationPreviewView` 的线上错误码保留在仅超管可见的「技术详情」折叠区；库存/盘点单据页既有超管「技术详情」折叠区保留不变。
+- 单测同步更新（未删除断言、未放宽覆盖，并新增不含码/状态的负向断言）：`marketing.test.ts`、`order.test.ts`、`distribution.test.ts`、`productBatch.test.ts`、`tag.test.ts`、`selfReset.test.ts`、`stores/__tests__/assetUpload.test.ts`。
+- 验证：`npm run typecheck` exit 0（admin-web + miniprogram）；`npm run lint` exit 0（0 errors / 0 warnings）；根目录全量 `npm test` **40 文件 / 303 用例全过**；`npm run build --workspace=admin-web` exit 0（`index-zlZq4oDB.css` 135.89 kB，`index-BsJ0YqLU.js` 1,361.44 kB）。
+- 已知遗留（不在本次可改范围）：`e2e/marketing10-verify.mjs:199` 与 `e2e/product-batch-verify.mjs:346` 仍断言界面包含 `LEVEL_THRESHOLD_DUPLICATE` / `SCHEDULE_ACTION_NOT_ALLOWED`，需由 QA 在 e2e 侧按新文案更新；未推送未合并，未动 `QUALITY.md` 与 `local/develop`。
+

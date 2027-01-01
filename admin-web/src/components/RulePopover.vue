@@ -92,7 +92,6 @@ onBeforeUnmount(() => {
       <ul class="rule-list">
         <li v-for="(item, idx) in props.items" :key="idx">{{ item }}</li>
       </ul>
-      <div class="rule-foot">业务口径说明 · 悬停、焦点或点击查看，点击外部或按 Esc 关闭</div>
     </div>
   </div>
 </template>

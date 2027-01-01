@@ -166,7 +166,6 @@ onMounted(() => { void loadAll(); });
     <div v-else-if="loadError || !preview || !detail" class="card empty-state" data-testid="preview-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">微页面预览加载失败</div>
       <div class="hint" style="margin:0 auto 8px">{{ loadError || '微页面不存在' }}</div>
-      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="preview-load-error-code">错误码：{{ loadErrorCode }}</div>
       <div style="display:flex;gap:8px;justify-content:center">
         <button type="button" class="btn btn-secondary" @click="navigate('/admin/decoration')">返回列表</button>
         <button type="button" class="btn btn-primary" data-testid="preview-retry-load" @click="loadAll">重试</button>
@@ -219,7 +218,7 @@ onMounted(() => { void loadAll(); });
                       <b>小程序暂不可访问该微页面</b>
                       <div style="margin-top:4px" data-testid="online-error-text">{{ onlineError }}</div>
                     </template>
-                    <details v-if="onlineErrorCode" class="dec-tech-details" data-testid="online-error-tech-details">
+                    <details v-if="onlineErrorCode && session.isSuperAdmin" class="dec-tech-details" data-testid="online-error-tech-details">
                       <summary>技术详情</summary>
                       <div class="dec-tech-details-body" data-testid="online-error-code">错误码：{{ onlineErrorCode }}</div>
                     </details>

@@ -84,7 +84,20 @@ describe('10 营销后台工具函数', () => {
       expect(msg).toContain(keyword);
       expect(msg).not.toContain('raw english message');
       expect(/[\u4e00-\u9fa5]/.test(msg)).toBe(true);
+      expect(msg).not.toMatch(/[45]\d{2}|[A-Z]{2,}_[A-Z_]+|HTTP/);
     }
+    const threshold = marketingErrorMessage({ code: 'LEVEL_THRESHOLD_DUPLICATE', message: '成长值阈值已存在（409 LEVEL_THRESHOLD_DUPLICATE）', status: 409 });
+    expect(threshold).toBe('该阈值已被占用，请换一个数值。');
+    expect(threshold).not.toMatch(/409|LEVEL_THRESHOLD_DUPLICATE|HTTP/);
+    const dbDown = marketingErrorMessage({ code: 'DB_UNAVAILABLE', message: '数据库暂不可用', status: 500 });
+    expect(dbDown).toContain('数据库暂时不可用');
+    expect(dbDown).not.toMatch(/500|DB_UNAVAILABLE|HTTP/);
+    const unknown = marketingErrorMessage({ code: 'SOME_NEW_CODE', message: '操作失败（409 SOME_NEW_CODE）', status: 409 });
+    expect(unknown).toContain('操作失败');
+    expect(unknown).not.toMatch(/409|SOME_NEW_CODE|HTTP/);
+    const forbidden = marketingErrorMessage({ code: 'FORBIDDEN', message: '缺少权限 marketing:config', status: 403 });
+    expect(forbidden).toContain('联系管理员');
+    expect(forbidden).not.toMatch(/403|FORBIDDEN|marketing:config/);
   });
 
   it('09 权限推断覆盖 10 读写四类权限码', () => {

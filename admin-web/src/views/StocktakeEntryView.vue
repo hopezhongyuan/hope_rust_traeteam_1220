@@ -21,6 +21,7 @@ import {
 import { categoryDisplayName, loadCategories } from '../utils/inventory-data';
 import type { CategoryAdminItem } from '../api/types';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const LIST_PATH = '/admin/inventory/stocktake';
 const orderId = Number.parseInt(route.path.split('/').pop() || '', 10) || 0;
 
@@ -118,7 +119,7 @@ async function loadDetail(): Promise<void> {
     applyDetail(await api.stocktakeDetail(orderId));
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    loadError.value = err instanceof Error ? err.message : '加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '加载失败') : '加载失败';
   } finally {
     loading.value = false;
   }
@@ -160,7 +161,7 @@ async function saveDraft(): Promise<void> {
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
     if (err instanceof ApiClientError) actionErrorCode.value = err.code;
-    actionError.value = err instanceof Error ? err.message : '保存失败';
+    actionError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '保存失败') : '保存失败';
   } finally {
     saving.value = false;
   }
@@ -181,7 +182,7 @@ async function recalculate(): Promise<void> {
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
     if (err instanceof ApiClientError) actionErrorCode.value = err.code;
-    actionError.value = err instanceof Error ? err.message : '重算失败';
+    actionError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '重算失败') : '重算失败';
   } finally {
     recalculating.value = false;
   }
@@ -237,7 +238,7 @@ async function confirmSubmit(): Promise<void> {
       }
       openSnapshotModal('提交时检测到快照与当前库存不一致，已为你刷新当前数量，请按当前重算并确认。');
     } else {
-      modalError.value = err instanceof Error ? err.message : '提交失败';
+      modalError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '提交失败') : '提交失败';
     }
   } finally {
     submitting.value = false;
@@ -261,7 +262,7 @@ async function confirmRecalcAndSubmit(): Promise<void> {
     showToast(`已按当前库存重算并提交：${d.doc_no} 已生效`);
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    modalError.value = err instanceof Error ? err.message : '重算并提交失败';
+    modalError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '重算并提交失败') : '重算并提交失败';
     if (err instanceof ApiClientError && err.code === 'SNAPSHOT_STALE') {
       try {
         applyDetail(await api.stocktakeDetail(orderId));
@@ -282,7 +283,7 @@ async function repeatSubmit(): Promise<void> {
     await api.stocktakeSubmit(orderId, { confirm: true });
     dupOpen.value = true;
   } catch (err) {
-    if (!(err instanceof ApiClientError && err.status === 403)) actionError.value = err instanceof Error ? err.message : '重复提交校验失败';
+    if (!(err instanceof ApiClientError && err.status === 403)) actionError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '重复提交校验失败') : '重复提交校验失败';
   } finally {
     submitting.value = false;
   }

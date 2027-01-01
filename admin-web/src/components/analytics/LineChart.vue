@@ -131,7 +131,7 @@ function pointTip(s: SeriesDef, index: number, value: number): string {
       <span class="an-chart-unit">{{ unitLabel || (valueKind === 'money' ? '单位：万元 / 元（按轴刻度）' : '单位：人 / 笔') }}</span>
     </div>
 
-    <svg :viewBox="`0 0 ${W} ${H}`" class="an-svg-chart" role="img" aria-label="趋势折线图" style="font-size:11px" data-testid="an-line-chart">
+    <svg :viewBox="`0 0 ${W} ${H}`" class="an-svg-chart" role="img" aria-label="趋势折线图" style="font-size: 12px" data-testid="an-line-chart">
       <line
         v-for="t in ticks"
         :key="t.ratio"
@@ -148,7 +148,7 @@ function pointTip(s: SeriesDef, index: number, value: number): string {
         :x="padLeft - 10"
         :y="t.y + 4"
         text-anchor="end"
-        fill="#8e8e93"
+        fill="#6e6e73"
         font-size="11"
       >{{ formatTick(t.value) }}</text>
 

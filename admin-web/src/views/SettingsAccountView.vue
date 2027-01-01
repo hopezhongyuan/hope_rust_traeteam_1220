@@ -18,6 +18,7 @@ import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { navigate, route } from '../router';
 import { formatFullTime } from '../utils/format';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 import {
   DISABLE_REASON_OPTIONS,
   generateStrongPassword,
@@ -110,7 +111,7 @@ async function loadList(): Promise<void> {
       await loadList();
     }
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '列表加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '列表加载失败') : '列表加载失败';
   } finally {
     loading.value = false;
   }
@@ -167,6 +168,7 @@ const formModal = reactive({
   banner: '',
 });
 const form = reactive({ name: '', phone: '', role_id: 0, password: '', remark: '' });
+const selectedRoleCode = computed(() => assignableRoles.value.find((r) => r.id === form.role_id)?.code || '');
 const formErrors = reactive<Record<string, string>>({});
 const showFormPassword = ref(false);
 
@@ -234,7 +236,7 @@ async function submitForm(): Promise<void> {
       });
       formModal.open = false;
       page.value = 1;
-      showToast('子账号已创建，首次登录强制修改密码，请线下告知初始密码');
+      showToast('子账号已创建，请线下告知初始密码，首次登录需修改密码');
     } else {
       await updateAccount(formModal.targetId, {
         name: form.name.trim(),
@@ -253,9 +255,9 @@ async function submitForm(): Promise<void> {
         formModal.existingAccountId = Number(err.details?.existing_account_id || 0);
         formModal.existingAccountStatus = Number(err.details?.existing_status ?? 1);
       } else if (err.field) {
-        formErrors[err.field] = err.message;
+        formErrors[err.field] = sanitizeMerchantMessage(err.message, '字段校验未通过');
       } else {
-        formModal.banner = `${err.message}${err.code ? `（${err.code}）` : ''}`;
+        formModal.banner = sanitizeMerchantMessage(err.message, '提交失败，请稍后重试');
       }
     } else {
       formModal.banner = '提交失败，请检查网络后重试';
@@ -338,7 +340,7 @@ async function confirmDisable(): Promise<void> {
     showToast('账号已停用，其全部会话已立即失效');
     await loadList();
   } catch (err) {
-    disableModal.error = err instanceof Error ? err.message : '停用失败';
+    disableModal.error = err instanceof Error ? sanitizeMerchantMessage(err.message, '停用失败') : '停用失败';
   } finally {
     disableModal.submitting = false;
   }
@@ -354,7 +356,7 @@ async function confirmEnable(): Promise<void> {
     showToast('账号已启用，可重新登录');
     await loadList();
   } catch (err) {
-    enableModal.error = err instanceof Error ? err.message : '启用失败';
+    enableModal.error = err instanceof Error ? sanitizeMerchantMessage(err.message, '启用失败') : '启用失败';
   } finally {
     enableModal.submitting = false;
   }
@@ -375,7 +377,7 @@ async function confirmReset(): Promise<void> {
     showToast('已重置，请线下告知本人；新密码首次登录需强制修改');
     await loadList();
   } catch (err) {
-    resetModal.error = err instanceof Error ? err.message : '重置失败';
+    resetModal.error = err instanceof Error ? sanitizeMerchantMessage(err.message, '重置失败') : '重置失败';
   } finally {
     resetModal.submitting = false;
   }
@@ -395,7 +397,7 @@ async function confirmUnlock(): Promise<void> {
     showToast('账号已解锁，失败计数已清零');
     await loadList();
   } catch (err) {
-    unlockModal.error = err instanceof Error ? err.message : '解锁失败';
+    unlockModal.error = err instanceof Error ? sanitizeMerchantMessage(err.message, '解锁失败') : '解锁失败';
   } finally {
     unlockModal.submitting = false;
   }
@@ -619,8 +621,9 @@ async function confirmUnlock(): Promise<void> {
             <label>角色<span class="req">*</span></label>
             <select v-model="form.role_id" class="select" :disabled="formModal.targetIsSuper" :class="{ 'is-error': formErrors.role_id }" data-testid="account-role">
               <option :value="0" disabled>请选择角色</option>
-              <option v-for="r in assignableRoles" :key="r.id" :value="r.id">{{ r.name }}（{{ r.code }}）</option>
+              <option v-for="r in assignableRoles" :key="r.id" :value="r.id">{{ r.name }}</option>
             </select>
+            <div v-if="selectedRoleCode && !formModal.targetIsSuper" class="field-hint">角色标识（仅用于权限配置）：{{ selectedRoleCode }}</div>
             <div v-if="formModal.targetIsSuper" class="field-hint">唯一超级管理员不可降级或改派角色。</div>
             <div v-if="formErrors.role_id" class="field-error">{{ formErrors.role_id }}</div>
           </div>
@@ -639,7 +642,7 @@ async function confirmUnlock(): Promise<void> {
               <button type="button" class="btn btn-sm btn-secondary" style="height:36px" data-testid="account-gen-password" @click="form.password = generateStrongPassword(12)">随机生成</button>
               <button type="button" class="btn btn-sm btn-secondary" style="height:36px" @click="showFormPassword = !showFormPassword">{{ showFormPassword ? '隐藏' : '显示' }}</button>
             </div>
-            <div class="field-hint">密码不会在日志或提交结果中回显，请线下告知本人。</div>
+            <div class="field-hint">初始密码仅本次显示，请线下告知本人并提醒首次登录修改。</div>
             <div v-if="formErrors.password" class="field-error" data-testid="account-password-error">{{ formErrors.password }}</div>
           </div>
 
@@ -729,7 +732,7 @@ async function confirmUnlock(): Promise<void> {
               <button type="button" class="btn btn-sm btn-secondary" style="height:36px" @click="resetModal.password = generateStrongPassword(12)">随机生成</button>
               <button type="button" class="btn btn-sm btn-secondary" style="height:36px" @click="resetModal.showPwd = !resetModal.showPwd">{{ resetModal.showPwd ? '隐藏' : '显示' }}</button>
             </div>
-            <div class="field-hint">8–20 位含大小写字母与数字。提交成功后不在界面回显密码，仅提示「已重置，请线下告知本人」。</div>
+            <div class="field-hint">8–20 位，需包含大小写字母和数字；重置后请线下告知本人，首次登录需修改密码。</div>
           </div>
           <div class="notice notice-amber"><Icon name="alert" :size="14" /><span>重置后该账号全部旧会话立即失效，下次登录必须修改密码。</span></div>
           <div v-if="resetModal.error" class="auth-error" data-testid="reset-password-error"><span>{{ resetModal.error }}</span></div>

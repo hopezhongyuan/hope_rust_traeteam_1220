@@ -40,6 +40,7 @@ import {
   tagMemberSourceLabel,
 } from '../utils/tag';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const userId = Number(route.query.id || 0);
 
 const detail = ref<AdminUserDetail | null>(null);
@@ -134,7 +135,7 @@ async function loadDetail(includePhone: boolean): Promise<void> {
     showFullPhone.value = includePhone && Boolean(res.phone_full);
     avatarLoadFailed.value = false;
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '用户详情加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '用户详情加载失败') : '用户详情加载失败';
     if (err instanceof ApiClientError && err.status === 404) notFound.value = true;
   } finally {
     loading.value = false;
@@ -155,7 +156,7 @@ async function revealPhone(): Promise<void> {
     if (err instanceof ApiClientError && err.status === 403) {
       phoneError.value = '查看完整手机号被拒绝，请确认当前账号具备查看手机号的权限；当前仍仅展示脱敏手机号。';
     } else {
-      phoneError.value = err instanceof Error ? err.message : '查看完整手机号失败';
+      phoneError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '查看完整手机号失败') : '查看完整手机号失败';
     }
   } finally {
     phoneLoading.value = false;
@@ -177,7 +178,7 @@ async function loadPoints(targetPage: number): Promise<void> {
     pData.value = res;
     pPage.value = res.page;
   } catch (err) {
-    pError.value = err instanceof Error ? err.message : '积分流水加载失败';
+    pError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '积分流水加载失败') : '积分流水加载失败';
   } finally {
     pLoading.value = false;
   }
@@ -192,7 +193,7 @@ async function loadBalances(targetPage: number): Promise<void> {
     bPage.value = res.page;
     bLoadedOnce.value = true;
   } catch (err) {
-    bError.value = err instanceof Error ? err.message : '余额流水加载失败';
+    bError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '余额流水加载失败') : '余额流水加载失败';
   } finally {
     bLoading.value = false;
   }
@@ -223,11 +224,11 @@ async function confirmDisable(payload: { reason: string; note: string }): Promis
     showToast('已禁用账号，用户将立即退出登录');
     await Promise.all([loadDetail(showFullPhone.value), ledgerTab.value === 'points' ? loadPoints(1) : loadBalances(1)]);
   } catch (err) {
-    actionServerError.value = err instanceof Error ? err.message : '禁用失败';
+    actionServerError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '禁用失败') : '禁用失败';
     if (err instanceof ApiClientError && err.code === 'USER_ALREADY_DISABLED') {
-      actionServerError.value = `已是禁用状态：${err.message}`;
+      actionServerError.value = `已是禁用状态：${sanitizeMerchantMessage(err.message)}`;
     } else if (err instanceof ApiClientError && err.status === 403) {
-      actionServerError.value = `无权限执行该操作：${err.message}`;
+      actionServerError.value = `无权限执行该操作：${sanitizeMerchantMessage(err.message)}`;
     }
   } finally {
     actionLoading.value = false;
@@ -245,8 +246,8 @@ async function confirmEnable(): Promise<void> {
     await loadDetail(showFullPhone.value);
   } catch (err) {
     actionServerError.value = err instanceof ApiClientError && err.code === 'USER_ALREADY_ENABLED'
-      ? `当前已是正常状态：${err.message}`
-      : err instanceof Error ? err.message : '启用失败';
+      ? `当前已是正常状态：${sanitizeMerchantMessage(err.message)}`
+      : err instanceof Error ? sanitizeMerchantMessage(err.message, '启用失败') : '启用失败';
   } finally {
     actionLoading.value = false;
   }
@@ -367,14 +368,14 @@ async function confirmEnable(): Promise<void> {
                     v-if="!showFullPhone"
                     type="button"
                     class="btn-link"
-                    style="font-size:11px"
+                    style="font-size: 12px"
                     :disabled="phoneLoading"
                     data-testid="user-phone-reveal-btn"
                     @click="revealPhone"
                   >
 {{ phoneLoading ? '查询中…' : '查看完整手机号' }}
 </button>
-                  <button v-else type="button" class="btn-link" style="font-size:11px" data-testid="user-phone-hide-btn" @click="hidePhone">隐藏</button>
+                  <button v-else type="button" class="btn-link" style="font-size: 12px" data-testid="user-phone-hide-btn" @click="hidePhone">隐藏</button>
                 </div>
               </div>
               <div class="u-kv"><div class="u-kv-label">昵称</div><div class="u-kv-value">{{ detail.nickname }}</div></div>

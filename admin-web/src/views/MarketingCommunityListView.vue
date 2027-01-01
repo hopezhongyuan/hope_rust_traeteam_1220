@@ -87,7 +87,7 @@ function openReject(item: AdminCommunityItem) {
 async function submitReject() {
   if (!rejectTarget.value || rejecting.value) return;
   rejectError.value = '';
-  if (!rejectReason.value.trim()) { rejectError.value = '请填写拒绝理由（服务端空理由返回 400）'; return; }
+  if (!rejectReason.value.trim()) { rejectError.value = '请填写拒绝理由'; return; }
   if ([...rejectReason.value.trim()].length > 200) { rejectError.value = '拒绝理由不能超过 200 字'; return; }
   rejecting.value = true;
   try {
@@ -129,7 +129,7 @@ async function submitReject() {
       <div v-if="actionError" class="mkt-error-box" style="margin:0 16px 12px" data-testid="community-action-error">{{ actionError }}</div>
       <div v-if="loadError && items.length" class="mkt-warn-box">刷新失败，已保留当前列表：{{ loadError }}</div>
       <div v-if="tableMode !== 'success'" class="tbl-wrap">
-        <table class="tbl"><InventoryTableState :mode="tableMode" :columns="1" :message="loadError" :has-filters="hasFilters" :empty-text="filters.status === 'pending' ? '暂无待审核内容' : '暂无符合条件的社区内容'" @retry="loadList" @reset="resetFilters" /></table>
+        <table class="tbl"><InventoryTableState :mode="tableMode" :columns="1" :message="loadError" :has-filters="hasFilters" :empty-text="filters.status === 'pending' ? '暂无待审核内容' : '暂无社区内容'" :empty-desc="filters.status === 'pending' ? '用户发布主题或评论后会进入审核队列，请稍后刷新。' : '用户发布主题或评论后会显示在这里，可调整筛选条件或稍后刷新。'" @retry="loadList" @reset="resetFilters" /></table>
       </div>
       <div v-else class="mkt-audit-list" data-testid="community-list">
         <article v-for="item in items" :key="`${item.target_type}-${item.id}`" class="mkt-audit-card" :data-audit-id="item.id" :data-audit-type="item.target_type" :data-testid="`audit-item-${item.target_type}-${item.id}`">

@@ -401,7 +401,6 @@ onBeforeUnmount(() => {
       <Icon name="alert" :size="14" />
       <div style="flex:1">
         {{ actionError }}
-        <div v-if="actionErrorCode" class="hint dec-error-code" data-testid="pages-action-error-code">错误码：{{ actionErrorCode }}</div>
       </div>
     </div>
     <div v-if="actionInfo" class="dec-alert dec-alert-success" style="margin-bottom:14px">{{ actionInfo }}</div>
@@ -433,7 +432,6 @@ onBeforeUnmount(() => {
       <div v-else-if="loadError" class="empty-state" data-testid="pages-load-error">
         <div style="font-size:15px;font-weight:600;margin-bottom:8px">微页面列表加载失败</div>
         <div class="hint" style="margin:0 auto 8px;max-width:520px">{{ loadError }}</div>
-        <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="pages-load-error-code">错误码：{{ loadErrorCode }}</div>
         <button type="button" class="btn btn-primary" data-testid="pages-retry-btn" @click="load(true)">重新加载</button>
       </div>
 
@@ -547,7 +545,6 @@ onBeforeUnmount(() => {
         <div class="dialog-body">
           <div v-if="createError" class="dec-alert dec-alert-error" style="margin:0" data-testid="new-page-error">
             {{ createError }}
-            <span v-if="createErrorCode" class="hint dec-error-code" style="display:block" data-testid="new-page-error-code">错误码：{{ createErrorCode }}</span>
           </div>
           <div class="field">
             <label>微页面名称 * <span class="hint" style="margin-left:auto">{{ Array.from(newName).length }} / 30</span></label>
@@ -579,7 +576,6 @@ onBeforeUnmount(() => {
         <div class="dialog-body">
           <div v-if="offlineError" class="dec-alert dec-alert-error" style="margin:0" data-testid="offline-error">
             {{ offlineError }}
-            <span v-if="offlineErrorCode" class="hint dec-error-code" style="display:block" data-testid="offline-error-code">错误码：{{ offlineErrorCode }}</span>
           </div>
           <div class="hint">内置首页不可下线。下线后可在版本历史中查看历史版本，或随时重新发布。</div>
         </div>
@@ -600,7 +596,6 @@ onBeforeUnmount(() => {
         <div class="dialog-body">
           <div v-if="deleteError" class="dec-alert dec-alert-error" style="margin:0" data-testid="delete-page-error">
             {{ deleteError }}
-            <span v-if="deleteErrorCode" class="hint dec-error-code" style="display:block" data-testid="delete-page-error-code">错误码：{{ deleteErrorCode }}</span>
           </div>
           <div class="danger-box">删除后小程序不可访问该微页面；若微页面被底部导航引用，服务端将隐藏该 tab（剩余不足 2 个回退默认导航）。</div>
         </div>

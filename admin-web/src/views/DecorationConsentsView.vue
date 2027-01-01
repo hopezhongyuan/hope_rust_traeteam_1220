@@ -137,7 +137,6 @@ onMounted(async () => {
       <div v-else-if="loadError" class="empty-state" data-testid="consents-load-error">
         <div style="font-size:15px;font-weight:600;margin-bottom:8px">同意记录加载失败</div>
         <div class="hint" style="margin:0 auto 8px">{{ loadError }}</div>
-        <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="consents-load-error-code">错误码：{{ loadErrorCode }}</div>
         <button type="button" class="btn btn-primary" data-testid="consents-retry-btn" @click="load(true)">重新加载</button>
       </div>
 

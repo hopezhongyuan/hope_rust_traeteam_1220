@@ -7,6 +7,7 @@ import { ApiClientError } from '../api/client';
 import type { InventoryBalanceItem } from '../api/types';
 import { formatQty, MAX_STOCKTAKE_SKUS, stockStatusMeta } from '../utils/inventory';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const props = withDefaults(
   defineProps<{
     open: boolean;
@@ -67,7 +68,7 @@ async function load(): Promise<void> {
   } catch (err) {
     if (seq !== requestSeq) return;
     if (err instanceof ApiClientError && err.status === 403) return;
-    error.value = err instanceof Error ? err.message : 'SKU 加载失败';
+    error.value = err instanceof Error ? sanitizeMerchantMessage(err.message, 'SKU 加载失败') : 'SKU 加载失败';
   } finally {
     if (seq === requestSeq) loading.value = false;
   }

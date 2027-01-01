@@ -29,7 +29,7 @@ const cacheLabel = computed(() => {
   if (!f) return '';
   if (f.cache_mode === 'scoped_live') return '授权范围逐日实时聚合';
   if (f.cache_mode === 'live_cache' || f.status === 'today_cache') {
-    return f.cache.hit ? `5 分钟缓存命中 · TTL ${f.cache.ttl_seconds}s` : `当日实时聚合 · 5 分钟缓存`;
+    return f.cache.hit ? `5 分钟缓存命中 · ${f.cache.ttl_seconds} 秒内有效` : `当日实时聚合 · 5 分钟缓存`;
   }
   if (f.batch_no) return `已汇总 · 批次 ${f.batch_no}`;
   return '按日汇总';

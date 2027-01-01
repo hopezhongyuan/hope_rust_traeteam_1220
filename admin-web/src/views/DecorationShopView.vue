@@ -120,7 +120,6 @@ onMounted(() => { void load(); });
       <Icon name="alert" :size="14" />
       <div style="flex:1">
         {{ formError }}
-        <div v-if="formErrorCode" class="hint dec-error-code" data-testid="shop-error-code">错误码：{{ formErrorCode }}</div>
       </div>
     </div>
     <div v-if="successMsg" class="dec-alert dec-alert-success" data-testid="shop-save-success"><Icon name="check" :size="14" /><div>{{ successMsg }}</div></div>
@@ -128,7 +127,6 @@ onMounted(() => { void load(); });
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:360px"></div></div>
     <div v-else-if="loadError" class="card empty-state" data-testid="shop-load-error">
       <div>{{ loadError }}</div>
-      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin-top:6px" data-testid="shop-load-error-code">错误码：{{ loadErrorCode }}</div>
       <button type="button" class="btn btn-primary" style="margin-top:14px" data-testid="shop-retry-load" @click="load">重试</button>
     </div>
 

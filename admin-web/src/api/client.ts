@@ -157,7 +157,7 @@ export async function apiRequest<T>(path: string, options: RequestOptions = {}):
   }
   if (!res.ok) {
     const payload = (data || {}) as ApiErrorPayload;
-    const err = new ApiClientError(res.status, payload, `请求失败（HTTP ${res.status}）`);
+    const err = new ApiClientError(res.status, payload, '请求失败，请稍后重试');
     if (res.status === 401) {
       if (!options.skipAuthRedirect && unauthorizedHandler) {
         unauthorizedHandler(err, path);

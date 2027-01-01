@@ -189,7 +189,7 @@ async function runAction(action: WithdrawAction): Promise<void> {
     return;
   }
   if (action === 'payout' && !body?.payout_ref) {
-    modalError.value = '打款单号（payout_ref）必填，请填写线下转账凭证号';
+    modalError.value = '请填写打款单号（线下转账凭证号）';
     return;
   }
 
@@ -312,7 +312,8 @@ function withdraw_noLine(w: WithdrawItem): string {
             :columns="8"
             :message="loadError"
             :has-filters="hasFilters"
-            empty-text="暂无符合条件的提现申请"
+            empty-text="暂无提现申请"
+            empty-desc="分销员提交提现申请后会进入待审核列表，请稍后刷新。"
             @retry="loadList"
             @reset="resetFilters"
           />
@@ -330,7 +331,7 @@ function withdraw_noLine(w: WithdrawItem): string {
               </td>
               <td class="num" style="font-size:12px;color:var(--text-2)">{{ formatBeijingDateTime(item.created_at) }}</td>
               <td style="font-size:12px">{{ item.reviewer_name || '—' }}</td>
-              <td style="font-size:11px;color:var(--text-2);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="item.payout_ref || item.reject_reason || item.fail_reason || ''">
+              <td style="font-size: 12px;color:var(--text-2);max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" :title="item.payout_ref || item.reject_reason || item.fail_reason || ''">
                 {{ item.payout_ref ? `凭证：${item.payout_ref}` : item.reject_reason ? `拒绝：${item.reject_reason}` : item.fail_reason ? `失败：${item.fail_reason}` : '—' }}
               </td>
               <td class="td-right">

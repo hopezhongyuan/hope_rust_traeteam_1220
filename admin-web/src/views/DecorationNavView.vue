@@ -211,7 +211,6 @@ onMounted(() => {
       <Icon name="alert" :size="14" />
       <div style="flex:1">
         {{ errorBanner }}
-        <div v-if="errorCode" class="hint dec-error-code" data-testid="nav-error-code">错误码：{{ errorCode }}</div>
       </div>
       <button v-if="(errorCode.includes('NAV_COUNT_INVALID') || errorBanner.includes('NAV_COUNT_INVALID')) && items.length < 2" type="button" class="btn btn-sm btn-secondary" style="margin-left:8px" data-testid="nav-error-add-tab" @click="addTab">添加页签至 2 个</button>
     </div>
@@ -223,7 +222,6 @@ onMounted(() => {
     <div v-else-if="loadError" class="card empty-state" data-testid="nav-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">导航配置加载失败</div>
       <div class="hint" style="margin:0 auto 8px">{{ loadError }}</div>
-      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="nav-load-error-code">错误码：{{ loadErrorCode }}</div>
       <button type="button" class="btn btn-primary" data-testid="nav-retry-load" @click="load">重试</button>
     </div>
 
@@ -316,7 +314,7 @@ onMounted(() => {
           </div>
 
           <div style="width:100%;border-top:1px solid var(--line);padding-top:12px">
-            <div style="font-size:12px;font-weight:600;margin-bottom:8px">小程序当前已生效导航（线上 published_items）</div>
+            <div style="font-size:12px;font-weight:600;margin-bottom:8px">小程序当前已生效导航（线上版本）</div>
             <div style="border:1px solid var(--line);border-radius:12px;padding:8px;background:#fff" data-testid="nav-published-preview-bar">
               <div v-if="publishedItems.length" class="dec-phone-nav" style="padding:4px 0">
                 <div v-for="(it, idx) in publishedItems" :key="idx" class="dec-phone-nav-item" :class="{ 'is-active': idx === 0 }">

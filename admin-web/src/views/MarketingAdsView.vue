@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import InventoryPager from '../components/InventoryPager.vue';
+import DateTime24Input from '../components/DateTime24Input.vue';
 import InventoryTableState from '../components/InventoryTableState.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
 import { marketingApi, type AdItem } from '../api/marketing';
@@ -102,7 +103,7 @@ async function save() {
   const priority = Number(form.priority);
   const jumpError = validateJumpTarget(form.jumpType, form.jumpTarget);
   if (!form.title.trim() || form.title.trim().length > 60) { saveError.value = '广告名称必填且不超过 60 字'; return; }
-  if (!assetId) { saveError.value = '请选择 05 素材图片（asset_id 为正整数）'; return; }
+  if (!assetId) { saveError.value = '请选择广告图片'; return; }
   if (jumpError) { saveError.value = jumpError; return; }
   if (!Number.isInteger(priority) || Math.abs(priority) > 1_000_000) { saveError.value = '优先级须为 -1000000 至 1000000 的整数'; return; }
   const startIso = form.startAt ? beijingInputToIso(form.startAt) : undefined;
@@ -158,10 +159,10 @@ async function toggleStatus(item: AdItem) {
       <div class="tbl-wrap">
         <table class="tbl tbl-wide" style="min-width:984px" data-testid="ad-table">
           <thead><tr><th style="width:230px" class="sticky-col sticky-edge">图片 / 名称</th><th style="width:180px">跳转</th><th style="width:170px">展示时段（北京时间）</th><th style="width:82px">优先级</th><th style="width:100px">频次</th><th style="width:90px">状态</th><th style="width:132px" class="th-right">操作</th></tr></thead>
-          <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="7" :message="loadError" :has-filters="hasFilters" empty-text="暂无弹窗广告配置" @retry="loadList" @reset="resetFilters" />
+          <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="7" :message="loadError" :has-filters="hasFilters" empty-text="暂无弹窗广告" empty-desc="点击右上角“新建弹窗”添加首条广告；停用或已到期的广告可切换筛选查看。" @retry="loadList" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-ad-id="item.id" :data-testid="`ad-row-${item.id}`">
-              <td class="sticky-col sticky-edge"><div style="display:flex;align-items:center;gap:10px;min-width:0"><img v-if="item.image_url" :src="item.image_url" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#f5f5f7;flex:0 0 auto" /><div style="min-width:0"><b class="cell-ellipsis" :title="item.title">{{ item.title }}</b><div class="hint num">asset_id {{ item.asset_id }}</div></div></div></td>
+              <td class="sticky-col sticky-edge"><div style="display:flex;align-items:center;gap:10px;min-width:0"><img v-if="item.image_url" :src="item.image_url" alt="" style="width:44px;height:44px;border-radius:10px;object-fit:cover;background:#f5f5f7;flex:0 0 auto" /><div style="min-width:0"><b class="cell-ellipsis" :title="item.title">{{ item.title }}</b><div class="hint num">素材编号 {{ item.asset_id }}</div></div></div></td>
               <td><div class="cell-ellipsis" :title="`${jumpTypeLabel[item.jump_type] || item.jump_type} · ${item.jump_target}`">{{ jumpTypeLabel[item.jump_type] || item.jump_type }} · <span class="num">{{ item.jump_target }}</span></div></td>
               <td class="num" style="font-size:12px">{{ item.start_at ? formatBeijingDateTime(item.start_at) : '不限开始' }}<br />至 {{ item.end_at ? formatBeijingDateTime(item.end_at) : '不限结束' }}</td>
               <td class="num"><b>{{ item.priority }}</b></td>
@@ -199,8 +200,8 @@ async function toggleStatus(item: AdItem) {
             <div class="field"><label>跳转目标 *</label><input v-model="form.jumpTarget" class="input num" :placeholder="form.jumpType === 'page' ? '首页填 home，或填写微页面编号' : '请填写数字编号'" data-testid="ad-jump-target" /></div>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-            <div class="field"><label>开始时间（北京时间）</label><input v-model="form.startAt" type="datetime-local" class="input" data-testid="ad-start-input" /></div>
-            <div class="field"><label>结束时间（北京时间）</label><input v-model="form.endAt" type="datetime-local" class="input" data-testid="ad-end-input" /></div>
+            <div class="field"><label>开始时间（北京时间，24 小时制）</label><DateTime24Input v-model="form.startAt" data-testid="ad-start-input" /><div class="field-hint">格式 YYYY-MM-DD HH:mm，到点自动展示</div></div>
+            <div class="field"><label>结束时间（北京时间，24 小时制）</label><DateTime24Input v-model="form.endAt" data-testid="ad-end-input" /><div class="field-hint">留空表示长期展示</div></div>
           </div>
           <div v-if="editItem && (editItem.start_at || editItem.end_at)" class="field-hint">开始 / 结束时间留空将保留原设置；如需调整请填写新的起止时间。</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">

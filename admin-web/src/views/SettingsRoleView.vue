@@ -24,6 +24,7 @@ import {
   toggleNodeSelection,
 } from '../utils/settings';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const roles = ref<RoleItem[]>([]);
 const currentRole = ref<RoleDetail | null>(null);
 const permTree = ref<PermissionNode[]>([]);
@@ -85,7 +86,7 @@ async function initPage(): Promise<void> {
       await selectRole(preferred.id);
     }
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '角色与权限加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '角色与权限加载失败') : '角色与权限加载失败';
   } finally {
     listLoading.value = false;
   }
@@ -105,7 +106,7 @@ async function selectRole(id: number): Promise<void> {
     selectedCodes.value = [...detail.permission_codes];
     permKeyword.value = '';
   } catch (err) {
-    showToast(err instanceof Error ? err.message : '加载角色详情失败');
+    showToast(err instanceof Error ? sanitizeMerchantMessage(err.message, '加载角色详情失败') : '加载角色详情失败');
   } finally {
     detailLoading.value = false;
   }
@@ -151,7 +152,7 @@ async function onSavePermissions(): Promise<void> {
     }
     showToast(`已保存 ${updated.permission_codes.length} 个权限点`);
   } catch (err) {
-    saveError.value = `${err instanceof Error ? err.message : '保存失败'}。已保留当前勾选状态，可点击重试。`;
+    saveError.value = `${err instanceof Error ? sanitizeMerchantMessage(err.message, '保存失败') : '保存失败'}。已保留当前勾选状态，可点击重试。`;
   } finally {
     savingPerm.value = false;
   }
@@ -228,9 +229,9 @@ async function submitRoleForm(): Promise<void> {
     }
   } catch (err) {
     if (err instanceof ApiClientError && err.field && (err.field === 'name' || err.field === 'code')) {
-      roleFormErrors[err.field] = err.message;
+      roleFormErrors[err.field] = sanitizeMerchantMessage(err.message);
     } else {
-      roleFormModal.banner = err instanceof Error ? err.message : '保存失败';
+      roleFormModal.banner = err instanceof Error ? sanitizeMerchantMessage(err.message, '保存失败') : '保存失败';
     }
   } finally {
     roleFormModal.submitting = false;
@@ -290,7 +291,7 @@ async function runDelete(): Promise<void> {
       blockModal.members = (Array.isArray(err.details?.members) ? err.details?.members : []) as BlockMember[];
       blockModal.errorCode = err.code;
     } else {
-      const msg = err instanceof Error ? err.message : '删除失败';
+      const msg = err instanceof Error ? sanitizeMerchantMessage(err.message, '删除失败') : '删除失败';
       if (deleteConfirm.open) deleteConfirm.error = msg;
       else {
         blockModal.open = false;

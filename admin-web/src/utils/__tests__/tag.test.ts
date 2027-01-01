@@ -101,14 +101,16 @@ describe('用户标签规则与上限纯逻辑', () => {
 
   it('403 与券引用错误格式化', () => {
     const e403 = new ApiClientError(403, { code: 'FORBIDDEN', message: '缺少权限 tag:manage' }, '');
-    expect(formatTagError(e403)).toContain('403');
-    expect(formatTagError(e403)).toContain('tag:manage');
+    expect(formatTagError(e403)).toContain('标签管理权限');
+    expect(formatTagError(e403)).toContain('联系管理员');
+    expect(formatTagError(e403)).not.toMatch(/403|FORBIDDEN|tag:manage/);
     const inUse = new ApiClientError(409, {
       code: 'TAG_IN_USE',
       message: '标签被优惠券模板引用',
       details: { references: [{ template_id: 9, template_name: '双十二券' }] } as unknown as import('../../api/types').ApiErrorPayload['details'],
     }, '');
     expect(couponReferencesFromError(inUse)).toEqual([{ template_id: 9, template_name: '双十二券' }]);
-    expect(formatTagError(inUse)).toContain('TAG_IN_USE');
+    expect(formatTagError(inUse)).toContain('标签被优惠券模板引用');
+    expect(formatTagError(inUse)).not.toContain('TAG_IN_USE');
   });
 });

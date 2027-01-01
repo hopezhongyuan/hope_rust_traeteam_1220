@@ -29,6 +29,7 @@ import {
   trackingDeadlineText,
 } from '../utils/order';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const order = ref<OrderDetail | null>(null);
 const loading = ref(true);
 const loadError = ref('');
@@ -70,7 +71,7 @@ async function loadDetail(silent = false): Promise<void> {
   try {
     order.value = await getAdminOrder(id);
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '订单详情加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '订单详情加载失败') : '订单详情加载失败';
     loadStatus.value = typeof (err as { status?: number })?.status === 'number' ? (err as { status: number }).status : 0;
   } finally {
     loading.value = false;
@@ -243,7 +244,7 @@ function openModal(name: 'ship' | 'edit' | 'cancel' | 'remark'): void {
 
           <div class="card">
             <div class="card-head">
-              <div class="card-title">支付 / 发货 / 退款 / 售后时间线 <span class="card-sub">订单日志只追加</span></div>
+              <div class="card-title">支付 / 发货 / 退款 / 售后时间线 <span class="card-sub">记录关键操作</span></div>
             </div>
             <div class="card-body">
               <div v-if="!sortedLogs.length" class="hint">暂无日志</div>
@@ -275,7 +276,7 @@ function openModal(name: 'ship' | 'edit' | 'cancel' | 'remark'): void {
             <div class="card-body">
               <div class="o-receiver" data-testid="detail-receiver">{{ order.address?.receiver || '—' }} · <span class="num">{{ snapshotPhone(order.address) }}</span></div>
               <div class="o-addr-text" data-testid="detail-address">{{ fullAddress(order.address) }}</div>
-              <div class="hint" style="margin-top:10px">下单时地址快照；已发货订单不可修改地址，后台修改地址簿不影响本单。</div>
+              <div class="hint" style="margin-top:10px">收货地址以下单时填写为准；订单发货后不能再修改。</div>
             </div>
           </div>
 

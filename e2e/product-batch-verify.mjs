@@ -343,7 +343,7 @@ export async function runProductBatchE2e(ctx) {
     const failRows = page.locator('[data-testid="batch-result-items"] [data-success="false"]');
     assert((await failRows.count()) === 2, '已上架商品设置定时上架应逐条返回 2 条失败');
     const failReasonText = await failRows.first().innerText();
-    assert(failReasonText.includes('当前已上架，不能设置定时上架') && failReasonText.includes('SCHEDULE_ACTION_NOT_ALLOWED'), `定时失败项应展示具体原因与错误码：${failReasonText}`);
+    assert(failReasonText.includes('当前已上架，不能设置定时上架') && !failReasonText.includes('SCHEDULE_ACTION_NOT_ALLOWED'), `定时失败项应展示商户可读原因且不含错误码：${failReasonText}`);
     await closeResultDialog();
     pass('25 批量定时：3 分钟时间前端拦截、定时设置后列表定时状态列显示动作与时间、取消定时二次确认后清空、非法状态逐条失败');
 
@@ -410,7 +410,7 @@ export async function runProductBatchE2e(ctx) {
     await page.click('[data-testid="batch-publish-btn"]');
     await page.waitForSelector('[data-testid="batch-error"]');
     const err403Text = await page.textContent('[data-testid="batch-error"]');
-    assert(err403Text.includes('403 FORBIDDEN') && err403Text.includes('product:write') && err403Text.includes(real403.body.message), `后端 403 应给出明确权限提示：${err403Text}`);
+    assert(err403Text.includes('商品编辑/上下架') && err403Text.includes('联系管理员') && !err403Text.includes('403') && !err403Text.includes('FORBIDDEN') && !err403Text.includes('product:write'), `后端 403 应以商户可读文案提示且不含状态码、错误码与权限码：${err403Text}`);
     await page.unroute(forbidPattern, fulfill403);
     await page.click('[data-testid="batch-clear-selection"]');
     await page.waitForSelector('[data-testid="batch-action-bar"]', { state: 'detached' });

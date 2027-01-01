@@ -18,6 +18,7 @@ import { showToast } from '../stores/toast';
 import { exportStatusChipClass, formatInt, formatTimeLabel, readHashQuery, replaceHashQuery, scopeFilterLabel } from '../utils/analytics';
 import { beijingTodayDateStr } from '../utils/time';
 import { loadAllCategories } from '../utils/analytics-categories';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 
 const q = readHashQuery();
 const validStatuses = ['', 'queued', 'running', 'success', 'failed', 'expired'];
@@ -95,7 +96,7 @@ async function load(silent = false) {
         data.value = null;
         stopPolling();
       } else {
-        error.value = err.message;
+        error.value = sanitizeMerchantMessage(err.message, '加载导出任务失败');
         errorCode.value = err.code;
         errorStatus.value = err.status;
       }
@@ -162,14 +163,14 @@ async function download(item: ExportTaskView, retried = false) {
       expiresAt: signed.expires_at,
       signedUrl: signed.url,
     };
-    showToast('已通过 10 分钟签名 URL 下载 CSV');
+    showToast('导出文件已开始下载');
   } catch (err) {
     if (err instanceof ApiClientError) {
       if (err.code === 'EXPORT_URL_EXPIRED' && !retried) {
         downloadingId.value = null;
         return download(item, true);
       }
-      rowError.value = { id: item.id, status: err.status, code: err.code, message: err.message };
+      rowError.value = { id: item.id, status: err.status, code: err.code, message: sanitizeMerchantMessage(err.message, '下载失败，请稍后重试') };
       if (err.status === 410) load(true);
     } else {
       rowError.value = { id: item.id, status: 0, code: 'UNKNOWN_ERROR', message: '下载失败，请稍后重试' };
@@ -190,7 +191,7 @@ async function retry(item: ExportTaskView) {
     page.value = 1;
     await load();
   } catch (err) {
-    if (err instanceof ApiClientError) rowError.value = { id: item.id, status: err.status, code: err.code, message: err.message };
+    if (err instanceof ApiClientError) rowError.value = { id: item.id, status: err.status, code: err.code, message: sanitizeMerchantMessage(err.message, '重试失败，请稍后重试') };
   } finally {
     retryingId.value = null;
   }
@@ -254,7 +255,7 @@ onBeforeUnmount(stopPolling);
             <div class="an-concurrency-rules">
               <span>单文件 ≤ {{ formatInt(data.row_limit) }} 行</span>
               <span>文件保留 {{ data.file_ttl_days }} 天</span>
-              <span>签名链接 {{ data.download_url_ttl_seconds / 60 }} 分钟有效</span>
+              <span>下载链接 {{ data.download_url_ttl_seconds / 60 }} 分钟有效</span>
               <span v-if="data.active_count >= data.concurrency_limit" class="chip chip-amber">并发已满，请等待现有任务完成</span>
             </div>
           </div>
@@ -301,7 +302,7 @@ onBeforeUnmount(stopPolling);
               <input v-model="keywordInput" class="input" style="width:200px;height:32px" placeholder="按任务号搜索" data-testid="export-filter-keyword" @keyup.enter="applyFilters" />
               <button type="button" class="btn btn-secondary btn-sm" data-testid="export-filter-search" @click="applyFilters">筛选</button>
             </div>
-            <span class="hint">仅显示当前账号创建的任务，他人任务不可见</span>
+            <span class="hint">仅展示本账号创建的导出任务</span>
           </div>
 
           <AsyncState
@@ -329,7 +330,7 @@ onBeforeUnmount(stopPolling);
                     <td class="num" style="font-size:12px">{{ item.range_start }}<br />至 {{ item.range_end }}</td>
                     <td>
                       <span class="chip" :class="exportStatusChipClass(item.status)" :data-testid="`export-status-label-${item.id}`">{{ item.status_label }}</span>
-                      <div v-if="item.error_message" class="an-err-cell" :title="item.error_message" :data-testid="`export-error-msg-${item.id}`">{{ item.error_message }}</div>
+                      <div v-if="item.error_message" class="an-err-cell" :title="sanitizeMerchantMessage(item.error_message, '导出失败')" :data-testid="`export-error-msg-${item.id}`">{{ sanitizeMerchantMessage(item.error_message, '导出失败') }}</div>
                     </td>
                     <td class="td-right num">{{ item.status === 'success' || item.status === 'expired' ? formatInt(item.row_count) : '—' }}</td>
                     <td class="num" style="font-size:12px">{{ formatTimeLabel(item.expire_at) }}</td>

@@ -82,7 +82,7 @@ async function submit(): Promise<void> {
         data-testid="remark-input"
       />
       <div v-if="fieldError" class="field-error" data-testid="remark-error">{{ fieldError }}</div>
-      <div class="field-hint">最多 200 字，仅后台可见，不通知买家。保存后可在操作日志查看修改记录。</div>
+      <div class="field-hint">仅后台可见，不通知买家；最多 200 字。</div>
     </div>
   </OrderModalShell>
 </template>

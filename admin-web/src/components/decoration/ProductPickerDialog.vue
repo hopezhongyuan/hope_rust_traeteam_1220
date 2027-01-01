@@ -6,6 +6,7 @@ import { api } from '../../api/endpoints';
 import type { ProductAdminListItem } from '../../api/types';
 import { formatPriceRange } from '../../utils/format';
 
+import { sanitizeMerchantMessage } from '../../utils/merchantError';
 const props = withDefaults(
   defineProps<{
     open: boolean;
@@ -79,7 +80,7 @@ async function load(): Promise<void> {
     }
     selectedMap.value = next;
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '商品加载失败';
+    error.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '商品加载失败') : '商品加载失败';
   } finally {
     loading.value = false;
   }

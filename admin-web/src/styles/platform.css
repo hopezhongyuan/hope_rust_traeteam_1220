@@ -1,7 +1,7 @@
 /* 09 平台参数配置：沿用 main.css 色彩令牌与字号阶梯（34/28/22/17/15/13/12/11/9.5） */
 .platform-page { padding-bottom: 64px; }
 
-.field-hint { font-size: 11px; color: var(--text-3); margin-top: 5px; line-height: 1.5; }
+.field-hint { font-size: 12px; color: var(--text-3); margin-top: 5px; line-height: 1.5; }
 
 .plt-banner {
   display: flex; flex-direction: column; gap: 6px;
@@ -27,16 +27,16 @@
 .plt-summary-count { font-size: 22px; font-weight: 600; margin: 10px 0 8px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.25; min-height: 28px; display: flex; align-items: center; }
 .plt-summary-time { font-size: 22px; font-weight: 600; color: var(--text); margin: 10px 0 8px; font-variant-numeric: tabular-nums; letter-spacing: -0.02em; line-height: 1.25; min-height: 28px; white-space: nowrap; }
 .plt-muted { color: var(--text-2); }
-.plt-small-line { font-size: 11px; line-height: 1.6; margin-top: 3px; }
+.plt-small-line { font-size: 12px; line-height: 1.6; margin-top: 3px; }
 
 .plt-group-card { margin-top: 16px; }
 .plt-table th { white-space: nowrap; }
 .plt-table td { vertical-align: top; }
 .plt-field-name { font-size: 13px; font-weight: 600; color: var(--text); }
-.plt-key-line { font-size: 11px; color: var(--text-2); margin-top: 3px; }
-.plt-key-sub { font-size: 11px; color: var(--text-3); margin-top: 2px; word-break: break-all; }
+.plt-key-line { font-size: 12px; color: var(--text-2); margin-top: 3px; }
+.plt-key-sub { font-size: 12px; color: var(--text-3); margin-top: 2px; word-break: break-all; }
 .plt-value-primary { font-size: 13px; font-weight: 500; color: var(--text); word-break: break-all; }
-.plt-value-sub { font-size: 11px; color: var(--text-2); margin-top: 4px; line-height: 1.5; word-break: break-word; }
+.plt-value-sub { font-size: 12px; color: var(--text-2); margin-top: 4px; line-height: 1.5; word-break: break-word; }
 .plt-status-note { font-size: 12px; color: var(--amber); font-weight: 500; margin-bottom: 3px; }
 
 .plt-check-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
@@ -64,26 +64,26 @@
 .plt-dialog { width: 820px; max-height: 92vh; display: flex; flex-direction: column; overflow: hidden; }
 .plt-dialog .dialog-body { overflow-y: auto; flex: 1; }
 .plt-steps { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.plt-step { padding: 4px 9px; border-radius: 8px; background: var(--gray-soft); color: var(--text-2); font-size: 11px; font-weight: 500; }
+.plt-step { padding: 4px 9px; border-radius: 8px; background: var(--gray-soft); color: var(--text-2); font-size: 12px; font-weight: 500; }
 .plt-step.is-active { background: var(--blue-soft); color: var(--blue-deep); }
 .plt-step.is-ok { background: var(--green-soft); color: var(--green); }
 .plt-step.is-fail { background: var(--red-soft); color: var(--red); }
-.plt-step-arrow { color: var(--text-3); font-size: 11px; }
+.plt-step-arrow { color: var(--text-3); font-size: 12px; }
 
 .plt-form { display: flex; flex-direction: column; gap: 16px; }
 .plt-field-block { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: var(--surface-2); display: flex; flex-direction: column; gap: 7px; }
 .plt-field-label-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .plt-field-label { font-size: 13px; font-weight: 600; color: var(--text); }
-.plt-field-key { font-size: 11px; color: var(--text-3); }
+.plt-field-key { font-size: 12px; color: var(--text-3); }
 .plt-current-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 12px; color: var(--text-2); }
-.plt-field-hint { font-size: 11px; color: var(--text-3); line-height: 1.55; }
+.plt-field-hint { font-size: 12px; color: var(--text-3); line-height: 1.55; }
 .plt-field-error { font-size: 12px; color: var(--red); background: var(--red-soft); border-radius: 8px; padding: 7px 10px; line-height: 1.5; }
 
 .plt-upload-box { border: 1px dashed #c9c9d2; border-radius: 12px; background: #fff; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
 .plt-upload-box.is-error { border-color: #e7a6b0; background: #fffafb; }
 .platform-file-input { font-size: 12px; color: var(--text); width: 100%; }
 .platform-file-input:disabled { opacity: 0.5; }
-.plt-upload-meta { font-size: 11px; color: var(--text-3); line-height: 1.5; }
+.plt-upload-meta { font-size: 12px; color: var(--text-3); line-height: 1.5; }
 .plt-pem-summary { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; padding-top: 4px; border-top: 1px solid var(--line); }
 .plt-kv-line { font-size: 12px; color: var(--text-2); width: 100%; }
 
@@ -95,5 +95,5 @@
 .plt-modal-check { border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; background: #fff; }
 .plt-modal-check-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; font-size: 13px; margin-bottom: 10px; }
 .plt-check-mini-list { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; }
-.plt-check-mini-item { display: flex; align-items: flex-start; gap: 7px; font-size: 11px; color: var(--text-2); line-height: 1.5; }
+.plt-check-mini-item { display: flex; align-items: flex-start; gap: 7px; font-size: 12px; color: var(--text-2); line-height: 1.5; }
 .plt-unverified-block { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); display: flex; flex-direction: column; gap: 5px; }

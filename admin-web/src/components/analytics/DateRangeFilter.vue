@@ -135,7 +135,7 @@ function onSubmit() {
       <div class="an-filter-meta-left">
         <span class="num">区间：{{ localStart || '—' }} 至 {{ localEnd || '—' }}<template v-if="days > 0">（{{ days }} 天）</template></span>
         <span class="sep-dot">·</span>
-        <span>时区 Asia/Shanghai</span>
+        <span>北京时间（UTC+8）</span>
         <span v-if="overLimitHint" class="an-warn-text" data-testid="range-overlimit-hint">{{ overLimitHint }}</span>
       </div>
       <div class="an-filter-meta-right">
@@ -147,7 +147,7 @@ function onSubmit() {
     </div>
 
     <div v-if="localError" class="an-inline-error" role="alert" data-testid="range-error">
-      <b>{{ localError.code }}</b> · {{ localError.message }}；未发起查询请求。
+      {{ localError.message }}
     </div>
   </section>
 </template>

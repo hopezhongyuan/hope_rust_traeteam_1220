@@ -1085,7 +1085,6 @@ onBeforeUnmount(() => {
     <div v-else-if="loadError" class="card empty-state" data-testid="editor-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">编辑器加载失败</div>
       <div class="hint" style="margin:0 auto 8px">{{ loadError }}</div>
-      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="editor-load-error-code">错误码：{{ loadErrorCode }}</div>
       <div style="display:flex;gap:8px;justify-content:center">
         <button type="button" class="btn btn-secondary" @click="navigate('/admin/decoration')">返回列表</button>
         <button type="button" class="btn btn-primary" data-testid="editor-retry-load" @click="loadDetail(true)">重新加载</button>
@@ -1128,7 +1127,6 @@ onBeforeUnmount(() => {
         <Icon name="alert" :size="14" />
         <div style="flex:1">
           <b>草稿未保存</b>：{{ saveError }}。本地修改已保留在当前编辑器与本地缓存中，线上版本未变化。
-          <div v-if="saveErrorCode" class="hint dec-error-code" style="margin-top:4px" data-testid="autosave-error-code">错误码：{{ saveErrorCode }}</div>
           <div v-if="saveIssue && saveIssue.blockIndex >= 0" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap" data-testid="save-error-issue">
             <span class="num" data-testid="save-error-location">{{ saveIssue.location }}</span>
             <button type="button" class="btn btn-sm btn-secondary" data-testid="save-error-locate" @click="locateCoupon(saveIssue.blockIndex, saveIssue.couponTemplateId)">定位到区块与券</button>
@@ -1488,7 +1486,7 @@ onBeforeUnmount(() => {
                   </div>
                   <div v-if="fieldError(selectedIndex, 'coupon_template_ids')" class="dec-field-error" data-testid="field-error-coupon_template_ids">{{ fieldError(selectedIndex, 'coupon_template_ids') }}</div>
                   <div class="field-hint">引用营销券模板；停用或未联通时小程序端隐藏。</div>
-                  <details class="dec-tech-details" data-testid="coupon-tech-details">
+                  <details v-if="session.isSuperAdmin" class="dec-tech-details" data-testid="coupon-tech-details">
                     <summary>技术详情</summary>
                     <div class="dec-tech-details-body">
                       DEC-E-15：优惠券区块引用 10 营销券模板；停用的券不展示，过滤后为空时小程序端整块隐藏并 degraded=true，不影响其它区块。保存/发布时引用不存在（404 COUPON_TEMPLATE_NOT_FOUND）或已停用（400 COUPON_DISABLED）会按「第 N 个区块 · 优惠券 → #ID」阻断并可定位；未开始/已结束仅黄色警告不阻断。

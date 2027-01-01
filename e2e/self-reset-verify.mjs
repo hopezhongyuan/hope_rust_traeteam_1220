@@ -270,7 +270,7 @@ subprocess.run([${JSON.stringify(psqlBin)}, url, '-v', 'ON_ERROR_STOP=1', '-q', 
     assert(forbidRes.status() === 403 && (await forbidRes.json()).code === 'FORBIDDEN', `非超管直达提交应被后端 403 FORBIDDEN 拦截，实测 ${forbidRes.status()}`);
     await nonSuperPage.waitForSelector('[data-testid="self-reset-banner-error"]', { state: 'visible', timeout: 5000 });
     const forbidText = await nonSuperPage.locator('[data-testid="self-reset-banner-error"]').innerText();
-    assert(forbidText.includes('403') && forbidText.includes('超级管理员'), `非超管 403 应有明确中文提示：${forbidText}`);
+    assert(forbidText.includes('仅超级管理员可使用自助重置') && forbidText.includes('当前账号没有该权限') && !forbidText.includes('403') && !forbidText.includes('FORBIDDEN'), `非超管 403 应有明确中文提示且不含状态码与错误码：${forbidText}`);
     assert(!(await nonSuperPage.locator('body').innerText()).includes(nonSuperFixture.password), '非超管页面不得明文回显当前密码');
     await auditVisual(nonSuperPage, 'self-reset-non-super-403');
     await shootAdmin(nonSuperPage, 'self-reset-non-super-403.png');

@@ -194,7 +194,7 @@ export class SessionApiError extends Error {
   details?: AuthErrorBody['details'];
 
   constructor(status: number, body: AuthErrorBody) {
-    super(body.message || `请求失败（HTTP ${status}）`);
+    super(body.message || '请求失败，请稍后重试');
     this.status = status;
     this.code = body.code || 'UNKNOWN_ERROR';
     this.field = body.field;

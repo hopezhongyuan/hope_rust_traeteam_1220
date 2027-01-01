@@ -15,6 +15,7 @@ import {
   canonicalPlatformFieldKey,
   certExpiryBadge,
   extractServerFieldErrors,
+  fieldSpecOf,
   formatDateTimeZh,
   isHighRiskField,
   PLATFORM_FIELD_SPECS,
@@ -75,6 +76,12 @@ const highRiskList = computed(() => {
   return Object.keys(values).filter((key) => isHighRiskField(key));
 });
 
+const highRiskLabels = computed(() => highRiskList.value.map(fieldLabel));
+
+function fieldLabel(key: string): string {
+  return fieldSpecOf(key)?.label || '其他字段';
+}
+
 function resetModal(): void {
   for (const key of Object.keys(formValues)) delete formValues[key];
   for (const key of Object.keys(fieldErrors)) delete fieldErrors[key];
@@ -115,7 +122,7 @@ function runLocalValidation(values: Record<string, string>): boolean {
 
 async function onSubmitClick(): Promise<void> {
   if (!props.isSuper) {
-    banner.value = { kind: 'red', title: '无写权限：写操作仅超级管理员可执行（SUPER_ADMIN_ONLY）', state: 'rolled_back', code: 'SUPER_ADMIN_ONLY' };
+    banner.value = { kind: 'red', title: '无写权限：写操作仅超级管理员可执行', state: 'rolled_back', code: 'SUPER_ADMIN_ONLY' };
     return;
   }
   if (isSaving.value) return;
@@ -163,7 +170,7 @@ async function doSave(values: Record<string, string>): Promise<void> {
   banner.value = {
     kind: 'blue',
     title: '保存中：正在保存整组配置并自检…',
-    detail: `提交字段：${Object.keys(values).join('、')}。提交期间按钮已禁用，请勿重复点击。`,
+    detail: `提交字段：${Object.keys(values).map(fieldLabel).join('、')}。提交期间按钮已禁用，请勿重复点击。`,
     state: 'saving',
   };
   try {
@@ -176,7 +183,7 @@ async function doSave(values: Record<string, string>): Promise<void> {
     banner.value = {
       kind: res.self_check.overall === 'fail' ? 'amber' : 'green',
       title: `保存成功并已生效 · 自检：${selfCheckOverallLabel(res.self_check.overall)}`,
-      detail: `更新字段：${res.updated_fields.join('、')}。已切换为后台保存的配置，无需重启。${res.self_check.overall === 'fail' ? '本次保存已生效；自动自检结果仅作参考，不会回滚已保存的配置。' : ''}`,
+      detail: `更新字段：${res.updated_fields.map(fieldLabel).join('、')}。已切换为后台保存的配置，无需重启。${res.self_check.overall === 'fail' ? '本次保存已生效；自动自检结果仅作参考，不会回滚已保存的配置。' : ''}`,
       state: 'saved',
     };
     emit('applied', {
@@ -343,9 +350,12 @@ function badgeForCertMeta(field?: PlatformFieldView): string {
           <div class="plt-banner-title">
             <Icon :name="banner.kind === 'green' ? 'check' : banner.kind === 'blue' ? 'clock' : 'alert'" :size="14" />
             <strong>{{ banner.title }}</strong>
-            <span v-if="banner.code" class="chip" :class="banner.kind === 'red' ? 'chip-red' : 'chip-gray'" data-testid="platform-error-code">{{ banner.code }}</span>
           </div>
           <div v-if="banner.detail" class="plt-banner-detail">{{ banner.detail }}</div>
+          <details v-if="banner.code && isSuper" class="plt-banner-detail" data-testid="platform-error-code">
+            <summary>技术详情</summary>
+            <div class="mono">{{ banner.code }}</div>
+          </details>
           <div v-if="banner.state === 'unknown'" class="plt-banner-actions">
             <button type="button" class="btn btn-sm btn-secondary" :disabled="reconciling" data-testid="platform-reconcile-btn" @click="reconcileUnknown">
               {{ reconciling ? '正在读取…' : '读取最新配置核对' }}
@@ -358,7 +368,7 @@ function badgeForCertMeta(field?: PlatformFieldView): string {
           <div class="plt-high-risk-title">
             <Icon name="shield" :size="15" />高危变更二次确认
           </div>
-          <p class="plt-p">本次将替换 <b>{{ highRiskList.length }}</b> 个敏感凭据 / 证书字段：<span class="mono">{{ highRiskList.join('、') }}</span>。</p>
+          <p class="plt-p">本次将替换 <b>{{ highRiskList.length }}</b> 个敏感凭据 / 证书字段：<span>{{ highRiskLabels.join('、') }}</span>。</p>
           <ul class="plt-risk-list">
             <li>保存成功后立即生效并覆盖原配置，不保留历史版本；</li>
             <li>若任一字段未通过校验，整组不保存，原配置继续生效；</li>

@@ -71,7 +71,8 @@ describe('25 商品批量上下架与批量定时工具', () => {
     );
     expect(publishView.label).toBe('批量上架');
     expect(publishView.items[0]).toMatchObject({ product_name: '云白针织衫', success: true, reason: '' });
-    expect(publishView.items[1]).toMatchObject({ product_name: '曜石黑卫衣', success: false, reason: '商品已上架（PRODUCT_ALREADY_ON_SALE）' });
+    expect(publishView.items[1]).toMatchObject({ product_name: '曜石黑卫衣', success: false, reason: '商品已上架' });
+    expect(publishView.items[1].reason).not.toContain('PRODUCT_ALREADY_ON_SALE');
     expect(publishView.items[2]).toMatchObject({ product_name: '缺失商品', success: false, reason: '商品不存在' });
     expect(batchResultSummary(publishView)).toBe('批量上架完成：共 3 个，成功 1 个，失败 2 个');
 
@@ -90,7 +91,8 @@ describe('25 商品批量上下架与批量定时工具', () => {
       { 1: '云白针织衫', 2: '曜石黑卫衣' },
     );
     expect(scheduleView.label).toBe('批量定时下架');
-    expect(scheduleView.items[1].reason).toBe('当前未上架，不能设置定时下架（SCHEDULE_ACTION_NOT_ALLOWED）');
+    expect(scheduleView.items[1].reason).toBe('当前未上架，不能设置定时下架');
+    expect(scheduleView.items[1].reason).not.toContain('SCHEDULE_ACTION_NOT_ALLOWED');
     const summary = batchResultSummary(scheduleView);
     expect(summary).toContain('批量定时下架已设置');
     expect(summary).toContain('成功 1 个');
@@ -112,7 +114,9 @@ describe('25 商品批量上下架与批量定时工具', () => {
     expect(fallback.items[0].product_name).toBe('商品 #99');
     expect(fallback.items[0].reason).toBe('操作失败（未返回原因）');
     expect(batchFailureReason({ code: 'PUBLISH_VALIDATION_FAILED', message: '上架校验未通过：缺少主图' }))
-      .toBe('上架校验未通过：缺少主图（PUBLISH_VALIDATION_FAILED）');
+      .toBe('上架校验未通过：缺少主图');
+    expect(batchFailureReason({ code: 'PUBLISH_VALIDATION_FAILED', message: '上架校验未通过：缺少主图' }))
+      .not.toContain('PUBLISH_VALIDATION_FAILED');
     expect(batchActionLabel('on_sale')).toBe('批量定时上架');
     expect(batchActionLabel('cancel')).toBe('批量取消定时');
   });
@@ -138,12 +142,12 @@ describe('25 商品批量上下架与批量定时工具', () => {
     expect(scheduleStatusLabel({ scheduled_action: 'on_sale', scheduled_at: null })).toBe('');
   });
 
-  it('请求级错误：403 明确提示缺失权限码，BATCH_LIMIT 明确提示上限', () => {
+  it('请求级错误：403 提示所需操作权限，BATCH_LIMIT 明确提示上限，正文不含权限码与错误码', () => {
     const forbidden = new ApiClientError(403, { code: 'FORBIDDEN', message: '无权限执行该操作' }, '请求失败');
     const forbiddenText = formatBatchRequestError(forbidden, 'product:schedule');
-    expect(forbiddenText).toContain('403 FORBIDDEN');
-    expect(forbiddenText).toContain('product:schedule');
-    expect(forbiddenText).toContain('无权限执行该操作');
+    expect(forbiddenText).toContain('商品定时');
+    expect(forbiddenText).toContain('联系管理员');
+    expect(forbiddenText).not.toMatch(/403|FORBIDDEN|product:schedule/);
 
     const limit = new ApiClientError(
       400,

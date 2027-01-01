@@ -1,6 +1,7 @@
 import { reactive } from 'vue';
 import { assetApi } from '../api/assets';
 import { ApiClientError } from '../api/client';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 import type { AssetDetail, UploadCompleteRequest, UploadTicket, UploadTicketRequest } from '../api/types';
 import {
   createIdempotencyKey,
@@ -89,12 +90,12 @@ export function uploadToOssForm(
         onProgress(92);
         resolve();
       } else {
-        reject(new ApiClientError(xhr.status, { code: 'OSS_UPLOAD_FAILED' }, `OSS 直传失败（HTTP ${xhr.status}）`));
+        reject(new ApiClientError(xhr.status, { code: 'OSS_UPLOAD_FAILED' }, '上传失败，请检查网络后重试'));
       }
     };
     xhr.onerror = () => {
       signal.removeEventListener('abort', onAbort);
-      reject(new ApiClientError(0, { code: 'OSS_NETWORK_ERROR' }, '网络中断，OSS 直传未完成，可点击重试'));
+      reject(new ApiClientError(0, { code: 'OSS_NETWORK_ERROR' }, '网络中断，上传未完成，可点击重试'));
     };
     xhr.onabort = () => {
       signal.removeEventListener('abort', onAbort);
@@ -416,15 +417,15 @@ export class AssetUploadManager {
           task.status = 'queued';
           task.progress = 0;
           task.nextRetryAt = Date.now() + this.concurrencyRetryMs;
-          task.errorMessage = '已有 3 个上传任务进行中，排队等待空位（429）';
+          task.errorMessage = '已有 3 个上传任务进行中，正在排队等待空位';
           this.schedulePump(this.concurrencyRetryMs);
           return;
         }
         if (apiErr.code === 'OSS_NOT_CONFIGURED') {
-          this.ossConfigError = 'OSS 未配置：服务端返回 503 OSS_NOT_CONFIGURED，文件未上传、未入库';
+          this.ossConfigError = '素材存储暂不可用：文件未上传、未入库，请联系管理员完成存储配置后重试';
         }
         const notRetryable = apiErr.status === 400 || apiErr.status === 403 || apiErr.status === 413 || apiErr.status === 415 || apiErr.status === 503;
-        this.failTask(task, apiErr.code, apiErr.status, apiErr.message, !notRetryable);
+        this.failTask(task, apiErr.code, apiErr.status, sanitizeMerchantMessage(apiErr.message, '上传失败，请重试'), !notRetryable);
         return;
       }
 
@@ -470,11 +471,11 @@ export class AssetUploadManager {
       const message = apiErr?.message || (err instanceof Error ? err.message : '上传失败，请重试');
       const code = apiErr?.code || 'UPLOAD_NETWORK_ERROR';
       if (code === 'OSS_NOT_CONFIGURED') {
-        this.ossConfigError = 'OSS 未配置：上传未完成，未生成素材记录';
+        this.ossConfigError = '素材存储暂不可用：上传未完成，未生成素材记录';
       }
       const status = apiErr?.status ?? 0;
       const retryable = !(status === 400 || status === 403 || status === 413 || status === 415 || status === 503);
-      this.failTask(task, code, status, message, retryable);
+      this.failTask(task, code, status, sanitizeMerchantMessage(message, '上传失败，请重试'), retryable);
     } finally {
       task.abortController = null;
       this.abortMap.delete(task.id);

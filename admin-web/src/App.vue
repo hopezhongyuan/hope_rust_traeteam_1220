@@ -92,13 +92,14 @@ import {
   toggleInternalAccess,
 } from './stores/internalAccess';
 
+import { sanitizeMerchantMessage } from './utils/merchantError';
 onForbidden((err: ApiClientError, apiPath: string, requiredPermission?: string) => {
   if (route.path === '/admin/403' || route.path === '/admin/login' || !session.isAuthenticated) return;
   const currentQs = window.location.hash.split('?')[1] || '';
   const latestFrom = currentQs ? `${route.path}?${currentQs}` : route.fullKey;
   navigate('/admin/403', {
     perm: requiredPermission || '',
-    message: err.message,
+    message: sanitizeMerchantMessage(err.message),
     code: err.code,
     api: apiPath,
     from: latestFrom,
@@ -496,9 +497,7 @@ const activeView = computed(() => {
     <div class="admin-main">
       <header class="admin-top" data-testid="admin-topbar">
         <div class="top-left">
-          <div class="crumb" data-testid="breadcrumb">
-            <span class="crumb-parent">{{ sectionLabel }}</span>
-            <Icon name="chev" :size="11" class="crumb-sep" />
+          <div class="crumb" data-testid="breadcrumb" :title="sectionLabel">
             <b class="crumb-current">{{ crumb }}</b>
           </div>
           <RulePopover v-if="ruleItems.length" :key="route.fullKey" :items="ruleItems" :title="`${crumb} · 使用说明`" />
