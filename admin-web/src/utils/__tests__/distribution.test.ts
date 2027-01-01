@@ -43,6 +43,8 @@ describe('04 分销员后台工具与权限映射', () => {
     expect(over.sum).toBe(11000);
     expect(over.message).toContain('合计 110.00%');
     expect(over.message).not.toMatch(/BP|10000|万分比|\/\s*10000/);
+    expect(over.message).not.toMatch(/服务端|RATE_SUM_EXCEEDS|409/);
+    expect(over.message).toContain('保留原值');
     expect(validateRatePair('8%', '4%').message).toBe('合计 12.00%，配置只影响之后的订单');
   });
 

@@ -764,14 +764,15 @@ async function main() {
   const menuRows = await page.locator('.perm-menu-row').count();
   const childRows = await page.locator('.perm-child-row').count();
   assert(menuRows === 10 && childRows === 35, `权限树应为 10 菜单结构码 + 35 业务码 = 45 项，实测 ${menuRows}+${childRows}`);
-  const structureTags = await page.locator('.perm-menu-row .tag', { hasText: '不作鉴权' }).count();
-  assert(structureTags === 10, '菜单节点必须标注「结构码 · 不作鉴权」');
+  const structureTags = await page.locator('.perm-menu-row .tag', { hasText: '菜单可见项' }).count();
+  assert(structureTags === 10, '菜单节点必须标注「菜单可见项」');
+  assert((await page.locator('.perm-menu-row .tag', { hasText: '不作鉴权' }).count()) === 0, '菜单节点不得再显示旧文案「结构码 · 不作鉴权」（G-11 术语统一）');
   await page.click('.role-item[data-role-code="super_admin"]');
   await page.waitForFunction(() => document.querySelector('.role-item.is-active')?.getAttribute('data-role-code') === 'super_admin');
   assert(await page.isDisabled('[data-testid="role-save-permissions"]'), '超管角色保存权限按钮必须禁用');
   const enabledChecks = await page.locator('[data-testid="permission-tree"] .tree-check:not(:disabled)').count();
   assert(enabledChecks === 0, '超管角色权限树全部复选框必须禁用');
-  pass('09 角色：预置五类齐全，45 项含 10 结构码并标注不作鉴权，超管全选且不可编辑（S-N-12）');
+  pass('09 角色：预置五类齐全，45 项含 10 结构码并标注「菜单可见项」，超管全选且不可编辑（S-N-12）');
 
   // 自定义角色勾选 + 父子联动 + 保存 product:write / order:read
   const customRoleName = `联调角色${String(Date.now()).slice(-4)}`;
@@ -898,24 +899,31 @@ async function main() {
   // 操作日志筛选、只读详情抽屉与不可删
   await page.goto(`${ADMIN}/#settings-log`, { waitUntil: 'networkidle' });
   await page.waitForSelector('[data-testid="log-table"] tbody tr');
-  assert((await page.textContent('[data-testid="log-append-only-notice"]')).includes('不可修改、不可删除'), '日志页必须展示只追加不可改删提示');
+  const appendOnlyText = await page.textContent('[data-testid="log-append-only-notice"]');
+  assert(appendOnlyText.includes('不可修改删除') && appendOnlyText.includes('保留 1 年'), '日志页必须展示只追加不可改删与保留期提示');
+  assert(!appendOnlyText.includes('不可修改、不可删除'), '日志页不得再显示旧文案「不可修改、不可删除」（S-02 文案统一）');
   await page.selectOption('[data-testid="log-filter-module"]', 'settings');
   await page.selectOption('[data-testid="log-filter-result"]', '1');
   await page.click('[data-testid="log-filter-submit"]');
   await page.waitForTimeout(800);
   const filteredRows = await page.locator('[data-testid="log-table"] tbody tr').allInnerTexts();
   assert(filteredRows.length > 0 && filteredRows.every((t) => t.includes('成功') && t.includes('系统设置')), '日志按模块与成功筛选结果不一致');
+  const firstLogId = await page.locator('[data-testid="log-table"] .log-detail-btn').first().getAttribute('data-log-id');
   await page.locator('[data-testid="log-table"] .log-detail-btn').first().click();
   await page.waitForSelector('[data-testid="log-detail-drawer"]');
   const drawer = page.locator('[data-testid="log-detail-drawer"]');
   assert((await drawer.getAttribute('data-readonly')) === 'true', '日志详情抽屉必须标记只读');
   assert((await drawer.locator('button', { hasText: '保存' }).count()) === 0 && (await drawer.locator('button', { hasText: '删除' }).count()) === 0, '只读抽屉不得出现保存/删除按钮');
+  // S-02：技术详情收进可折叠区，需展开后读取；请求 ID 与日志 ID 仍在技术详情内
+  const techSummary = drawer.locator('details.tech-details > summary');
+  assert((await techSummary.count()) === 1, '超管日志详情应提供「技术详情」折叠区');
+  await techSummary.first().click();
   assert(((await page.textContent('[data-testid="log-detail-request-id"]')).trim() || '—') !== '', '日志详情应展示请求 ID');
   const drawerText = await drawer.innerText();
-  assert(drawerText.includes('角色名快照') && drawerText.includes('来源 IP') && drawerText.includes('发生时间'), '详情应包含角色快照、IP 与时间字段');
+  assert(drawerText.includes('操作人角色') && drawerText.includes('来源 IP') && drawerText.includes('发生时间'), '详情应包含角色快照、IP 与时间字段');
+  assert(!drawerText.includes('角色名快照'), '详情不得再显示旧字段名「角色名快照」（S-02 术语统一）');
   await auditVisual(page, 'admin-log-drawer');
   await shootAdmin(page, '09-admin-log-drawer.png');
-  const firstLogId = await drawer.locator('.kv-val.num').first().innerText().then((t) => t.replace('#', '').trim());
   const delLog = await fetch(`${API}/admin/settings/logs/${firstLogId}`, { method: 'DELETE', headers: { authorization: `Bearer ${adminToken}` } });
   assert(delLog.status === 405 || delLog.status === 403 || delLog.status === 404, `日志 DELETE 接口不应可用，实测 ${delLog.status}`);
   await page.click('[data-testid="log-drawer-close"]');

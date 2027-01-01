@@ -220,27 +220,42 @@ const tabRowTabs = computed(() => (activeModule.value ? visibleTabsForModule(act
 const internalOn = computed(() => Boolean(session.isSuperAdmin) && internalAccessState.enabled);
 const internalNavList = computed(() => (internalOn.value ? internalNavTabs(hasPerm) : []));
 
+function specialPageLabel(path: string): string {
+  if (path === '/admin/product/edit') return '商品编辑';
+  if (path === '/admin/settings/self-reset') return '自助重置';
+  if (path === '/admin/user/detail') return '用户详情';
+  if (path === '/admin/order/detail') return '订单详情';
+  if (path === '/admin/after-sale/detail') return '售后详情';
+  if (path === '/admin/distribution/detail') return '分销员详情';
+  if (path === '/admin/decoration/edit') return '微页面编辑器';
+  if (path === '/admin/decoration/preview') return '页面预览';
+  if (path === '/admin/marketing/community/detail') return route.query.type === 'comment' ? '评论审核详情' : '主题审核详情';
+  if (path === '/admin/inventory/in/new') return route.query.id ? (route.query.mode === 'view' ? '入库单详情' : '编辑入库单') : '新建入库单';
+  if (path === '/admin/inventory/out/new') return route.query.id ? (route.query.mode === 'view' ? '出库单详情' : '编辑出库单') : '新建出库单';
+  if (path.startsWith('/admin/inventory/stocktake/') && path !== '/admin/inventory/stocktake') return '盘点录入';
+  return '';
+}
+
+const pageLabel = computed(() => {
+  if (route.path === '/admin/403') return '无权限';
+  const special = specialPageLabel(route.path);
+  if (special) return special;
+  const mod = activeModule.value;
+  const tab = mod?.tabs.find((t) => tabMatchesPath(t, route.path));
+  if (tab) return tab.label;
+  if (route.path === '/admin/assets') return '素材中心';
+  if (route.path === '/admin/assets/upload') return '上传队列';
+  return mod?.label || '管理后台';
+});
+
+// 面包屑与页签去重：多页签模块的面包屑显示模块名，当前页面由页签行高亮展示；详情与单页签页面显示页面名。
 const crumb = computed(() => {
   if (route.path === '/admin/403') return '无权限';
+  const special = specialPageLabel(route.path);
+  if (special) return special;
   const mod = activeModule.value;
-  const p = route.path;
-  if (p === '/admin/product/edit') return '商品编辑';
-  if (p === '/admin/settings/self-reset') return '自助重置';
-  if (p === '/admin/user/detail') return '用户详情';
-  if (p === '/admin/order/detail') return '订单详情';
-  if (p === '/admin/after-sale/detail') return '售后详情';
-  if (p === '/admin/distribution/detail') return '分销员详情';
-  if (p === '/admin/decoration/edit') return '微页面编辑器';
-  if (p === '/admin/decoration/preview') return '页面预览';
-  if (p === '/admin/marketing/community/detail') return route.query.type === 'comment' ? '评论审核详情' : '主题审核详情';
-  if (p === '/admin/inventory/in/new') return route.query.id ? (route.query.mode === 'view' ? '入库单详情' : '编辑入库单') : '新建入库单';
-  if (p === '/admin/inventory/out/new') return route.query.id ? (route.query.mode === 'view' ? '出库单详情' : '编辑出库单') : '新建出库单';
-  if (p.startsWith('/admin/inventory/stocktake/') && p !== '/admin/inventory/stocktake') return '盘点录入';
-  const tab = mod?.tabs.find((t) => tabMatchesPath(t, p));
-  if (tab) return tab.label;
-  if (p === '/admin/assets') return '素材中心';
-  if (p === '/admin/assets/upload') return '上传队列';
-  return mod?.label || '管理后台';
+  if (mod && mod.tabs.filter((t) => !t.internal).length > 1) return mod.label;
+  return pageLabel.value;
 });
 
 const sectionLabel = computed(() => activeModule.value?.label || '管理后台');
@@ -312,11 +327,11 @@ watch(
 );
 
 watch(
-  () => [crumb.value, brandState.name, session.isAuthenticated, route.path],
+  () => [pageLabel.value, brandState.name, session.isAuthenticated, route.path],
   () => {
     if (!session.isAuthenticated || route.path === '/admin/login') return;
     const shop = brandState.name.trim();
-    document.title = shop ? `${crumb.value} · ${shop} · 管理后台` : `${crumb.value} · 管理后台`;
+    document.title = shop ? `${pageLabel.value} · ${shop} · 管理后台` : `${pageLabel.value} · 管理后台`;
   },
   { immediate: true },
 );
@@ -500,7 +515,7 @@ const activeView = computed(() => {
           <div class="crumb" data-testid="breadcrumb" :title="sectionLabel">
             <b class="crumb-current">{{ crumb }}</b>
           </div>
-          <RulePopover v-if="ruleItems.length" :key="route.fullKey" :items="ruleItems" :title="`${crumb} · 使用说明`" />
+          <RulePopover v-if="ruleItems.length" :key="route.fullKey" :items="ruleItems" :title="`${pageLabel} · 使用说明`" />
         </div>
         <div class="top-actions-wrap">
           <div id="admin-top-actions" class="top-actions" data-testid="top-actions"></div>

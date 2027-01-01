@@ -10,6 +10,20 @@ export async function loadCategories(force = false): Promise<CategoryAdminItem[]
   return res.items;
 }
 
+/** 分类下拉选项去重：仅保留启用分类，同名分类只保留首个（一级优先），二级加前缀展示。 */
+export function categoryFilterOptions(categories: CategoryAdminItem[]): Array<{ id: number; label: string }> {
+  const seen = new Set<string>();
+  const out: Array<{ id: number; label: string }> = [];
+  for (const c of categories) {
+    if (c.status !== 1) continue;
+    const name = String(c.name || '').trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push({ id: c.id, label: c.level === 2 ? `└ ${name}` : name });
+  }
+  return out;
+}
+
 export function categoryDisplayName(
   categories: CategoryAdminItem[],
   categoryId: number | null | undefined,

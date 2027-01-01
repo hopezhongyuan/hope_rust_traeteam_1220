@@ -149,7 +149,7 @@ function lockCountdownLabel(item: AdminAccountItem): string {
 }
 
 function disableBlockReason(item: AdminAccountItem): string {
-  if (item.is_super) return '唯一超管不可停用';
+  if (item.is_super) return '唯一超级管理员不可停用';
   if (item.id === session.user?.id) return '不可停用自己的账号';
   return '';
 }

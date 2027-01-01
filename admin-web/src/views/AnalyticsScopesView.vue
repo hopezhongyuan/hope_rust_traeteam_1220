@@ -65,7 +65,7 @@ function categorySummary(item: RoleScopeView): string {
     const head = names.slice(0, 4).join('、');
     return `指定分类：${head}${names.length > 4 ? ` 等 ${names.length} 项` : ''}（含子分类）`;
   }
-  return item.role_code === 'super_admin' ? '全部（超管固定）' : '全部';
+  return item.role_code === 'super_admin' ? '全部（超级管理员固定）' : '全部';
 }
 
 function openEdit(item: RoleScopeView) {
@@ -170,7 +170,7 @@ onMounted(load);
       <Icon name="shield" :size="15" />
       <div>
         <b>权限要求：查看范围列表需 analytics:read 或 role:write；修改角色范围需 role:write</b>
-        <div class="an-banner-sub">当前角色：{{ session.role.roleLabel }} · role:write：{{ session.canRoleWrite ? '已授予' : '未授予（保存按钮已禁用）' }} · 超管角色固定为全部范围，不可修改。</div>
+        <div class="an-banner-sub">当前角色：{{ session.role.roleLabel }} · role:write：{{ session.canRoleWrite ? '已授予' : '未授予（保存按钮已禁用）' }} · 超级管理员角色固定为全部范围，不可修改。</div>
       </div>
     </div>
 
@@ -221,7 +221,7 @@ onMounted(load);
                   >
 配置范围
 </button>
-                  <span v-else class="tag" data-testid="super-scope-locked">超管固定全部</span>
+                  <span v-else class="tag" data-testid="super-scope-locked">超级管理员固定全部</span>
                 </td>
               </tr>
             </tbody>

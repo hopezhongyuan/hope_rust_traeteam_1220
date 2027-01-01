@@ -123,23 +123,22 @@ async function save() {
         <div class="card-title">等级配置 <span class="card-sub">阈值不可重复 · 折扣率如 90 表示 9 折</span></div>
       </div>
       <div class="tbl-wrap">
-        <table class="tbl tbl-wide" style="min-width:1002px" data-testid="level-table">
-          <thead><tr><th style="width:140px" class="sticky-col sticky-edge">等级</th><th style="width:120px">成长值阈值</th><th style="width:150px">折扣率</th><th style="width:160px">折扣文案</th><th style="width:96px">会员数</th><th style="width:96px">状态</th><th style="width:120px">更新时间</th><th style="width:120px" class="th-right">操作</th></tr></thead>
+        <table class="tbl tbl-wide" style="min-width:840px" data-testid="level-table">
+          <thead><tr><th style="width:140px" class="sticky-col sticky-edge">等级</th><th style="width:120px">成长值阈值</th><th style="width:150px">折扣率</th><th style="width:96px">会员数</th><th style="width:96px">状态</th><th style="width:120px">更新时间</th><th style="width:120px" class="th-right">操作</th></tr></thead>
           <tbody v-if="loading && !items.length">
-            <tr v-for="n in 4" :key="n"><td colspan="8"><div class="skeleton skeleton-bar" style="height:20px;margin:4px 0"></div></td></tr>
+            <tr v-for="n in 4" :key="n"><td colspan="7"><div class="skeleton skeleton-bar" style="height:20px;margin:4px 0"></div></td></tr>
           </tbody>
           <tbody v-else-if="loadError && !items.length">
-            <tr><td colspan="8"><div class="empty-state" data-testid="level-load-error"><div class="empty-title">等级加载失败</div><div class="empty-desc">{{ loadError }}</div><button class="btn btn-primary" data-testid="level-retry-btn" @click="loadList">重试</button></div></td></tr>
+            <tr><td colspan="7"><div class="empty-state" data-testid="level-load-error"><div class="empty-title">等级加载失败</div><div class="empty-desc">{{ loadError }}</div><button class="btn btn-primary" data-testid="level-retry-btn" @click="loadList">重试</button></div></td></tr>
           </tbody>
           <tbody v-else-if="!items.length">
-            <tr><td colspan="8"><div class="empty-state" data-testid="level-empty"><div class="empty-title">暂无会员等级</div><div class="empty-desc">可新增一个门槛为 0 的基础会员等级。</div></div></td></tr>
+            <tr><td colspan="7"><div class="empty-state" data-testid="level-empty"><div class="empty-title">暂无会员等级</div><div class="empty-desc">可新增一个门槛为 0 的基础会员等级。</div></div></td></tr>
           </tbody>
           <tbody v-else>
             <tr v-for="item in sortedItems" :key="item.id" :data-level-id="item.id" :data-testid="`level-row-${item.id}`">
               <td class="sticky-col sticky-edge"><b class="cell-ellipsis" :title="item.name">{{ item.name }}</b></td>
               <td class="num">{{ formatPoints(item.threshold) }}</td>
-              <td class="num">{{ (item.discount_rate / 100).toFixed(item.discount_rate % 100 ? 2 : 0) }}%（{{ item.discount_rate }}）</td>
-              <td>{{ item.discount_label || discountRateLabel(item.discount_rate) }}</td>
+              <td class="num">{{ discountRateLabel(item.discount_rate) }}</td>
               <td class="num">{{ formatPoints(item.member_count) }}</td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
               <td class="muted num">{{ formatBeijingDateTime(item.updated_at) }}</td>
@@ -161,7 +160,7 @@ async function save() {
         <div class="dialog-body">
           <div class="field"><label for="level-name">等级名称 *</label><input id="level-name" v-model="form.name" class="input" maxlength="20" data-testid="level-name-input" /></div>
           <div class="field"><label for="level-threshold">成长值阈值 *</label><input id="level-threshold" v-model="form.threshold" class="input num" inputmode="numeric" data-testid="level-threshold-input" /><div class="field-hint">非负整数，各等级不可重复。</div></div>
-          <div class="field"><label for="level-discount">折扣率（%）*</label><input id="level-discount" v-model="form.discountPercent" class="input num" data-testid="level-discount-input" /><div class="field-hint">0–100，最多两位小数；例如 90 表示 9 折。</div></div>
+          <div class="field"><label for="level-discount">折扣率（%）*</label><div class="input-with-suffix"><input id="level-discount" v-model="form.discountPercent" type="number" min="0" max="100" step="0.01" class="input num" data-testid="level-discount-input" /><span class="input-suffix">%</span></div><div class="field-hint">0–100，最多两位小数；例如 90 表示 9 折。</div></div>
           <div class="field"><label for="level-status">状态</label><select id="level-status" v-model="form.status" class="select"><option value="enabled">启用</option><option value="disabled">停用</option></select></div>
           <div v-if="saveError" class="mkt-error-box" data-testid="level-save-error">{{ saveError }}</div>
         </div>
@@ -173,3 +172,19 @@ async function save() {
     </div>
   </section>
 </template>
+
+<style scoped>
+.input-with-suffix {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.input-with-suffix .input {
+  flex: 1;
+}
+.input-suffix {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-2);
+}
+</style>

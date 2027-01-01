@@ -17,10 +17,12 @@ function checker(granted: string[]) {
 describe('PC 后台一级导航与页签配置', () => {
   it('一级菜单固定 10 项且顺序正确，素材并入商品且无旧编号', () => {
     expect(NAV_MODULES.map((m) => m.label)).toEqual([
-      '概览', '商品', '订单', '用户', '库存', '营销', '分销', '装修', '数据', '设置',
+      '功能导航', '商品', '订单', '用户', '库存', '营销', '分销', '装修', '数据', '设置',
     ]);
     expect(NAV_MODULES.find((m) => m.key === 'analytics')?.label).toBe('数据');
     expect(NAV_MODULES.map((m) => m.label).join('')).not.toMatch(/0[1-9]|10/);
+    expect(NAV_MODULES.map((m) => m.label)).not.toContain('概览');
+    expect(NAV_MODULES.find((m) => m.key === 'overview')?.tabs.map((t) => t.label)).toEqual(['功能导航']);
     const product = NAV_MODULES.find((m) => m.key === 'product')!;
     expect(product.tabs.map((t) => t.label)).toEqual(['商品列表', '分类管理', '素材中心', '上传队列']);
     expect(NAV_MODULES.some((m) => m.label === '素材')).toBe(false);
@@ -57,10 +59,11 @@ describe('PC 后台一级导航与页签配置', () => {
     expect(visibleModules(checker(['marketing:read'])).some((e) => e.module.key === 'analytics')).toBe(false);
   });
 
-  it('概览权限控制与默认落点、无概览权限回退首个可访问菜单', () => {
+  it('功能导航权限控制与默认落点、无功能导航权限回退首个可访问菜单', () => {
     const withOverview = checker([OVERVIEW_PERMISSION, 'marketing:read']);
     expect(defaultLandingPath(withOverview)).toBe('/admin/overview');
-    expect(visibleModules(withOverview)[0].module.label).toBe('概览');
+    expect(visibleModules(withOverview)[0].module.label).toBe('功能导航');
+    expect(visibleModules(withOverview)[0].module.label).not.toBe('概览');
 
     const withoutOverview = checker(['user:read', 'marketing:read']);
     const mods = visibleModules(withoutOverview);

@@ -634,8 +634,10 @@ watch(
 onMounted(() => {
   readRouteToState();
   lastAppliedKey = route.fullKey;
-  void loadGroups();
-  void loadList();
+  // 首屏优先请求素材列表并渲染首屏卡片，分组与计数在列表返回后再加载，避免首屏请求竞争。
+  void loadList().finally(() => {
+    void loadGroups();
+  });
   if (route.query.picker === 'single' || route.query.picker === 'multiple') {
     openPickerFromRoute();
   }
@@ -841,14 +843,14 @@ onBeforeUnmount(() => {
 
         <div v-else class="as-grid" data-testid="asset-grid">
           <div
-            v-for="item in items"
+            v-for="(item, index) in items"
             :key="item.id"
             class="as-card"
             :class="{ 'is-sel': selected.has(item.id), 'is-dead': item.status === 'deleted' }"
             :data-testid="`asset-card-${item.id}`"
             @click="openPreview(item)"
           >
-            <AssetThumb :id="item.id" :src="assetThumbSrc(item)" :alt="item.name" :width="item.width" :height="item.height" :show-dim="true" :dead="item.status === 'deleted'">
+            <AssetThumb :id="item.id" :src="assetThumbSrc(item)" :alt="item.name" :width="item.width" :height="item.height" :show-dim="true" :dead="item.status === 'deleted'" :eager="index < 12">
               <button
                 v-if="item.status === 'active'"
                 type="button"
@@ -968,11 +970,11 @@ onBeforeUnmount(() => {
             <tr v-for="n in 8" :key="n"><td colspan="9"><div class="skeleton" style="height:24px"></div></td></tr>
           </tbody>
           <tbody v-else-if="items.length > 0 && !loadError">
-            <tr v-for="item in items" :key="item.id" :data-testid="`asset-row-${item.id}`">
+            <tr v-for="(item, index) in items" :key="item.id" :data-testid="`asset-row-${item.id}`">
               <td class="sticky-col"><input v-if="item.status === 'active'" type="checkbox" class="checkbox" :checked="selected.has(item.id)" :aria-label="`选择 ${item.name}`" @change="toggleCard(item)" /></td>
               <td class="sticky-col-2 sticky-edge">
                 <div class="as-table-asset">
-                  <AssetThumb :id="item.id" class="as-table-thumb" :src="assetThumbSrc(item)" :alt="item.name" :dead="item.status === 'deleted'" />
+                  <AssetThumb :id="item.id" class="as-table-thumb" :src="assetThumbSrc(item)" :alt="item.name" :dead="item.status === 'deleted'" :eager="index < 8" />
                   <div style="min-width:0">
                     <div class="cell-name" style="max-width:100%" :title="item.name">{{ item.name }}</div>
                     <div class="cell-sub">#A-{{ item.id }} · {{ item.group_name || '未分组' }}</div>

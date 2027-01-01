@@ -51,10 +51,10 @@ export function marketingStatusChipClass(status: string | null | undefined): str
 }
 
 export function discountRateLabel(bps: number): string {
-  if (bps >= 10000) return '无折扣';
-  if (bps <= 0) return '0 折';
-  const zhe = bps / 1000;
-  return `${Number.isInteger(zhe) ? zhe.toFixed(0) : zhe.toFixed(1)} 折`;
+  if (!Number.isFinite(bps)) return '—';
+  if (bps <= 0) return '0%';
+  const percent = Math.min(100, bps / 100);
+  return `${Number(percent.toFixed(2))}%`;
 }
 
 export function formatPoints(value: number | null | undefined): string {
@@ -100,16 +100,9 @@ export function formatPointRatio(value: number | null | undefined): string {
 
 export function parsePointRatioInput(raw: string | number): { ratio: number | null; error: string } {
   const s = String(raw).trim();
-  if (s.endsWith('%')) {
-    const pctRaw = s.slice(0, -1).trim();
-    if (!/^\d{1,4}$/.test(pctRaw)) return { ratio: null, error: '按百分比填写时请填整数（如 100%、250%）' };
-    const pct = Number(pctRaw);
-    if (pct > 1000 || pct % 10 !== 0) return { ratio: null, error: '百分比须为 0%–1000% 之间 10% 的整数倍' };
-    return { ratio: pct / 100, error: '' };
-  }
-  if (!/^\d{1,2}(\.\d)?$/.test(s)) return { ratio: null, error: '每元返积分需为 0–10 的数值，最多 1 位小数' };
+  if (!/^\d{1,2}(\.\d)?$/.test(s)) return { ratio: null, error: '积分返还比例需为 0–10 的数值，最多 1 位小数（单位：积分/元）' };
   const n = Number(s);
-  if (n < 0 || n > 10) return { ratio: null, error: '每元返积分须在 0–10 之间' };
+  if (n < 0 || n > 10) return { ratio: null, error: '积分返还比例须在 0–10 积分/元之间' };
   return { ratio: n, error: '' };
 }
 
@@ -265,10 +258,10 @@ export const MARKETING_STATES_GUIDE = [
 ] as const;
 
 export const UNOPENED_MARKETING_ITEMS = [
-  { name: '黑名单', reason: '文档与 TECH §16.4 未实现黑名单能力，本端不提供入口。' },
-  { name: '按会员等级限制领券', reason: '券模板无等级限制字段，领券中心与发放页只按每人限领 per_user_limit 展示与校验。' },
-  { name: '独立限时活动玩法', reason: '仅支持券固定起止有效期与广告展示时段，不提供拼团/秒杀/限时活动独立配置入口。' },
-  { name: '券作废入口', reason: '后端保留 voided 状态枚举但无作废接口，本端不提供作废按钮。' },
-  { name: '敏感词后台配置', reason: '词库为服务端内置最小集，后台只展示服务端返回的 hit_words 与人工审核入口，不提供词库维护。' },
-  { name: '广告曝光/点击统计', reason: '07 统计未实现且本期明确范围外，仅展示服务端可用的券发放/核销统计。' },
+  { name: '黑名单', reason: '当前暂未提供黑名单能力，因此不展示入口。' },
+  { name: '按会员等级限制领券', reason: '券模板暂不支持等级限制，领券中心与发放页仅按每人限领数量展示与校验。' },
+  { name: '独立限时活动玩法', reason: '仅支持券固定起止有效期与广告展示时段，不提供拼团、秒杀、限时活动独立配置入口。' },
+  { name: '券作废入口', reason: '当前不提供券作废能力，因此不展示作废按钮。' },
+  { name: '敏感词后台配置', reason: '词库为服务端内置最小集，后台只展示服务端返回的命中词与人工审核入口，不提供词库维护。' },
+  { name: '广告曝光/点击统计', reason: '当前仅展示券发放与核销统计，广告曝光与点击统计暂未开放。' },
 ] as const;

@@ -4660,3 +4660,150 @@ node p5-focus-nav.mjs; node p5b-focus-cycle.mjs; node p5c-confirm.mjs; node p5d-
 4. **回放状态：e2e 未回放**。本机无 PostgreSQL / Redis（`postgres`、`psql`、`redis-server` 均不存在，无相关服务），Docker 守护进程未运行（`docker info` 连接 `dockerDesktopLinuxEngine` 失败），仓库无 `.env`（仅 `.env.example`），无 Rust 预编译产物（`target\debug` 不存在）；且 `e2e/*.mjs` 须由 `e2e/verify.mjs` 在既有 76 项通过后驱动并依赖种子数据。**本轮 e2e 结论仅基于 `npm run lint`（覆盖 `e2e`，EXIT=0）+ 三方核对（前端实现源码、后端 Rust 真实错误消息、既有单测断言），未声称任何 e2e 用例已通过。**
 5. **最终状态**：分支 `fix/ux-p1-batch2` 提交链 `767f389`（业务）→ `11eef83`（QUALITY.md §34）→ `b0357a6`（e2e 11 处）→ `a48cfea`（e2e 3 处）→ 本次 QUALITY.md 更正提交；工作区干净；**未推送、未合并、未改动 `local/develop`**。§34 第 8、10、11 项中「4 处 e2e 改动未提交」的表述以本节为准（已全部提交）。
 6. **遗留**：合并后仍需在具备 PostgreSQL / Redis / 种子数据的环境执行 `e2e/verify.mjs` 全量回归，重点覆盖本次改动的 14 条断言；`order03:440/453/582` 与 `marketing10:401` 为小程序端文本（本批未改 `miniprogram`），已核对不受影响。
+
+## 35 后台全站走查第三批（17 条口径项 + 4 项遗留 P2）独立验收（2027-01-02）
+
+- 被验对象：工作树 `C:\My_Project_Leo\TraeStage3\wt\ux-p2`，分支 `fix/ux-p2-copy`，基线本机 `main` `89710b142ea740db39438f6381787455a971ec9f`，被验 HEAD `4a0e72444b14a2adaaf50c572987d3c538bb95c2`（9 个提交：`2775787` 全局、`e1803da` 设置、`e38ac51` 营销、`f3413f6` 分销、`bb276db` 数据、`491eff0` 库存、`45ab6c7` 测试、`4a97486` 文档 TECH §40/§41、`4a0e724` 格式）。
+- 本节为 05 独立验收记录；本轮 05 另提交 1 个 e2e 断言提交 `c6cb7008ec22173db75f8feb7ad208d95e5efd2e` 与本节所在 QUALITY.md 提交；**未推送、未合并、未改动 `local/develop`、未触碰 `wt\ux-p1`**。
+
+### 35.1 结论：**阻断**（1 项 P1 未解决）
+
+P1：角色与权限页「变更摘要」与实际提交差异不一致，且标签三权限无法经界面授予（详见 35.6）。其余 16 条口径项与 4 项遗留 P2 的功能与文案均按决策落地，门禁四件套全通过。**建议先修复 P1（或由 01 明确降级为已知遗留并写入决策）后再合并。**
+
+> 2027-01-02 复验更新：本结论已被 §35.13 取代——04 追加提交 `3052680` 已修复 P1 并经独立复验通过，结论改为**可合并**（新增 1 项 P2 见 §35.13）。
+
+### 35.2 范围核对（无越界）
+
+- `git diff 89710b1..4a0e724 --name-only`：仅 `admin-web/src/**`（含 `admin-web/src/utils/__tests__/**`）与 `TECH.md`；**无后端（`crates/`）、无接口契约（`admin-web/src/api/**` 未改）、无迁移（`migrations/` 未改）、无鉴权模型改动、无 e2e 改动**。
+- 鉴权相关文件仅文案改动：`stores/session.ts`（角色标签「超级管理员 · 全部权限」）、`utils/pageRules.ts`、`utils/platform.ts`、`utils/tag.ts`、`utils/distribution.ts`；`internalAccess.ts` 门控逻辑与基线逐行一致（内部页签 `internal: true` 与 `visibleTabsForModule` 过滤在基线已存在，本批未改）。
+- 04 报「未推送未合并、e2e 零改动」核实成立（本轮 05 的 e2e 提交为验收方独立提交，不属 04 交付）。
+
+### 35.3 覆盖清单（真实 Chrome 1440×900，headless；两套身份）
+
+验证方式：`playwright-core` 驱动本机 Chrome（`C:\Program Files\Google\Chrome\Application\chrome.exe`），视口 1440×900；**全程本地 stub**（`context.route` 拦截全部 `/admin/**` 与 `/api/**`，内存夹具，未连接任何真实后端、未产生真实写请求）；身份为 stub 夹具：非超管「运营」（`is_super=false`，31 项权限，不含 `tag:assign`）与「超级管理员」（`is_super=true`，35 项权限）。
+
+| 项 | 结论 | 证据（`probe*.json` 键） |
+| --- | --- | --- |
+| G-01 / A-02 / I-01 内部页签与探测卡片、数据范围/批次对账页、入库出库「再次提交（幂等验证）」 | 通过 | `probe1-internal.json` 46/46：非超管侧边栏无内部验收入口、5 个内部页签不入页签行、5 条深链全部拦截至 403、3 个单据「再次提交」按钮计数 0；超管默认隐藏、开启「内部验收」后侧边栏分组 5 项且页面可达、3 个「再次提交」按钮可见并真实发起 `POST .../submit`；关闭后恢复拦截 |
+| G-09 概览更名「功能导航」+「同步品牌信息」说明 | 通过 | `probe2-copy.json` G-09-*：页面与页签均为「功能导航」、无「概览」、无「默认进入/另立需求」、含「同步品牌信息」与「不会修改店铺资料」 |
+| G-11 术语（超级管理员／¥／北京时间 24 小时制／ISO 前端格式化） | 通过 | `probe2-copy.json` G-11-*：无「超管/系统超管」、订单与日志页无 ISO 串、金额 `¥1,234.56`、时间 `YYYY-MM-DD HH:mm:ss` |
+| U-02 用户详情与标签弹层 | 通过（含 1 项 P2） | `probe2-copy.json` U-02-*：非超管无「技术详情」、无 openid/unionid/头像来源/密文/本期不提供；标签弹层无 409/错误码/白名单/规则版本，重名提交显示「名称已存在」中文；列表无「规则版本」 |
+| M-01 积分/元 0–10 步进 0.1 | 通过 | `probe2-copy.json` M-01-*：输入框 `type=number min=0 max=10 step=0.1`、单位「积分/元」、无「百分比/100%」；填 12 本地报错且保存禁用；填 2.5 保存发出 `PUT ratio=2.5` 且回显更新 |
+| I-02 阈值文案与分类下拉去重 | 通过 | `probe2-copy.json` I-02-*：文案「低库存标准：可用库存 ≤ 10」；分类下拉无重名、不含停用分类 |
+| S-01 权限树分组折叠/锚点/全选/只看已选/变更摘要 | 功能通过，**摘要一致性 P1** | `probe3-regress.json` S-01-*：折叠/锚点展开/全选本组/取消本组/只看已选均生效；保存写入成功、保存后脏态清零；**`S-01-summary-matches-actual` 失败（P1）** |
+| S-02 日志动作码中文映射、对象「名称（#ID）」、技术详情 | 通过 | `probe3-regress.json` S-02-*：已映射码显示中文（登录成功/平台参数保存/保存角色权限），未映射回退原码（`inventory.in.submit` 等）；对象显示「超级管理员（#1）」「业务对象（#3）」；非超管无技术详情且无请求 ID/UA/ISO，超管展开「技术详情」可见；模块筛选与重置正常 |
+| S-03 平台参数业务分组与「移除库内覆盖值」 | 通过 | `probe3-regress.json` S-03-*：分组名「微信小程序/微信支付/分享链接」；非超管只读、无字段键、无移除按钮；超管修改→回退→移除（`DELETE /admin/settings/platform/share_link_base`，来源变「环境变量」）均生效；弹层标题「移除库内覆盖值」、确认词未填时提交禁用 |
+| M-02 素材/商品/用户选择器与「获取 ID」指引 | 通过 | `probe2-copy.json` M-02-*：素材 ID 输入框 `readonly`、选择器可打开并回填 ID、跳转目标含「获取 ID」指引与按钮；发券弹层用户选择器可搜索，提示「按标签/等级圈选用户列二期」 |
+| M-03 折扣率百分比与 KPI 当前页标注 | 通过（含 1 项 P2） | `probe2-copy.json` M-03-*：显示 `95%`/`90%`、无「9.5 折」；优惠券 KPI 副标题「基于当前页」；无「本页不伪造流水数据」 |
+| D-01 KPI 本页口径、超 100% 业务语、下拉去重 | 通过 | `probe2-copy.json` D-01-*：KPI「本页一级平均比例 · 基于当前页」；合计 110% 时预览显示业务语且提交后服务端 409 被映射为中文业务语（无 409/RATE_SUM_EXCEEDS/HTTP）；分类下拉无重名 |
+| A-01 万/亿、期初 0 显示「—」、口径说明弹层 | 通过（含 1 项 P2） | `probe2-copy.json` A-01-*：期初为 0 时周转显示「—」并注「期初库存为 0，暂不计算周转天数」；金额显示「亿/万」；口径说明弹层已去除 `02/04` 模块序号、`TECH §`、`ANL-E-`；**仍含接口字段名（P2）** |
+| G-12 订单与售后默认近 30 天、显式展示、一键看全部、KPI 骨架块 | 通过 | `probe2-copy.json` G-12-*：默认 `from=2026-12-04&to=2027-01-02`、横幅「默认展示近 30 天」、一键「查看全部时间」后请求不带 from/to 且条数 30→45、再点恢复 30 天；KPI 骨架块在加载期存在；售后页同样默认 30 天并可切全部时间 |
+| G-03 规范本身 | 文档已落地，残留 1 项 P2 | `TECH.md` §40/§41；残留见 35.6 P2-1 |
+
+4 项遗留 P2：权限树折叠/锚点（=S-01，通过）、订单默认时间范围（=G-12，通过）、佣金与结算「待抵扣」卡提示（代码核对 `commission-offset-card` 已有 `title` 与点击提示；**未做浏览器悬浮实测**，列入未测项）、面包屑重复（`probe3-regress.json` R-crumb-*：多页签模块面包屑显示模块名、页签行高亮当前页、详情页显示页面名，侧边栏与页签导航仍可达）。
+
+### 35.4 回归（不只看文案）
+
+- 订单：默认 30 天后翻页请求保留 `from/to`（`page=2`）；加状态筛选后请求同时带 `status` 与 `from/to` 且回到第 1 页；筛选后总条数 10 笔、下一页按预期禁用。
+- 权限页保存：正向对照（只动权威清单内权限）摘要「移除 1 项」与实际写入完全一致；保存后脏态清零。
+- 日志页：模块筛选（`module=inventory`）返回行均为库存动作，重置后恢复近 7 天查询。
+- 平台参数：修改 `share_link_base` → `PUT` 成功且回显更新 → 改回原值成功 → 「移除库内覆盖值」`DELETE` 成功且来源变环境变量。
+- 面包屑去重后导航仍可达：订单模块面包屑「订单」、页签切到售后管理、详情页「入库单详情」、侧边栏点击商品模块回到 `#list`。
+
+### 35.5 单测 303→307 逐文件比对
+
+- 逐文件用例名比对（基线 `89710b1` vs HEAD）：**无删除用例**；净增 4 条（`analytics` +1、`inventory` +1、`order` +1、`settings` +1）；3 条为改名（`marketing` 2 条、`navigation` 1 条），改名用例均保留原断言意图。
+- 新增 4 条为真实断言，含不含技术码的反向断言（如折扣率 `95%` 且 `not.toMatch` 旧「9.5 折」、日志动作码未命中回退原码且不含中文猜测、订单默认近 30 天边界、库存阈值文案）。
+- 被改断言为「期望改成新文案」而非弱化：`discountRateLabel(9500)` 由 `9.5 折` 改为 `95%` 并新增反向断言；`parsePointRatioInput('100%')` 由通过改为拒绝（口径 M-01 收窄）；`distribution.test.ts` 在不改用例名的前提下新增 2 条业务语断言。
+- 根目录 `npm test`：40 文件 / **307 passed**（`gate-npm-test.log`）。
+
+### 35.6 缺陷分级
+
+- **P1（阻断）S-01 变更摘要与实际提交差异不一致 + 标签权限无法经界面授予**：勾选 `tag:assign`（DB `permission` 表存在、权限树可见、`type=button`）与 `analytics:export` 后，摘要显示「新增 2 项：用户打标、导出数据」，但保存请求体不含 `tag:assign`，落库仅新增 `analytics:export`；根因是前端 `AUTHORITATIVE_BUSINESS_CODES`（32 项）未覆盖后端 35 个业务码中的 `tag:read/tag:manage/tag:assign`，`buildPermissionPayload` 静默丢弃。过滤逻辑为基线既有，但本批新增的「变更摘要」把不一致显性化并给出错误承诺，且自定义角色经界面无法获得标签权限。证据：`probe3-regress.json` → `S-01-summary-matches-actual`（`claimedAdded=[tag:assign, analytics:export]`、`writtenAdded=[analytics:export]`、`payloadHasTagAssign=false`）。
+- **P2-1（A-01/G-03 残留）** 口径说明弹层仍显示接口字段名 `user_id`/`goods_id`/`category_id`/`distributor_id`（后端 `definitions` 原文「去重规则」），弹层对所有 `analytics:read` 用户可见；`sanitizeAnalyticsCopy` 未覆盖字段名。证据：`probe2-copy.json` → `A-01-defs-no-field-names` 失败、`obs.A-01-defs-residual`。
+- **P2-2（M-03）** 会员等级「折扣率」与「折扣文案」两列内容完全相同（均为百分比），后端 `discount_label` 不再展示，信息重复且表头与内容不符。证据：`probe2-copy.json` → `obs.M-03-level-columns`、`M-03-two-discount-cols-same`。
+- **P2-3（U-02）** 积分流水「来源」列 `pointSourceText` 会去掉备注前两位数字，备注以两位数字开头时显示被截断（夹具「2026-12-28 活动赠送」→「26-12-28 活动赠送」），且「类型」列同时显示原始备注，两列不一致；当前后端备注无数字前缀，暂不触发。证据：`probe-remark.json`。
+- **P2-4（S-03）** 「移除库内覆盖值」弹层确认词仍为「确认删除」，与「移除」口径不一致；确认按钮由 `btn-danger` 改为 `btn-secondary`，破坏性操作视觉降级（仍需输入确认词）。
+- **P2-5（D-03 遗留未闭环）** 分销员页「待审核提现（全部）」卡、提现审核页「待审核/已通过」两张可点击统计卡仍无 `title`/悬停提示（本批仅处理佣金与结算页「待抵扣」卡）。
+- **P2-6（S-02）** 未映射动作码按决策 B 回退原码，后端实际产生的动作码中约 20 个未在 `ACTION_LABELS` 覆盖（`category.create`、`inventory.in.submit`、`inventory.stocktake.submit`、`ad.enable`、`product.batch_publish`、`terms.publish` 等），商户可见列表会显示英文码；未映射字段键在日志差异表对所有用户显示原始键名（`FIELD_LABELS` 仅 19 项）。
+- **P2-7（文档口径）** `product-12-tags-requirements.md` 记「按标签发券本期做」，与 `TECH.md` §27.1「券侧 `target=tag` 发放未做」冲突，建议 01 统一。
+
+### 35.7 04 两处说明核实
+
+- **M-02「按标签/等级圈选用户」确属二期：成立。** `wt/audit-20270101/decisions.md` M-02 B 明确「跳转目标与按标签圈选列二期」；后端无按标签发券接口（`target_tag_id` 仅用于标签合并）；`TECH.md` §27.1 记券侧 `target=tag` 发放未做。发券弹层已按此提示「按标签/等级圈选用户列二期」（`probe2-copy.json` M-02-user-picker）。
+- **「冲抵」卡：经营总览确无该卡；04 落在分销「待抵扣」卡可接受。** `AnalyticsOverviewView.vue` 只有「佣金支出（已入账 + 待结算）」，无冲抵/待抵扣卡；走查报告 D-03 落点为「分销 → 佣金与结算」页统计卡，04 改在 `DistributionCommissionsView.vue` 的 `commission-offset-card`（待抵扣），与报告落点一致。**但报告 D-03 同时点名的分销员页与提现审核页可点击统计卡未处理**（见 P2-5）。
+
+### 35.8 e2e 断言更新（05 单独提交 `c6cb700`，未改被测业务代码）
+
+- 改动文件：`e2e/nav-redesign-verify.mjs`、`e2e/verify.mjs`、`e2e/marketing10-verify.mjs`、`e2e/analytics07-verify.mjs`。
+- 未删断言：`assert(` 计数 `nav-redesign` 57→63、`verify` 133→137、`marketing10` 119→122、`analytics07` 127→130；被替换的旧期望行均有对应新期望或同源 API 等价断言。
+- 保留原意图 + 反向断言：概览更名（新增「不得再显示旧名概览」）、面包屑去重（新增「不得再重复页签名」「内部页签不得出现在页签行、应出现在侧边栏内部验收分组」）、菜单结构码标注（新增「不得再显示不作鉴权」）、日志字段名与只追加提示（新增反向断言）、素材 ID 只读（新增「不得手填」与「选择器回填 ID」）。
+- 两处因内部验收门控无法在非超管页面完成，改由同源 API 断言保留原意图：分类角色越权 `scope=all` 必须真实 403 且不返回部分指标；无 `role:write` 账号修改范围必须真实 403；同时新增非超管深链内部页被拦截的反向断言。
+- **e2e 未回放**：本机无 PostgreSQL / Redis / 种子数据与 Rust 产物，`e2e/*.mjs` 依赖既有 76 项通过后的驱动与种子数据；本轮 e2e 结论仅基于 `npm run lint`（覆盖 `e2e`，EXIT=0）、`node --check` 语法检查与前端实现源码三方核对，**未声称任何 e2e 用例已通过**。
+
+### 35.9 门禁四件套（e2e 提交后重跑）
+
+| 门禁 | 结果 | 证据 |
+| --- | --- | --- |
+| `npm run typecheck` | EXIT=0 | `gate-typecheck.log` |
+| `npm run lint`（含 `e2e`） | EXIT=0 | `gate-lint.log` |
+| 根目录 `npm test` | EXIT=0，40 文件 / 307 passed | `gate-npm-test.log` |
+| `npm run build --workspace=admin-web` | EXIT=0，`✓ built` | `gate-admin-build.log` |
+
+### 35.10 未测项与理由
+
+- 真实后端联调与真实数据：本轮全量 stub，未连接任何真实服务、未产生真实写请求；结论限于前端展示层、门控与请求构造。
+- e2e 回放：见 35.8。
+- 佣金与结算「待抵扣」卡 `title` 悬浮提示：仅代码核对，未做浏览器悬浮实测。
+- 真机 / 多浏览器 / 小程序端：仅 headless Chrome 1440×900；本批未改 `miniprogram`，未复核。
+- 性能与压测：本批无接口、查询与迁移改动，未执行。
+- 非超管真实账号登录：使用 stub 身份夹具（运营 / 超级管理员），权限集按夹具，未验证真实账号与角色矩阵的组合。
+
+### 35.11 证据路径
+
+`C:\Users\leooo\.trae-cn\team\projects\temp_20270102_07\evidence-ux-p2\`
+- 探针与夹具：`qa-lib.mjs`、`probe1-internal.mjs`、`probe2-copy.mjs`、`probe3-regress.mjs`、`probe-remark.mjs`、`probe-platform-debug.mjs`
+- 结果：`probe1-internal.json`（46/46）、`probe2-copy.json`（52/53，唯一失败即 P2-1）、`probe3-regress.json`（36/37，唯一失败即 P1）、`probe-remark.json`、`probe-platform-debug.json`
+- 截图：`probe1-ops.png`、`probe1-super.png`、`probe2-last.png`、`probe3-ops.png`、`probe3-super.png`
+- 门禁日志：`gate-typecheck.log`、`gate-lint.log`、`gate-npm-test.log`、`gate-admin-build.log`
+
+### 35.12 最终状态
+
+分支 `fix/ux-p2-copy`：被验 9 个提交 `2775787`→`4a0e724`（04 交付）→ `c6cb700`（05 e2e 断言）→ 本节所在 QUALITY.md 提交；工作区干净；**未推送、未合并、未改动 `local/develop`、未触碰 `wt\ux-p1`**。合并前需先处理 35.6 的 P1。
+
+### 35.13 `3052680` 定向复验（2027-01-02，结论：**可合并**）
+
+- 被验提交：`30526803701f39e08ce005b9e3a8d824e880bb36`（04 追加，仅 `admin-web/src/**` 共 13 个文件；无后端、无接口契约、无迁移、无 e2e 改动）。05 本轮另提交 e2e `ac64d5548a2cd11bac13c693f701eaa6bac49b88` 与本节所在提交；`c6cb700`、`905e704` 保持不变。
+- 结论：**可合并**。P1 已修复并复验通过；6 项 P2 全部修复；复验新发现 1 项 P2（非超管摘要显示原始未识别权限码），不构成阻断；剩余「按标签发券口径文档冲突」转负责人决策。
+
+**P1 根因与修复验证**
+
+- 根因：前端 `AUTHORITATIVE_BUSINESS_CODES` 仅 32 项，缺 `tag:read` / `tag:manage` / `tag:assign`，`buildPermissionPayload` 静默丢弃；摘要按勾选集合计算，与提交载荷不一致。
+- 修复：权威清单扩为 35 项并新增 `AUTHORITATIVE_PERMISSION_NAMES`；新增 `splitPermissionSelection`（`payload` / `unknown` 显式拆分，不再静默丢弃）与 `permissionChangeSummary`（摘要按实际 `payload` 计算）；存在未识别码时保存前即阻止提交；超管可见「技术详情」（实际提交码 + 未识别码），非超管仅见中文提示。
+- 复验（真实 Chrome 1440×900，stub 身份）：勾选 3 项当前未授权码（`tag:assign`、`analytics:export`、`decoration:publish`）→ 摘要「保存前变更摘要（按实际提交 34 项计算）：新增 3 项，移除 0 项。新增：导出数据、发布装修、用户打标」；`PUT` 载荷含 3 项、落库含 3 项、载荷与落库集合完全一致、实际新增集合与摘要逐项一致、保存后脏态清零；非超管无「技术详情」、无未识别横幅。证据：`probe4-fix.json`（`P1-*` 全通过）。
+- 未识别权限码路径：构造含清单外码 `legacy:ghost` 的角色 → 未识别横幅出现（未被静默丢弃）；点击保存未发出任何 `PUT`、角色权限未变；超管横幅与「技术详情」显示原始码，非超管横幅与保存错误提示均不含原始码。
+- **新增 P2（非阻断）**：非超管在变更摘要「移除」列表中仍会看到原始未识别权限码（实测 `移除：legacy:ghost`），与「非超管看不到原始码」的口径不一致；建议 04 修正 `codeName` 回退或对非超管隐藏未知码名称。证据：`probe4-fix.json` → `B-ops-no-raw-code` 失败（唯一失败项）。
+
+**前后端权限清单一致性（静态核对 `catalog-check.json`）**
+
+- 前端 35 码 / 35 名；后端 `crates/domain/src/settings.rs` `PERMISSION_CATALOG` 为 Button 34 项 + `platform:read`（Menu 型但参与子账号鉴权）= 35 项业务码；码集合与中文名逐项一致（`nameMismatch=[]`、`onlyBe=[]`、`onlyFe=['platform:read']` 属类型差异而非缺失，后端该条 `name` 同为「平台参数」）。
+- 单测已断言 35 项长度、唯一性、`tag` 三码名称、「名称键集合 = 码集合」，并以全树勾选往返断言 `payload` 等于 35 码、`unknown` 为空；**但单测未直接读取后端 Rust 清单**，跨文件一致性由本次静态核对确认。
+
+**6 项 P2 复验（全部通过）**
+
+1. 口径说明弹层：字段名已替换为「用户编号 / 商品编号 / 分类编号 / 分销员编号」等，无 `user_id` 等英文键；`（分）`→`（元）`、`+ level`→`+ 层级`。
+2. 等级页：仅剩「折扣率」一列（表头 7 列），骨架 / 错误 / 空态 `colspan=7` 与表头一致。
+3. 积分流水来源：`pointSourceText` 不再截断，来源列完整显示「2026-12-28 活动赠送」并带 `title`。
+4. 移除覆盖值弹层：确认词为「确认移除」，旧词「确认删除」不再通过门控，提交按钮为 `btn-danger`。
+5. 分销统计卡：分销员页「待审核提现（全部）」与提现审核页「待审核 / 待打款」均补 `title`、副标题与点击提示；点击后带 `status=pending` 跳转 / 筛选并弹出说明。
+6. 动作码映射：`ACTION_LABELS` 扩至 171 项，含 10 个 `tag.*` 与 `product.schedule_execute.off_sale` 等动态码；未命中仍回退原码（实测 `order.custom_dynamic_2027` 显示原码）。
+
+**单测 307→311**：`settings.test.ts` 7→11（1 条改名 + 4 条新增，无删除），`analytics.test.ts` / `platform.test.ts` 仅改名并新增断言（含反向断言）；根目录 `npm test` 40 文件 / **311 passed**（`gate2-npm-test.log`）。
+
+**e2e**：`platform09-verify.mjs:426-443` 确认词改为「确认移除」并新增旧词反向断言（该文件 assert 100→101，未删断言、未改业务代码），单独提交 `ac64d55`；上轮已改的 4 个文件经逐项核对与本批最新文案一致，无需再改。**e2e 仍未回放**（本机无 PostgreSQL / Redis / 种子数据），结论基于 `npm run lint`（覆盖 `e2e`，EXIT=0）、`node --check` 与前端实现源码核对，未声称任何 e2e 用例通过。
+
+**门禁**：`typecheck` / `lint` / `npm test`(311) / `admin-web build` 全部 EXIT=0（`gate2-typecheck.log`、`gate2-lint.log`、`gate2-npm-test.log`、`gate2-admin-build.log`）。
+
+**转负责人决策**：`product-12-tags-requirements.md`「按标签发券本期做」与 `TECH.md` §27.1「券侧 `target=tag` 发放未做」的口径冲突本次未处理，建议 01 统一文档或明确二期范围。
+
+**06 提交范围建议**：分支 `fix/ux-p2-copy`，HEAD `ac64d5548a2cd11bac13c693f701eaa6bac49b88`（04 的 9 个提交 + `3052680` + 05 的 `c6cb700` / `ac64d55` / 本节提交），目标 `main`（本机基线 `89710b1` 之上）；**未推送、未合并、未改动 `local/develop`、未触碰 `wt\ux-p1`**。

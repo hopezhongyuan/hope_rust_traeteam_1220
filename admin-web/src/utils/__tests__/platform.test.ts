@@ -85,11 +85,13 @@ describe('平台参数 key 归一化与来源格式化', () => {
     expect(JSON.stringify(keyDisplay)).not.toContain('BEGIN');
   });
 
-  it('高危字段识别与删除确认词固定', () => {
+  it('高危字段识别与移除确认词固定且与移除库内覆盖值一致', () => {
     expect(isHighRiskField('pay.private_key')).toBe(true);
     expect(isHighRiskField('wechat_pay_api_v3_key')).toBe(true);
     expect(isHighRiskField('pay.notify_url')).toBe(false);
-    expect(DELETE_CONFIRM_WORD).toBe('确认删除');
+    expect(DELETE_CONFIRM_WORD).toBe('确认移除');
+    expect(DELETE_CONFIRM_WORD).not.toBe('确认删除');
+    expect(DELETE_CONFIRM_WORD).toContain('移除');
   });
 });
 

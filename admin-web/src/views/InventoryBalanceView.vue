@@ -9,7 +9,7 @@ import type { CategoryAdminItem, InventoryBalanceItem, InventorySummary } from '
 import { navigate, route } from '../router';
 import { formatFullTime } from '../utils/format';
 import { formatQty, stockStatusMeta } from '../utils/inventory';
-import { categoryDisplayName, loadCategories } from '../utils/inventory-data';
+import { categoryDisplayName, categoryFilterOptions, loadCategories } from '../utils/inventory-data';
 
 import { sanitizeMerchantMessage } from '../utils/merchantError';
 const LIST_PATH = '/admin/inventory';
@@ -25,6 +25,7 @@ let handledKey = '';
 
 const filter = reactive({ keyword: '', category_id: '', stock_status: '' });
 
+const categoryOptions = computed(() => categoryFilterOptions(categories.value));
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize.value)));
 const hasFilters = computed(() => Boolean(filter.keyword.trim() || filter.category_id || filter.stock_status));
 
@@ -164,8 +165,8 @@ watch(
             <label>分类</label>
             <select v-model="filter.category_id" class="select">
               <option value="">全部分类</option>
-              <option v-for="c in categories" :key="c.id" :value="String(c.id)">
-                {{ c.level === 2 ? '└ ' : '' }}{{ c.name }}
+              <option v-for="c in categoryOptions" :key="c.id" :value="String(c.id)">
+                {{ c.label }}
               </option>
             </select>
           </div>

@@ -11,6 +11,7 @@ import {
 } from '../api/distribution';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
+import { internalToolsVisible } from '../stores/internalAccess';
 import { showToast } from '../stores/toast';
 import { formatCents, formatBeijingDateTime } from '../utils/format';
 import {
@@ -41,6 +42,7 @@ const tableMode = computed<'loading' | 'error' | 'empty' | 'success'>(() => {
   if (!items.value.length) return 'empty';
   return 'success';
 });
+const internalToolsOn = computed(() => internalToolsVisible());
 const activeOnPage = computed(() => items.value.filter((i) => i.status === 'active').length);
 const withdrawableOnPage = computed(() => items.value.reduce((s, i) => s + i.withdrawable_amount, 0));
 
@@ -136,6 +138,11 @@ function onPageChange(nextPage: number, nextSize: number): void {
   void loadList();
 }
 
+function openPendingWithdrawals(): void {
+  showToast('正在进入待审核提现列表：审核期间金额冻结，审核通过后进入待打款');
+  navigate('/admin/distribution/withdrawals', { status: 'pending' });
+}
+
 function openDetail(item: DistributorListItem): void {
   navigate('/admin/distribution/detail', { id: item.id, from: listFromKey() });
 }
@@ -180,7 +187,7 @@ async function submitStatus(): Promise<void> {
 <template>
   <section class="page" data-testid="distributors-page">
     <Teleport to="#admin-top-actions" defer>
-      <button type="button" class="btn btn-secondary" data-testid="distributors-states-link" @click="navigate('/admin/distribution/states')">异常与冲突说明</button>
+      <button v-if="internalToolsOn" type="button" class="btn btn-secondary" data-testid="distributors-states-link" @click="navigate('/admin/distribution/states')">异常与冲突说明</button>
         <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="distributors-refresh-btn" @click="loadList(); loadPendingCount()">
           <Icon name="refresh" :size="14" />刷新
         </button>
@@ -202,10 +209,16 @@ async function submitStatus(): Promise<void> {
         <div class="d-stat-v num" style="font-size:22px">{{ formatCents(withdrawableOnPage) }}</div>
         <div class="d-stat-sub">可提现 = 已入账 − 冻结 − 已提现</div>
       </div>
-      <button type="button" class="d-stat-card" data-testid="distributors-pending-withdraw-card" @click="navigate('/admin/distribution/withdrawals', { status: 'pending' })">
+      <button
+        type="button"
+        class="d-stat-card"
+        title="点击进入待审核提现列表：审核期间金额冻结，审核通过后进入待打款"
+        data-testid="distributors-pending-withdraw-card"
+        @click="openPendingWithdrawals"
+      >
         <div class="d-stat-k">待审核提现（全部）</div>
         <div class="d-stat-v num">{{ pendingWithdrawCount ?? '—' }} <small style="font-size:13px;font-weight:400;color:var(--text-3)">笔</small></div>
-        <div class="d-stat-sub">人工审核与线下打款，点击进入</div>
+        <div class="d-stat-sub">人工审核与线下打款，点击进入待审核列表</div>
       </button>
     </div>
 

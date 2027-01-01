@@ -194,6 +194,12 @@ function resetFilters(): void {
   void loadCurrent();
 }
 
+function applyOffsetCard(): void {
+  filters.status = 'offset';
+  applyFilters();
+  showToast('已筛选「待抵扣」佣金流水：退款回冲后待抵扣的金额，将在后续佣金入账时优先抵扣');
+}
+
 function clearDistributorFilter(): void {
   filters.distributor_id = '';
   page.value = 1;
@@ -254,17 +260,23 @@ async function openOrder(item: AdminCommissionItem): Promise<void> {
         <div class="d-stat-card">
           <div class="d-stat-k">当前筛选 · 已入账</div>
           <div class="d-stat-v num" style="font-size:22px;color:var(--green)" data-testid="commission-sum-settled">{{ formatCents(summary.settled_amount) }}</div>
-          <div class="d-stat-sub num">{{ summary.settled_count }} 笔 · 02 余额已入账</div>
+          <div class="d-stat-sub num">{{ summary.settled_count }} 笔 · 余额已入账</div>
         </div>
         <div class="d-stat-card">
           <div class="d-stat-k">当前筛选 · 已回冲相关</div>
           <div class="d-stat-v num" style="font-size:22px;color:var(--red)" data-testid="commission-sum-reversed">{{ formatCents(summary.reversed_amount) }}</div>
           <div class="d-stat-sub">已回冲金额与待抵扣合计</div>
         </div>
-        <button type="button" class="d-stat-card" data-testid="commission-offset-card" @click="filters.status = 'offset'; applyFilters()">
+        <button
+          type="button"
+          class="d-stat-card"
+          title="点击筛选待抵扣佣金流水；退款回冲后待抵扣的金额将在后续佣金入账时优先抵扣"
+          data-testid="commission-offset-card"
+          @click="applyOffsetCard"
+        >
           <div class="d-stat-k">当前筛选 · 待抵扣</div>
           <div class="d-stat-v num" style="font-size:22px">{{ formatCents(summary.offset_amount) }}</div>
-          <div class="d-stat-sub num">{{ summary.offset_count }} 笔 · 后续佣金优先抵扣</div>
+          <div class="d-stat-sub num">{{ summary.offset_count }} 笔 · 后续佣金优先抵扣 · 点击查看明细</div>
         </button>
       </div>
 

@@ -1,53 +1,53 @@
 import { spawnSync } from 'node:child_process';
 
 const TAB_PAGES = [
-  { path: '/admin/overview', label: '概览', tabCount: 1, actionTestid: 'overview-refresh-btn' },
-  { path: '/admin/product', label: '商品列表', tabCount: 4, actionTestid: 'new-product-btn' },
-  { path: '/admin/category', label: '分类管理', tabCount: 4, actionTestid: 'create-cat-btn' },
-  { path: '/admin/assets', label: '素材中心', tabCount: 4, actionTestid: 'open-picker-single' },
-  { path: '/admin/assets/upload', label: '上传队列', tabCount: 4 },
-  { path: '/admin/order', label: '订单列表', tabCount: 2, actionTestid: 'order-refresh-btn' },
-  { path: '/admin/after-sale', label: '售后管理', tabCount: 2, actionTestid: 'as-refresh-btn' },
-  { path: '/admin/user', label: '用户列表', tabCount: 2, actionTestid: 'user-refresh-btn' },
-  { path: '/admin/user/tags', label: '用户标签', tabCount: 2, actionTestid: 'tag-refresh-btn' },
-  { path: '/admin/inventory', label: '库存台账', tabCount: 6 },
-  { path: '/admin/inventory/in', label: '入库单', tabCount: 6, actionTestid: 'new-stock-in-btn' },
-  { path: '/admin/inventory/out', label: '出库单', tabCount: 6, actionTestid: 'new-stock-out-btn' },
-  { path: '/admin/inventory/stocktake', label: '盘点单', tabCount: 6, actionTestid: 'new-stocktake-btn' },
-  { path: '/admin/inventory/ledger', label: '库存流水', tabCount: 6 },
-  { path: '/admin/inventory/states', label: '异常与边界态', tabCount: 6, expectAction: false },
-  { path: '/admin/marketing/levels', label: '会员等级', tabCount: 9, actionTestid: 'level-create-btn' },
-  { path: '/admin/marketing/points', label: '积分规则', tabCount: 9 },
-  { path: '/admin/marketing/exchange-goods', label: '兑换商品', tabCount: 9, actionTestid: 'exchange-goods-create-btn' },
-  { path: '/admin/marketing/exchanges', label: '兑换记录', tabCount: 9, actionTestid: 'exchanges-refresh-btn' },
-  { path: '/admin/marketing/coupons', label: '优惠券', tabCount: 9, actionTestid: 'coupon-create-btn' },
-  { path: '/admin/marketing/coupon-grants', label: '发放与领取', tabCount: 9, actionTestid: 'grants-open-grant-btn' },
-  { path: '/admin/marketing/ads', label: '弹窗广告', tabCount: 9, actionTestid: 'ad-create-btn' },
-  { path: '/admin/marketing/community', label: '社区审核', tabCount: 9 },
-  { path: '/admin/marketing/states', label: '边界说明', tabCount: 9, expectAction: false },
-  { path: '/admin/distribution/rules', label: '佣金配置', tabCount: 5, actionTestid: 'rule-refresh-btn' },
-  { path: '/admin/distribution', label: '分销员', tabCount: 5, actionTestid: 'distributors-refresh-btn' },
-  { path: '/admin/distribution/commissions', label: '佣金与结算', tabCount: 5, actionTestid: 'commissions-refresh-btn' },
-  { path: '/admin/distribution/withdrawals', label: '提现审核', tabCount: 5, actionTestid: 'withdrawals-refresh-btn' },
-  { path: '/admin/distribution/states', label: '异常与冲突处理', tabCount: 5, expectAction: false },
-  { path: '/admin/decoration', label: '微页面', tabCount: 7, actionTestid: 'create-page-btn' },
-  { path: '/admin/decoration/nav', label: '底部导航', tabCount: 7, actionTestid: 'nav-save-btn' },
-  { path: '/admin/decoration/theme', label: '主题', tabCount: 7, actionTestid: 'theme-save-btn' },
-  { path: '/admin/decoration/shop', label: '店铺信息', tabCount: 7, actionTestid: 'shop-save-btn' },
-  { path: '/admin/decoration/terms', label: '条款与隐私', tabCount: 7, actionTestid: 'terms-publish-btn' },
-  { path: '/admin/decoration/consents', label: '同意记录', tabCount: 7, actionTestid: 'consents-refresh-btn' },
-  { path: '/admin/decoration/states', label: '异常与边界态', tabCount: 7, expectAction: false },
-  { path: '/admin/analytics/overview', label: '经营总览', tabCount: 7, actionTestid: 'analytics-refresh' },
-  { path: '/admin/analytics/goods', label: '商品与分类', tabCount: 7, actionTestid: 'goods-refresh' },
-  { path: '/admin/analytics/distributors', label: '分销分析', tabCount: 7, actionTestid: 'dist-refresh' },
-  { path: '/admin/analytics/users', label: '用户分析', tabCount: 7, actionTestid: 'users-refresh' },
-  { path: '/admin/analytics/exports', label: '导出中心', tabCount: 7, actionTestid: 'exports-refresh' },
-  { path: '/admin/analytics/scopes', label: '数据范围', tabCount: 7, actionTestid: 'scopes-refresh' },
-  { path: '/admin/analytics/states', label: '批次与对账', tabCount: 7, actionTestid: 'states-refresh' },
-  { path: '/admin/settings/account', label: '子账号', tabCount: 4, actionTestid: 'account-create-btn' },
-  { path: '/admin/settings/role', label: '角色与权限', tabCount: 4, expectAction: false },
-  { path: '/admin/settings/log', label: '操作日志', tabCount: 4, actionTestid: 'log-refresh-btn' },
-  { path: '/admin/settings/platform', label: '平台参数', tabCount: 4, actionTestid: 'platform-audit-btn' },
+  { path: '/admin/overview', label: '功能导航', crumb: '功能导航', tabCount: 1, actionTestid: 'overview-refresh-btn' },
+  { path: '/admin/product', label: '商品列表', crumb: '商品', tabCount: 4, actionTestid: 'new-product-btn' },
+  { path: '/admin/category', label: '分类管理', crumb: '商品', tabCount: 4, actionTestid: 'create-cat-btn' },
+  { path: '/admin/assets', label: '素材中心', crumb: '商品', tabCount: 4, actionTestid: 'open-picker-single' },
+  { path: '/admin/assets/upload', label: '上传队列', crumb: '商品', tabCount: 4 },
+  { path: '/admin/order', label: '订单列表', crumb: '订单', tabCount: 2, actionTestid: 'order-refresh-btn' },
+  { path: '/admin/after-sale', label: '售后管理', crumb: '订单', tabCount: 2, actionTestid: 'as-refresh-btn' },
+  { path: '/admin/user', label: '用户列表', crumb: '用户', tabCount: 2, actionTestid: 'user-refresh-btn' },
+  { path: '/admin/user/tags', label: '用户标签', crumb: '用户', tabCount: 2, actionTestid: 'tag-refresh-btn' },
+  { path: '/admin/inventory', label: '库存台账', crumb: '库存', tabCount: 5 },
+  { path: '/admin/inventory/in', label: '入库单', crumb: '库存', tabCount: 5, actionTestid: 'new-stock-in-btn' },
+  { path: '/admin/inventory/out', label: '出库单', crumb: '库存', tabCount: 5, actionTestid: 'new-stock-out-btn' },
+  { path: '/admin/inventory/stocktake', label: '盘点单', crumb: '库存', tabCount: 5, actionTestid: 'new-stocktake-btn' },
+  { path: '/admin/inventory/ledger', label: '库存流水', crumb: '库存', tabCount: 5 },
+  { path: '/admin/inventory/states', label: '异常与边界态', crumb: '库存', tabCount: 5, internal: true, expectAction: false },
+  { path: '/admin/marketing/levels', label: '会员等级', crumb: '营销', tabCount: 8, actionTestid: 'level-create-btn' },
+  { path: '/admin/marketing/points', label: '积分规则', crumb: '营销', tabCount: 8 },
+  { path: '/admin/marketing/exchange-goods', label: '兑换商品', crumb: '营销', tabCount: 8, actionTestid: 'exchange-goods-create-btn' },
+  { path: '/admin/marketing/exchanges', label: '兑换记录', crumb: '营销', tabCount: 8, actionTestid: 'exchanges-refresh-btn' },
+  { path: '/admin/marketing/coupons', label: '优惠券', crumb: '营销', tabCount: 8, actionTestid: 'coupon-create-btn' },
+  { path: '/admin/marketing/coupon-grants', label: '发放与领取', crumb: '营销', tabCount: 8, actionTestid: 'grants-open-grant-btn' },
+  { path: '/admin/marketing/ads', label: '弹窗广告', crumb: '营销', tabCount: 8, actionTestid: 'ad-create-btn' },
+  { path: '/admin/marketing/community', label: '社区审核', crumb: '营销', tabCount: 8 },
+  { path: '/admin/marketing/states', label: '边界说明', crumb: '营销', tabCount: 8, internal: true, expectAction: false },
+  { path: '/admin/distribution/rules', label: '佣金配置', crumb: '分销', tabCount: 4, actionTestid: 'rule-refresh-btn' },
+  { path: '/admin/distribution', label: '分销员', crumb: '分销', tabCount: 4, actionTestid: 'distributors-refresh-btn' },
+  { path: '/admin/distribution/commissions', label: '佣金与结算', crumb: '分销', tabCount: 4, actionTestid: 'commissions-refresh-btn' },
+  { path: '/admin/distribution/withdrawals', label: '提现审核', crumb: '分销', tabCount: 4, actionTestid: 'withdrawals-refresh-btn' },
+  { path: '/admin/distribution/states', label: '异常与冲突处理', crumb: '分销', tabCount: 4, internal: true, expectAction: false },
+  { path: '/admin/decoration', label: '微页面', crumb: '装修', tabCount: 6, actionTestid: 'create-page-btn' },
+  { path: '/admin/decoration/nav', label: '底部导航', crumb: '装修', tabCount: 6, actionTestid: 'nav-save-btn' },
+  { path: '/admin/decoration/theme', label: '主题', crumb: '装修', tabCount: 6, actionTestid: 'theme-save-btn' },
+  { path: '/admin/decoration/shop', label: '店铺信息', crumb: '装修', tabCount: 6, actionTestid: 'shop-save-btn' },
+  { path: '/admin/decoration/terms', label: '条款与隐私', crumb: '装修', tabCount: 6, actionTestid: 'terms-publish-btn' },
+  { path: '/admin/decoration/consents', label: '同意记录', crumb: '装修', tabCount: 6, actionTestid: 'consents-refresh-btn' },
+  { path: '/admin/decoration/states', label: '异常与边界态', crumb: '装修', tabCount: 6, internal: true, expectAction: false },
+  { path: '/admin/analytics/overview', label: '经营总览', crumb: '数据', tabCount: 5, actionTestid: 'analytics-refresh' },
+  { path: '/admin/analytics/goods', label: '商品与分类', crumb: '数据', tabCount: 5, actionTestid: 'goods-refresh' },
+  { path: '/admin/analytics/distributors', label: '分销分析', crumb: '数据', tabCount: 5, actionTestid: 'dist-refresh' },
+  { path: '/admin/analytics/users', label: '用户分析', crumb: '数据', tabCount: 5, actionTestid: 'users-refresh' },
+  { path: '/admin/analytics/exports', label: '导出中心', crumb: '数据', tabCount: 5, actionTestid: 'exports-refresh' },
+  { path: '/admin/analytics/scopes', label: '数据范围', crumb: '数据', tabCount: 5, actionTestid: 'scopes-refresh', internal: true },
+  { path: '/admin/analytics/states', label: '批次与对账', crumb: '数据', tabCount: 5, actionTestid: 'states-refresh', internal: true },
+  { path: '/admin/settings/account', label: '子账号', crumb: '设置', tabCount: 4, actionTestid: 'account-create-btn' },
+  { path: '/admin/settings/role', label: '角色与权限', crumb: '设置', tabCount: 4, expectAction: false },
+  { path: '/admin/settings/log', label: '操作日志', crumb: '设置', tabCount: 4, actionTestid: 'log-refresh-btn' },
+  { path: '/admin/settings/platform', label: '平台参数', crumb: '设置', tabCount: 4, actionTestid: 'platform-audit-btn' },
 ];
 
 export async function runNavRedesignE2e(ctx) {
@@ -132,13 +132,13 @@ export async function runNavRedesignE2e(ctx) {
   }
 
   try {
-    // ---------- 1. 概览固定首位、登录默认落点、单页签行、品牌与标题同步 ----------
+    // ---------- 1. 功能导航固定首位、登录默认落点、单页签行、品牌与标题同步 ----------
     const page = await newPage();
     const brand0 = await apiJson('/admin/brand');
     const shop0 = { name: (brand0.name || '').trim() || '管理后台', rawName: (brand0.name || '').trim(), logo_url: brand0.logo_url || null };
     await loginViaUi(page, ADMIN_PHONE, ADMIN_PASSWORD, '#login');
     await page.waitForSelector('[data-testid="overview-page"]', { timeout: 15000 });
-    await page.waitForFunction((name) => document.title === (name ? `概览 · ${name} · 管理后台` : '概览 · 管理后台'), shop0.rawName, { timeout: 10000 });
+    await page.waitForFunction((name) => document.title === (name ? `功能导航 · ${name} · 管理后台` : '功能导航 · 管理后台'), shop0.rawName, { timeout: 10000 });
 
     const navState = await page.evaluate(() => {
       const btns = [...document.querySelectorAll('[data-testid="primary-nav"] .nav-item')];
@@ -155,28 +155,48 @@ export async function runNavRedesignE2e(ctx) {
         logoFallbackSvg: Boolean(logo?.querySelector('svg')) && logo.querySelectorAll('img').length === 0,
       };
     });
-    assert(JSON.stringify(navState.labels) === JSON.stringify(['概览', '商品', '订单', '用户', '库存', '营销', '分销', '装修', '数据', '设置']), `一级菜单顺序异常：${JSON.stringify(navState.labels)}`);
-    assert(navState.activeFirst && !navState.hasNumber, '概览必须固定首位激活且不显示编号');
-    assert(navState.overviewTabs === 1 && navState.activeTabText === '概览' && Math.round(navState.railH) === 44, '概览单页签行必须保留且高 44px');
+    assert(JSON.stringify(navState.labels) === JSON.stringify(['功能导航', '商品', '订单', '用户', '库存', '营销', '分销', '装修', '数据', '设置']), `一级菜单顺序异常：${JSON.stringify(navState.labels)}`);
+    assert(!navState.labels.includes('概览'), '一级菜单不得再显示旧名「概览」（G-09 更名功能导航）');
+    assert(navState.activeFirst && !navState.hasNumber, '功能导航必须固定首位激活且不显示编号');
+    assert(navState.overviewTabs === 1 && navState.activeTabText === '功能导航' && Math.round(navState.railH) === 44, '功能导航单页签行必须保留且高 44px');
     assert(!navState.hasOldTopRight, '顶栏不得再出现业务口径胶囊、时钟或重复头像');
     if (!shop0.logo_url) assert(navState.logoFallbackSvg, '店铺 Logo 缺省时应显示灰底店铺 SVG 占位');
     await auditVisual(page, 'nav-redesign-overview');
     await shootAdmin(page, 'nav-redesign-overview.png');
-    pass('概览固定首位、登录默认落点、单页签 44px 行保留、顶栏瘦身与品牌/标题同步', await page.title());
+    pass('功能导航固定首位、登录默认落点、单页签 44px 行保留、顶栏瘦身与品牌/标题同步', await page.title());
 
     // ---------- 2. 全量顶部页签路由：无大标题、面包屑同行动作、页签数与「?」口径 ----------
     for (const item of TAB_PAGES) {
+      if (item.internal) {
+        // G-01/A-02：内部验收页默认隐藏，先回到默认隐藏态并断言深链被拦截，再开启「内部验收」进入
+        if (await page.locator('[data-testid="internal-nav-group"]').count()) {
+          await page.click('[data-testid="internal-access-toggle"]');
+          await page.waitForTimeout(300);
+        }
+        await page.evaluate((p) => { window.location.hash = '#' + p; }, item.path);
+        await page.waitForFunction(() => window.location.hash.startsWith('#403'), null, { timeout: 15000 });
+        await page.click('[data-testid="internal-access-toggle"]');
+        await page.waitForSelector('[data-testid="internal-nav-group"]');
+      }
       await page.evaluate((p) => { window.location.hash = '#' + p; }, item.path);
       await page.waitForFunction(
-        (label) => {
+        ({ crumbLabel, activeLabel }) => {
           const crumb = document.querySelector('[data-testid="breadcrumb"] .crumb-current')?.textContent?.trim();
           const active = document.querySelector('[data-testid="page-tabs"] .tab.is-active')?.textContent?.trim();
-          return crumb === label && active === label && Boolean(document.querySelector('.admin-content section.page'));
+          const activeOk = activeLabel ? active === activeLabel : true;
+          return crumb === crumbLabel && activeOk && Boolean(document.querySelector('.admin-content section.page'));
         },
-        item.label,
+        { crumbLabel: item.crumb, activeLabel: item.internal ? '' : item.label },
         { timeout: 20000 },
       );
       await page.waitForTimeout(320);
+      // 反向断言：多页签模块面包屑不再重复当前页签名（面包屑去重），内部验收页签不出现在模块页签行
+      const crumbNow = (await page.locator('[data-testid="breadcrumb"] .crumb-current').innerText()).trim();
+      if (item.crumb !== item.label) assert(crumbNow !== item.label, `${item.path} 面包屑不应再重复页签名「${item.label}」`);
+      if (item.internal) {
+        assert((await page.locator('[data-testid="page-tabs"] .tab', { hasText: item.label }).count()) === 0, `内部验收页签「${item.label}」不得出现在模块页签行`);
+        assert((await page.locator(`[data-testid="internal-nav-group"] .nav-item`, { hasText: item.label }).count()) === 1, `内部验收页签「${item.label}」应出现在侧边栏内部验收分组`);
+      }
       const info = await page.evaluate((actionTestid) => {
         const top = document.querySelector('[data-testid="admin-topbar"]');
         const topRect = top.getBoundingClientRect();
@@ -234,7 +254,9 @@ export async function runNavRedesignE2e(ctx) {
     // 页签默认进入过滤后第一项：点击一级菜单进入其首个页签
     await page.click('[data-testid="nav-menu-distribution"]');
     await page.waitForSelector('[data-testid="dist-rules-page"]');
-    assert(await page.locator('.crumb-current').innerText() === '佣金配置', '分销一级入口默认应进入首个页签「佣金配置」');
+    assert(await page.locator('.crumb-current').innerText() === '分销', '分销一级入口默认应进入首个页签「佣金配置」，面包屑按去重口径显示模块名');
+    assert(await page.locator('[data-testid="page-tabs"] .tab.is-active').innerText() === '佣金配置', '分销一级入口默认页签应为「佣金配置」');
+    assert(await page.locator('.crumb-current').innerText() !== '佣金配置', '多页签模块面包屑不得再重复当前页签名');
     pass('编辑子路由无大标题且顶保存入顶栏；一级菜单点击进入首个页签');
 
     // ---------- 3. 「?」悬浮/焦点/点击/外部点击/Esc 交互与原业务口径完整迁入 ----------
@@ -283,10 +305,10 @@ export async function runNavRedesignE2e(ctx) {
     await mktPage.click('[data-testid="nav-menu-marketing"]');
     await mktPage.waitForSelector('[data-testid="marketing-levels-page"]');
     const mktTabLabels = await mktPage.locator('[data-testid="page-tabs"] .tab').allTextContents();
-    assert(mktTabLabels.length === 9 && mktTabLabels[0] === '会员等级', `marketing:read 应保留全部 9 个只读页签：${JSON.stringify(mktTabLabels)}`);
+    assert(mktTabLabels.length === 8 && mktTabLabels[0] === '会员等级' && !mktTabLabels.includes('边界说明'), `marketing:read 应保留 8 个只读页签且不含内部验收页签：${JSON.stringify(mktTabLabels)}`);
     assert((await mktPage.locator('[data-testid="level-create-btn"]').count()) === 0, 'marketing:read 只读角色不应出现新增等级操作按钮');
     await auditVisual(mktPage, 'nav-redesign-readonly-marketing-tabs');
-    pass('页签按权限过滤（只读账号商品少页签、营销只读 9 签且写按钮隐藏），无概览权限登录与深链均回退首个可访问菜单');
+    pass('页签按权限过滤（只读账号商品少页签、营销只读 8 签且写按钮隐藏、内部验收页签不入行），无功能导航权限登录与深链均回退首个可访问菜单');
 
     const expOnly = await makeAdminWithPerms('仅导出', ['analytics:export']);
     const expPage = await newPage();
@@ -373,21 +395,21 @@ export async function runNavRedesignE2e(ctx) {
 
     await verifyOverflow(
       '/admin/marketing/levels',
-      ['会员等级', '积分规则', '兑换商品', '兑换记录', '优惠券', '发放与领取', '弹窗广告', '社区审核', '边界说明'],
+      ['会员等级', '积分规则', '兑换商品', '兑换记录', '优惠券', '发放与领取', '弹窗广告', '社区审核'],
       520,
-      '/admin/marketing/states',
-      '边界说明',
+      '/admin/marketing/community',
+      '社区审核',
     );
-    pass('营销 9 个页签：常态不溢出；收窄后步进箭头、更多菜单定位、Esc/外点关闭与恢复常态全部生效');
+    pass('营销 8 个页签（内部验收页签不入行）：常态不溢出；收窄后步进箭头、更多菜单定位、Esc/外点关闭与恢复常态全部生效');
 
     await verifyOverflow(
       '/admin/decoration',
-      ['微页面', '底部导航', '主题', '店铺信息', '条款与隐私', '同意记录', '异常与边界态'],
+      ['微页面', '底部导航', '主题', '店铺信息', '条款与隐私', '同意记录'],
       400,
       '/admin/decoration/shop',
       '店铺信息',
     );
-    pass('装修 7 个页签：常态不溢出；收窄后箭头步进与 7 项更多菜单切换页签生效');
+    pass('装修 6 个页签：常态不溢出；收窄后箭头步进与 6 项更多菜单切换页签生效');
 
     // ---------- 6. 用户列表头像：已同步原图、默认 URL 占位、空 URL/加载失败兜底 ----------
     const baseUserNo = 910000 + (Date.now() % 60000);
@@ -497,14 +519,14 @@ export async function runNavRedesignE2e(ctx) {
       const img = document.querySelector('[data-testid="brand-logo-img"]');
       return img && img.complete && img.naturalWidth > 0;
     }, { timeout: 8000 });
-    assert(await page.title() === '概览 · 契约品牌店 · 管理后台', '契约品牌读取后浏览器标题未同步');
+    assert(await page.title() === '功能导航 · 契约品牌店 · 管理后台', '契约品牌读取后浏览器标题未同步');
     await page.unroute('**/admin/brand');
 
     await page.route('**/admin/brand', async (route) => {
       await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ configured: false, name: null, logo_url: null }) });
     });
     await page.click('[data-testid="overview-refresh-btn"]');
-    await page.waitForFunction(() => document.querySelector('[data-testid="brand-name"]')?.textContent === '管理后台' && document.title === '概览 · 管理后台', { timeout: 8000 });
+    await page.waitForFunction(() => document.querySelector('[data-testid="brand-name"]')?.textContent === '管理后台' && document.title === '功能导航 · 管理后台', { timeout: 8000 });
     const fallbackLogo = await page.evaluate(() => {
       const el = document.querySelector('[data-testid="brand-logo"]');
       return { imgs: el.querySelectorAll('img').length, svgs: el.querySelectorAll('svg').length, cls: el.className };
@@ -515,7 +537,7 @@ export async function runNavRedesignE2e(ctx) {
       await route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ code: 'UNAVAILABLE' }) });
     });
     await page.click('[data-testid="overview-refresh-btn"]');
-    await page.waitForFunction(() => document.querySelector('[data-testid="brand-name"]')?.textContent === '管理后台' && document.title === '概览 · 管理后台', { timeout: 8000 });
+    await page.waitForFunction(() => document.querySelector('[data-testid="brand-name"]')?.textContent === '管理后台' && document.title === '功能导航 · 管理后台', { timeout: 8000 });
     await page.unroute('**/admin/brand');
     await page.click('[data-testid="overview-refresh-btn"]');
     await page.waitForFunction((name) => document.querySelector('[data-testid="brand-name"]')?.textContent === name, shop0.name, { timeout: 8000 });

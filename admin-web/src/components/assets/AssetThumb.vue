@@ -11,8 +11,9 @@ const props = withDefaults(
     height?: number;
     showDim?: boolean;
     dead?: boolean;
+    eager?: boolean;
   }>(),
-  { width: 0, height: 0, showDim: false, dead: false },
+  { width: 0, height: 0, showDim: false, dead: false, eager: false },
 );
 
 const failed = ref(false);
@@ -41,7 +42,9 @@ function retryLoad(): void {
       :key="`${src}-${retryKey}`"
       :src="src"
       :alt="alt"
-      loading="lazy"
+      :loading="eager ? 'eager' : 'lazy'"
+      :fetchpriority="eager ? 'high' : 'auto'"
+      decoding="async"
       @error="failed = true"
     />
     <div v-else class="as-thumb-fail" title="缩略图加载失败，点击图标重试">

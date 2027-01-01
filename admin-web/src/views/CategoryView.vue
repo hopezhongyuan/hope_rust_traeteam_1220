@@ -11,6 +11,7 @@ import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatBeijingDateTime } from '../utils/format';
 import { sanitizeMerchantMessage } from '../utils/merchantError';
+import { copyText } from '../utils/clipboard';
 
 const items = ref<CategoryAdminItem[]>([]);
 const loading = ref(true);
@@ -27,6 +28,11 @@ const totalProductCount = computed(() =>
 
 function childrenOf(parentId: number): CategoryAdminItem[] {
   return items.value.filter((c) => c.parent_id === parentId);
+}
+
+async function copyCategoryId(id: number): Promise<void> {
+  const ok = await copyText(String(id));
+  showToast(ok ? `已复制分类编号：${id}` : '复制失败，请手动复制');
 }
 
 function parentName(item: CategoryAdminItem): string {
@@ -352,6 +358,8 @@ watch(() => session.roleKey, () => load());
                       <div class="cell-sub">
                         <template v-if="item.level === 1">{{ childrenOf(item.id).length }} 个二级</template>
                         <template v-else>{{ parentName(item) }} · 二级</template>
+                        <span class="num"> · 分类编号 #{{ item.id }}</span>
+                        <button type="button" class="btn-link" :data-testid="`cat-copy-id-${item.id}`" @click="copyCategoryId(item.id)">复制编号</button>
                       </div>
                     </div>
                   </div>

@@ -1,6 +1,10 @@
 <script setup lang="ts">
+import { computed } from 'vue';
 import { navigate } from '../router';
+import { internalToolsVisible } from '../stores/internalAccess';
 import { MARKETING_STATES_GUIDE, UNOPENED_MARKETING_ITEMS } from '../utils/marketing';
+
+const internalToolsOn = computed(() => internalToolsVisible());
 </script>
 
 <template>
@@ -14,7 +18,7 @@ import { MARKETING_STATES_GUIDE, UNOPENED_MARKETING_ITEMS } from '../utils/marke
     </div>
 
     <div class="card" style="margin-top:20px">
-      <div class="card-head"><div class="card-title">文档未实现能力（不伪造入口）<span class="card-sub">依据 TECH §16.4 第 1、14、15 条</span></div></div>
+      <div class="card-head"><div class="card-title">暂未开放的能力<span class="card-sub">以下能力当前未提供入口</span></div></div>
       <div class="tbl-wrap">
         <table class="tbl" data-testid="unopened-table">
           <thead><tr><th>能力项</th><th>开放状态</th><th>本端处理口径</th></tr></thead>
@@ -23,7 +27,7 @@ import { MARKETING_STATES_GUIDE, UNOPENED_MARKETING_ITEMS } from '../utils/marke
       </div>
     </div>
 
-    <div class="card" style="margin-top:16px">
+    <div v-if="internalToolsOn" class="card" style="margin-top:16px">
       <div class="card-body" style="display:flex;align-items:center;justify-content:space-between;gap:16px">
         <div><b>去真实页面验证权限、409 与四态</b><div class="hint">子账号权限配置请在「设置 → 角色与权限」调整 marketing:read / config / coupon / community。</div></div>
         <div style="display:flex;gap:10px">

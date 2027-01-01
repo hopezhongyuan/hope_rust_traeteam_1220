@@ -217,11 +217,11 @@ async function submit(): Promise<void> {
             <div v-else class="field-hint">1–16 字，名称全局唯一，重名会提示「名称已存在」</div>
           </div>
           <div class="field">
-            <label>标签层 <span class="req">*</span></label>
+            <label>标签类型 <span class="req">*</span></label>
             <select v-model="form.layer" class="select" :disabled="isEdit" data-testid="tag-form-layer" @change="onLayerChange">
               <option v-for="opt in TAG_LAYER_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}{{ opt.value === 'manual' ? '（无规则）' : '' }}</option>
             </select>
-            <div class="field-hint">{{ isEdit ? `创建后不可改层（当前：${tagLayerLabel(form.layer)}）` : '标签类型决定可配置的规则项' }}</div>
+            <div class="field-hint">{{ isEdit ? `创建后不可修改类型（当前：${tagLayerLabel(form.layer)}）` : '标签类型决定可配置的规则项' }}</div>
           </div>
         </div>
 
