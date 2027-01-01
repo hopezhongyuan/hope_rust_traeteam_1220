@@ -4490,3 +4490,41 @@ node p5-focus-nav.mjs; node p5b-focus-cycle.mjs; node p5c-confirm.mjs; node p5d-
 - 仅向本工作树 `QUALITY.md` 追加 §33（读文件确认当前最大章节号为 32，顺延为 33，未撞号）。
 - 提交：`e2e/decoration06-verify.mjs` 单独一个提交（测试脚本修改，见 §33.7），`QUALITY.md` 单独一个提交；均在 `fix/4-ux-p2`，**未推送、未合并、未改 `local/develop`**。
 - 05 未修改任何业务代码、迁移或单元测试（仅上述 e2e 脚本与本文件）；隔离产物（stub、探针、JSON、日志）均在工作树外证据目录 `c:\Users\leooo\.trae-cn\team\projects\temp_20270101_04\evidence-4-ux\`，dev server 与 stub 进程在本轮结束时停止，是否清理由 01 决定。
+
+### 33.10 D1–D4 修复定向复验（2027-01-01；被验 HEAD `56e5313bbcf0732a46abebb7dfc2c87e83ae9eab`，位于 05 的 `066bf18` 之上）
+
+- **结论：D1–D4 全部复验通过并关闭；本轮未发现 P0/P1，也无新增 P2。** 门禁自跑全绿（根 `npm test` **40 文件 / 303 passed**，与 04 自报 303 一致；admin-web 23 文件 / 170；miniprogram 15 文件 / 116；build 0）。
+- 对象核对：主机 `HOPERIGHT` / `leooo`；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-4-ux`；分支 `fix/4-ux-p2`；HEAD `56e5313…`；`git status` 干净；`local/develop` 仍 `7e16588`（未动）。
+- 修复范围 `git diff 066bf18..56e5313`：**7 个文件 / +451 −41** = `admin-web/src/utils/dialogFocus.ts`、`admin-web/src/views/DecorationEditorView.vue`、`DecorationPagesView.vue`、`DecorationPreviewView.vue`、`admin-web/src/utils/__tests__/decorationP2.test.ts`、`PROGRESS.md`、`TECH.md`；**未动 `QUALITY.md` 与 `e2e/decoration06-verify.mjs`；无 Rust、接口、迁移、依赖变更**。
+- 复验环境：隔离 stub（`STUB_PORT=18981`）+ dev server `127.0.0.1:5173`（`API_PROXY_TARGET` 指向 stub）+ headless Chrome，视口 1440×900；探针 `r1-d1d4.mjs`、`r2-detail.mjs`，e2e 改动步骤回放 `e2e-replay.mjs`。
+
+1. **D1 焦点归还（通过）**
+   - 编辑器：焦点在菜单项 `block-up-5` 按 Esc → 菜单关闭、焦点回 `block-more-5`；列表：焦点在 `page-delete-btn` 按 Esc → 焦点回 `page-more-btn-2`（均为「更多」按钮，不再落 `body`）。
+   - 菜单动作后焦点：上移（idx 5 → 4）→ `block-more-4`；下移（idx 0 → 1）→ `block-more-1`；复制（idx 3）→ 新副本 `block-more-4`（区块 19 → 20，副本类型与源一致）；删除末项（idx 19）→ 就近 `block-more-18`（20 → 19，未落 `body`）。
+   - 目标变化与上限：复制在 20 区块上限时不新增区块、toast「单页最多 20 个区块，请先删除不需要的区块」、焦点仍回 `block-more-4`；「下方插入」在上限时按钮为禁用。
+2. **D2 菜单触发弹层的焦点归还（通过）**
+   - 菜单 → 删除区块：Esc → `block-more-2`；取消 → `block-more-2`；确认删除中间块（idx 5）→ 就近 `block-more-4`。
+   - 菜单 → 下方插入：区块库 Esc 与关闭按钮 → `block-more-2`（= 插入点 idx+1 的「更多」按钮，就近）。
+   - 列表：菜单 → 下线（Esc / 取消）→ `page-more-btn-3`；菜单 → 删除（Esc / 取消）→ `page-more-btn-2`。
+   - 非菜单弹层未回归（4 个）：新建微页面 → `create-page-btn`；列表版本历史 → `page-versions-btn`；区块库 → `add-block-btn`；发布确认 → `publish-btn`。
+   - `dialogFocus.ts` 本轮被改，额外复核 Tab 困守：区块库 **11/11**、素材选择器（多选）**32/32**、发布确认 **33/33**，正反向全覆盖、无焦点逃逸、Esc 关闭并归还焦点。
+3. **D3 长列表末项菜单可见性（通过）**
+   - 编辑器 20 区块滚到底（`scrollTop 924` / `scrollHeight 1574` / `clientHeight 640`）点击末项「更多」：菜单 `732–900` 完整落在列表可视区 `260–900` 内，5 项（上移 / 下移 / 下方插入 / 复制 / 删除）均 `withinList` + `withinWindow` + 已绘制（`elementFromPoint` 命中自身），**无需二次滚动**；键盘 Enter 展开同样 5/5 可见。
+   - 列表末行菜单：菜单 `828–900`（视口 900），两项均在视口内且已绘制。
+4. **D4 预览未发布 / 已下线文案（通过）**
+   - 未发布页线上态显示「该微页面尚未发布」；已下线页显示「该微页面已下线」+「该微页面已下线，小程序暂不可访问。重新发布后，这里会显示小程序线上效果。」
+   - 裸「页面」扫描（口径为排除「微页面」）：预览未发布（草稿态 / 线上态）、已下线、已发布、首页线上态与编辑器页均 **0** 处；技术详情仍保留 `PAGE_NOT_PUBLISHED` 且 `<details>` 默认折叠（`open=false`）。
+   - 说明：列表页按钮「发布页面」为负责人拍定文案，不计入裸「页面」；上一轮 §33.6 的 D4 计数口径已按此修正后复核。
+5. **e2e 脚本回归（通过）**：05 上一轮改动的 5 处步骤在 `56e5313` 上逐步回放全部通过（首页更多菜单禁用态 + Esc 收起、更多 → 下移、更多 → 删除、列表更多 → 下线二次确认、预览新标签页徽标「未发布」+ 草稿 / 线上画布断言）。全量 `e2e/verify.mjs` 仍未执行（需真实后端 + 小程序预览服务）。
+6. **门禁（05 自跑）**：`npm run typecheck` EXIT=0；`npm run lint` EXIT=0；根 `npm test` **40 文件 / 303 passed**（与 04 自报一致）；`npm run test --workspace=admin-web` **23 文件 / 170 passed**（较上轮 166 增 4 条，来自 `decorationP2.test.ts`）；`npm run test:unit --workspace=miniprogram` **15 文件 / 116 passed**；`npm run build --workspace=admin-web` EXIT=0。
+7. **本轮缺陷分级**：**P0 无、P1 无、新增 P2 无**；D1–D4 关闭。观察项（P3，不阻塞）：
+   - 菜单 → 下方插入取消后焦点落在插入点（idx+1）的「更多」按钮而非触发块本身（设计为就近，符合「归还到触发元素或『更多』按钮」的口径）。
+   - 复制在 20 区块上限时提示上限，但焦点仍跳到 idx+1 的「更多」按钮（未新增区块）。
+   - D5（下线确认弹层固定显示「内置首页不可下线。」）本轮未修，属既有项。
+8. **未测项（如实）**：仍未在真实后端（Rust + PG + Redis）验证；未复跑 `e2e/verify.mjs` 全量；小程序端未做开发者工具 / 真机验证；未做多浏览器、性能与并发测试；未验证合并 `local/develop` 后回归（未合并）；视口仅 1440×900。
+
+### 33.11 本轮结论与交付
+
+- **结论：D1–D4 修复复验通过并关闭，门禁与 04 自报一致（303 条），无 P0/P1 → 判定「可合并」**；合并与推送仍须 01 / 负责人另行授权，05 不执行合并。
+- 仅向本工作树 `QUALITY.md` 追加 §33.10–§33.11（**未新开顶层章节号**）；提交到 `fix/4-ux-p2`，**未推送、未合并、未改 `local/develop`**（仍 `7e16588`）。
+- 05 未修改任何业务代码、单元测试或迁移；`e2e/decoration06-verify.mjs` 保持上一轮提交 `06594ab` 未再改动；隔离产物（stub、探针、JSON、日志）均在工作树外证据目录 `c:\Users\leooo\.trae-cn\team\projects\temp_20270101_04\evidence-4-ux\`，stub 与 dev server 进程已停止，是否清理由 01 决定。
