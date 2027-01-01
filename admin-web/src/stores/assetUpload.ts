@@ -95,7 +95,7 @@ export function uploadToOssForm(
     };
     xhr.onerror = () => {
       signal.removeEventListener('abort', onAbort);
-      reject(new ApiClientError(0, { code: 'OSS_NETWORK_ERROR' }, '网络中断，OSS 直传未完成，可点击重试'));
+      reject(new ApiClientError(0, { code: 'OSS_NETWORK_ERROR' }, '网络中断，上传未完成，可点击重试'));
     };
     xhr.onabort = () => {
       signal.removeEventListener('abort', onAbort);

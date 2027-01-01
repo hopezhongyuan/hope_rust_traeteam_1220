@@ -15,6 +15,7 @@ import {
   moduleLabel,
 } from '../utils/settings';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const initialDateRange = defaultLogDateRange();
 
 const filters = reactive({
@@ -62,7 +63,7 @@ async function loadList(): Promise<void> {
     total.value = res.total;
     retentionNotice.value = res.retention_notice || '';
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '日志加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '日志加载失败') : '日志加载失败';
   } finally {
     loading.value = false;
   }
@@ -97,7 +98,7 @@ async function openDetail(id: number): Promise<void> {
   try {
     detail.value = await getLog(id);
   } catch (err) {
-    detailError.value = err instanceof Error ? err.message : '详情加载失败';
+    detailError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '详情加载失败') : '详情加载失败';
   } finally {
     detailLoading.value = false;
   }

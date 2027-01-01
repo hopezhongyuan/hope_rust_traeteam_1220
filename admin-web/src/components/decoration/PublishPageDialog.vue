@@ -9,6 +9,7 @@ import {
   type PageSummary,
 } from '../../api/decoration';
 import { showToast } from '../../stores/toast';
+import { session } from '../../stores/session';
 import {
   buildCouponWarnings,
   buildPublishChecks,
@@ -21,6 +22,7 @@ import {
 } from '../../utils/decoration';
 import { vFocusTrap } from '../../utils/dialogFocus';
 
+import { sanitizeMerchantMessage } from '../../utils/merchantError';
 const props = withDefaults(
   defineProps<{
     open: boolean;
@@ -166,13 +168,13 @@ async function runPublish(): Promise<void> {
       idempotency_key: idemKey.value,
     });
     if (res.idempotent) {
-      showToast(`内容无变化，幂等命中当前线上版本 v${res.version_no}（未生成新版本）`);
+      showToast(`内容无变化，当前线上版本 v${res.version_no} 保持不变（未生成新版本）`);
     }
     emit('published', res, navPublished);
     emit('close');
   } catch (err) {
     if (err instanceof Error && !(err as { status?: number }).status && err.message.startsWith('导航发布未完成')) {
-      errorBanner.value = err.message;
+      errorBanner.value = sanitizeMerchantMessage(err.message, '发布失败');
     } else {
       const info = describeDecorationError(err, '发布失败');
       errorBanner.value = info.banner;
@@ -288,7 +290,7 @@ function locate(blockIndex?: number, couponTemplateId?: number, field?: string):
         </label>
 
         <div class="hint">发布与回滚都会记录操作日志；重复点击或网络重试不会重复生成版本。</div>
-        <details class="dec-tech-details" data-testid="publish-tech-details">
+        <details v-if="session.isSuperAdmin" class="dec-tech-details" data-testid="publish-tech-details">
           <summary>技术详情</summary>
           <div class="dec-tech-details-body">
             发布请求携带幂等键（idempotency_key）与基准版本 base_version；发布与回滚写入操作日志（含前后版本与操作人）。

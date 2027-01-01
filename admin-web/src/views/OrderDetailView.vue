@@ -29,6 +29,7 @@ import {
   trackingDeadlineText,
 } from '../utils/order';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const order = ref<OrderDetail | null>(null);
 const loading = ref(true);
 const loadError = ref('');
@@ -70,7 +71,7 @@ async function loadDetail(silent = false): Promise<void> {
   try {
     order.value = await getAdminOrder(id);
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '订单详情加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '订单详情加载失败') : '订单详情加载失败';
     loadStatus.value = typeof (err as { status?: number })?.status === 'number' ? (err as { status: number }).status : 0;
   } finally {
     loading.value = false;

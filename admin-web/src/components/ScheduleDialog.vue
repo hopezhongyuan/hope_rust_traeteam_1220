@@ -8,6 +8,7 @@ import { ApiClientError } from '../api/client';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { beijingInputAfterMinutes, beijingInputToIso, beijingTodayAt, formatFullTime, isoToBeijingInput } from '../utils/format';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 
 export interface ScheduleTarget {
   id: number;
@@ -75,7 +76,7 @@ async function save(): Promise<void> {
     emit('close');
   } catch (err) {
     if (err instanceof ApiClientError) {
-      error.value = `${err.message}${err.code ? `（${err.code}）` : ''}`;
+      error.value = sanitizeMerchantMessage(err.message, '设置失败，请重试');
     } else {
       error.value = '设置失败，请重试';
     }
@@ -94,7 +95,7 @@ async function cancelSchedule(): Promise<void> {
     emit('cancelled', state);
     emit('close');
   } catch (err) {
-    error.value = err instanceof ApiClientError ? err.message : '取消失败，请重试';
+    error.value = err instanceof ApiClientError ? sanitizeMerchantMessage(err.message, '取消失败，请重试') : '取消失败，请重试';
   } finally {
     cancelling.value = false;
   }

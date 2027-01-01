@@ -189,7 +189,7 @@ async function runAction(action: WithdrawAction): Promise<void> {
     return;
   }
   if (action === 'payout' && !body?.payout_ref) {
-    modalError.value = '打款单号（payout_ref）必填，请填写线下转账凭证号';
+    modalError.value = '请填写打款单号（线下转账凭证号）';
     return;
   }
 

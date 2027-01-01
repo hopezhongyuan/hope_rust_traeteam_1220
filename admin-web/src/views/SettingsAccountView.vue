@@ -18,6 +18,7 @@ import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { navigate, route } from '../router';
 import { formatFullTime } from '../utils/format';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 import {
   DISABLE_REASON_OPTIONS,
   generateStrongPassword,
@@ -110,7 +111,7 @@ async function loadList(): Promise<void> {
       await loadList();
     }
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '列表加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '列表加载失败') : '列表加载失败';
   } finally {
     loading.value = false;
   }
@@ -254,9 +255,9 @@ async function submitForm(): Promise<void> {
         formModal.existingAccountId = Number(err.details?.existing_account_id || 0);
         formModal.existingAccountStatus = Number(err.details?.existing_status ?? 1);
       } else if (err.field) {
-        formErrors[err.field] = err.message;
+        formErrors[err.field] = sanitizeMerchantMessage(err.message, '字段校验未通过');
       } else {
-        formModal.banner = `${err.message}${err.code ? `（${err.code}）` : ''}`;
+        formModal.banner = sanitizeMerchantMessage(err.message, '提交失败，请稍后重试');
       }
     } else {
       formModal.banner = '提交失败，请检查网络后重试';
@@ -339,7 +340,7 @@ async function confirmDisable(): Promise<void> {
     showToast('账号已停用，其全部会话已立即失效');
     await loadList();
   } catch (err) {
-    disableModal.error = err instanceof Error ? err.message : '停用失败';
+    disableModal.error = err instanceof Error ? sanitizeMerchantMessage(err.message, '停用失败') : '停用失败';
   } finally {
     disableModal.submitting = false;
   }
@@ -355,7 +356,7 @@ async function confirmEnable(): Promise<void> {
     showToast('账号已启用，可重新登录');
     await loadList();
   } catch (err) {
-    enableModal.error = err instanceof Error ? err.message : '启用失败';
+    enableModal.error = err instanceof Error ? sanitizeMerchantMessage(err.message, '启用失败') : '启用失败';
   } finally {
     enableModal.submitting = false;
   }
@@ -376,7 +377,7 @@ async function confirmReset(): Promise<void> {
     showToast('已重置，请线下告知本人；新密码首次登录需强制修改');
     await loadList();
   } catch (err) {
-    resetModal.error = err instanceof Error ? err.message : '重置失败';
+    resetModal.error = err instanceof Error ? sanitizeMerchantMessage(err.message, '重置失败') : '重置失败';
   } finally {
     resetModal.submitting = false;
   }
@@ -396,7 +397,7 @@ async function confirmUnlock(): Promise<void> {
     showToast('账号已解锁，失败计数已清零');
     await loadList();
   } catch (err) {
-    unlockModal.error = err instanceof Error ? err.message : '解锁失败';
+    unlockModal.error = err instanceof Error ? sanitizeMerchantMessage(err.message, '解锁失败') : '解锁失败';
   } finally {
     unlockModal.submitting = false;
   }

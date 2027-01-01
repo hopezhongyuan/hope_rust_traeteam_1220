@@ -1486,7 +1486,7 @@ onBeforeUnmount(() => {
                   </div>
                   <div v-if="fieldError(selectedIndex, 'coupon_template_ids')" class="dec-field-error" data-testid="field-error-coupon_template_ids">{{ fieldError(selectedIndex, 'coupon_template_ids') }}</div>
                   <div class="field-hint">引用营销券模板；停用或未联通时小程序端隐藏。</div>
-                  <details class="dec-tech-details" data-testid="coupon-tech-details">
+                  <details v-if="session.isSuperAdmin" class="dec-tech-details" data-testid="coupon-tech-details">
                     <summary>技术详情</summary>
                     <div class="dec-tech-details-body">
                       DEC-E-15：优惠券区块引用 10 营销券模板；停用的券不展示，过滤后为空时小程序端整块隐藏并 degraded=true，不影响其它区块。保存/发布时引用不存在（404 COUPON_TEMPLATE_NOT_FOUND）或已停用（400 COUPON_DISABLED）会按「第 N 个区块 · 优惠券 → #ID」阻断并可定位；未开始/已结束仅黄色警告不阻断。

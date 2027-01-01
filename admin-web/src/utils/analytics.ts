@@ -86,7 +86,7 @@ export function checkRange(start: string, end: string): { days: number; localErr
   if (end < start) {
     return {
       days,
-      localError: { code: 'RANGE_INVALID', message: '结束日期不能早于开始日期（RANGE_INVALID）', days },
+      localError: { code: 'RANGE_INVALID', message: '结束日期不能早于开始日期', days },
       overLimit: null,
     };
   }
@@ -94,7 +94,7 @@ export function checkRange(start: string, end: string): { days: number; localErr
     return {
       days,
       localError: null,
-      overLimit: { code: 'RANGE_TOO_LONG', message: `当前跨度 ${days} 天，超过 366 天上限，服务端将返回 400 RANGE_TOO_LONG`, days },
+      overLimit: { code: 'RANGE_TOO_LONG', message: `当前跨度 ${days} 天，超过 366 天上限，请缩小查询范围`, days },
     };
   }
   return { days, localError: null, overLimit: null };

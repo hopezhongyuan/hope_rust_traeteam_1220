@@ -137,7 +137,7 @@ const DIST_ERROR_MAP: Record<string, string> = {
   FORBIDDEN: '当前角色没有该操作权限，请联系管理员',
   RATE_SUM_EXCEEDS: '两级比例合计超过 100%，本次未保存，原规则保持不变',
   RATE_OUT_OF_RANGE: '比例超出允许范围（0.00%–100.00%，最多两位小数）',
-  CONFIRM_REQUIRED: '按分类批量覆盖需要二次确认（confirm=true）',
+  CONFIRM_REQUIRED: '按分类批量覆盖需要二次确认，请确认后重试',
   RELATION_NOT_FOUND: '该分销员当前没有上级关系，无需解绑',
   DISTRIBUTOR_NOT_FOUND: '分销员不存在或已被移除',
   PRODUCT_NOT_FOUND: '商品不存在或已删除',

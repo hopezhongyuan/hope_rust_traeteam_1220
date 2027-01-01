@@ -23,6 +23,7 @@ import {
   levelChipClass,
 } from '../utils/user';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const failedAvatars = ref<Set<number>>(new Set());
 
 function onAvatarError(id: number): void {
@@ -114,7 +115,7 @@ async function loadEnabledTags(): Promise<void> {
     enabledTags.value = res.items || [];
   } catch (err) {
     enabledTags.value = [];
-    tagFilterError.value = err instanceof Error ? err.message : '标签选项加载失败';
+    tagFilterError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '标签选项加载失败') : '标签选项加载失败';
   }
 }
 
@@ -169,7 +170,7 @@ async function loadList(): Promise<void> {
     }
   } catch (err) {
     if (seq !== loadSeq) return;
-    loadError.value = err instanceof Error ? err.message : '用户列表加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '用户列表加载失败') : '用户列表加载失败';
   } finally {
     if (seq === loadSeq) loading.value = false;
   }
@@ -262,7 +263,7 @@ function errText(err: unknown): string {
   if (err instanceof ApiClientError && err.status === 403) {
     return '无操作权限：请联系超级管理员为当前角色开通用户管理操作权限后重试。';
   }
-  return err instanceof Error ? err.message : '操作失败，请稍后重试';
+  return err instanceof Error ? sanitizeMerchantMessage(err.message, '操作失败，请稍后重试') : '操作失败，请稍后重试';
 }
 
 async function confirmDisable(payload: { reason: string; note: string }): Promise<void> {

@@ -10,6 +10,7 @@ import { route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatBeijingDateTime } from '../utils/format';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 
 const items = ref<CategoryAdminItem[]>([]);
 const loading = ref(true);
@@ -48,7 +49,7 @@ async function load(): Promise<void> {
     sortDrafts.value = drafts;
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    loadError.value = err instanceof Error ? err.message : '加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '加载失败') : '加载失败';
   } finally {
     loading.value = false;
   }
@@ -74,7 +75,7 @@ async function saveSort(item: CategoryAdminItem): Promise<void> {
     await load();
   } catch (err) {
     sortDrafts.value[item.id] = String(item.sort_no);
-    showToast(err instanceof Error ? err.message : '排序保存失败');
+    showToast(err instanceof Error ? sanitizeMerchantMessage(err.message, '排序保存失败') : '排序保存失败');
   } finally {
     markPending(item.id, false);
   }
@@ -88,7 +89,7 @@ async function move(item: CategoryAdminItem, direction: 'up' | 'down'): Promise<
     items.value = res.items;
     for (const row of res.items) sortDrafts.value[row.id] = String(row.sort_no);
   } catch (err) {
-    showToast(err instanceof Error ? err.message : '移动失败');
+    showToast(err instanceof Error ? sanitizeMerchantMessage(err.message, '移动失败') : '移动失败');
   } finally {
     markPending(item.id, false);
   }
@@ -102,7 +103,7 @@ async function toggleStatus(item: CategoryAdminItem): Promise<void> {
     showToast(item.status === 1 ? `已停用「${item.name}」，小程序分类入口隐藏` : `已启用「${item.name}」`);
     await load();
   } catch (err) {
-    showToast(err instanceof Error ? err.message : '状态更新失败');
+    showToast(err instanceof Error ? sanitizeMerchantMessage(err.message, '状态更新失败') : '状态更新失败');
   } finally {
     markPending(item.id, false);
   }
@@ -214,8 +215,8 @@ async function submitCategory(): Promise<void> {
     await load();
   } catch (err) {
     if (err instanceof ApiClientError) {
-      if (err.field === 'name' || err.code === 'CATEGORY_NAME_TAKEN') formFieldError.value = err.message;
-      else formError.value = err.message;
+      if (err.field === 'name' || err.code === 'CATEGORY_NAME_TAKEN') formFieldError.value = sanitizeMerchantMessage(err.message, '分类名称不可用，请修改后重试');
+      else formError.value = sanitizeMerchantMessage(err.message, '保存失败，请稍后重试');
     } else {
       formError.value = '保存失败，请稍后重试';
     }
@@ -255,7 +256,7 @@ async function confirmDelete(): Promise<void> {
     confirmOpen.value = false;
     await load();
   } catch (err) {
-    deleteError.value = err instanceof ApiClientError ? err.message : '删除失败，请重试';
+    deleteError.value = err instanceof ApiClientError ? sanitizeMerchantMessage(err.message, '删除失败，请重试') : '删除失败，请重试';
   } finally {
     deletingLoading.value = false;
   }

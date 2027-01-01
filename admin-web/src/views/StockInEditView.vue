@@ -14,6 +14,7 @@ import { formatFullTime } from '../utils/format';
 import { creatorLabel, formatQty, idemKeyLabel, MAX_LINE_QTY, parseIntegerInput } from '../utils/inventory';
 import { fetchBalanceMap } from '../utils/inventory-data';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 interface EditLine {
   key: number;
   sku_id: number | null;
@@ -142,7 +143,7 @@ async function loadDetail(id: number): Promise<void> {
     applyDetail(d, balances);
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    loadError.value = err instanceof Error ? err.message : '加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '加载失败') : '加载失败';
   } finally {
     loading.value = false;
   }
@@ -173,7 +174,7 @@ async function saveDraft(silent = false): Promise<boolean> {
     if (err instanceof ApiClientError) {
       if (err.status === 403) return false;
       actionErrorCode.value = err.code;
-      actionError.value = err.message;
+      actionError.value = sanitizeMerchantMessage(err.message);
     } else {
       actionError.value = '保存草稿失败，请稍后重试';
     }
@@ -210,7 +211,7 @@ async function confirmSubmit(): Promise<void> {
     showToast(`已提交：在库增加 ${formatQty(d.total_qty)} 件，单据 ${d.doc_no} 已生效`);
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    modalError.value = err instanceof Error ? err.message : '提交失败，请稍后重试';
+    modalError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '提交失败，请稍后重试') : '提交失败，请稍后重试';
   } finally {
     submitting.value = false;
   }
@@ -228,7 +229,7 @@ async function repeatSubmit(): Promise<void> {
     else showToast(`入库单 ${d.doc_no} 已提交`);
   } catch (err) {
     if (!(err instanceof ApiClientError && err.status === 403)) {
-      actionError.value = err instanceof Error ? err.message : '提交失败';
+      actionError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '提交失败') : '提交失败';
     }
   } finally {
     submitting.value = false;

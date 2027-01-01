@@ -29,6 +29,7 @@ import {
   replaceHashQuery,
   type RangePreset,
 } from '../utils/analytics';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 import { categoryNameMap, expandCategoryIds, loadAllCategories } from '../utils/analytics-categories';
 
 type TabKind = 'goods' | 'category';
@@ -144,7 +145,7 @@ async function load() {
   } catch (err) {
     if (current !== seq) return;
     if (err instanceof ApiClientError) {
-      error.value = err.message;
+      error.value = sanitizeMerchantMessage(err.message, '加载商品与分类分析失败');
       errorCode.value = err.code;
       errorStatus.value = err.status;
     } else {

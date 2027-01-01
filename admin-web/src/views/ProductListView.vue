@@ -13,6 +13,7 @@ import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { dayEndIso, dayStartIso, formatFullTime, formatPriceRange, formatBeijingDateTime } from '../utils/format';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 import {
   buildBatchResultView,
   checkBatchSelection,
@@ -130,7 +131,7 @@ async function load(): Promise<void> {
     pageSize.value = res.page_size;
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    loadError.value = err instanceof Error ? err.message : '加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '加载失败') : '加载失败';
   } finally {
     loading.value = false;
   }
@@ -167,7 +168,7 @@ function goPage(target: number): void {
 function categoryLabel(item: ProductAdminListItem): string {
   if (!item.category_id) return '未分类';
   const child = categories.value.find((c) => c.id === item.category_id);
-  if (!child) return item.category_name || `分类 ${item.category_id}`;
+  if (!child) return item.category_name || `分类编号 ${item.category_id}`;
   const parent = categories.value.find((p) => p.id === child.parent_id);
   return parent ? `${parent.name} / ${child.name}` : child.name;
 }
@@ -321,7 +322,7 @@ async function quickPublish(item: ProductAdminListItem): Promise<void> {
     await load();
   } catch (err) {
     if (!(err instanceof ApiClientError && err.status === 403)) {
-      actionError.value = err instanceof Error ? err.message : '上架失败';
+      actionError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '上架失败') : '上架失败';
       actionErrorId.value = item.id;
     }
   } finally {
@@ -339,7 +340,7 @@ async function quickOffSale(item: ProductAdminListItem): Promise<void> {
     await load();
   } catch (err) {
     if (!(err instanceof ApiClientError && err.status === 403)) {
-      actionError.value = err instanceof Error ? err.message : '下架失败';
+      actionError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '下架失败') : '下架失败';
       actionErrorId.value = item.id;
     }
   } finally {
@@ -388,7 +389,7 @@ async function confirmDelete(): Promise<void> {
     deleteOpen.value = false;
     await load();
   } catch (err) {
-    deleteError.value = err instanceof ApiClientError ? `${err.message}（${err.code}）` : '删除失败，请重试';
+    deleteError.value = err instanceof ApiClientError ? sanitizeMerchantMessage(err.message, '删除失败，请重试') : '删除失败，请重试';
   } finally {
     deleteLoading.value = false;
   }

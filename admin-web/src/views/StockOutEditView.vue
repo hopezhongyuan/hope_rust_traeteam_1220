@@ -23,6 +23,7 @@ import {
 } from '../utils/inventory';
 import { fetchBalanceMap } from '../utils/inventory-data';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 interface EditLine {
   key: number;
   sku_id: number | null;
@@ -190,7 +191,7 @@ async function loadDetail(id: number): Promise<void> {
     }
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    loadError.value = err instanceof Error ? err.message : '加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '加载失败') : '加载失败';
   } finally {
     loading.value = false;
   }
@@ -223,7 +224,7 @@ async function saveDraft(silent = false): Promise<boolean> {
     if (err instanceof ApiClientError) {
       if (err.status === 403) return false;
       actionErrorCode.value = err.code;
-      actionError.value = err.message;
+      actionError.value = sanitizeMerchantMessage(err.message);
     } else actionError.value = '保存草稿失败，请稍后重试';
     return false;
   } finally {
@@ -252,7 +253,7 @@ async function submitOut(): Promise<void> {
     if (err instanceof ApiClientError) {
       if (err.status === 403) return;
       actionErrorCode.value = err.code;
-      actionError.value = err.message;
+      actionError.value = sanitizeMerchantMessage(err.message);
       const skuLabels: Record<number, string> = {};
       for (const row of lines.value) if (row.sku_id !== null) skuLabels[row.sku_id] = row.sku_code || `SKU-${row.sku_id}`;
       if (err.code === 'INSUFFICIENT_STOCK') {
@@ -282,7 +283,7 @@ async function repeatSubmit(): Promise<void> {
     applyDetail(d, balanceMap.value);
     dupOpen.value = true;
   } catch (err) {
-    if (!(err instanceof ApiClientError && err.status === 403)) actionError.value = err instanceof Error ? err.message : '提交失败';
+    if (!(err instanceof ApiClientError && err.status === 403)) actionError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '提交失败') : '提交失败';
   } finally {
     submitting.value = false;
   }

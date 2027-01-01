@@ -15,6 +15,7 @@ import { dayEndIso, dayStartIso, formatFullTime } from '../utils/format';
 import { creatorLabel, docStatusMeta, formatQty, INVENTORY_STOCKTAKE, scopeLabel } from '../utils/inventory';
 import { categoryDisplayName, loadCategories } from '../utils/inventory-data';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const LIST_PATH = '/admin/inventory/stocktake';
 const categories = ref<CategoryAdminItem[]>([]);
 const items = ref<StocktakeOrderDto[]>([]);
@@ -76,7 +77,7 @@ async function load(): Promise<void> {
     pageSize.value = res.page_size;
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    loadError.value = err instanceof Error ? err.message : '加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '加载失败') : '加载失败';
   } finally {
     loading.value = false;
   }
@@ -151,7 +152,7 @@ async function confirmDelete(): Promise<void> {
     deleteOpen.value = false;
     await load();
   } catch (err) {
-    if (!(err instanceof ApiClientError && err.status === 403)) deleteError.value = err instanceof Error ? err.message : '删除失败';
+    if (!(err instanceof ApiClientError && err.status === 403)) deleteError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '删除失败') : '删除失败';
   } finally {
     deleteLoading.value = false;
   }

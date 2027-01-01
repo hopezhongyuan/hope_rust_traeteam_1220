@@ -5,6 +5,7 @@ import { analyticsApi, type ExportDataScope, type ExportTaskView } from '../../a
 import { ApiClientError } from '../../api/client';
 import { navigate, route } from '../../router';
 import { checkRange, presetRange } from '../../utils/analytics';
+import { sanitizeMerchantMessage } from '../../utils/merchantError';
 
 const props = withDefaults(defineProps<{
   open: boolean;
@@ -101,7 +102,7 @@ async function submit() {
   errorBox.value = null;
   const check = checkRange(form.start, form.end);
   if (check.localError) {
-    localRangeError.value = `${check.localError.code}：${check.localError.message}，未发起导出请求。`;
+    localRangeError.value = check.localError.message;
     return;
   }
 
@@ -122,7 +123,7 @@ async function submit() {
   } catch (err) {
     if (err instanceof ApiClientError) {
       const details = (err.details && typeof err.details === 'object' ? err.details : {}) as Record<string, unknown>;
-      errorBox.value = { status: err.status, code: err.code, message: err.message, details };
+      errorBox.value = { status: err.status, code: err.code, message: sanitizeMerchantMessage(err.message, '创建导出失败，请稍后重试'), details };
     } else {
       errorBox.value = { status: 0, code: 'UNKNOWN_ERROR', message: '创建导出失败，请稍后重试', details: {} };
     }
@@ -153,7 +154,7 @@ function openForbiddenPage() {
   emit('close');
   navigate('/admin/403', {
     perm: 'analytics:export',
-    message: err.message,
+    message: sanitizeMerchantMessage(err.message),
     code: err.code,
     api: '/admin/analytics/exports',
     from: route.fullKey,

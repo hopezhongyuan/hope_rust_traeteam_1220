@@ -69,7 +69,7 @@ async function save() {
           <div class="mkt-kv"><span>退款处理</span><span>按累计退款占实付比例扣回，扣至 0 为止</span></div>
           <div class="mkt-kv"><span>积分用途</span><span>仅兑换商品与优惠券；不抵现、不转赠</span></div>
           <div class="mkt-kv"><span>最后更新</span><span class="num">{{ formatFullTime(rule?.updated_at) }}</span></div>
-          <details class="point-rule-advanced" data-testid="point-rule-advanced">
+          <details v-if="session.isSuperAdmin" class="point-rule-advanced" data-testid="point-rule-advanced">
             <summary>高级</summary>
             <div class="point-rule-advanced-body">
               <div class="mkt-kv"><span>接口比例</span><span class="num">ratio = {{ rule?.ratio }}</span></div>

@@ -8,6 +8,7 @@ import { navigate, navigateFull, route } from '../../router';
 import { showToast } from '../../stores/toast';
 import { passwordChecks, PASSWORD_RULE_TEXT } from '../../utils/settings';
 
+import { sanitizeMerchantMessage } from '../../utils/merchantError';
 const oldPassword = ref('');
 const newPassword = ref('');
 const confirmPassword = ref('');
@@ -61,10 +62,10 @@ async function submit(): Promise<void> {
     }
   } catch (err) {
     if (err instanceof ApiClientError) {
-      if (err.code === 'INVALID_OLD_PASSWORD') errors.old_password = err.message;
-      else if (err.code === 'WEAK_PASSWORD' || err.code === 'PASSWORD_REUSED') errors.new_password = err.message;
+      if (err.code === 'INVALID_OLD_PASSWORD') errors.old_password = sanitizeMerchantMessage(err.message);
+      else if (err.code === 'WEAK_PASSWORD' || err.code === 'PASSWORD_REUSED') errors.new_password = sanitizeMerchantMessage(err.message);
       else if (err.status === 401) bannerError.value = '会话已失效，请退出后重新登录';
-      else bannerError.value = err.message;
+      else bannerError.value = sanitizeMerchantMessage(err.message);
     } else {
       bannerError.value = '网络异常，请稍后重试';
     }

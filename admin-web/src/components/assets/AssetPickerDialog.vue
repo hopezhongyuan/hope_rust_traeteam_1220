@@ -7,6 +7,7 @@ import { uploadStore, type UploadTask } from '../../stores/assetUpload';
 import { session } from '../../stores/session';
 import Icon from '../Icon.vue';
 import { vFocusTrap } from '../../utils/dialogFocus';
+import { sanitizeMerchantMessage } from '../../utils/merchantError';
 import AssetThumb from './AssetThumb.vue';
 import UploadTaskList from './UploadTaskList.vue';
 import {
@@ -146,7 +147,7 @@ async function loadPicker(showSkeleton = true): Promise<void> {
     }
   } catch (err) {
     if (seq !== requestSeq) return;
-    loadError.value = err instanceof Error ? err.message : '素材加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '素材加载失败') : '素材加载失败';
     forbidden.value = err instanceof ApiClientError && err.status === 403;
   } finally {
     if (seq === requestSeq) {
@@ -223,7 +224,7 @@ function syncLocalSelectable(): void {
 
 function onToggleItem(item: PickerItem): void {
   if (item.status !== 'active') {
-    notice.value = '该素材已软删，不可选择（ASSET_DELETED）';
+    notice.value = '该素材已删除，不可选择';
     return;
   }
   if (currentSelectedIds.value.includes(item.id)) {
@@ -237,14 +238,14 @@ function onToggleItem(item: PickerItem): void {
     return;
   }
   if (item.bytes > MAX_ASSET_BYTES) {
-    notice.value = '该素材超过 5MB 大小限制，不可选择（ASSET_TOO_LARGE）';
+    notice.value = '该素材超过 5MB 大小限制，不可选择';
     return;
   }
   if (props.ext) {
     const candidateExt = normalizeImageExt(item.ext || item.name);
     const allowedExts = props.ext.split(',').map((part) => normalizeImageExt(part)).filter(Boolean);
     if (allowedExts.length && !allowedExts.includes(candidateExt)) {
-      notice.value = `调用方限定 ${props.ext} 格式，当前 ${item.ext} 格式不可选`;
+      notice.value = `当前仅支持选择 ${props.ext} 格式，${item.ext} 格式不可选`;
       return;
     }
   }
@@ -324,7 +325,7 @@ async function confirmSelection(): Promise<void> {
       forbidden.value = true;
       notice.value = '当前账号没有查看素材的权限，本次选择未生效。';
     } else {
-      notice.value = err instanceof Error ? err.message : '确认选择失败';
+      notice.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '确认选择失败') : '确认选择失败';
     }
   } finally {
     confirming.value = false;

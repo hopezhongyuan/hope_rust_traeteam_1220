@@ -19,6 +19,7 @@ import {
   replaceHashQuery,
   type RangePreset,
 } from '../utils/analytics';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 
 const q = readHashQuery();
 const initialPreset = (['today', 'yesterday', '7d', '30d'].includes(q.preset) ? q.preset : '7d') as Exclude<RangePreset, 'custom'>;
@@ -75,7 +76,7 @@ async function load() {
   } catch (err) {
     if (current !== seq) return;
     if (err instanceof ApiClientError) {
-      error.value = err.message;
+      error.value = sanitizeMerchantMessage(err.message, '加载分销分析失败');
       errorCode.value = err.code;
       errorStatus.value = err.status;
     } else {

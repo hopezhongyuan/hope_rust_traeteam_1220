@@ -314,7 +314,7 @@ onMounted(() => {
           </div>
 
           <div style="width:100%;border-top:1px solid var(--line);padding-top:12px">
-            <div style="font-size:12px;font-weight:600;margin-bottom:8px">小程序当前已生效导航（线上 published_items）</div>
+            <div style="font-size:12px;font-weight:600;margin-bottom:8px">小程序当前已生效导航（线上版本）</div>
             <div style="border:1px solid var(--line);border-radius:12px;padding:8px;background:#fff" data-testid="nav-published-preview-bar">
               <div v-if="publishedItems.length" class="dec-phone-nav" style="padding:4px 0">
                 <div v-for="(it, idx) in publishedItems" :key="idx" class="dec-phone-nav-item" :class="{ 'is-active': idx === 0 }">

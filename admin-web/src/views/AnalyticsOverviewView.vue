@@ -24,6 +24,7 @@ import {
   replaceHashQuery,
   type RangePreset,
 } from '../utils/analytics';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 
 const q = readHashQuery();
 const initialPreset = (['today', 'yesterday', '7d', '30d', 'custom'].includes(q.preset) ? q.preset : 'today') as RangePreset;
@@ -75,7 +76,7 @@ async function load() {
   } catch (err) {
     if (current !== seq) return;
     if (err instanceof ApiClientError) {
-      error.value = err.message;
+      error.value = sanitizeMerchantMessage(err.message, '加载经营总览失败，请稍后重试');
       errorCode.value = err.code;
       errorStatus.value = err.status;
     } else {

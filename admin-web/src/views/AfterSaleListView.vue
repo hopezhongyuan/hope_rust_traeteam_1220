@@ -15,6 +15,7 @@ import {
   afterSaleTypeLabel,
 } from '../utils/order';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const filters = reactive({
   order_no: String(route.query.order_no || ''),
   status: String(route.query.status || ''),
@@ -87,7 +88,7 @@ async function loadList(): Promise<void> {
     }
   } catch (err) {
     if (seq !== loadSeq) return;
-    loadError.value = err instanceof Error ? err.message : '售后列表加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '售后列表加载失败') : '售后列表加载失败';
   } finally {
     if (seq === loadSeq) loading.value = false;
   }

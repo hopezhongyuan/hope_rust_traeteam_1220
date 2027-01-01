@@ -62,7 +62,7 @@ const PAGE_RULES: Record<string, string> = {
 
 const MODULE_RULES: Record<string, string> = {
   order: '手机号默认脱敏；发货、退款、售后与取消按专项权限控制，写操作不会重复生效并记录操作日志。',
-  user: '手机号默认脱敏展示；未同步头像、空 URL 或加载失败统一使用灰底人像占位。',
+  user: '手机号默认脱敏展示；未同步头像、空链接或加载失败统一使用灰底人像占位。',
   inventory: '单仓 · 默认仓；库存数量按实物计量，不含金额。',
   marketing: '先审后发 / 券不叠加 / 防止重复提交；配置、券与社区操作按专项权限控制按钮。',
   distribution: '两级关系 · 自购不计佣；配置、管理与提现按专项权限控制。',

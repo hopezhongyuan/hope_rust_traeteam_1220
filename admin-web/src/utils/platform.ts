@@ -715,12 +715,12 @@ const SERVER_CODE_MESSAGES: Record<string, string> = {
   PLATFORM_CERT_EXPIRED: RULE_MESSAGES.PLATFORM_CERT_EXPIRED,
   PLATFORM_CERT_NOT_YET_VALID: RULE_MESSAGES.PLATFORM_CERT_NOT_YET_VALID,
   PLATFORM_FILE_TOO_LARGE: '内容超出大小限制（私钥 ≤8KB，平台证书 ≤16KB）',
-  INTERNAL_ERROR: '服务端数据库写入异常，事务已回滚且未产生部分写入，请稍后重试（INTERNAL_ERROR）',
-  SUPER_ADMIN_ONLY: '平台参数写操作仅超级管理员可执行（SUPER_ADMIN_ONLY）',
-  CONFIRM_REQUIRED: '删除需要显式确认参数 confirm=true（CONFIRM_REQUIRED）',
-  PLATFORM_CONFIG_NOT_FOUND: '该字段当前无库内配置可删除（PLATFORM_CONFIG_NOT_FOUND），配置未变更',
-  UNKNOWN_PLATFORM_FIELD: '未知的平台参数字段（UNKNOWN_PLATFORM_FIELD）',
-  PLATFORM_SECRET_DECRYPT_FAILED: '库内密文解密失败（PLATFORM_SECRET_DECRYPT_FAILED），不回落环境变量，请联系技术处理',
+  INTERNAL_ERROR: '服务端写入异常，已回滚且未产生部分写入，请稍后重试',
+  SUPER_ADMIN_ONLY: '平台参数写操作仅超级管理员可执行',
+  CONFIRM_REQUIRED: '删除需要二次确认，请重新确认后操作',
+  PLATFORM_CONFIG_NOT_FOUND: '该字段当前无库内配置可删除，配置未变更',
+  UNKNOWN_PLATFORM_FIELD: '未知的平台参数字段',
+  PLATFORM_SECRET_DECRYPT_FAILED: '库内密文解密失败，不回落环境变量，请联系技术处理',
 };
 
 /** 将服务端错误安全映射为字段级错误文案：不回显提交值、密文或用户输入片段。 */

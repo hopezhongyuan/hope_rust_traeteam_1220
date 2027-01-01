@@ -17,6 +17,7 @@ import type {
 import { navigate, route, syncRoute } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 import {
   formatPriceRange,
   formatFullTime,
@@ -94,9 +95,9 @@ const assetPickerTitle = computed(() => {
   return '选择详情插图';
 });
 const assetPickerCaller = computed(() => {
-  if (assetDialogMode.value === 'main') return '01 商品 · 主图（需 1:1、≥800×800、≤5MB）';
-  if (assetDialogMode.value === 'carousel') return '01 商品 · 轮播图（需 1:1、≥800×800、≤5MB，确认后整体按顺序回填）';
-  return '01 商品 · 详情插图（原图 URL 插入富文本）';
+  if (assetDialogMode.value === 'main') return '商品主图（需 1:1、≥800×800、≤5MB）';
+  if (assetDialogMode.value === 'carousel') return '商品轮播图（需 1:1、≥800×800、≤5MB，确认后整体按顺序回填）';
+  return '商品详情插图（原图插入富文本）';
 });
 
 const level1Options = computed(() => categories.value.filter((c) => c.level === 1));
@@ -311,7 +312,7 @@ async function loadProduct(id: number): Promise<void> {
     hydrateFromDetail(d);
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    loadError.value = err instanceof Error ? err.message : '商品加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '商品加载失败') : '商品加载失败';
   } finally {
     pageLoading.value = false;
   }
@@ -388,7 +389,7 @@ async function generateSpu(): Promise<void> {
     showToast(`已生成 ${res.spu_code}（保存后占用序号，再次点击前请先保存）`);
   } catch (err) {
     if (!(err instanceof ApiClientError && err.status === 403)) {
-      fieldErrors.spu_code = err instanceof Error ? err.message : '生成失败';
+      fieldErrors.spu_code = err instanceof Error ? sanitizeMerchantMessage(err.message, '生成失败') : '生成失败';
     }
   } finally {
     spuGenerating.value = false;
@@ -555,7 +556,7 @@ async function generateSkuCodesBatch(): Promise<void> {
     showToast(`已为缺失编码的 SKU 生成编码，请逐行补全价格（空价格已标红提示）`, 3600);
   } catch (err) {
     if (!(err instanceof ApiClientError && err.status === 403)) {
-      serverBanner.value = err instanceof Error ? err.message : '批量生成编码失败';
+      serverBanner.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '批量生成编码失败') : '批量生成编码失败';
     }
   } finally {
     skuCodeSaving.value = false;
@@ -653,12 +654,12 @@ async function saveDraftCore(silentToast = false): Promise<ProductAdminDetail | 
   } catch (err) {
     if (err instanceof ApiClientError) {
       if (err.status === 403) return null;
-      serverBanner.value = `${err.message}${err.code ? `（${err.code}）` : ''}`;
+      serverBanner.value = sanitizeMerchantMessage(err.message, '保存失败，请稍后重试');
       if (err.code === 'VERSION_CONFLICT') versionConflict.value = true;
-      if (err.field) fieldErrors[err.field] = err.message;
-      if (err.field === 'code' || err.code === 'SKU_CODE_TAKEN') skuCodeBanner.value = err.message;
+      if (err.field) fieldErrors[err.field] = sanitizeMerchantMessage(err.message, '字段校验未通过');
+      if (err.field === 'code' || err.code === 'SKU_CODE_TAKEN') skuCodeBanner.value = sanitizeMerchantMessage(err.message, '商品编码不可用，请修改后重试');
       if (err.code === 'PUBLISH_VALIDATION_FAILED' && err.details?.errors?.length) {
-        serverBanner.value = `${err.message}：${err.details.errors.join('；')}`;
+        serverBanner.value = `${sanitizeMerchantMessage(err.message, '上架校验未通过')}：${err.details.errors.map((e) => sanitizeMerchantMessage(e, '校验未通过')).join('；')}`;
       }
     } else {
       serverBanner.value = '保存失败，请检查网络后重试';
@@ -704,7 +705,7 @@ async function saveAndPublish(): Promise<void> {
         const fresh = await api.productDetail(saved.id);
         hydrateFromDetail(fresh);
       } else if (err instanceof ApiClientError) {
-        serverBanner.value = `${err.message}${err.details?.errors?.length ? `：${err.details.errors.join('；')}` : ''}`;
+        serverBanner.value = `${sanitizeMerchantMessage(err.message, '上架失败，请稍后重试')}${err.details?.errors?.length ? `：${err.details.errors.map((e) => sanitizeMerchantMessage(e, '校验未通过')).join('；')}` : ''}`;
       }
     }
   } finally {

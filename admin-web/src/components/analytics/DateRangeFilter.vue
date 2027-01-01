@@ -147,7 +147,7 @@ function onSubmit() {
     </div>
 
     <div v-if="localError" class="an-inline-error" role="alert" data-testid="range-error">
-      <b>{{ localError.code }}</b> · {{ localError.message }}；未发起查询请求。
+      {{ localError.message }}
     </div>
   </section>
 </template>

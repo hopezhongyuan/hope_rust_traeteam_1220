@@ -17,6 +17,7 @@ import {
   refundStatusLabel,
 } from '../utils/order';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const detail = ref<AfterSaleDetail | null>(null);
 const loading = ref(true);
 const loadError = ref('');
@@ -65,7 +66,7 @@ async function loadDetail(silent = false): Promise<void> {
   try {
     detail.value = await getAdminAfterSale(id);
   } catch (err) {
-    loadError.value = err instanceof Error ? err.message : '售后详情加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '售后详情加载失败') : '售后详情加载失败';
     loadStatus.value = typeof (err as { status?: number })?.status === 'number' ? (err as { status: number }).status : 0;
   } finally {
     loading.value = false;

@@ -21,6 +21,7 @@ import {
   snapshotPhone,
 } from '../utils/order';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const filters = reactive({
   order_no: String(route.query.order_no || ''),
   keyword: String(route.query.keyword || ''),
@@ -113,7 +114,7 @@ async function loadList(): Promise<void> {
     }
   } catch (err) {
     if (seq !== loadSeq) return;
-    loadError.value = err instanceof Error ? err.message : '订单列表加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '订单列表加载失败') : '订单列表加载失败';
   } finally {
     if (seq === loadSeq) loading.value = false;
   }

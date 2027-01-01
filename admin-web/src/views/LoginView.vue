@@ -6,6 +6,7 @@ import { navigateFull, route } from '../router';
 import { formatCountdown, isValidPhone } from '../utils/settings';
 import { defaultLandingPath } from '../utils/navigation';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const phone = ref('');
 const password = ref('');
 const submitting = ref(false);
@@ -89,7 +90,7 @@ async function submit(): Promise<void> {
       } else if (err.code === 'ACCOUNT_DISABLED') {
         loginError.value = '账号已停用，请联系超级管理员启用后再登录';
       } else if (err.status === 0) {
-        loginError.value = err.message;
+        loginError.value = sanitizeMerchantMessage(err.message);
       } else {
         // 账号不存在与密码错误统一提示，不暴露账号存在性，也不提示剩余次数
         loginError.value = '手机号或密码错误';

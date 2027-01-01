@@ -8,6 +8,7 @@ import { ApiClientError } from '../api/client';
 import type { CategoryAdminItem, InventoryBalanceItem, StocktakeOrderDetail } from '../api/types';
 import { session } from '../stores/session';
 import { MAX_STOCKTAKE_SKUS } from '../utils/inventory';
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 
 const props = defineProps<{ open: boolean; categories: CategoryAdminItem[] }>();
 const emit = defineEmits<{ close: []; created: [detail: StocktakeOrderDetail] }>();
@@ -68,8 +69,8 @@ async function submit(): Promise<void> {
       errorCode.value = err.code;
       error.value =
         err.code === 'STOCKTAKE_DRAFT_EXISTS'
-          ? `${err.message}。同一 SKU 同时只允许一张草稿盘点单，请先在列表中继续录入或删除已有草稿。`
-          : err.message;
+          ? `${sanitizeMerchantMessage(err.message, '该 SKU 已有草稿盘点单')}。同一 SKU 同时只允许一张草稿盘点单，请先在列表中继续录入或删除已有草稿。`
+          : sanitizeMerchantMessage(err.message, '创建盘点单失败，请稍后重试');
     } else {
       error.value = '创建盘点单失败，请稍后重试';
     }

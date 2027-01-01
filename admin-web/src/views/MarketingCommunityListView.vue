@@ -87,7 +87,7 @@ function openReject(item: AdminCommunityItem) {
 async function submitReject() {
   if (!rejectTarget.value || rejecting.value) return;
   rejectError.value = '';
-  if (!rejectReason.value.trim()) { rejectError.value = '请填写拒绝理由（服务端空理由返回 400）'; return; }
+  if (!rejectReason.value.trim()) { rejectError.value = '请填写拒绝理由'; return; }
   if ([...rejectReason.value.trim()].length > 200) { rejectError.value = '拒绝理由不能超过 200 字'; return; }
   rejecting.value = true;
   try {

@@ -10,6 +10,7 @@ import { navigate, route } from '../router';
 import { formatFullTime, dayEndIso, dayStartIso } from '../utils/format';
 import { bizTypeMeta, formatQty, formatSignedQty, parseIntegerInput } from '../utils/inventory';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const LIST_PATH = '/admin/inventory/ledger';
 const items = ref<InventoryLedgerItem[]>([]);
 const total = ref(0);
@@ -74,7 +75,7 @@ async function load(): Promise<void> {
     retentionNotice.value = res.retention_notice || '';
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    loadError.value = err instanceof Error ? err.message : '加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '加载失败') : '加载失败';
   } finally {
     loading.value = false;
   }

@@ -11,6 +11,7 @@ import { formatFullTime } from '../utils/format';
 import { formatQty, stockStatusMeta } from '../utils/inventory';
 import { categoryDisplayName, loadCategories } from '../utils/inventory-data';
 
+import { sanitizeMerchantMessage } from '../utils/merchantError';
 const LIST_PATH = '/admin/inventory';
 const categories = ref<CategoryAdminItem[]>([]);
 const items = ref<InventoryBalanceItem[]>([]);
@@ -63,7 +64,7 @@ async function load(): Promise<void> {
     summary.value = res.summary;
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
-    loadError.value = err instanceof Error ? err.message : '加载失败';
+    loadError.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '加载失败') : '加载失败';
   } finally {
     loading.value = false;
   }

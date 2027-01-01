@@ -5,6 +5,7 @@ import { vFocusTrap } from '../../utils/dialogFocus';
 import { api } from '../../api/endpoints';
 import type { CategoryAdminItem } from '../../api/types';
 
+import { sanitizeMerchantMessage } from '../../utils/merchantError';
 const props = withDefaults(
   defineProps<{
     open: boolean;
@@ -46,7 +47,7 @@ async function load(): Promise<void> {
   try {
     all.value = (await api.categories()).items.filter((c) => c.status === 1);
   } catch (err) {
-    error.value = err instanceof Error ? err.message : '分类加载失败';
+    error.value = err instanceof Error ? sanitizeMerchantMessage(err.message, '分类加载失败') : '分类加载失败';
   } finally {
     loading.value = false;
   }
