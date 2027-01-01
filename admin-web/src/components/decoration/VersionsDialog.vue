@@ -8,7 +8,7 @@ import {
   type PageVersionView,
 } from '../../api/decoration';
 import { formatFullTime } from '../../utils/format';
-import { blockSummary, describeDecorationError, makeIdempotencyKey } from '../../utils/decoration';
+import { blockSummary, currentVersionLabel, describeDecorationError, makeIdempotencyKey } from '../../utils/decoration';
 import type { DecoBlock } from '../../api/decoration';
 import { vFocusTrap } from '../../utils/dialogFocus';
 
@@ -47,7 +47,7 @@ const oldestVersionNo = computed(() => {
 
 function versionSummaryBlocks(v: PageVersionView): string[] {
   const raw = (v.snapshot as { blocks?: DecoBlock[] })?.blocks;
-  if (!Array.isArray(raw) || !raw.length) return ['空白页面（0 区块）'];
+  if (!Array.isArray(raw) || !raw.length) return ['空白微页面（0 区块）'];
   return raw.slice(0, 6).map((b) => blockSummary(b).split(' · ')[0]);
 }
 
@@ -126,7 +126,7 @@ async function confirmRollback(): Promise<void> {
         <div class="dialog-head">
           <div>
             <div class="dialog-title">版本历史</div>
-            <div class="dialog-sub">仅保留最近 5 个发布版本，草稿不进入列表；当前线上 v{{ currentVersionNo }}</div>
+            <div class="dialog-sub">仅保留最近 5 个发布版本，草稿不进入列表；{{ currentVersionLabel(currentVersionNo) }}</div>
           </div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="emit('close')"><Icon name="close" :size="12" /></button>
         </div>
@@ -202,7 +202,7 @@ async function confirmRollback(): Promise<void> {
           <div class="dec-alert dec-alert-warn" style="margin:0">
             <Icon name="alert" :size="14" />
             <div>
-              回滚立即生效，当前线上 v{{ currentVersionNo }} 的内容将被替换；v{{ currentVersionNo }} 仍保留在版本历史中，可再次回滚。
+              回滚立即生效，{{ currentVersionNo > 0 ? `当前线上 v${currentVersionNo} 的内容将被替换；v${currentVersionNo} 仍保留在版本历史中，可再次回滚` : '当前尚未发布线上版本，回滚将直接生成线上版本' }}。
               本次将生成新版本 <b class="num">{{ nextVersionLabel }}</b>{{ oldestVersionNo !== null ? `，并清理最旧版本 v${oldestVersionNo}` : '' }}。
             </div>
           </div>

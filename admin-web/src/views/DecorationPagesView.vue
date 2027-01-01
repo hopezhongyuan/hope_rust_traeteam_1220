@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import Icon from '../components/Icon.vue';
 import MiniProgramLink from '../components/decoration/MiniProgramLink.vue';
 import PublishPageDialog from '../components/decoration/PublishPageDialog.vue';
@@ -70,6 +70,21 @@ const deleteLoading = ref(false);
 const deleteError = ref('');
 const deleteErrorCode = ref('');
 
+// 行内「更多」菜单：下线/删除收进菜单，保留二次确认弹层
+const openPageMenuId = ref<number | null>(null);
+
+function togglePageMenu(id: number): void {
+  openPageMenuId.value = openPageMenuId.value === id ? null : id;
+}
+
+function closePageMenu(): void {
+  openPageMenuId.value = null;
+}
+
+function onPageMenuKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') closePageMenu();
+}
+
 const canEdit = computed(() => session.hasPermission('decoration:edit'));
 const canPublish = computed(() => session.hasPermission('decoration:publish'));
 const atPageLimit = computed(() => total.value >= MAX_PAGES);
@@ -91,7 +106,7 @@ async function load(initial = false): Promise<void> {
     total.value = res.total;
     page.value = res.page;
   } catch (err) {
-    const info = describeDecorationError(err, '页面列表加载失败');
+    const info = describeDecorationError(err, '微页面列表加载失败');
     if (initial || !items.value.length) {
       loadError.value = info.banner;
       loadErrorCode.value = info.codeText;
@@ -124,11 +139,11 @@ async function submitCreate(): Promise<void> {
   createErrorCode.value = '';
   const name = newName.value.trim();
   if (!name) {
-    createError.value = '页面名称必填';
+    createError.value = '微页面名称必填';
     return;
   }
   if (Array.from(name).length > 30) {
-    createError.value = '页面名称不能超过 30 字';
+    createError.value = '微页面名称不能超过 30 字';
     return;
   }
   creating.value = true;
@@ -150,7 +165,7 @@ async function submitCreate(): Promise<void> {
     showToast(`已创建草稿「${created.name}」，发布后小程序才可访问`);
     navigate('/admin/decoration/edit', { id: created.id });
   } catch (err) {
-    const info = describeDecorationError(err, '新建页面失败');
+    const info = describeDecorationError(err, '新建微页面失败');
     createError.value = info.banner;
     createErrorCode.value = info.codeText;
   } finally {
@@ -176,8 +191,9 @@ async function openPublish(row: PageSummary): Promise<void> {
         if (Number.isInteger(id) && id > 0) couponIds.add(id);
       }
     }
+    // 每次打开都按当前券状态刷新本页引用券，避免沿用旧缓存导致与编辑器校验结论不一致
     for (const id of [...couponIds].slice(0, 30)) {
-      if (publishCouponLookup[id]) continue;
+      delete publishCouponLookup[id];
       try {
         publishCouponLookup[id] = toCouponCard(await marketingApi.coupon(id));
       } catch (err) {
@@ -261,7 +277,14 @@ function publishedTimeText(row: PageSummary): string {
 }
 
 onMounted(() => {
+  document.addEventListener('click', closePageMenu);
+  document.addEventListener('keydown', onPageMenuKeydown);
   void load(true);
+});
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', closePageMenu);
+  document.removeEventListener('keydown', onPageMenuKeydown);
 });
 </script>
 
@@ -269,7 +292,7 @@ onMounted(() => {
   <section class="page" data-testid="pages-page">
     <Teleport to="#admin-top-actions" defer>
       <MiniProgramLink />
-        <button type="button" class="btn btn-primary" :disabled="!canEdit" data-testid="create-page-btn" @click="openCreate">新建页面</button>
+        <button type="button" class="btn btn-primary" :disabled="!canEdit" data-testid="create-page-btn" @click="openCreate">新建微页面</button>
     </Teleport>
 
 
@@ -295,7 +318,7 @@ onMounted(() => {
           <button type="button" :class="{ 'is-active': statusFilter === 'offline' }" data-status="offline" @click="setStatus('offline')">已下线</button>
         </div>
         <div style="display:flex;align-items:center;gap:8px">
-          <input v-model="keyword" class="input" style="width:200px;height:32px" placeholder="搜索页面名称" data-testid="page-keyword-input" @keyup.enter="page = 1; load()" />
+          <input v-model="keyword" class="input" style="width:200px;height:32px" placeholder="搜索微页面名称" data-testid="page-keyword-input" @keyup.enter="page = 1; load()" />
           <button type="button" class="btn btn-sm btn-secondary" data-testid="page-search-btn" @click="page = 1; load()">查询</button>
           <button type="button" class="btn btn-sm btn-secondary" data-testid="pages-refresh-btn" :disabled="refreshing" @click="load()">{{ refreshing ? '刷新中…' : '刷新' }}</button>
         </div>
@@ -311,7 +334,7 @@ onMounted(() => {
       </div>
 
       <div v-else-if="loadError" class="empty-state" data-testid="pages-load-error">
-        <div style="font-size:15px;font-weight:600;margin-bottom:8px">页面列表加载失败</div>
+        <div style="font-size:15px;font-weight:600;margin-bottom:8px">微页面列表加载失败</div>
         <div class="hint" style="margin:0 auto 8px;max-width:520px">{{ loadError }}</div>
         <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="pages-load-error-code">错误码：{{ loadErrorCode }}</div>
         <button type="button" class="btn btn-primary" data-testid="pages-retry-btn" @click="load(true)">重新加载</button>
@@ -325,7 +348,7 @@ onMounted(() => {
 
       <table v-else class="dec-table" data-testid="pages-table">
         <thead>
-          <tr><th>页面</th><th>状态</th><th>区块</th><th>最近发布</th><th>更新时间</th><th style="width:330px">操作</th></tr>
+          <tr><th>微页面</th><th>状态</th><th>区块</th><th>最近发布</th><th>更新时间</th><th style="width:330px">操作</th></tr>
         </thead>
         <tbody>
           <tr v-for="row in items" :key="row.id" :data-page-id="row.id" data-testid="page-row">
@@ -346,9 +369,9 @@ onMounted(() => {
             <td class="num muted" style="font-size:12px">{{ publishedTimeText(row) }}</td>
             <td class="num muted" style="font-size:12px">{{ formatBeijingDateTime(row.updated_at) }}</td>
             <td>
-              <div class="ops">
+              <div class="ops dec-page-ops">
                 <button type="button" class="btn-link" data-testid="page-edit-btn" @click="navigate('/admin/decoration/edit', { id: row.id })">编辑</button>
-                <a class="btn-link" :href="buildPreviewUrl(row.id)" target="_blank" rel="noopener" data-testid="page-preview-btn">预览</a>
+                <a class="btn-link" :href="buildPreviewUrl(row.id, { from: 'pages' })" target="_blank" rel="noopener" data-testid="page-preview-btn">预览</a>
                 <button type="button" class="btn-link" data-testid="page-versions-btn" @click="openVersions(row)">版本</button>
                 <button
                   v-if="canPublish || !row.is_home"
@@ -359,30 +382,47 @@ onMounted(() => {
                   :title="!canPublish ? '当前账号无发布权限' : ''"
                   @click="openPublish(row)"
                 >
-{{ publishLoadingId === row.id ? '准备中…' : row.status === 'offline' ? '重新发布' : '发布' }}
+{{ publishLoadingId === row.id ? '准备中…' : '发布页面' }}
 </button>
-                <button
-                  type="button"
-                  class="btn-link"
-                  style="color:var(--amber)"
-                  data-testid="page-offline-btn"
-                  :disabled="row.is_home || row.status !== 'published' || !canPublish"
-                  :title="row.is_home ? '内置首页不可下线' : row.status !== 'published' ? '仅已发布页面可下线' : !canPublish ? '当前账号无发布权限' : ''"
-                  @click="offlineTarget = row; offlineError = ''"
-                >
+                <span class="dec-page-ops-sep" aria-hidden="true"></span>
+                <div class="dec-page-more-wrap">
+                  <button
+                    type="button"
+                    class="btn-link dec-page-more-btn"
+                    :aria-expanded="openPageMenuId === row.id"
+                    aria-haspopup="menu"
+                    :data-testid="`page-more-btn-${row.id}`"
+                    title="更多操作"
+                    @click.stop="togglePageMenu(row.id)"
+                  >
+更多
+</button>
+                  <div v-if="openPageMenuId === row.id" class="dec-more-menu dec-page-more-menu" role="menu" :data-testid="`page-more-menu-${row.id}`" @click.stop>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="dec-more-item"
+                      :style="{ color: 'var(--amber)' }"
+                      data-testid="page-offline-btn"
+                      :disabled="row.is_home || row.status !== 'published' || !canPublish"
+                      :title="row.is_home ? '内置首页不可下线' : row.status !== 'published' ? '仅已发布微页面可下线' : !canPublish ? '当前账号无发布权限' : ''"
+                      @click="closePageMenu(); offlineTarget = row; offlineError = ''"
+                    >
 下线
 </button>
-                <button
-                  type="button"
-                  class="btn-link"
-                  style="color:var(--red)"
-                  data-testid="page-delete-btn"
-                  :disabled="row.is_home || !canEdit"
-                  :title="row.is_home ? '内置首页不可删除' : !canEdit ? '当前账号只有查看权限' : ''"
-                  @click="deleteTarget = row; deleteError = ''"
-                >
+                    <button
+                      type="button"
+                      role="menuitem"
+                      class="dec-more-item is-danger"
+                      data-testid="page-delete-btn"
+                      :disabled="row.is_home || !canEdit"
+                      :title="row.is_home ? '内置首页不可删除' : !canEdit ? '当前账号只有查看权限' : ''"
+                      @click="closePageMenu(); deleteTarget = row; deleteError = ''"
+                    >
 删除
 </button>
+                  </div>
+                </div>
               </div>
             </td>
           </tr>
@@ -412,14 +452,14 @@ onMounted(() => {
             <span v-if="createErrorCode" class="hint dec-error-code" style="display:block" data-testid="new-page-error-code">错误码：{{ createErrorCode }}</span>
           </div>
           <div class="field">
-            <label>页面名称 * <span class="hint" style="margin-left:auto">{{ Array.from(newName).length }} / 30</span></label>
-            <input v-model="newName" class="input" placeholder="如：双十二活动页（≤30 字，允许重名）" data-testid="new-page-name" @keyup.enter="submitCreate" />
-            <div class="field-hint">允许重名，以页面编号区分；页面总数上限 20 个（含内置首页）。</div>
+            <label>微页面名称 * <span class="hint" style="margin-left:auto">{{ Array.from(newName).length }} / 30</span></label>
+            <input v-model="newName" class="input" placeholder="如：双十二活动微页面（≤30 字，允许重名）" data-testid="new-page-name" @keyup.enter="submitCreate" />
+            <div class="field-hint">允许重名，以微页面编号区分；微页面总数上限 20 个（含内置首页）。</div>
           </div>
           <div class="field">
             <label>初始内容</label>
             <div class="dec-radio-row">
-              <button type="button" class="dec-radio-btn" :class="{ 'is-active': initialMode === 'blank' }" data-testid="create-mode-blank" @click="initialMode = 'blank'">空白页面（0 区块）</button>
+              <button type="button" class="dec-radio-btn" :class="{ 'is-active': initialMode === 'blank' }" data-testid="create-mode-blank" @click="initialMode = 'blank'">空白微页面（0 区块）</button>
               <button type="button" class="dec-radio-btn" :class="{ 'is-active': initialMode === 'copy_home' }" data-testid="create-mode-copy" @click="initialMode = 'copy_home'">复制首页当前草稿结构</button>
             </div>
           </div>
@@ -452,11 +492,11 @@ onMounted(() => {
       </div>
     </div>
 
-    <!-- 删除页面确认 -->
+    <!-- 删除微页面确认 -->
     <div v-if="deleteTarget" class="modal-mask" @click.self="!deleteLoading && (deleteTarget = null)">
       <div v-focus-trap="() => { if (!deleteLoading) deleteTarget = null; }" class="dialog" role="dialog" data-testid="delete-page-modal">
         <div class="dialog-head">
-          <div><div class="dialog-title">删除「{{ deleteTarget.name }}」</div><div class="dialog-sub">软删除页面并解除其全部图片素材引用</div></div>
+          <div><div class="dialog-title">删除「{{ deleteTarget.name }}」</div><div class="dialog-sub">软删除微页面并解除其全部图片素材引用</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="deleteTarget = null"><Icon name="close" :size="12" /></button>
         </div>
         <div class="dialog-body">
@@ -464,7 +504,7 @@ onMounted(() => {
             {{ deleteError }}
             <span v-if="deleteErrorCode" class="hint dec-error-code" style="display:block" data-testid="delete-page-error-code">错误码：{{ deleteErrorCode }}</span>
           </div>
-          <div class="danger-box">删除后小程序不可访问该页面；若页面被底部导航引用，服务端将隐藏该 tab（剩余不足 2 个回退默认导航）。</div>
+          <div class="danger-box">删除后小程序不可访问该微页面；若微页面被底部导航引用，服务端将隐藏该 tab（剩余不足 2 个回退默认导航）。</div>
         </div>
         <div class="dialog-foot">
           <button type="button" class="btn btn-secondary" @click="deleteTarget = null">取消</button>

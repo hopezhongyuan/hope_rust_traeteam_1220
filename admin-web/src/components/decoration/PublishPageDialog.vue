@@ -157,7 +157,7 @@ async function runPublish(): Promise<void> {
         await decorationApi.publishNav();
         navPublished = true;
       } catch (err) {
-        throw new Error(`导航发布未完成，页面发布已中止：${describeDecorationError(err).banner}`);
+        throw new Error(`导航发布未完成，微页面发布已中止：${describeDecorationError(err).banner}`);
       }
     }
 

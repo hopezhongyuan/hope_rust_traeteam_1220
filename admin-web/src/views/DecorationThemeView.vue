@@ -66,7 +66,7 @@ async function save(): Promise<void> {
     const res = await decorationApi.saveTheme(hexInput.value.trim());
     savedTheme.value = res;
     hexInput.value = res.primary_color;
-    saveSuccess.value = `已保存主色 ${res.primary_color}（浅色 ${res.light_color} / 深色 ${res.dark_color}），小程序全站按钮、价格、标签与选中态即时生效，无需重新发布页面。`;
+    saveSuccess.value = `已保存主色 ${res.primary_color}（浅色 ${res.light_color} / 深色 ${res.dark_color}），小程序全站按钮、价格、标签与选中态即时生效，无需重新发布微页面。`;
     showToast(`主题已保存并全站生效：${res.primary_color}`);
   } catch (err) {
     const info = describeDecorationError(err, '主题保存失败');
@@ -194,7 +194,7 @@ onMounted(() => { void load(); });
               <div class="dec-phone-nav-item"><Icon name="user" :size="18" /><span>我的</span></div>
             </div>
           </div>
-          <div class="hint">按钮、价格、链接、导航选中态共用主色；保存后无需重新发布页面即全站生效。</div>
+          <div class="hint">按钮、价格、链接、导航选中态共用主色；保存后无需重新发布微页面即全站生效。</div>
         </div>
       </div>
     </div>

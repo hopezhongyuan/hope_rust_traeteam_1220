@@ -203,7 +203,7 @@ onMounted(() => {
     <Teleport to="#admin-top-actions" defer>
       <span v-if="hasUnpublished" class="chip chip-amber" data-testid="nav-unpublished-chip">有未发布修改</span>
         <MiniProgramLink />
-        <button type="button" class="btn btn-secondary" :disabled="saving || !canEdit" data-testid="nav-save-btn" @click="saveDraft">保存草稿</button>
+        <button type="button" class="btn btn-secondary" :disabled="saving || !canEdit" data-testid="nav-save-btn" @click="saveDraft">立即保存</button>
         <button type="button" class="btn btn-primary" :disabled="saving || !canPublish" data-testid="nav-publish-btn" @click="publishModalOpen = true; errorBanner = ''; errorCode = ''">发布导航</button>
     </Teleport>
 
@@ -240,7 +240,7 @@ onMounted(() => {
                 <img v-if="it.icon_url" :src="it.icon_url" alt="" />
                 <Icon v-else name="img" :size="16" />
               </div>
-              <button type="button" class="btn btn-sm btn-secondary" style="font-size:11px;padding:0 6px" :data-testid="`nav-icon-btn-${idx}`" @click="openIconPicker(idx)">{{ it.icon_asset_id || it.icon_url ? '换图标' : '选图标' }}</button>
+              <button type="button" class="btn btn-sm btn-secondary" style="font-size:12px;padding:0 6px" :data-testid="`nav-icon-btn-${idx}`" @click="openIconPicker(idx)">{{ it.icon_asset_id || it.icon_url ? '换图标' : '选图标' }}</button>
             </div>
 
             <div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:8px">
@@ -298,7 +298,7 @@ onMounted(() => {
         <div class="card-head"><div class="card-title">导航预览</div><span class="chip chip-blue">{{ items.length }} 个 tab</span></div>
         <div class="card-body" style="display:flex;flex-direction:column;align-items:center;gap:16px">
           <div class="dec-canvas-phone" style="height:360px;border-width:6px">
-            <div class="dec-canvas-head" style="height:42px;font-size:13px">页面内容区</div>
+            <div class="dec-canvas-head" style="height:42px;font-size:13px">微页面内容区</div>
             <div class="dec-canvas-scroll" style="background:#f5f5f7;padding:12px">
               <div class="skeleton" style="height:80px;margin-bottom:10px"></div>
               <div class="skeleton" style="height:80px"></div>

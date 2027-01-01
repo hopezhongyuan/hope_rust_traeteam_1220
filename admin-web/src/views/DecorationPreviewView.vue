@@ -19,7 +19,7 @@ import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatFullTime, formatBeijingDateTime } from '../utils/format';
-import { blockTypeLabel, buildLocateQuery, buildPublishChecks, describeDecorationError, toCouponCard, type CouponLookupCard } from '../utils/decoration';
+import { blockTypeLabel, buildLocateQuery, buildPublishChecks, describeDecorationError, previewBackTarget, resolvePreviewBadge, toCouponCard, type CouponLookupCard } from '../utils/decoration';
 
 const pageId = computed(() => Number(route.query.id));
 const detail = ref<PageDetail | null>(null);
@@ -71,6 +71,13 @@ const allWarnings = computed<DecorationWarning[]>(() => {
 const checks = computed(() => buildPublishChecks(detail.value?.blocks || [], navCount.value, couponLookup.value));
 const failedChecks = computed(() => checks.value.filter((c) => !c.ok));
 const passCount = computed(() => checks.value.filter((c) => c.ok).length);
+const backTarget = computed(() => previewBackTarget(route.query.from, detail.value?.id || 0, route.query.block));
+const badgeText = computed(() => resolvePreviewBadge(preview.value?.badge, Boolean(preview.value?.unpublished)));
+// 未发布（从未发布过或已下线）时线上版本区域展示简化空状态
+const onlineUnpublished = computed(() => {
+  const code = String(onlineErrorCode.value || '');
+  return !detail.value?.published_version_no || code.includes('PAGE_NOT_PUBLISHED');
+});
 
 function locateInEditor(blockIndex: number, couponTemplateId?: number, field?: string): void {
   if (!detail.value || blockIndex < 0) return;
@@ -82,7 +89,7 @@ function locateInEditor(blockIndex: number, couponTemplateId?: number, field?: s
 
 async function loadAll(): Promise<void> {
   if (!Number.isFinite(pageId.value) || pageId.value <= 0) {
-    loadError.value = '缺少页面 ID';
+    loadError.value = '缺少微页面 ID';
     loading.value = false;
     return;
   }
@@ -150,8 +157,8 @@ onMounted(() => { void loadAll(); });
   <section class="page" data-testid="preview-page">
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:500px"></div></div>
     <div v-else-if="loadError || !preview || !detail" class="card empty-state" data-testid="preview-load-error">
-      <div style="font-size:15px;font-weight:600;margin-bottom:8px">页面预览加载失败</div>
-      <div class="hint" style="margin:0 auto 8px">{{ loadError || '页面不存在' }}</div>
+      <div style="font-size:15px;font-weight:600;margin-bottom:8px">微页面预览加载失败</div>
+      <div class="hint" style="margin:0 auto 8px">{{ loadError || '微页面不存在' }}</div>
       <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="preview-load-error-code">错误码：{{ loadErrorCode }}</div>
       <div style="display:flex;gap:8px;justify-content:center">
         <button type="button" class="btn btn-secondary" @click="navigate('/admin/decoration')">返回列表</button>
@@ -161,10 +168,10 @@ onMounted(() => { void loadAll(); });
 
     <template v-else>
       <Teleport to="#admin-top-actions" defer>
-      <span class="chip" :class="preview.unpublished ? 'chip-amber' : 'chip-green'" style="height:28px;font-size:12px" data-testid="preview-badge">{{ preview.badge }} · {{ preview.unpublished ? '未发布修改或未上线' : '与线上一致' }}</span>
-          <button type="button" class="btn btn-secondary" data-testid="preview-back-edit" @click="navigate('/admin/decoration/edit', { id: detail.id })">返回编辑</button>
+      <span class="chip" :class="preview.unpublished ? 'chip-amber' : 'chip-green'" style="height:28px;font-size:12px" data-testid="preview-badge">{{ badgeText }}</span>
+          <button type="button" class="btn btn-secondary" :data-testid="backTarget.label === '返回列表' ? 'preview-back-list' : 'preview-back-edit'" @click="navigate(backTarget.path, backTarget.query)">{{ backTarget.label }}</button>
           <button type="button" class="btn btn-secondary" @click="versionsOpen = true">版本历史</button>
-          <button type="button" class="btn btn-primary" :disabled="!canPublish || !preview.unpublished" :title="!preview.unpublished ? '草稿与线上一致，无需发布' : !canPublish ? '当前账号无发布权限' : ''" data-testid="preview-publish-btn" @click="publishOpen = true">发布</button>
+          <button type="button" class="btn btn-primary" :disabled="!canPublish || !preview.unpublished" :title="!preview.unpublished ? '草稿与线上一致，无需发布' : !canPublish ? '当前账号无发布权限' : ''" data-testid="preview-publish-btn" @click="publishOpen = true">发布…</button>
     </Teleport>
 
       <div style="display:grid;grid-template-columns:1fr 425px;gap:20px;align-items:start">
@@ -181,7 +188,7 @@ onMounted(() => { void loadAll(); });
               <template v-if="mode === 'draft'">
                 <div v-if="preview.unpublished" class="dec-alert dec-alert-info" data-testid="preview-draft-banner">
                   <Icon name="info" :size="14" />
-                  <div>预览使用草稿数据；小程序线上仍是 {{ detail.published_version_no ? `v${detail.published_version_no}` : '未发布' }}，直到点击发布。草稿仅后台可见，未发布页面在小程序端暂不可访问。</div>
+                  <div>预览使用草稿数据；小程序线上仍是 {{ detail.published_version_no ? `v${detail.published_version_no}` : '未发布' }}，直到点击发布。草稿仅后台可见，未发布微页面在小程序端暂不可访问。</div>
                 </div>
                 <div v-else class="dec-alert dec-alert-success">
                   <Icon name="check" :size="14" />
@@ -197,10 +204,18 @@ onMounted(() => { void loadAll(); });
                 <div v-else-if="onlineError" class="dec-alert dec-alert-error" data-testid="online-unavailable">
                   <Icon name="alert" :size="14" />
                   <div style="flex:1">
-                    <b>小程序暂不可访问该页面</b>
-                    <div style="margin-top:4px" data-testid="online-error-text">{{ onlineError }}</div>
-                    <div v-if="onlineErrorCode" class="hint dec-error-code" style="margin-top:4px" data-testid="online-error-code">错误码：{{ onlineErrorCode }}</div>
-                    <div class="hint" style="margin-top:4px">草稿内容不会在小程序端出现，请先发布后再访问。</div>
+                    <template v-if="onlineUnpublished">
+                      <b>该页面尚未发布</b>
+                      <div style="margin-top:4px" data-testid="online-empty-desc">发布后，这里会显示小程序线上效果。当前草稿仅后台可见。</div>
+                    </template>
+                    <template v-else>
+                      <b>小程序暂不可访问该微页面</b>
+                      <div style="margin-top:4px" data-testid="online-error-text">{{ onlineError }}</div>
+                    </template>
+                    <details v-if="onlineErrorCode" class="dec-tech-details" data-testid="online-error-tech-details">
+                      <summary>技术详情</summary>
+                      <div class="dec-tech-details-body" data-testid="online-error-code">错误码：{{ onlineErrorCode }}</div>
+                    </details>
                   </div>
                 </div>
                 <div v-else-if="onlineData" class="dec-alert dec-alert-success">
@@ -212,12 +227,12 @@ onMounted(() => { void loadAll(); });
           </div>
 
           <div class="card">
-            <div class="card-head"><div class="card-title">页面信息</div></div>
+            <div class="card-head"><div class="card-title">微页面信息</div></div>
             <div class="card-body">
               <table class="dec-table">
                 <tbody>
-                  <tr><td class="muted">页面编号</td><td class="num">#P-{{ detail.id }}</td></tr>
-                  <tr><td class="muted">页面名称</td><td>{{ detail.name }}</td></tr>
+                  <tr><td class="muted">微页面编号</td><td class="num">#P-{{ detail.id }}</td></tr>
+                  <tr><td class="muted">微页面名称</td><td>{{ detail.name }}</td></tr>
                   <tr><td class="muted">线上版本</td><td class="num">{{ detail.published_version_no ? `v${detail.published_version_no} · ${detail.published_at ? formatBeijingDateTime(detail.published_at) : ''}` : '未发布' }}</td></tr>
                   <tr><td class="muted">区块数量</td><td class="num">{{ preview.blocks.length }}</td></tr>
                   <tr><td class="muted">小程序路径</td><td class="num">pages/index/index{{ detail.is_home ? '' : `?id=${detail.id}` }}</td></tr>

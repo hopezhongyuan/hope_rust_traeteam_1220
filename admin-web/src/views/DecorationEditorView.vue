@@ -48,6 +48,7 @@ import {
   buildPublishChecks,
   describeDecorationError,
   extractCouponIssue,
+  imagePickerConfig,
   insertBlockAt,
   missingCouponCard,
   moveBlockTo,
@@ -57,6 +58,7 @@ import {
   removeAtIndex,
   sanitizeRichHtml,
   toCouponCard,
+  trimImagesForLayout,
   validateBlockLinks,
   type CouponLookupCard,
   type CouponValidationIssue,
@@ -174,14 +176,14 @@ async function performSave(fromAuto: boolean): Promise<void> {
   if (sig === lastSavedSignature && !localDirty.value) return;
   if (!canEdit.value) {
     saveState.value = 'error';
-    saveError.value = '当前账号缺少编辑权限，无法保存草稿';
+    saveError.value = '当前账号缺少编辑权限，无法保存';
     saveErrorCode.value = 'FORBIDDEN · HTTP 403 · decoration:edit';
     throw new Error(saveError.value);
   }
   const name = pageName.value.trim();
   if (!name || Array.from(name).length > 30) {
     saveState.value = 'error';
-    saveError.value = '页面名称必填且不能超过 30 字，草稿未保存';
+    saveError.value = '微页面名称必填且不能超过 30 字，草稿未保存';
     saveErrorCode.value = '';
     throw new Error(saveError.value);
   }
@@ -260,7 +262,7 @@ async function flushDraftForPublish(): Promise<void> {
 
 async function loadDetail(initial = true): Promise<void> {
   if (!Number.isFinite(pageId.value) || pageId.value <= 0) {
-    loadError.value = '缺少有效的页面 ID 参数（?id=页面ID）';
+    loadError.value = '缺少有效的微页面 ID 参数（?id=微页面ID）';
     loading.value = false;
     return;
   }
@@ -303,7 +305,7 @@ async function loadDetail(initial = true): Promise<void> {
     void resolveMissingGoods();
     void resolveMissingCoupons();
   } catch (err) {
-    const view = describeDecorationError(err, '加载页面详情失败');
+    const view = describeDecorationError(err, '加载微页面详情失败');
     loadError.value = view.banner;
     loadErrorCode.value = view.codeText;
   } finally {
@@ -494,6 +496,26 @@ function onBlockDragEnd(): void {
   dragOverIndex.value = null;
 }
 
+// 左栏结构项「更多」菜单：上移/下移/下方插入/复制/删除收纳于此，操作仍可达
+const openBlockMenu = ref<number | null>(null);
+
+function toggleBlockMenu(index: number): void {
+  openBlockMenu.value = openBlockMenu.value === index ? null : index;
+}
+
+function closeBlockMenu(): void {
+  openBlockMenu.value = null;
+}
+
+function runBlockMenuAction(idx: number, action: 'up' | 'down' | 'insert' | 'copy' | 'delete'): void {
+  openBlockMenu.value = null;
+  if (action === 'up') moveBlock(idx, -1);
+  else if (action === 'down') moveBlock(idx, 1);
+  else if (action === 'insert') openBlockLib(idx + 1);
+  else if (action === 'copy') duplicateBlock(idx);
+  else deleteBlockIndex.value = idx;
+}
+
 const deleteBlockIndex = ref<number | null>(null);
 const deleteBlockTarget = computed(() => (deleteBlockIndex.value !== null ? blocks.value[deleteBlockIndex.value] : null));
 
@@ -590,12 +612,21 @@ function openBannerPicker(): void {
 }
 
 function openImagePicker(): void {
-  assetPicker.mode = 'multiple';
-  assetPicker.limit = 10;
+  // 单图模式打开单选选择器（只回填 1 张）；双列模式才允许多选最多 10 张
+  const cfg = imagePickerConfig(selectedBlock.value?.props.layout);
+  assetPicker.mode = cfg.mode;
+  assetPicker.limit = cfg.limit;
   assetPicker.selectedIds = (selectedBlock.value?.props.images || []).map((i: Record<string, any>) => i.asset_id).filter(Boolean);
   assetPicker.target = 'image';
-  assetPicker.title = '选择图片区块图片';
+  assetPicker.title = cfg.title;
   assetPicker.open = true;
+}
+
+function setImageLayout(layout: 'single' | 'double'): void {
+  if (!selectedBlock.value) return;
+  const images = trimImagesForLayout(selectedBlock.value.props.images || [], layout);
+  selectedBlock.value.props = { ...selectedBlock.value.props, layout, images };
+  markTouched('images');
 }
 
 function openCategoryIconPicker(idx: number): void {
@@ -624,9 +655,10 @@ function onAssetsPicked(picked: PickerSelected[]): void {
   if (assetPicker.target === 'banner' || assetPicker.target === 'image') {
     const prev = Array.isArray(b.props.images) ? b.props.images : [];
     const prevMap = new Map(prev.map((it: Record<string, any>) => [it.asset_id, it]));
+    const limit = assetPicker.target === 'image' && assetPicker.mode === 'single' ? 1 : assetPicker.limit;
     b.props = {
       ...b.props,
-      images: picked.map((a) => ({ ...(prevMap.get(a.asset_id) || {}), asset_id: a.asset_id, url: a.url })),
+      images: picked.slice(0, limit).map((a) => ({ ...(prevMap.get(a.asset_id) || {}), asset_id: a.asset_id, url: a.url })),
     };
     markTouched('images');
   } else if (assetPicker.target === 'catIcon') {
@@ -881,7 +913,7 @@ const versionsOpen = ref(false);
 const publishOpen = ref(false);
 
 function onPublished(res: PagePublishResponse, navPublished: boolean): void {
-  showToast(res.idempotent ? `内容无变化，线上仍为 v${res.version_no}` : `已直接发布 v${res.version_no}${navPublished ? '，底部导航同步生效' : ''}，小程序立即生效`);
+  showToast(res.idempotent ? `内容无变化，线上仍为 v${res.version_no}` : `已发布 v${res.version_no}${navPublished ? '，底部导航同步生效' : ''}，小程序立即生效`);
   couponWarnings.value = Array.isArray(res.warnings) ? res.warnings : [];
   clearCouponIssue();
   void loadDetail(false);
@@ -924,8 +956,19 @@ onMounted(async () => {
   }
 });
 
+function onDocumentKeydown(event: KeyboardEvent): void {
+  if (event.key === 'Escape') closeBlockMenu();
+}
+
+onMounted(() => {
+  document.addEventListener('click', closeBlockMenu);
+  document.addEventListener('keydown', onDocumentKeydown);
+});
+
 onBeforeUnmount(() => {
   clearSaveTimer();
+  document.removeEventListener('click', closeBlockMenu);
+  document.removeEventListener('keydown', onDocumentKeydown);
 });
 </script>
 
@@ -958,10 +1001,10 @@ onBeforeUnmount(() => {
         </div>
       </div>
       <Teleport to="#admin-top-actions" defer>
-        <a class="btn btn-secondary" :href="buildPreviewUrl(detail.id)" target="_blank" rel="noopener" data-testid="editor-preview-btn">预览</a>
+        <a class="btn btn-secondary" :href="buildPreviewUrl(detail.id, { from: 'editor', block: selectedIndex })" target="_blank" rel="noopener" data-testid="editor-preview-btn">预览</a>
           <button type="button" class="btn btn-secondary" data-testid="open-versions-btn" @click="versionsOpen = true">版本历史</button>
-          <button type="button" class="btn btn-secondary" :disabled="!canEdit || saveState === 'saving'" data-testid="save-draft-btn" @click="manualSave">保存草稿</button>
-          <button type="button" class="btn btn-primary" :disabled="!canPublish" data-testid="publish-btn" @click="publishOpen = true">直接发布</button>
+          <button type="button" class="btn btn-secondary" :disabled="!canEdit || saveState === 'saving'" data-testid="save-draft-btn" @click="manualSave">立即保存</button>
+          <button type="button" class="btn btn-primary" :disabled="!canPublish" data-testid="publish-btn" @click="publishOpen = true">发布…</button>
       </Teleport>
 
       <!-- 自动保存状态条 -->
@@ -973,7 +1016,7 @@ onBeforeUnmount(() => {
         >
           {{ saveState === 'saving' ? '草稿保存中…' : saveState === 'dirty' ? '待自动保存（停止编辑 2 秒或切换区块）' : saveState === 'error' ? '草稿未保存' : `草稿已自动保存 ${lastSavedAt}` }}
         </span>
-        <span class="hint">停止编辑 2 秒或切换区块自动保存草稿；保存草稿不改变线上版本。</span>
+        <span class="hint">停止编辑 2 秒或切换区块自动保存草稿；立即保存不改变线上版本。</span>
         <span v-if="!canEdit" class="chip chip-red">当前账号只有查看权限</span>
         <span v-if="!canPublish" class="chip chip-amber" data-testid="publish-perm-hint">当前账号无发布权限</span>
       </div>
@@ -988,7 +1031,7 @@ onBeforeUnmount(() => {
             <button type="button" class="btn btn-sm btn-secondary" data-testid="save-error-locate" @click="locateCoupon(saveIssue.blockIndex, saveIssue.couponTemplateId)">定位到区块与券</button>
           </div>
           <div style="margin-top:8px;display:flex;gap:8px">
-            <button type="button" class="btn btn-sm btn-secondary" data-testid="autosave-retry-btn" @click="manualSave">重试保存草稿</button>
+            <button type="button" class="btn btn-sm btn-secondary" data-testid="autosave-retry-btn" @click="manualSave">重试保存</button>
             <button v-if="recoveredLocal" type="button" class="btn btn-sm btn-secondary" @click="discardLocalRecovered">放弃本地未同步修改</button>
           </div>
         </div>
@@ -1019,10 +1062,10 @@ onBeforeUnmount(() => {
       </div>
 
       <div class="dec-editor-grid">
-        <!-- 左：页面结构 -->
+        <!-- 左：微页面结构 -->
         <div class="card">
           <div class="card-head" style="padding:12px 14px">
-            <div class="card-title" style="font-size:13px">页面结构 · {{ blocks.length }} <span class="card-sub">上限 {{ MAX_BLOCKS }}</span></div>
+            <div class="card-title" style="font-size:14px">微页面结构 · {{ blocks.length }} <span class="card-sub">上限 {{ MAX_BLOCKS }}</span></div>
           </div>
           <div class="card-body" style="padding:12px">
             <div class="dec-struct-list" data-testid="structure-list">
@@ -1037,6 +1080,7 @@ onBeforeUnmount(() => {
                   'is-located': locatedBlockIndex === idx,
                   'is-dragging': dragFromIndex === idx,
                   'is-drag-over': dragOverIndex === idx && dragFromIndex !== idx,
+                  'is-menu-open': openBlockMenu === idx,
                 }"
                 :data-block-index="idx"
                 :data-block-type="b.type"
@@ -1051,13 +1095,31 @@ onBeforeUnmount(() => {
                 <div class="dec-struct-top">
                   <span class="dec-struct-drag" title="拖拽调整顺序" aria-hidden="true">⋮⋮</span>
                   <span class="dec-struct-title">{{ idx + 1 }} · {{ blockTypeLabel(b.type) }}</span>
+                  <button
+                    type="button"
+                    class="dec-struct-more"
+                    :aria-expanded="openBlockMenu === idx"
+                    aria-haspopup="menu"
+                    :data-testid="`block-more-${idx}`"
+                    title="更多操作"
+                    @click.stop="toggleBlockMenu(idx)"
+                  >
+更多
+</button>
                 </div>
                 <div class="dec-struct-sub" :title="blockSummary(b)">{{ blockSummary(b) }}</div>
-                <div class="dec-struct-ops">
-                  <button type="button" class="btn btn-secondary" :data-testid="`block-up-${idx}`" :disabled="idx === 0 || !canEdit" title="上移" @click.stop="moveBlock(idx, -1)">上移</button>
-                  <button type="button" class="btn btn-secondary" :data-testid="`block-down-${idx}`" :disabled="idx === blocks.length - 1 || !canEdit" title="下移" @click.stop="moveBlock(idx, 1)">下移</button>
-                  <button type="button" class="btn btn-secondary" :data-testid="`block-insert-after-${idx}`" :disabled="!canEdit || blocks.length >= MAX_BLOCKS" title="在此区块下方插入新区块" @click.stop="openBlockLib(idx + 1)">下方插入</button>
-                  <button type="button" class="btn btn-secondary" :data-testid="`block-remove-${idx}`" :disabled="!canEdit" style="color:var(--red)" @click.stop="deleteBlockIndex = idx">删除</button>
+                <div
+                  v-if="openBlockMenu === idx"
+                  class="dec-more-menu"
+                  role="menu"
+                  :data-testid="`block-more-menu-${idx}`"
+                  @click.stop
+                >
+                  <button type="button" role="menuitem" class="dec-more-item" :data-testid="`block-up-${idx}`" :disabled="idx === 0 || !canEdit" title="上移" @click="runBlockMenuAction(idx, 'up')">上移</button>
+                  <button type="button" role="menuitem" class="dec-more-item" :data-testid="`block-down-${idx}`" :disabled="idx === blocks.length - 1 || !canEdit" title="下移" @click="runBlockMenuAction(idx, 'down')">下移</button>
+                  <button type="button" role="menuitem" class="dec-more-item" :data-testid="`block-insert-after-${idx}`" :disabled="!canEdit || blocks.length >= MAX_BLOCKS" title="在此区块下方插入新区块" @click="runBlockMenuAction(idx, 'insert')">下方插入</button>
+                  <button type="button" role="menuitem" class="dec-more-item" :data-testid="`block-copy-${idx}`" :disabled="!canEdit" title="复制区块" @click="runBlockMenuAction(idx, 'copy')">复制</button>
+                  <button type="button" role="menuitem" class="dec-more-item is-danger" :data-testid="`block-remove-${idx}`" :disabled="!canEdit" title="删除区块" @click="runBlockMenuAction(idx, 'delete')">删除</button>
                 </div>
               </div>
             </div>
@@ -1065,7 +1127,7 @@ onBeforeUnmount(() => {
             <button type="button" class="btn btn-secondary" style="width:100%;margin-top:10px" :disabled="!canEdit || blocks.length >= MAX_BLOCKS" data-testid="add-block-btn" @click="openBlockLib()">
               {{ blocks.length >= MAX_BLOCKS ? `已达上限 ${blocks.length} / ${MAX_BLOCKS}` : '添加区块' }}
             </button>
-            <div class="hint" style="margin-top:8px">可拖拽区块调整顺序，也可使用上移/下移按钮；顺序保存后即生效。</div>
+            <div class="hint" style="margin-top:8px">可拖拽区块调整顺序，或通过「更多」菜单上移/下移/复制/删除；顺序保存后即生效。</div>
           </div>
         </div>
 
@@ -1091,7 +1153,7 @@ onBeforeUnmount(() => {
                 </div>
                 <div v-if="!blocks.length" class="state-block" style="padding:60px 20px">
                   <div style="font-size:13px;font-weight:600">空白微页面</div>
-                  <div class="hint" style="margin-top:6px">添加区块后按顺序纵向渲染；空页面发布后小程序降级为空态提示。</div>
+                  <div class="hint" style="margin-top:6px">添加区块后按顺序纵向渲染；空微页面发布后小程序降级为空态提示。</div>
                 </div>
               </div>
               <MpTabBarPreview :nav="onlineNav" :page-id="detail?.id" :is-home="detail?.is_home !== false" />
@@ -1102,7 +1164,7 @@ onBeforeUnmount(() => {
         <!-- 右：区块属性面板 -->
         <div class="card" data-testid="prop-panel">
           <div class="card-head" style="padding:13px 16px">
-            <div class="card-title" style="font-size:15px">
+            <div class="card-title" style="font-size:14px">
               区块属性
               <span v-if="selectedBlock" class="card-sub">· {{ blockTypeLabel(selectedBlock.type) }}</span>
             </div>
@@ -1166,12 +1228,12 @@ onBeforeUnmount(() => {
                 <div class="field">
                   <label>排版方式</label>
                   <div class="dec-radio-row">
-                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.layout !== 'double' }" data-testid="image-layout-single" @click="selectedBlock.props = { ...selectedBlock.props, layout: 'single' }">单图</button>
-                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.layout === 'double' }" data-testid="image-layout-double" @click="selectedBlock.props = { ...selectedBlock.props, layout: 'double' }">双列</button>
+                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.layout !== 'double' }" data-testid="image-layout-single" @click="setImageLayout('single')">单图</button>
+                    <button type="button" class="dec-radio-btn" :class="{ 'is-active': selectedBlock.props.layout === 'double' }" data-testid="image-layout-double" @click="setImageLayout('double')">双列</button>
                   </div>
                 </div>
                 <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'images') }" data-field="images">
-                  <label>图片 · {{ (selectedBlock.props.images || []).length }} / 10</label>
+                  <label>图片 · {{ (selectedBlock.props.images || []).length }} / {{ selectedBlock.props.layout === 'double' ? 10 : 1 }}</label>
                   <div class="dec-thumb-row">
                     <div v-for="(img, i) in selectedBlock.props.images || []" :key="i" class="dec-thumb-box">
                       <img :src="img.url" alt="" />
@@ -1179,6 +1241,7 @@ onBeforeUnmount(() => {
                     </div>
                     <button type="button" class="btn btn-secondary btn-sm" style="height:66px" data-testid="image-pick-btn" @click="openImagePicker">选图</button>
                   </div>
+                  <div class="field-hint">{{ selectedBlock.props.layout === 'double' ? '双列模式最多可选 10 张，按选择顺序展示。' : '单图模式只选 1 张；切换到双列后可多选最多 10 张。' }}</div>
                   <div v-if="fieldError(selectedIndex, 'images')" class="dec-field-error" data-testid="field-error-images">{{ fieldError(selectedIndex, 'images') }}</div>
                 </div>
                 <div class="field" :class="{ 'is-field-error': hasFieldError(selectedIndex, 'link') }" data-field="link">
@@ -1350,10 +1413,11 @@ onBeforeUnmount(() => {
                 </div>
               </template>
 
-              <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;gap:8px;flex-wrap:wrap">
+              <div class="dec-prop-ops" style="border-top:1px solid var(--line);padding-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
                 <button type="button" class="btn btn-sm btn-secondary" :disabled="selectedIndex === 0" data-testid="prop-move-up" @click="moveBlock(selectedIndex, -1)">上移区块</button>
                 <button type="button" class="btn btn-sm btn-secondary" :disabled="selectedIndex >= blocks.length - 1" data-testid="prop-move-down" @click="moveBlock(selectedIndex, 1)">下移区块</button>
                 <button type="button" class="btn btn-sm btn-secondary" data-testid="prop-copy-block" @click="duplicateBlock(selectedIndex)">复制区块</button>
+                <span class="dec-prop-ops-sep" aria-hidden="true" data-testid="prop-ops-sep"></span>
                 <button type="button" class="btn btn-sm btn-danger" :disabled="!canEdit" data-testid="prop-delete-block" @click="deleteBlockIndex = selectedIndex">删除区块</button>
               </div>
             </div>
@@ -1376,7 +1440,7 @@ onBeforeUnmount(() => {
           <div class="field" style="margin-bottom:10px">
             <label>插入位置</label>
             <select v-model.number="insertIndex" class="select" data-testid="block-insert-position">
-              <option :value="blocks.length">页面末尾</option>
+              <option :value="blocks.length">微页面末尾</option>
               <option v-for="(b, idx) in blocks" :key="b.key || idx" :value="idx">第 {{ idx + 1 }} 个区块之前（{{ blockTypeLabel(b.type) }}）</option>
             </select>
           </div>

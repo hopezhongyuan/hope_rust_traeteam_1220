@@ -3267,3 +3267,55 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
   - `admin-web/src/utils/__tests__/decorationUx.test.ts`：新增「素材选择器 Tab 困守」用例，注入元素集与可聚焦判定模拟隐藏 file input/disabled/tabindex=-1/aria-hidden 祖先/visibility:hidden/零尺寸元素，断言 Tab 依次遍历可见控件并到达「确认选择」、Shift+Tab 反向循环、focus() 未生效时跳过到下一个、全部失败回退容器、Esc 关闭，并断言选择器隐藏 input 属性与上传/确认控件存在。覆盖边界：Node 环境无真实布局引擎，采用纯函数注入模拟；真实浏览器布局由 05 复验。
 - **验证**：`npm run typecheck` 通过；`npm run lint` 通过（0/0）；`npm test` **39 个测试文件 / 285 passed**（`decorationUx.test.ts` 7 项）；`npm run build --workspace=admin-web` 通过（296 modules，`index-MhZXjrNj.js` 1,346.65 kB）。
 
+## 35. 第 4 批前端实现落点：PC 后台店铺装修 P2 八条整改（2026-12-31）
+
+范围：按走查报告 8 条与负责人拍定口径整改 PC 后台店铺装修。基线 `origin/main = cd42c1832981040b1705c35e8289dfd925418a9e`（已含第 1/2/3 批合并）；工作树 `C:\My_Project_Leo\TraeStage3\wt\fix-4-ux`，分支 `fix/4-ux-p2`；**只改 admin-web 前端与文档，不改 Rust、接口契约、迁移与依赖**；未推送、未合并远端，不动 `local/develop`。
+
+### 35.1 改动文件与职责
+
+| 文件 | 变更 | 职责摘要 |
+| --- | --- | --- |
+| `admin-web/src/utils/decoration.ts` | 修改 | 新增纯函数：`buildPreviewUrl(pageId,{from,block})`（追加 `from=pages/editor`，编辑器入口带 0 基 `block`）、`previewBackTarget`、`resolvePreviewBadge`、`currentVersionLabel`（0/空→「尚未发布」，否则「当前线上 vN」）、`imagePickerConfig`（单图 single/1、双列 multiple/10）、`trimImagesForLayout`；`buildPublishChecks` 计数项文案「页面区块数量」→「微页面区块数量」；`DECO_ERROR_EXPLAIN` 四类文案统一「微页面」 |
+| `admin-web/src/views/DecorationEditorView.vue` | 修改 | 术语/按钮：「页面结构」→「微页面结构」、「保存草稿」→「立即保存」（保留自动保存状态「草稿已自动保存 HH:mm:ss」）、「直接发布」→「发布…」、错误/提示/空态文案统一「微页面」；左栏结构项常驻拖拽手柄 + 「更多」菜单收纳上移/下移/下方插入/复制/删除（`block-more-*`/`block-more-menu-*`，原 `block-up/down/insert-after/remove-*` testid 保留在菜单项，点外/Esc 关闭）；右侧属性面板保留唯一一套操作并在删除前加分隔（`prop-ops-sep`）；单图模式计数 `x / 1`、选图走 `imagePickerConfig` 单选只回填 1 张、切单图收敛为首张，双列才多选 10 张；预览入口 `from=editor&block=selectedIndex` |
+| `admin-web/src/views/DecorationPagesView.vue` | 修改 | 术语统一「微页面」；发布按钮文案统一「发布页面」；预览入口 `from=pages`；行内操作保留 编辑/预览/版本/发布页面，下线/删除收进行级「更多」菜单（`page-more-btn-*`/`page-more-menu-*`，原 `page-offline-btn`/`page-delete-btn` testid 保留）并保留二次确认弹层 `offline-modal`/`delete-page-modal`；发布弹层每次打开按当前券状态刷新本页引用券缓存，避免与编辑器校验结论不一致（弹层组件与检查项自第 3 批起已与编辑器同一套 `PublishPageDialog` + `buildPublishChecks`，无列表侧合并行） |
+| `admin-web/src/views/DecorationPreviewView.vue` | 修改 | 返回按钮按 `from` 显示「返回列表」/「返回编辑」并跳 `/admin/decoration` 或 `/admin/decoration/edit`（编辑器来源带 `block`）；徽标未发布简化为「未发布」；线上版本未发布空态改为「该页面尚未发布」+「发布后，这里会显示小程序线上效果。当前草稿仅后台可见。」，错误码 `PAGE_NOT_PUBLISHED` 收进「技术详情」折叠，正文不再出现 `404 PAGE_NOT_PUBLISHED`/`DEC-E-01/E-02`；术语统一「微页面」；发布按钮「发布…」 |
+| `admin-web/src/components/decoration/VersionsDialog.vue` | 修改 | 版本历史当前线上文案改用 `currentVersionLabel`：`current_version_no` 为 0/空显示「尚未发布」，有版本保持「当前线上 vN」；回滚确认文案同步映射；空快照摘要改「空白微页面」 |
+| `admin-web/src/components/assets/AssetPickerDialog.vue` | 修改 | 单选模式不显示「多选 · 最多 N 张」、不显示卡片顺序角标与底部缩略图序号，副标题改「已选 x / 1 张；再次点击已选素材可取消」；多选模式保持顺序角标与回填顺序说明 |
+| `admin-web/src/components/decoration/PublishPageDialog.vue` | 修改 | 错误提示「页面发布已中止」→「微页面发布已中止」；校验组件、逐条定位与 `canConfirmPublish` 逻辑不变 |
+| `admin-web/src/views/DecorationNavView.vue`、`DecorationShopView.vue`、`DecorationThemeView.vue` | 修改 | 「保存草稿」→「立即保存」；「页面内容区」→「微页面内容区」；「重新发布页面」→「重新发布微页面」；导航图标按钮与店铺页脚 11px→12px |
+| `admin-web/src/styles/decoration.css` | 修改 | 装修页面根节点局部覆盖 `--text-3: #6e6e73`，`.hint/.field-hint/.chip/.card-sub/.counter/.tag` 12px、`.card-title` 14px；全部 11px 操作/说明文字提到 12px，`#8e8e93` 全部调深为 `#6e6e73`；新增更多菜单/分隔线/行内菜单位置样式；装修内打开的素材选择器说明与操作文字局部 12px（素材中心页面不受影响） |
+| `admin-web/src/utils/__tests__/decorationP2.test.ts` | 新增 | 14 项单测覆盖：术语与按钮文案、1 基展示与 0 基定位参数、列表与编辑器校验项一致与确认按钮状态、单图单选与双列多选、预览 `from` 与返回目标、未发布徽标/空态/技术详情、版本 v0 映射、更多菜单收纳后操作可达、样式字号与浅灰检查 |
+
+### 35.2 八条口径逐条落点
+
+1. **术语统一**：装修可见文案统一「微页面」；编辑器「立即保存」+保留自动保存状态、「发布…」；列表「发布页面」；导航「发布导航」。
+2. **编号 1 基**：左栏 `{{ idx + 1 }}`、画布 `{{ idx + 1 }}`、预览 `第 {{ i + 1 }} 个`、右侧「第 N 个」与校验「第 N 个区块」保持 1 基；`buildLocateQuery`/深链 `block` 参数仍 0 基，定位行为未改。
+3. **发布校验一致**：编辑器与列表均使用 `PublishPageDialog` + `buildPublishChecks`（券按张拆开 `coupon-{blockIndex}-{id}`、每条带 `blockIndex/field/couponTemplateId` 与「第 N 个区块」定位），列表页不再存在合并版「优惠券引用存在且启用」行；`canConfirmPublish` 同一输入两侧结论一致；列表打开弹层时刷新引用券缓存避免旧缓存偏差。
+4. **单图模式**：面板计数 `x / 1`；选图打开 `single` 单选（无「多选 · 最多 10 张」、无顺序角标），确认只回填 1 张；切到双列才 `multiple/10` 并显示顺序角标；双列切单图收敛为首张。
+5. **预览来源**：列表 `from=pages`、编辑器 `from=editor&block={selectedIndex}`；预览返回按钮按来源显示「返回列表」/「返回编辑」并跳对应路由，返回编辑时携带 `block` 恢复定位。
+6. **预览未发布**：徽标简化为「未发布」；线上版本空态「该页面尚未发布」+「发布后，这里会显示小程序线上效果。当前草稿仅后台可见。」；`PAGE_NOT_PUBLISHED` 等错误码仅置于「技术详情」`<details>`，正文无 `404 PAGE_NOT_PUBLISHED` 与 `DEC-E-01/E-02`。
+7. **版本历史**：`current_version_no` 为 0/空显示「尚未发布」，有版本显示「当前线上 vN」；仅前端映射，未改后端。
+8. **操作密度**：左栏常驻拖拽手柄 + 「更多」菜单；右侧属性面板底部唯一一套操作且删除前分隔；列表行「更多」菜单收拢下线/删除并保留二次确认；装修模块 11px→12px、浅灰 `#8e8e93`→`#6e6e73`、12/13/14 字号节奏。
+
+### 35.3 兼容性与 P1 成果保持
+
+- 不改 Rust、接口契约、数据库迁移、依赖；不新增/修改 e2e 脚本。
+- 第 3 批 P1 成果全部保留：`vFocusTrap` 焦点困守与 Esc、定位滚动与高亮（`locateBlock`/`is-located`）、拖拽排序与任意位置插入（`moveBlockTo`/`insertBlockAt`/下方插入）、发布校验逐条定位与按钮禁用、底导字数即时校验、黑话清理与技术详情折叠。
+- 既有 `data-testid` 保留：`block-up/down/insert-after/remove-*` 移至更多菜单项内；`page-offline-btn`/`page-delete-btn` 移至行级更多菜单内；`preview-back-edit` 在编辑器来源保留，列表来源使用 `preview-back-list`。
+
+### 35.4 验证结果
+
+- `npm run typecheck`（admin-web）：通过（exit 0）。
+- `npm run lint`：通过（exit 0，0 errors / 0 warnings）。
+- `npx vitest run`（admin-web）：**23 个测试文件 / 166 passed / 0 failed**（含新增 `decorationP2.test.ts` 14 项；既有 `decorationUx.test.ts` 7 项、`decoration06.test.ts` 14 项等全部通过）。
+- `npm run build --workspace=admin-web`：通过（296 modules，dist 生成成功；仅既有 chunk >500kB 提示）。
+
+### 35.5 风险与未测项
+
+- **未运行浏览器 e2e / 真机 / 微信开发者工具**：本轮只跑 typecheck、lint、vitest 与 admin-web 构建；下拉菜单真实点击、键盘可达性、菜单在表格/滚动列表中的视觉位置、字体与浅灰对比度需 05 走查复核。
+- **既有 e2e 脚本需同步**：`e2e/decoration06-verify.mjs` 直接点击 `block-down-*`/`block-remove-*`/`page-offline-btn` 等，现这些操作位于「更多」菜单内，运行前需先点击 `block-more-*` / `page-more-btn-*`（本轮未改 e2e，未执行）。
+- **预览页发布校验券信息**：预览页「发布校验」卡片仍使用预览 `props.coupons` 构造的券缓存（沿用第 2/3 批口径），缺失券按「服务端校验」处理，未在本批改动；列表与编辑器发布弹层已一致。
+- **列表页发布弹层**：第 3 批合并后本批只补券缓存刷新与回归测试，未改弹层结构；「共 10 项」随页面区块内容动态生成，测试以多券区块断言逐张拆分与定位。
+- **切换单图为破坏性收敛**：双列多图切单图时只保留首张（有字段 touched 标记，可撤销依赖浏览器/页面回退前状态，未提供二次确认）；如 05 认为需二次确认再另行评估。
+- **字号与颜色范围**：仅装修页面根节点内局部覆盖，素材中心、商品等其它模块样式不变；手机壳内 9/9.5px 为小程序仿真字号保留。
+

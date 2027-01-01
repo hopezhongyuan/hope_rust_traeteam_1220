@@ -428,7 +428,7 @@ export function buildPublishChecks(blocks: DecoBlock[], navCount?: number, coupo
 
   checks.push({
     key: 'count',
-    label: blocks.length <= MAX_BLOCKS ? `页面区块数量 · 当前 ${blocks.length} 个` : `页面区块数量 · 最多 ${MAX_BLOCKS} 个（当前 ${blocks.length} 个）`,
+    label: blocks.length <= MAX_BLOCKS ? `微页面区块数量 · 当前 ${blocks.length} 个` : `微页面区块数量 · 最多 ${MAX_BLOCKS} 个（当前 ${blocks.length} 个）`,
     ok: blocks.length <= MAX_BLOCKS,
     detail: `当前 ${blocks.length} 个区块`,
   });
@@ -703,10 +703,57 @@ export function validateBlockLinks(blocks: DecoBlock[]): { ok: true } | { ok: fa
   return { ok: false, blockIndex: issues[0].blockIndex, message: issues[0].message };
 }
 
+/** 预览来源：列表入口 from=pages，编辑器入口 from=editor。 */
+export type PreviewSource = 'pages' | 'editor';
+
+export interface PreviewUrlOptions {
+  from?: PreviewSource;
+  /** 编辑器入口携带当前选中区块（内部 0 基，仅用于返回编辑器时恢复定位）。 */
+  block?: number;
+}
+
 /** 预览页新标签页地址（hash 路由，保留当前站点前缀）。 */
-export function buildPreviewUrl(pageId: number): string {
+export function buildPreviewUrl(pageId: number, options: PreviewUrlOptions = {}): string {
   const base = typeof window !== 'undefined' ? `${window.location.pathname}${window.location.search}` : '/';
-  return `${base}#dec-preview?id=${pageId}`;
+  const parts = [`id=${pageId}`];
+  if (options.from) parts.push(`from=${options.from}`);
+  if (options.from === 'editor' && Number.isInteger(options.block) && (options.block as number) >= 0) parts.push(`block=${options.block}`);
+  return `${base}#dec-preview?${parts.join('&')}`;
+}
+
+/** 预览页返回按钮：按来源显示「返回列表」/「返回编辑」并给出目标路由。 */
+export function previewBackTarget(source: unknown, pageId: number, block?: unknown): { label: '返回列表' | '返回编辑'; path: string; query: Record<string, string | number> } {
+  if (String(source ?? '') === 'pages') return { label: '返回列表', path: '/admin/decoration', query: {} };
+  const query: Record<string, string | number> = { id: pageId };
+  const b = Number(block);
+  if (Number.isInteger(b) && b >= 0) query.block = b;
+  return { label: '返回编辑', path: '/admin/decoration/edit', query };
+}
+
+/** 预览徽标：未发布简化为「未发布」，与线上一致时保留后端徽标。 */
+export function resolvePreviewBadge(badge: unknown, unpublished: boolean): string {
+  if (unpublished) return '未发布';
+  const text = String(badge ?? '').trim();
+  return text ? `${text} · 与线上一致` : '与线上一致';
+}
+
+/** 版本历史当前线上文案：版本号为空或 0 显示「尚未发布」，否则「当前线上 vN」。 */
+export function currentVersionLabel(versionNo: unknown): string {
+  const n = Number(versionNo);
+  if (!Number.isFinite(n) || n <= 0) return '尚未发布';
+  return `当前线上 v${n}`;
+}
+
+/** 图片区块选图配置：单图单选 1 张，双列多选最多 10 张。 */
+export function imagePickerConfig(layout: unknown): { mode: 'single' | 'multiple'; limit: number; title: string } {
+  if (layout === 'double') return { mode: 'multiple', limit: 10, title: '选择图片（双列，最多 10 张）' };
+  return { mode: 'single', limit: 1, title: '选择图片（单图）' };
+}
+
+/** 图片区块切换排版时收敛张数：单图只保留首张，双列原样保留。 */
+export function trimImagesForLayout<T>(images: readonly T[], layout: unknown): T[] {
+  const list = Array.isArray(images) ? [...images] : [];
+  return layout === 'double' ? list : list.slice(0, 1);
 }
 
 /** 画布定位：把目标区块滚动到画布可视区域中部（顶部不越界）。 */
@@ -893,7 +940,7 @@ export function makeIdempotencyKey(prefix = 'dec06'): string {
 
 export const DECO_ERROR_EXPLAIN: Record<string, string> = {
   FORBIDDEN: '没有权限执行该操作，请联系管理员检查账号权限',
-  PAGE_LIMIT: '微页面数量已达上限 20 个（含内置首页），请先删除不需要的页面',
+  PAGE_LIMIT: '微页面数量已达上限 20 个（含内置首页），请先删除不需要的微页面',
   BLOCK_LIMIT: '单页区块数量已达上限 20 个，请先删除不需要的区块',
   BLOCK_TYPE_INVALID: '该区块类型暂不支持',
   BANNER_LIMIT: '轮播图片最多上传 10 张',
@@ -916,15 +963,15 @@ export const DECO_ERROR_EXPLAIN: Record<string, string> = {
   TERMS_VERSION_EXISTS: '该条款版本号已存在，请使用下一个版本号',
   TERMS_NOT_PUBLISHED: '该文档尚未发布当前版本',
   TERMS_NOT_ACCEPTED: '请先阅读并同意当前版本的用户协议与隐私政策',
-  HOME_PAGE_PROTECTED: '首页为系统内置页面，不可删除或下线',
+  HOME_PAGE_PROTECTED: '首页为系统内置微页面，不可删除或下线',
   VERSION_IS_CURRENT: '目标版本已是当前线上版本，无需重复回滚',
   VERSION_NOT_FOUND: '目标版本不存在或已超过保留期限被清理，线上内容未变',
   PUBLISH_CONFLICT: '其他操作已先完成发布或修改了版本状态，请刷新最新草稿后重试',
   PAGE_NOT_FOUND: '微页面不存在或已删除',
-  PAGE_NOT_PUBLISHED: '页面尚未发布或已下线，小程序暂不可访问',
+  PAGE_NOT_PUBLISHED: '微页面尚未发布或已下线，小程序暂不可访问',
   ASSET_NOT_FOUND: '引用的图片素材不存在或已移除，请重新选图',
   ASSET_DELETED: '引用的图片素材已被删除，请重新选图后再保存',
-  ASSET_IN_USE: '素材正被装修页面、导航或店铺 Logo 使用，请先替换或解除引用',
+  ASSET_IN_USE: '素材正被装修微页面、导航或店铺 Logo 使用，请先替换或解除引用',
   PRODUCT_NOT_FOUND: '引用的商品不存在或已删除',
   CATEGORY_NOT_FOUND: '引用的分类不存在或已删除',
   VALIDATION_ERROR: '部分内容未通过校验，请检查标红字段',
