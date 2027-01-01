@@ -180,11 +180,11 @@ function openOrder(item: AfterSaleListItem): void {
       </div>
       <button type="button" class="o-stat-card o-stat-btn" @click="filters.status = 'pending'; applyFilters()">
         <div class="o-stat-k">待处理（48 小时 SLA）</div>
-        <div class="o-stat-v num o-stat-amber" data-testid="as-stat-pending"><span v-if="!countsLoaded" class="skeleton o-stat-skeleton" data-testid="as-stat-pending-loading"></span><template v-else>{{ counts.pending ?? '—' }} <small>笔</small></template></div>
+        <div class="o-stat-v num o-stat-amber" data-testid="as-stat-pending"><span v-if="!countsLoaded" data-testid="as-stat-pending-loading" class="skeleton o-stat-skeleton"></span><template v-else>{{ counts.pending ?? '—' }} <small>笔</small></template></div>
       </button>
       <button type="button" class="o-stat-card o-stat-btn" @click="filters.status = 'returning'; applyFilters()">
         <div class="o-stat-k">退货中 / 待退货确认</div>
-        <div class="o-stat-v num o-stat-blue" data-testid="as-stat-returning"><span v-if="!countsLoaded" class="skeleton o-stat-skeleton" data-testid="as-stat-returning-loading"></span><template v-else>{{ counts.returning ?? '—' }} <small>笔</small></template></div>
+        <div class="o-stat-v num o-stat-blue" data-testid="as-stat-returning"><span v-if="!countsLoaded" data-testid="as-stat-returning-loading" class="skeleton o-stat-skeleton"></span><template v-else>{{ counts.returning ?? '—' }} <small>笔</small></template></div>
       </button>
     </div>
 
@@ -230,8 +230,8 @@ function openOrder(item: AfterSaleListItem): void {
           <button type="button" data-testid="as-quick-30d" @click="applyQuickRange(30)">近 30 天</button>
         </div>
         <div class="quick-range" style="margin-top:8px" data-testid="as-range-banner">
-          <span class="hint" v-if="hasDateRange">当前时间范围：{{ filters.from || '不限' }} 至 {{ filters.to || '不限' }}（北京时间）<template v-if="isDefaultRecent30"> · 默认展示近 30 天</template></span>
-          <span class="hint" v-else>当前时间范围：全部时间</span>
+          <span v-if="hasDateRange" class="hint">当前时间范围：{{ filters.from || '不限' }} 至 {{ filters.to || '不限' }}（北京时间）<template v-if="isDefaultRecent30"> · 默认展示近 30 天</template></span>
+          <span v-else class="hint">当前时间范围：全部时间</span>
           <button type="button" data-testid="as-view-all-time" @click="toggleAllTime">{{ hasDateRange ? '查看全部时间' : '只看近 30 天' }}</button>
         </div>
       </div>

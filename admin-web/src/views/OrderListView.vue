@@ -205,11 +205,11 @@ function onDialogCompleted(label: string): void {
     <div class="o-stat-grid">
       <div class="o-stat-card">
         <div class="o-stat-k">今日订单（北京时间）</div>
-        <div class="o-stat-v num" data-testid="stat-today"><span v-if="!statsLoaded" class="skeleton o-stat-skeleton" data-testid="stat-today-loading"></span><template v-else>{{ stats.today ?? '—' }} <small>笔</small></template></div>
+        <div class="o-stat-v num" data-testid="stat-today"><span v-if="!statsLoaded" data-testid="stat-today-loading" class="skeleton o-stat-skeleton"></span><template v-else>{{ stats.today ?? '—' }} <small>笔</small></template></div>
       </div>
       <button type="button" class="o-stat-card o-stat-btn" @click="filters.status = 'paid'; applyFilters()">
         <div class="o-stat-k">待发货</div>
-        <div class="o-stat-v num o-stat-blue" data-testid="stat-paid"><span v-if="!statsLoaded" class="skeleton o-stat-skeleton" data-testid="stat-paid-loading"></span><template v-else>{{ stats.paid ?? '—' }} <small>笔</small></template></div>
+        <div class="o-stat-v num o-stat-blue" data-testid="stat-paid"><span v-if="!statsLoaded" data-testid="stat-paid-loading" class="skeleton o-stat-skeleton"></span><template v-else>{{ stats.paid ?? '—' }} <small>笔</small></template></div>
       </button>
       <button type="button" class="o-stat-card o-stat-btn" @click="filters.status = 'shipped'; applyFilters()">
         <div class="o-stat-k">待收货</div>
@@ -217,7 +217,7 @@ function onDialogCompleted(label: string): void {
       </button>
       <button type="button" class="o-stat-card o-stat-btn" @click="navigate('/admin/after-sale', { status: 'pending' })">
         <div class="o-stat-k">售后待处理</div>
-        <div class="o-stat-v num o-stat-amber" data-testid="stat-as-pending"><span v-if="!statsLoaded" class="skeleton o-stat-skeleton" data-testid="stat-as-pending-loading"></span><template v-else>{{ stats.afterSalePending ?? '—' }} <small>笔</small></template></div>
+        <div class="o-stat-v num o-stat-amber" data-testid="stat-as-pending"><span v-if="!statsLoaded" data-testid="stat-as-pending-loading" class="skeleton o-stat-skeleton"></span><template v-else>{{ stats.afterSalePending ?? '—' }} <small>笔</small></template></div>
       </button>
     </div>
 
@@ -259,8 +259,8 @@ function onDialogCompleted(label: string): void {
           <button type="button" data-testid="order-quick-30d" @click="applyQuickRange(30)">近 30 天</button>
         </div>
         <div class="quick-range" style="margin-top:8px" data-testid="order-range-banner">
-          <span class="hint" v-if="hasDateRange">当前时间范围：{{ filters.from || '不限' }} 至 {{ filters.to || '不限' }}（北京时间）<template v-if="isDefaultRecent30"> · 默认展示近 30 天</template></span>
-          <span class="hint" v-else>当前时间范围：全部时间</span>
+          <span v-if="hasDateRange" class="hint">当前时间范围：{{ filters.from || '不限' }} 至 {{ filters.to || '不限' }}（北京时间）<template v-if="isDefaultRecent30"> · 默认展示近 30 天</template></span>
+          <span v-else class="hint">当前时间范围：全部时间</span>
           <button type="button" data-testid="order-view-all-time" @click="toggleAllTime">{{ hasDateRange ? '查看全部时间' : '只看近 30 天' }}</button>
         </div>
       </div>

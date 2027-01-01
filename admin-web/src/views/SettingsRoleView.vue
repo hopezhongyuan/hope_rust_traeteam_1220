@@ -516,7 +516,9 @@ function goReassign(): void {
               class="btn-link"
               :data-testid="`perm-anchor-${group.menu.code}`"
               @click="jumpToGroup(group.menu.code)"
-            >{{ group.menu.name }}</button>
+            >
+              {{ group.menu.name }}
+            </button>
           </div>
 
           <div class="perm-scroll" data-testid="permission-tree">
@@ -530,7 +532,9 @@ function goReassign(): void {
                     :aria-label="`${isGroupCollapsed(group.menu.code) ? '展开' : '折叠'}${group.menu.name}`"
                     :data-testid="`perm-group-toggle-${group.menu.code}`"
                     @click="toggleGroupCollapse(group.menu.code)"
-                  >{{ isGroupCollapsed(group.menu.code) ? '展开' : '折叠' }}</button>
+                  >
+                    {{ isGroupCollapsed(group.menu.code) ? '展开' : '折叠' }}
+                  </button>
                   <button
                     type="button"
                     role="checkbox"
@@ -555,7 +559,9 @@ function goReassign(): void {
                     :disabled="isTreeLocked"
                     :data-testid="`perm-group-all-${group.menu.code}`"
                     @click="toggleGroupAll(group, nodeCheckState(group.menu, selectedSet) !== 'checked')"
-                  >{{ nodeCheckState(group.menu, selectedSet) === 'checked' ? '取消本组' : '全选本组' }}</button>
+                  >
+                    {{ nodeCheckState(group.menu, selectedSet) === 'checked' ? '取消本组' : '全选本组' }}
+                  </button>
                   <span class="tag" title="仅影响页面是否显示，不控制操作">菜单可见项</span>
                 </div>
               </div>

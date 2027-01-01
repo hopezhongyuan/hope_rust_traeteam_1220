@@ -420,7 +420,6 @@ onMounted(load);
             </table>
           </div>
         </details>
-
       </template>
     </AsyncState>
 
