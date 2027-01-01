@@ -64,10 +64,10 @@ async function submitDelete(): Promise<void> {
 
 <template>
   <div v-if="field" class="modal-mask" data-testid="platform-delete-modal" @click.self="close">
-    <div v-focus-trap="close" class="dialog" role="dialog" aria-modal="true" aria-label="移除库内平台配置">
+    <div v-focus-trap="close" class="dialog" role="dialog" aria-modal="true" aria-label="移除库内覆盖值">
       <div class="dialog-head">
         <div>
-          <div class="dialog-title">移除库内配置：{{ field.label }}</div>
+          <div class="dialog-title">移除库内覆盖值：{{ field.label }}</div>
           <div class="dialog-sub">当前来源 {{ sourceText(field.source) }}</div>
         </div>
         <button type="button" class="dialog-close" aria-label="关闭" :disabled="deleting" data-testid="platform-delete-close" @click="close">
@@ -79,8 +79,8 @@ async function submitDelete(): Promise<void> {
         <div class="danger-box" data-testid="platform-delete-warning">
           <Icon name="alert" :size="14" />
           <div>
-            <b>高危操作：</b>将移除库内保存的该项配置。<br />
-            移除后若环境变量中已配置该项，将自动改用环境变量；若环境变量也未配置，该项将变为「未配置」。环境变量本身不会被删除。
+            <b>请确认：</b>将移除库内保存的该项覆盖值。<br />
+            移除后回退到环境变量配置：若环境变量中已配置该项，将自动改用环境变量；若环境变量也未配置，该项将变为「未配置」。环境变量本身不会被删除。
           </div>
         </div>
 
@@ -93,7 +93,7 @@ async function submitDelete(): Promise<void> {
           <div>
             <div>{{ errorText }}</div>
             <details v-if="errorCode && session.isSuperAdmin" style="font-size: 12px;margin-top:4px">
-              <summary>技术详情</summary>
+              <summary>高级信息</summary>
               <div class="mono">{{ errorCode }}</div>
             </details>
           </div>
@@ -113,14 +113,14 @@ async function submitDelete(): Promise<void> {
             :disabled="deleting"
             data-testid="platform-delete-confirm-input"
           />
-          <div v-if="spec" class="field-hint">{{ spec.dotKey }} · 删除操作不可撤销，并写入操作日志（仅字段名与来源）</div>
+          <div v-if="spec" class="field-hint">移除后不可撤销，并写入操作日志（仅字段名与来源）</div>
         </div>
       </form>
 
       <div class="dialog-foot">
         <button type="button" class="btn btn-secondary" :disabled="deleting" data-testid="platform-delete-cancel" @click="close">取消</button>
-        <button type="button" class="btn btn-danger" :disabled="!canConfirm" data-testid="platform-delete-submit" @click="submitDelete">
-          {{ deleting ? '移除中…' : '确认移除库内配置' }}
+        <button type="button" class="btn btn-secondary" :disabled="!canConfirm" data-testid="platform-delete-submit" @click="submitDelete">
+          {{ deleting ? '移除中…' : '确认移除库内覆盖值' }}
         </button>
       </div>
     </div>

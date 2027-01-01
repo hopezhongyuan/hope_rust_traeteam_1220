@@ -12,6 +12,7 @@ import {
   LOG_MODULE_OPTIONS,
   logDiffRows,
   logFieldLabel,
+  logObjectDisplay,
   moduleLabel,
 } from '../utils/settings';
 
@@ -119,7 +120,7 @@ function closeDrawer(): void {
 <div v-if="filters.module === 'platform'" class="chip chip-blue" style="margin-top:6px" data-testid="log-module-platform-chip">当前模块筛选：平台参数</div>
     <div class="notice" style="margin-bottom:16px" data-testid="log-append-only-notice">
       <Icon name="lock" :size="14" />
-      <span>操作日志为只追加记录：<b>不可修改、不可删除</b>，在线保留 1 年。</span>
+      <span>日志不可修改删除，保留 1 年。</span>
     </div>
 
     <div class="card">
@@ -205,7 +206,7 @@ function closeDrawer(): void {
                 <div>{{ actionLabel(item.action) }}</div>
               </td>
               <td>
-                <div>{{ item.object_label || '—' }}</div>
+                <div>{{ logObjectDisplay(item) }}</div>
               </td>
               <td>
                 <span class="chip" :class="item.result === 1 ? 'chip-green' : 'chip-red'">
@@ -259,7 +260,7 @@ function closeDrawer(): void {
                 <span class="kv-key">操作人角色</span><span class="kv-val" data-testid="log-detail-role-snapshot">{{ detail.actor_role || '—' }}</span>
                 <span class="kv-key">模块 / 动作</span><span class="kv-val">{{ moduleLabel(detail.module) }} · {{ actionLabel(detail.action) }}</span>
                 <span class="kv-key">操作对象</span>
-                <span class="kv-val">{{ detail.object_label || '—' }}</span>
+                <span class="kv-val">{{ logObjectDisplay(detail) }}</span>
                 <span class="kv-key">来源 IP</span><span class="kv-val mono">{{ detail.ip || '—' }}</span>
                 <span class="kv-key">发生时间</span><span class="kv-val num">{{ formatFullTime(detail.created_at) }}</span>
               </div>
@@ -272,6 +273,8 @@ function closeDrawer(): void {
                     <span class="kv-key">操作人 ID</span><span class="kv-val num">{{ detail.actor_id ?? '—' }}</span>
                     <span class="kv-key">原始模块 / 动作</span><span class="kv-val mono">{{ detail.module }} / {{ detail.action }}</span>
                     <span class="kv-key">对象类型 / ID</span><span class="kv-val mono">{{ detail.object_type }} / {{ detail.object_id ?? '—' }}</span>
+                    <span class="kv-key">发生时间（原始）</span><span class="kv-val mono">{{ detail.created_at || '—' }}</span>
+                    <span class="kv-key">变更字段名</span><span class="kv-val mono">{{ diffRows.map((row) => row.key).join('、') || '—' }}</span>
                     <span class="kv-key">请求 ID</span><span class="kv-val mono" data-testid="log-detail-request-id">{{ detail.request_id || '—' }}</span>
                     <span class="kv-key">User-Agent</span><span class="kv-val">{{ detail.user_agent || '—' }}</span>
                   </div>
@@ -287,7 +290,7 @@ function closeDrawer(): void {
                 </thead>
                 <tbody>
                   <tr v-for="row in diffRows" :key="row.key">
-                    <td :title="session.isSuperAdmin ? row.key : undefined">{{ logFieldLabel(row.key) }}</td>
+                    <td>{{ logFieldLabel(row.key) }}</td>
                     <td class="diff-cell-before num" :class="{ 'is-changed': row.changed }">{{ row.beforeText }}</td>
                     <td class="diff-cell-after num" :class="{ 'is-changed': row.changed }">{{ row.afterText }}</td>
                   </tr>

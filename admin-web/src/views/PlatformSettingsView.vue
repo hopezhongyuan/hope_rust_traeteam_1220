@@ -200,9 +200,9 @@ function onFieldDeleted(payload: { source: string; fieldLabel: string; settings:
   deleteTarget.value = null;
   notice.value = {
     kind: 'green',
-    text: `已移除「${payload.fieldLabel}」的库内配置，当前来源：${sourceText(payload.source)}。已重新自检并记录操作日志。`,
+    text: `已移除「${payload.fieldLabel}」的库内覆盖值，已回退到环境变量配置，当前来源：${sourceText(payload.source)}。已重新自检并记录操作日志。`,
   };
-  showToast(`已移除库内配置，当前来源：${sourceText(payload.source)}`);
+  showToast(`已移除库内覆盖值，当前来源：${sourceText(payload.source)}`);
 }
 
 function onDeleteError(code: string): void {
@@ -354,8 +354,11 @@ function onDeleteError(code: string): void {
             </div>
             <div class="card-sub">{{ meta.desc }}</div>
             <details v-if="isSuper" class="tech-details">
-              <summary>技术详情</summary>
-              <div class="tech-details-body"><div class="mono">{{ meta.groupKeyText }} · 组标识 {{ meta.group }}</div></div>
+              <summary>高级信息</summary>
+              <div class="tech-details-body">
+                <div class="mono">{{ meta.groupKeyText }} · 组标识 {{ meta.group }}</div>
+                <div class="mono">覆盖优先级：库内覆盖值优先于环境变量；移除库内覆盖值后回退到环境变量配置。</div>
+              </div>
             </details>
           </div>
           <div v-if="isSuper" class="page-actions">
@@ -391,10 +394,11 @@ function onDeleteError(code: string): void {
                 <td>
                   <div class="plt-field-name">{{ row.label }}</div>
                   <details v-if="isSuper" class="tech-details">
-                    <summary>技术详情</summary>
+                    <summary>高级信息</summary>
                     <div class="tech-details-body">
                       <div class="mono plt-key-line">{{ specLabel(row.field) }}</div>
                       <div class="mono plt-key-sub">{{ row.field }}</div>
+                      <div class="mono plt-key-sub">环境变量 {{ fieldSpecOf(row.field)?.envName || '—' }} · 来源 {{ sourceText(row.source) }} · 版本 v{{ row.version ?? 0 }}</div>
                     </div>
                   </details>
                 </td>
@@ -423,11 +427,12 @@ function onDeleteError(code: string): void {
                   <button
                     v-if="row.source === 'db'"
                     type="button"
-                    class="btn btn-danger btn-sm"
+                    class="btn btn-secondary btn-sm"
+                    title="移除库内覆盖值后回退到环境变量配置"
                     :data-testid="`platform-delete-${row.field}`"
                     @click="deleteTarget = row"
                   >
-移除库内配置
+移除库内覆盖值
 </button>
                   <span v-else class="plt-muted plt-small-line">—</span>
                 </td>

@@ -307,31 +307,57 @@ export function moduleLabel(code: string): string {
 }
 
 export function actionLabel(action: string): string {
-  if (ACTION_LABELS[action]) return ACTION_LABELS[action];
   if (!action) return '—';
-  // 未知动作码按业务前缀给出可读名称，原始动作码仅在技术详情中展示
-  const head = action.split(/[./]/)[0];
-  const byPrefix: Record<string, string> = {
-    auth: '登录认证操作',
-    account: '子账号操作',
-    role: '角色权限操作',
-    platform: '平台参数操作',
-    product: '商品操作',
-    order: '订单操作',
-    aftersale: '售后操作',
-    inventory: '库存操作',
-    stocktake: '盘点操作',
-    asset: '素材操作',
-    user: '用户操作',
-    tag: '标签操作',
-    decoration: '店铺装修操作',
-    page: '微页面操作',
-    distribution: '分销操作',
-    marketing: '营销操作',
-    analytics: '数据导出操作',
-    export: '数据导出操作',
-  };
-  return byPrefix[head] || '业务操作';
+  // 未命中的动作码按 S-02 口径回退显示原码，不猜测业务含义。
+  return ACTION_LABELS[action] || action;
+}
+
+const OBJECT_TYPE_LABELS: Record<string, string> = {
+  admin_user: '管理员账号',
+  account: '管理员账号',
+  role: '角色',
+  product: '商品',
+  sku: '规格',
+  category: '分类',
+  order: '订单',
+  after_sale: '售后单',
+  aftersale: '售后单',
+  user: '用户',
+  tag: '标签',
+  asset: '素材',
+  inventory_doc: '库存单据',
+  stock_in: '入库单',
+  stock_out: '出库单',
+  stocktake: '盘点单',
+  coupon_template: '优惠券模板',
+  coupon: '优惠券',
+  level: '会员等级',
+  decoration_page: '微页面',
+  page: '微页面',
+  platform_config: '平台参数',
+  withdraw: '提现申请',
+  export: '导出任务',
+};
+
+export function objectTypeLabel(type: string | null | undefined): string {
+  const key = String(type || '').trim();
+  if (!key) return '';
+  return OBJECT_TYPE_LABELS[key] || '业务对象';
+}
+
+/** 操作对象展示：有名称时显示「名称（#ID）」，无名称时回退「对象类型中文名（#ID）」。 */
+export function logObjectDisplay(item: {
+  object_type?: string | null;
+  object_label?: string | null;
+  object_id?: string | number | null;
+}): string {
+  const label = String(item.object_label || '').trim();
+  const rawId = item.object_id;
+  const id = rawId === null || rawId === undefined || String(rawId).trim() === '' ? '' : String(rawId).trim();
+  if (label) return id ? `${label}（#${id}）` : label;
+  const typeLabel = objectTypeLabel(item.object_type);
+  if (typeLabel) return id ? `${typeLabel}（#${id}）` : typeLabel;
+  return '—';
 }
 
 export function logFieldLabel(key: string): string {

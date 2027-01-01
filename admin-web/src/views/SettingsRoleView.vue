@@ -35,6 +35,8 @@ const listLoading = ref(false);
 const detailLoading = ref(false);
 const loadError = ref('');
 const permKeyword = ref('');
+const onlySelected = ref(false);
+const collapsedGroups = ref<Set<string>>(new Set());
 const savingPerm = ref(false);
 const saveError = ref('');
 
@@ -59,14 +61,61 @@ const visibleGroups = computed<FilteredGroup[]>(() => {
   const kw = permKeyword.value.trim().toLowerCase();
   const groups: FilteredGroup[] = [];
   for (const node of permTree.value) {
-    const children = (node.children || []).filter(
-      (c) => !kw || c.name.toLowerCase().includes(kw) || c.code.toLowerCase().includes(kw),
+    const menuMatches = Boolean(kw) && (node.name.toLowerCase().includes(kw) || node.code.toLowerCase().includes(kw));
+    let children = (node.children || []).filter(
+      (c) => !kw || menuMatches || c.name.toLowerCase().includes(kw) || c.code.toLowerCase().includes(kw),
     );
-    if (!kw || children.length > 0 || node.name.toLowerCase().includes(kw)) {
+    if (onlySelected.value) children = children.filter((c) => selectedSet.value.has(c.code));
+    if (onlySelected.value) {
+      if (children.length > 0) groups.push({ menu: node, children });
+      continue;
+    }
+    if (!kw || children.length > 0 || menuMatches) {
       groups.push({ menu: node, children });
     }
   }
   return groups;
+});
+
+function isGroupCollapsed(code: string): boolean {
+  return !permKeyword.value.trim() && !onlySelected.value && collapsedGroups.value.has(code);
+}
+
+function toggleGroupCollapse(code: string): void {
+  const next = new Set(collapsedGroups.value);
+  if (next.has(code)) next.delete(code);
+  else next.add(code);
+  collapsedGroups.value = next;
+}
+
+function toggleGroupAll(group: FilteredGroup, checked: boolean): void {
+  if (isTreeLocked.value) return;
+  selectedCodes.value = toggleNodeSelection(group.menu, checked, selectedCodes.value);
+}
+
+function jumpToGroup(code: string): void {
+  const next = new Set(collapsedGroups.value);
+  next.delete(code);
+  collapsedGroups.value = next;
+  const el = document.querySelector(`[data-group-code="${code}"]`);
+  if (el && typeof el.scrollIntoView === 'function') el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+function codeName(code: string): string {
+  for (const node of permTree.value) {
+    if (node.code === code) return node.name;
+    const child = (node.children || []).find((c) => c.code === code);
+    if (child) return child.name;
+  }
+  return code;
+}
+
+const changeSummary = computed(() => {
+  const before = new Set(currentRole.value?.permission_codes || []);
+  const now = selectedSet.value;
+  const added = selectedCodes.value.filter((c) => !before.has(c)).map(codeName);
+  const removed = (currentRole.value?.permission_codes || []).filter((c) => !now.has(c)).map(codeName);
+  return { added, removed };
 });
 
 onMounted(() => {
@@ -416,12 +465,16 @@ function goReassign(): void {
           <div class="notice" :class="{ 'notice-amber': !canRoleWrite || currentRole.is_system }" style="margin:14px 20px 0">
             <Icon :name="currentRole.is_system ? 'shield' : 'info'" :size="14" />
             <span v-if="currentRole.is_system">超级管理员角色拥有全部权限，不可编辑权限、不可删除或修改编码。</span>
-            <span v-else>勾选子项会自动选中所属菜单；菜单项只控制页面是否可见，保存时只提交实际操作权限（共 {{ businessTotal }} 项）。成员权限变更后立即生效。</span>
+            <span v-else>「菜单可见项」仅影响页面是否显示，不控制操作；「实际操作权限」决定能否执行对应操作。勾选子项会自动带出所属菜单可见项，保存时只提交实际操作权限（共 {{ businessTotal }} 项），成员权限变更后立即生效。</span>
           </div>
 
           <div class="perm-toolbar">
-            <div style="display:flex;align-items:center;gap:10px">
+            <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
               <input v-model="permKeyword" class="input" style="width:230px;height:32px" placeholder="搜索权限名称" data-testid="perm-tree-search" />
+              <label class="hint" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer">
+                <input v-model="onlySelected" type="checkbox" class="checkbox" data-testid="perm-only-selected" />
+                仅看已选
+              </label>
               <span class="hint num">已选 {{ selectedCodes.length }} / {{ businessTotal }} 项操作权限</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px">
@@ -440,16 +493,44 @@ function goReassign(): void {
             </div>
           </div>
 
+          <div v-if="isDirty && !isTreeLocked" class="notice" style="margin:0 20px 10px" data-testid="perm-change-summary">
+            <Icon name="info" :size="14" />
+            <span>
+              保存前变更摘要：新增 <b class="num">{{ changeSummary.added.length }}</b> 项，移除 <b class="num">{{ changeSummary.removed.length }}</b> 项。
+              <template v-if="changeSummary.added.length">新增：{{ changeSummary.added.join('、') }}。</template>
+              <template v-if="changeSummary.removed.length">移除：{{ changeSummary.removed.join('、') }}。</template>
+            </span>
+          </div>
+
           <div v-if="saveError" class="alert-banner" data-testid="role-perm-save-error">
             <Icon name="alert" :size="14" />
             <span>{{ saveError }}</span>
             <button type="button" class="btn-link" style="margin-left:auto" @click="onSavePermissions">重试</button>
           </div>
 
+          <div class="perm-anchors" data-testid="perm-anchors">
+            <button
+              v-for="group in visibleGroups"
+              :key="`anchor-${group.menu.code}`"
+              type="button"
+              class="btn-link"
+              :data-testid="`perm-anchor-${group.menu.code}`"
+              @click="jumpToGroup(group.menu.code)"
+            >{{ group.menu.name }}</button>
+          </div>
+
           <div class="perm-scroll" data-testid="permission-tree">
-            <div v-for="group in visibleGroups" :key="group.menu.code" class="perm-group">
+            <div v-for="group in visibleGroups" :key="group.menu.code" class="perm-group" :data-group-code="group.menu.code">
               <div class="perm-menu-row" :data-menu-code="group.menu.code">
                 <div class="perm-left perm-indent-0">
+                  <button
+                    type="button"
+                    class="btn-link perm-fold-toggle"
+                    :aria-expanded="!isGroupCollapsed(group.menu.code)"
+                    :aria-label="`${isGroupCollapsed(group.menu.code) ? '展开' : '折叠'}${group.menu.name}`"
+                    :data-testid="`perm-group-toggle-${group.menu.code}`"
+                    @click="toggleGroupCollapse(group.menu.code)"
+                  >{{ isGroupCollapsed(group.menu.code) ? '展开' : '折叠' }}</button>
                   <button
                     type="button"
                     role="checkbox"
@@ -468,32 +549,40 @@ function goReassign(): void {
                   <span v-if="session.isSuperAdmin" class="perm-code">{{ group.menu.code }}</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px">
-                  <span class="tag">菜单可见项</span>
-                  <span class="tag">菜单</span>
+                  <button
+                    type="button"
+                    class="btn-link"
+                    :disabled="isTreeLocked"
+                    :data-testid="`perm-group-all-${group.menu.code}`"
+                    @click="toggleGroupAll(group, nodeCheckState(group.menu, selectedSet) !== 'checked')"
+                  >{{ nodeCheckState(group.menu, selectedSet) === 'checked' ? '取消本组' : '全选本组' }}</button>
+                  <span class="tag" title="仅影响页面是否显示，不控制操作">菜单可见项</span>
                 </div>
               </div>
 
-              <div v-for="child in group.children" :key="child.code" class="perm-child-row" :data-perm-code="child.code">
-                <div class="perm-left perm-indent-22">
-                  <button
-                    type="button"
-                    role="checkbox"
-                    class="tree-check"
-                    :class="{ 'is-checked': selectedSet.has(child.code) }"
-                    :aria-checked="selectedSet.has(child.code)"
-                    :aria-label="child.name"
-                    :data-code="child.code"
-                    :data-state="selectedSet.has(child.code) ? 'checked' : 'unchecked'"
-                    :disabled="isTreeLocked"
-                    @click="onToggle(child, !selectedSet.has(child.code))"
-                  >
-                    <Icon v-if="selectedSet.has(child.code)" name="check" :size="12" />
-                  </button>
-                  <span class="perm-name">{{ child.name }}</span>
-                  <span v-if="session.isSuperAdmin" class="perm-code">{{ child.code }}</span>
-                </div>
-                <div style="display:flex;align-items:center;gap:6px">
-                  <span class="tag" :class="child.code === 'user:phone:read' ? 'chip-amber' : ''">实际操作权限</span>
+              <div v-show="!isGroupCollapsed(group.menu.code)">
+                <div v-for="child in group.children" :key="child.code" class="perm-child-row" :data-perm-code="child.code">
+                  <div class="perm-left perm-indent-22">
+                    <button
+                      type="button"
+                      role="checkbox"
+                      class="tree-check"
+                      :class="{ 'is-checked': selectedSet.has(child.code) }"
+                      :aria-checked="selectedSet.has(child.code)"
+                      :aria-label="child.name"
+                      :data-code="child.code"
+                      :data-state="selectedSet.has(child.code) ? 'checked' : 'unchecked'"
+                      :disabled="isTreeLocked"
+                      @click="onToggle(child, !selectedSet.has(child.code))"
+                    >
+                      <Icon v-if="selectedSet.has(child.code)" name="check" :size="12" />
+                    </button>
+                    <span class="perm-name">{{ child.name }}</span>
+                    <span v-if="session.isSuperAdmin" class="perm-code">{{ child.code }}</span>
+                  </div>
+                  <div style="display:flex;align-items:center;gap:6px">
+                    <span class="tag" :class="child.code === 'user:phone:read' ? 'chip-amber' : ''">实际操作权限</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -601,3 +690,17 @@ function goReassign(): void {
     </div>
   </section>
 </template>
+
+<style scoped>
+.perm-anchors {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0 20px 10px;
+  font-size: 12px;
+}
+.perm-fold-toggle {
+  font-size: 12px;
+  white-space: nowrap;
+}
+</style>
