@@ -378,7 +378,7 @@ onMounted(() => {
     </template>
 
     <InventoryModal :open="confirmOpen" title="确认提交入库单" :subtitle="`${docNo} · ${validLineCount} 行明细 · 合计 ${formatQty(totalQty)} 件`" confirm-text="确认提交" cancel-text="取消" :loading="submitting" :server-error="modalError" test-id="in-submit-modal" @close="confirmOpen = false" @confirm="confirmSubmit">
-      <div class="notice"><Icon name="shield" :size="14" /><div>提交后在单事务内增加在库并写入 {{ validLineCount }} 条正数流水；任一明细失败则整单回滚。提交后单据只读。</div></div>
+      <div class="notice"><Icon name="shield" :size="14" /><div>提交后立即增加在库并生成 {{ validLineCount }} 条入库流水；任一明细有误则整单不会提交。提交后单据只读。</div></div>
       <div class="modal-scroll">
         <div v-for="row in lines" :key="row.key" class="modal-mini-row">
           <span class="ellipsis"><b class="mono">{{ row.sku_code }}</b> · {{ row.product_name }}</span>
@@ -395,7 +395,7 @@ onMounted(() => {
     </InventoryModal>
 
     <InventoryModal :open="dupOpen" title="该单据已提交" :subtitle="`${docNo} · 同一单据不会重复记账`" test-id="in-dup-modal" @close="dupOpen = false">
-      <div class="notice"><Icon name="check" :size="14" /><div>该单据已提交生效，系统已返回原单据与原流水，不会重复入库或重复记账。</div></div>
+      <div class="notice"><Icon name="check" :size="14" /><div>该单据已提交生效，系统已返回原单据，不会重复入库或重复记账。</div></div>
       <div class="summary-card" style="border:1px solid var(--line);border-radius:12px;padding:4px 14px">
         <div class="row"><span class="k">原单据状态</span><span class="v">已提交</span></div>
         <div class="row"><span class="k">原提交时间</span><span class="v">{{ formatFullTime(submittedAt) }}</span></div>

@@ -392,7 +392,7 @@ onMounted(() => {
             <div class="row"><span class="k">制单人</span><span class="v ellipsis">{{ creatorLabel(detail.created_by, session.role.operatorId, session.role.name) }}</span></div>
           </div>
           <div class="summary-foot">
-            <div class="notice" :class="{ 'notice-amber': staleItems.length }"><Icon name="alert" :size="14" /><div>{{ staleItems.length ? '存在快照差异，需重算后二次确认才能提交；本期不设审核流，提交即生效。' : '差异 0 的明细只提交单据不写流水；非 0 差异提交需二次确认并留备注。' }}</div></div>
+            <div class="notice" :class="{ 'notice-amber': staleItems.length }"><Icon name="alert" :size="14" /><div>{{ staleItems.length ? '存在快照差异，需重算后二次确认才能提交；提交即生效，无需审核。' : '无差异的明细只更新单据不生成流水；有差异的明细提交时需二次确认并填写差异原因。' }}</div></div>
           </div>
         </div>
       </div>
@@ -425,7 +425,7 @@ onMounted(() => {
     </InventoryModal>
 
     <InventoryModal :open="dupOpen" title="该盘点单已提交" :subtitle="detail ? `${detail.doc_no} · 提交即生效` : ''" test-id="stocktake-dup-modal" @close="dupOpen = false">
-      <div class="notice"><Icon name="check" :size="14" /><div>重复提交直接返回原单据与原流水，不会重复调整库存。</div></div>
+      <div class="notice"><Icon name="check" :size="14" /><div>重复提交会返回原单据，不会重复调整库存。</div></div>
       <div class="summary-card" style="border:1px solid var(--line);border-radius:12px;padding:4px 14px">
         <div class="row"><span class="k">原单据状态</span><span class="v">已提交</span></div>
         <div class="row"><span class="k">原提交时间</span><span class="v">{{ formatFullTime(detail?.submitted_at) }}</span></div>

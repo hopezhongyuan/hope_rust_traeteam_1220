@@ -248,7 +248,7 @@ async function submitOut(): Promise<void> {
     const d = await api.stockOutSubmit(orderId.value as number);
     applyDetail(d, balanceMap.value);
     await refreshBalances().catch(() => {});
-    showToast(`已提交：扣减在库 ${formatQty(d.total_qty)} 件，单据 ${d.doc_no} 已生效`);
+    showToast(`已提交：在库减少 ${formatQty(d.total_qty)} 件，单据 ${d.doc_no} 已生效`);
   } catch (err) {
     if (err instanceof ApiClientError) {
       if (err.status === 403) return;
@@ -445,7 +445,7 @@ onMounted(() => { if (initialId) void loadDetail(initialId); });
     </InventoryModal>
 
     <InventoryModal :open="dupOpen" title="该单据已提交" :subtitle="`${docNo} · 同一单据不会重复扣减库存`" test-id="out-dup-modal" @close="dupOpen = false">
-      <div class="notice"><Icon name="check" :size="14" /><div>该单据已提交生效，系统已返回原结果，不会重复扣减库存或新增出库流水。</div></div>
+      <div class="notice"><Icon name="check" :size="14" /><div>该单据已提交生效，系统已返回原单据，不会重复扣减库存或新增出库流水。</div></div>
       <div class="summary-card" style="border:1px solid var(--line);border-radius:12px;padding:4px 14px">
         <div class="row"><span class="k">原单据状态</span><span class="v">已提交</span></div>
         <div class="row"><span class="k">原提交时间</span><span class="v">{{ formatFullTime(submittedAt) }}</span></div>

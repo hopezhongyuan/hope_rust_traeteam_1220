@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { categoryFilterOptions } from '../inventory-data';
+import type { CategoryAdminItem } from '../../api/types';
 import {
   formatQty,
   formatSignedQty,
@@ -63,5 +65,19 @@ describe('08 库存前端纯逻辑', () => {
       { sku_id: 9, sku_label: 'HP-HD-204-NVY-L', available: 8, requested: 30 },
     ]);
     expect(insufficientRowsFromError({})).toEqual([]);
+  });
+
+  it('分类下拉去重：同名分类只保留首个且仅展示启用分类', () => {
+    const cats = [
+      { id: 1, name: '白酒', level: 1, parent_id: null, status: 1 },
+      { id: 2, name: '白酒', level: 2, parent_id: 1, status: 1 },
+      { id: 3, name: '白酒精选', level: 2, parent_id: 1, status: 1 },
+      { id: 4, name: '停用分类', level: 1, parent_id: null, status: 0 },
+    ] as CategoryAdminItem[];
+    const options = categoryFilterOptions(cats);
+    expect(options.map((o) => o.label)).toEqual(['白酒', '└ 白酒精选']);
+    expect(options.map((o) => o.id)).toEqual([1, 3]);
+    expect(options.map((o) => o.label)).not.toContain('停用分类');
+    expect(new Set(options.map((o) => o.label.replace('└ ', ''))).size).toBe(options.length);
   });
 });

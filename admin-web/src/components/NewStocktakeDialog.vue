@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import InventoryModal from './InventoryModal.vue';
 import SkuPickerDialog from './SkuPickerDialog.vue';
 import Icon from './Icon.vue';
@@ -8,6 +8,7 @@ import { ApiClientError } from '../api/client';
 import type { CategoryAdminItem, InventoryBalanceItem, StocktakeOrderDetail } from '../api/types';
 import { session } from '../stores/session';
 import { MAX_STOCKTAKE_SKUS } from '../utils/inventory';
+import { categoryFilterOptions } from '../utils/inventory-data';
 import { sanitizeMerchantMessage } from '../utils/merchantError';
 
 const props = defineProps<{ open: boolean; categories: CategoryAdminItem[] }>();
@@ -21,6 +22,7 @@ const pickerOpen = ref(false);
 const loading = ref(false);
 const error = ref('');
 const errorCode = ref('');
+const categoryOptions = computed(() => categoryFilterOptions(props.categories));
 
 watch(
   () => props.open,
@@ -106,8 +108,8 @@ async function submit(): Promise<void> {
       <label>盘点分类 <span class="req">*</span></label>
       <select v-model="categoryId" class="select">
         <option value="">请选择分类</option>
-        <option v-for="c in categories" :key="c.id" :value="String(c.id)">
-          {{ c.level === 2 ? '└ ' : '' }}{{ c.name }}
+        <option v-for="c in categoryOptions" :key="c.id" :value="String(c.id)">
+          {{ c.label }}
         </option>
       </select>
       <div class="field-hint">保存时记录该分类当前在库数量作为快照。</div>
