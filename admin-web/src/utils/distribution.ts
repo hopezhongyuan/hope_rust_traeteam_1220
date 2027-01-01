@@ -54,7 +54,7 @@ export function validateRatePair(level1Raw: string | number, level2Raw: string |
       sum,
       sumPercentText,
       code: 'RATE_SUM_EXCEEDS',
-      message: `两级合计 ${sumPercentText}，超过 100%，服务端将拒绝保存`,
+      message: `两级合计 ${sumPercentText}，超过 100%，超出后不会保存并保留原值`,
     };
   }
   return {

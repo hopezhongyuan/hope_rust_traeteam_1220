@@ -39,12 +39,16 @@ const avgL2 = computed(() => (items.value.length ? Math.round(items.value.reduce
 
 const categoryOptions = computed(() => {
   const byId = new Map(categories.value.map((c) => [c.id, c]));
-  return categories.value
-    .filter((c) => c.status === 1)
-    .map((c) => {
-      const parent = c.parent_id ? byId.get(c.parent_id) : undefined;
-      return { id: c.id, label: parent ? `${parent.name} / ${c.name}` : c.name, level: c.level };
-    });
+  const seen = new Set<string>();
+  const options: Array<{ id: number; label: string; level: number }> = [];
+  for (const c of categories.value.filter((item) => item.status === 1)) {
+    const parent = c.parent_id ? byId.get(c.parent_id) : undefined;
+    const label = parent ? (parent.name === c.name ? c.name : `${parent.name} / ${c.name}`) : c.name;
+    if (seen.has(label)) continue;
+    seen.add(label);
+    options.push({ id: c.id, label, level: c.level });
+  }
+  return options;
 });
 
 const editOpen = ref(false);
@@ -262,12 +266,12 @@ async function submitBatch(): Promise<void> {
       <div class="d-stat-card">
         <div class="d-stat-k">本页一级平均比例</div>
         <div class="d-stat-v num">{{ formatBpsPercent(avgL1) }}</div>
-        <div class="d-stat-sub">按当前页商品平均计算</div>
+        <div class="d-stat-sub">基于当前页 {{ items.length }} 条配置（未配置按 0% 计）</div>
       </div>
       <div class="d-stat-card">
         <div class="d-stat-k">本页二级平均比例</div>
         <div class="d-stat-v num">{{ formatBpsPercent(avgL2) }}</div>
-        <div class="d-stat-sub">{{ session.canDistConfig ? '当前账号可修改佣金配置' : '当前账号仅可查看佣金配置' }}</div>
+        <div class="d-stat-sub">基于当前页 {{ items.length }} 条配置（未配置按 0% 计）</div>
       </div>
     </div>
 
