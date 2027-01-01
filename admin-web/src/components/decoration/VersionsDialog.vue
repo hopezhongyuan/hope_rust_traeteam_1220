@@ -132,7 +132,6 @@ async function confirmRollback(): Promise<void> {
         </div>
         <div class="dialog-body">
           <div v-if="loadError" class="dec-alert dec-alert-error" style="margin:0" data-testid="versions-error">
-              <span style="flex:1">{{ loadError }}</span>
             <button type="button" class="btn-link" data-testid="versions-retry" @click="loadVersions">重试</button>
           </div>
           <div v-if="loading" style="padding:16px 0">
