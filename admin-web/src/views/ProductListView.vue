@@ -14,6 +14,7 @@ import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { dayEndIso, dayStartIso, formatFullTime, formatPriceRange, formatBeijingDateTime } from '../utils/format';
 import { sanitizeMerchantMessage } from '../utils/merchantError';
+import { copyText } from '../utils/clipboard';
 import {
   buildBatchResultView,
   checkBatchSelection,
@@ -145,6 +146,11 @@ async function applyFilters(pushUrl = true): Promise<void> {
   }
   await load();
   lastAppliedKey = JSON.stringify(route.query);
+}
+
+async function copyProductId(id: number): Promise<void> {
+  const ok = await copyText(String(id));
+  showToast(ok ? `已复制商品编号：${id}` : '复制失败，请手动复制');
 }
 
 function resetFilters(): void {
@@ -652,6 +658,7 @@ watch(
                   <div class="prod-meta">
                     <div class="cell-name" :title="item.name">{{ item.name }}</div>
                     <div class="cell-sub num cell-ellipsis" :title="`${item.spu_code || '未生成 SPU'} · ${item.sku_count} 个 SKU`">{{ item.spu_code || '未生成 SPU' }} · {{ item.sku_count }} 个 SKU</div>
+                    <div class="cell-sub num">商品编号 #{{ item.id }} <button type="button" class="btn-link" :data-testid="`product-copy-id-${item.id}`" @click="copyProductId(item.id)">复制编号</button></div>
                   </div>
                 </div>
               </td>

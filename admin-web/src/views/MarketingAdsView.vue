@@ -11,6 +11,7 @@ import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { beijingInputToIso, formatBeijingDateTime, isoToBeijingInput } from '../utils/format';
 import { marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, parseNonNegativeInt, validateJumpTarget } from '../utils/marketing';
+import { copyText } from '../utils/clipboard';
 
 const filters = reactive({ keyword: String(route.query.keyword || ''), status: String(route.query.status || '') });
 const page = ref(Math.max(1, Number(route.query.page) || 1));
@@ -40,6 +41,27 @@ const tableMode = computed<'loading' | 'error' | 'empty' | 'success'>(() => {
   return 'success';
 });
 const jumpTypeLabel: Record<string, string> = { product: '商品', category: '分类', page: '微页面' };
+const jumpTargetGuide = computed(() => {
+  if (form.jumpType === 'product') return '获取方式：进入「商品管理」列表，点击对应商品右侧的「复制编号」，粘贴到此处。';
+  if (form.jumpType === 'category') return '获取方式：进入「分类管理」列表，点击对应分类的「复制编号」，粘贴到此处。';
+  return '首页填写 home；微页面请进入「店铺装修」的微页面列表，点击「复制编号」后粘贴到此处。';
+});
+
+async function copyJumpTarget(): Promise<void> {
+  const value = form.jumpTarget.trim();
+  if (!value) {
+    showToast('请先填写或选择跳转目标编号');
+    return;
+  }
+  const ok = await copyText(value);
+  showToast(ok ? `已复制目标编号：${value}` : '复制失败，请手动复制');
+}
+
+function goJumpTargetList(): void {
+  if (form.jumpType === 'product') navigate('/admin/product');
+  else if (form.jumpType === 'category') navigate('/admin/category');
+  else navigate('/admin/decoration');
+}
 
 onMounted(async () => {
   await loadList();
@@ -190,14 +212,32 @@ async function toggleStatus(item: AdItem) {
             <div style="display:flex;align-items:center;gap:14px">
               <img v-if="previewImageUrl" :src="previewImageUrl" alt="广告预览" style="width:76px;height:76px;border-radius:14px;object-fit:cover;background:#f5f5f7" />
               <div style="flex:1">
-                <div style="display:flex;gap:8px"><input v-model="form.assetId" class="input num" placeholder="素材编号" style="width:140px" data-testid="ad-asset-input" /><button type="button" class="btn btn-secondary" data-testid="ad-pick-image-btn" @click="pickerOpen = true">选择素材</button></div>
-                <div class="field-hint">可直接填写已有素材编号，系统会自动获取图片并登记引用。</div>
+                <div style="display:flex;gap:8px;align-items:center">
+                  <input
+                    v-model="form.assetId"
+                    class="input num"
+                    placeholder="请从素材库选择"
+                    style="width:140px"
+                    readonly
+                    data-testid="ad-asset-input"
+                  />
+                  <button type="button" class="btn btn-secondary" data-testid="ad-pick-image-btn" @click="pickerOpen = true">选择素材</button>
+                </div>
+                <div class="field-hint">请从素材库选择广告图片（已选素材编号 {{ form.assetId || '未选择' }}），系统会自动获取图片并登记引用。</div>
               </div>
             </div>
           </div>
           <div style="display:grid;grid-template-columns:160px 1fr;gap:12px">
             <div class="field"><label>跳转类型</label><select v-model="form.jumpType" class="select" data-testid="ad-jump-type"><option value="product">商品</option><option value="category">分类</option><option value="page">微页面</option></select></div>
-            <div class="field"><label>跳转目标 *</label><input v-model="form.jumpTarget" class="input num" :placeholder="form.jumpType === 'page' ? '首页填 home，或填写微页面编号' : '请填写数字编号'" data-testid="ad-jump-target" /></div>
+            <div class="field">
+              <label>跳转目标 *</label>
+              <div style="display:flex;gap:8px;align-items:center">
+                <input v-model="form.jumpTarget" class="input num" :placeholder="form.jumpType === 'page' ? '首页填 home，或填写微页面编号' : '请填写数字编号'" data-testid="ad-jump-target" />
+                <button type="button" class="btn btn-secondary btn-sm" data-testid="ad-jump-copy-btn" @click="copyJumpTarget">复制编号</button>
+                <button type="button" class="btn-link" data-testid="ad-jump-guide-btn" @click="goJumpTargetList">去获取编号</button>
+              </div>
+              <div class="field-hint" data-testid="ad-jump-guide">{{ jumpTargetGuide }}</div>
+            </div>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
             <div class="field"><label>开始时间（北京时间，24 小时制）</label><DateTime24Input v-model="form.startAt" data-testid="ad-start-input" /><div class="field-hint">格式 YYYY-MM-DD HH:mm，到点自动展示</div></div>

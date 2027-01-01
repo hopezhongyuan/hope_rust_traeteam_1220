@@ -184,10 +184,10 @@ async function toggleStatus(item: CouponTemplateItem) {
     </Teleport>
 
     <div class="mkt-stat-grid" style="margin-top:16px">
-      <div class="card mkt-stat"><div class="mkt-stat-label">当前页进行中模板</div><div class="mkt-stat-value num">{{ pageSummary.active }}</div><div class="hint">总筛选命中 {{ formatPoints(total) }} 个模板</div></div>
-      <div class="card mkt-stat"><div class="mkt-stat-label">当前页已发放</div><div class="mkt-stat-value num">{{ formatPoints(pageSummary.issued) }}</div><div class="hint">按当前页模板汇总</div></div>
-      <div class="card mkt-stat"><div class="mkt-stat-label">当前页已核销</div><div class="mkt-stat-value num">{{ formatPoints(pageSummary.used) }}</div><div class="hint">退款退券以实际券状态为准</div></div>
-      <div class="card mkt-stat"><div class="mkt-stat-label">核销率（当前页）</div><div class="mkt-stat-value num">{{ pageSummary.issued ? ((pageSummary.used / pageSummary.issued) * 100).toFixed(1) : '0.0' }}%</div><div class="hint">已核销 / 已发放</div></div>
+      <div class="card mkt-stat"><div class="mkt-stat-label">当前页进行中模板</div><div class="mkt-stat-value num">{{ pageSummary.active }}</div><div class="hint">基于当前页 {{ items.length }} 条模板 · 当前筛选共 {{ formatPoints(total) }} 个</div></div>
+      <div class="card mkt-stat"><div class="mkt-stat-label">当前页已发放</div><div class="mkt-stat-value num">{{ formatPoints(pageSummary.issued) }}</div><div class="hint">基于当前页 {{ items.length }} 条模板</div></div>
+      <div class="card mkt-stat"><div class="mkt-stat-label">当前页已核销</div><div class="mkt-stat-value num">{{ formatPoints(pageSummary.used) }}</div><div class="hint">基于当前页 {{ items.length }} 条模板</div></div>
+      <div class="card mkt-stat"><div class="mkt-stat-label">当前页核销率</div><div class="mkt-stat-value num">{{ pageSummary.issued ? ((pageSummary.used / pageSummary.issued) * 100).toFixed(1) : '0.0' }}%</div><div class="hint">基于当前页：已核销 / 已发放</div></div>
     </div>
 
     <div class="card" style="margin-top:16px">

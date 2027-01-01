@@ -84,9 +84,23 @@ async function save() {
         <div class="card-head"><div class="card-title">修改积分规则</div></div>
         <div class="card-body">
           <div class="field">
-            <label for="point-ratio">每消费 1 元返多少积分 *</label>
-            <input id="point-ratio" v-model="ratioInput" class="input num" inputmode="decimal" :disabled="!session.canMarketingConfig" data-testid="point-ratio-input" />
-            <div class="field-hint">填 1 表示每消费 1 元返 1 积分；范围 0–10，步进 0.1，0 表示不返还。</div>
+            <label for="point-ratio">积分返还比例（积分/元）*</label>
+            <div class="input-with-suffix">
+              <input
+                id="point-ratio"
+                v-model="ratioInput"
+                type="number"
+                min="0"
+                max="10"
+                step="0.1"
+                class="input num"
+                inputmode="decimal"
+                :disabled="!session.canMarketingConfig"
+                data-testid="point-ratio-input"
+              />
+              <span class="input-suffix" data-testid="point-ratio-suffix">积分/元</span>
+            </div>
+            <div class="field-hint">每消费 1 元返还的积分数量；范围 0–10，步进 0.1，0 表示不返还。</div>
             <div v-if="ratioError" class="field-error" data-testid="point-ratio-local-error">{{ ratioError }}</div>
           </div>
           <div v-if="!session.canMarketingConfig" class="mkt-warn-box" data-testid="point-rule-readonly">当前账号无积分规则配置权限，仅可查看。</div>
@@ -100,3 +114,20 @@ async function save() {
     </div>
   </section>
 </template>
+
+<style scoped>
+.input-with-suffix {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.input-with-suffix .input {
+  flex: 1;
+}
+.input-suffix {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+</style>

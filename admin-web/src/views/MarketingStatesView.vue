@@ -18,7 +18,7 @@ const internalToolsOn = computed(() => internalToolsVisible());
     </div>
 
     <div class="card" style="margin-top:20px">
-      <div class="card-head"><div class="card-title">文档未实现能力（不伪造入口）<span class="card-sub">依据 TECH §16.4 第 1、14、15 条</span></div></div>
+      <div class="card-head"><div class="card-title">暂未开放的能力<span class="card-sub">以下能力当前未提供入口</span></div></div>
       <div class="tbl-wrap">
         <table class="tbl" data-testid="unopened-table">
           <thead><tr><th>能力项</th><th>开放状态</th><th>本端处理口径</th></tr></thead>

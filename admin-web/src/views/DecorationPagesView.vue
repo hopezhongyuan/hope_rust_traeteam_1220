@@ -15,6 +15,7 @@ import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatBeijingDateTime } from '../utils/format';
+import { copyText } from '../utils/clipboard';
 import { restoreFocusTo, vFocusTrap, type FocusRootLike, type FocusableElementLike } from '../utils/dialogFocus';
 import {
   MAX_PAGES,
@@ -58,6 +59,11 @@ const publishBlocks = ref<DecoBlock[]>([]);
 const publishLoadingId = ref<number | null>(null);
 
 const versionsOpen = ref(false);
+async function copyPageId(id: number): Promise<void> {
+  const ok = await copyText(String(id));
+  showToast(ok ? `已复制微页面编号：${id}` : '复制失败，请手动复制');
+}
+
 const versionsPageId = ref<number | null>(null);
 
 const offlineTarget = ref<PageSummary | null>(null);
@@ -452,7 +458,7 @@ onBeforeUnmount(() => {
                 <b style="font-weight:600">{{ row.name }}</b>
                 <span v-if="row.is_home" class="chip chip-blue" data-testid="builtin-chip">内置 · 首页</span>
               </div>
-              <div class="hint" style="margin-top:3px">#P-{{ row.id }} · {{ row.is_home ? '小程序启动页' : '微页面' }}</div>
+              <div class="hint" style="margin-top:3px">#P-{{ row.id }} · {{ row.is_home ? '小程序启动页' : '微页面' }} <button type="button" class="btn-link" :data-testid="`page-copy-id-${row.id}`" @click="copyPageId(row.id)">复制编号</button></div>
             </td>
             <td>
               <div style="display:flex;flex-direction:column;align-items:flex-start;gap:4px">
