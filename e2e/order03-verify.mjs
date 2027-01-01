@@ -293,7 +293,7 @@ export async function runOrder03E2e(ctx) {
     await page.click('[data-testid="order-ship-modal-confirm"]');
     await page.waitForSelector('[data-testid="order-modal-error"]');
     const ship409 = await page.textContent('[data-testid="order-modal-error"]');
-    assert(ship409.includes('409') && ship409.includes('ALREADY_SHIPPED'), `滞留重复发货应提示 409 ALREADY_SHIPPED，实际 ${ship409}`);
+    assert(ship409.includes('订单状态已变化') && ship409.includes('订单已发货') && ship409.includes('不能重复发货') && ship409.includes('请刷新后重试') && !ship409.includes('409') && !ship409.includes('ALREADY_SHIPPED'), `滞留重复发货应以商户可读文案提示且不含状态码与错误码，实际 ${ship409}`);
     await page.keyboard.press('Escape');
 
     // 运单更正一次成功，第二次 409 TRACKING_CHANGE_LIMIT
@@ -307,7 +307,8 @@ export async function runOrder03E2e(ctx) {
     await page.fill('[data-testid="ship-tracking-no"]', 'SF4455667788');
     await page.click('[data-testid="shipment-edit-modal-confirm"]');
     await page.waitForSelector('[data-testid="order-modal-error"]');
-    assert((await page.textContent('[data-testid="order-modal-error"]')).includes('409'), '第二次更正运单号必须返回 409 TRACKING_CHANGE_LIMIT');
+    const trackingConflictText = await page.textContent('[data-testid="order-modal-error"]');
+    assert(trackingConflictText.includes('订单状态已变化') && trackingConflictText.includes('运单号仅可在发货后 24 小时内更正一次') && trackingConflictText.includes('请刷新后重试') && !trackingConflictText.includes('409') && !trackingConflictText.includes('TRACKING_CHANGE_LIMIT'), `第二次更正运单号应以商户可读文案提示且不含状态码与错误码，实际 ${trackingConflictText}`);
     await page.keyboard.press('Escape');
     await auditVisual(page, 'admin-03-ship-modals');
     pass('[03] A3 发货校验与成功、滞留页重复发货 409 ALREADY_SHIPPED、24h 运单更正一次与二次 409 冲突提示');
@@ -664,7 +665,8 @@ export async function runOrder03E2e(ctx) {
     assert(preApprove.status === 200 && preApprove.body.status === 'returning', '退货退款同意后应进入退货中状态');
     await page.click('[data-testid="refund-review-modal-confirm"]');
     await page.waitForSelector('[data-testid="order-modal-error"]');
-    assert((await page.textContent('[data-testid="order-modal-error"]')).includes('409'), '并发审核后再次点击同意必须展示 409 状态冲突');
+    const approveConflictText = await page.textContent('[data-testid="order-modal-error"]');
+    assert(approveConflictText.includes('订单状态已变化') && approveConflictText.includes('售后单已处理') && approveConflictText.includes('请刷新后重试') && !approveConflictText.includes('409') && !approveConflictText.includes('AFTER_SALE_ALREADY_PROCESSED'), `并发审核后再次点击同意应以商户可读文案提示且不含状态码与错误码，实际 ${approveConflictText}`);
     await page.keyboard.press('Escape');
 
     // 继续完成退货确认流程
@@ -691,7 +693,7 @@ export async function runOrder03E2e(ctx) {
     await roPage.click('[data-testid="refund-review-modal-confirm"]');
     await roPage.waitForSelector('[data-testid="order-modal-error"]');
     const forbiddenText = await roPage.textContent('[data-testid="order-modal-error"]');
-    assert(forbiddenText.includes('403') && forbiddenText.includes('order:refund'), `无 order:refund 审核应提示 403 与权限码，实际 ${forbiddenText}`);
+    assert(forbiddenText.includes('退款/取消订单') && forbiddenText.includes('联系管理员') && !forbiddenText.includes('order:refund') && !forbiddenText.includes('403'), `无 order:refund 审核应以商户可读文案提示且不含权限码与状态码，实际 ${forbiddenText}`);
     const apiForbidden = await adminApi(`/admin/after-sales/${rejectAsId}/approve`, 'POST', undefined, readOnlyAdmin.token);
     assert(apiForbidden.status === 403, `服务端对无权限子账号审核也必须返回 403，实际 ${apiForbidden.status}`);
     const denyLogs = await adminApi('/admin/settings/logs?module=order&result=0&page=1&page_size=20');
@@ -705,7 +707,8 @@ export async function runOrder03E2e(ctx) {
     await roPage.fill('[data-testid="reject-reason-input"]', '无权限测试拒绝');
     await roPage.click('[data-testid="reject-after-sale-modal-confirm"]');
     await roPage.waitForSelector('[data-testid="reject-after-sale-modal"] [data-testid="order-modal-error"]');
-    assert((await roPage.textContent('[data-testid="order-modal-error"]')).includes('order:aftersale'), '无 order:aftersale 拒绝应提示缺失 order:aftersale');
+    const rejectForbiddenText = await roPage.textContent('[data-testid="order-modal-error"]');
+    assert(rejectForbiddenText.includes('售后处理') && rejectForbiddenText.includes('联系管理员') && !rejectForbiddenText.includes('order:aftersale') && !rejectForbiddenText.includes('403'), `无 order:aftersale 拒绝应以商户可读文案提示且不含权限码与状态码，实际 ${rejectForbiddenText}`);
     await readOnlyCtx.close();
 
     // 超管在 UI 拒绝空理由校验与成功拒绝

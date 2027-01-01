@@ -705,7 +705,7 @@ export async function runAnalytics07E2e(ctx) {
     await superPage.waitForTimeout(500);
     superPage.off('request', countListener);
     const rangeErrText = await superPage.locator('[data-testid="range-error"]').innerText();
-    assert(overviewReqCount === 0 && rangeErrText.includes('RANGE_INVALID'), `反向区间应本地拦截不发请求：req=${overviewReqCount} ${rangeErrText}`);
+    assert(overviewReqCount === 0 && rangeErrText.includes('结束日期不能早于开始日期') && !rangeErrText.includes('RANGE_INVALID'), `反向区间应本地拦截不发请求且提示商户可读文案：req=${overviewReqCount} ${rangeErrText}`);
     const revApi = await adminApi('/admin/analytics/overview?start=2026-12-31&end=2026-01-01');
     assert(revApi.status === 400 && revApi.body.code === 'RANGE_INVALID', '服务端反向区间未返回 400 RANGE_INVALID');
     await gotoAdmin(superPage, '#an-states', '[data-testid="range-probe-card"]');

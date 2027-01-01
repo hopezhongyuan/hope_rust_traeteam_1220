@@ -554,7 +554,8 @@ export async function runDecoration06E2e(ctx) {
       await pe.goto(`${ADMIN}/#dec-shop`, { waitUntil: 'networkidle' });
       await pe.waitForSelector('[data-testid="shop-page"]');
       assert(await pe.locator('[data-testid="shop-save-btn"]').isDisabled(), '无 shop:manage 店铺保存按钮禁用');
-      assert((await pe.locator('[data-testid="shop-perm-banner"]').innerText()).includes('shop:manage'), '店铺页应提示缺少 shop:manage');
+      const shopPermBanner = await pe.locator('[data-testid="shop-perm-banner"]').innerText();
+      assert(shopPermBanner.includes('只有查看权限') && shopPermBanner.includes('无法修改店铺信息') && !shopPermBanner.includes('shop:manage'), `店铺页应以商户可读文案提示权限不足且不含权限码，实际 ${shopPermBanner}`);
       await ce.close();
 
       const failLogs = await adminApi('/admin/settings/logs?module=decoration&result=0&page_size=20');
@@ -646,7 +647,7 @@ export async function runDecoration06E2e(ctx) {
           await p.waitForSelector('[data-testid="asset-in-use-dialog"]', { timeout: 15000 });
         }
         const dialogText = await p.textContent('[data-testid="asset-in-use-dialog"]');
-        assert(dialogText.includes('ASSET_IN_USE') && dialogText.includes('409'), `素材删除弹层应提示 409 ASSET_IN_USE：${dialogText.slice(0, 120)}`);
+        assert(dialogText.includes('素材已被引用') && dialogText.includes('无法删除') && dialogText.includes('请先替换或解除以下引用') && !dialogText.includes('ASSET_IN_USE') && !dialogText.includes('409'), `素材删除弹层应以商户可读文案提示且不含状态码与错误码：${dialogText.slice(0, 120)}`);
         await shootAdmin(p, '06-asset-409.png');
 
         // 点击引用来源跳转到 06 编辑器

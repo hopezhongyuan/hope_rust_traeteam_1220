@@ -196,7 +196,8 @@ export async function runMarketing10E2e(ctx) {
     await page.fill('[data-testid="level-discount-input"]', '95');
     await page.click('[data-testid="level-save-btn"]');
     await page.waitForSelector('[data-testid="level-save-error"]');
-    assert((await page.textContent('[data-testid="level-save-error"]')).includes('LEVEL_THRESHOLD_DUPLICATE'), '重复阈值 409 应在弹层内提示且保留表单');
+    const dupThresholdText = await page.textContent('[data-testid="level-save-error"]');
+    assert(dupThresholdText.includes('该阈值已被占用') && !dupThresholdText.includes('LEVEL_THRESHOLD_DUPLICATE') && !dupThresholdText.includes('409'), `重复阈值 409 应在弹层内以商户可读文案提示且保留表单：${dupThresholdText}`);
     await shootAdmin(page, '10-admin-level-duplicate-409.png');
     await page.click('[data-testid="level-modal"] .btn-secondary');
     const badRate = await adminApi('/admin/marketing/levels', 'POST', { name: `越界折扣${runTag}`, threshold: 77777, discount_rate: 11000 });
