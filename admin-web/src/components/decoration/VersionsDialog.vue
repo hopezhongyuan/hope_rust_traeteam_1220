@@ -132,7 +132,7 @@ async function confirmRollback(): Promise<void> {
         </div>
         <div class="dialog-body">
           <div v-if="loadError" class="dec-alert dec-alert-error" style="margin:0" data-testid="versions-error">
-            <span style="flex:1">{{ loadError }}<span v-if="loadErrorCode" class="hint dec-error-code" style="display:block" data-testid="versions-error-code">错误码：{{ loadErrorCode }}</span></span>
+              <span style="flex:1">{{ loadError }}</span>
             <button type="button" class="btn-link" data-testid="versions-retry" @click="loadVersions">重试</button>
           </div>
           <div v-if="loading" style="padding:16px 0">
@@ -186,7 +186,6 @@ async function confirmRollback(): Promise<void> {
           <div v-if="rollbackError" class="dec-alert dec-alert-error" style="margin:0" data-testid="rollback-error">
             <div style="flex:1">
               {{ rollbackError }}
-              <div v-if="rollbackErrorCode" class="hint dec-error-code" data-testid="rollback-error-code">错误码：{{ rollbackErrorCode }}</div>
               <div v-if="rollbackNotFound" style="margin-top:6px">
                 <button type="button" class="btn btn-sm btn-secondary" data-testid="rollback-refresh-list" @click="loadVersions(); mode = 'list'">刷新版本列表</button>
               </div>

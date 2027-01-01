@@ -259,7 +259,6 @@ onMounted(() => { void loadAll(); });
     <div v-if="loading" class="card" style="padding:24px"><div class="skeleton" style="height:420px"></div></div>
     <div v-else-if="loadError" class="card empty-state" data-testid="terms-load-error">
       <div>{{ loadError }}</div>
-      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin-top:6px" data-testid="terms-load-error-code">错误码：{{ loadErrorCode }}</div>
       <button type="button" class="btn btn-primary" style="margin-top:14px" data-testid="terms-retry-load" @click="loadAll">重试</button>
     </div>
 
@@ -347,7 +346,6 @@ onMounted(() => { void loadAll(); });
         <div class="dialog-body">
           <div v-if="publishModalError" class="dec-alert dec-alert-error" style="margin:0" data-testid="terms-publish-error">
             {{ publishModalError }}
-            <span v-if="publishModalErrorCode" class="hint dec-error-code" style="display:block" data-testid="terms-publish-error-code">错误码：{{ publishModalErrorCode }}</span>
           </div>
           <div v-if="publishLocalWarn" class="dec-alert dec-alert-warn" style="margin:0" data-testid="terms-publish-prewarn">{{ publishLocalWarn }}</div>
           <div class="dec-alert dec-alert-warn" style="margin:0">

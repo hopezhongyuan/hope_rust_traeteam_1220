@@ -57,7 +57,7 @@ export function buildSelfResetPayload(input: SelfResetFormInput): SelfResetReque
 
 export function mapSelfResetError(err: SelfResetErrorLike): { field: SelfResetField | null; message: string } {
   if (err.status === 403 || err.code === 'FORBIDDEN') {
-    return { field: null, message: '无权限（403 FORBIDDEN）：仅超级管理员可使用自助重置，服务端已拒绝本次操作' };
+    return { field: null, message: '仅超级管理员可使用自助重置，当前账号没有该权限' };
   }
   if (err.status === 401 || err.code === 'UNAUTHORIZED' || err.code === 'SESSION_EXPIRED') {
     return { field: null, message: '登录状态已失效，请重新登录后再操作' };

@@ -1085,7 +1085,6 @@ onBeforeUnmount(() => {
     <div v-else-if="loadError" class="card empty-state" data-testid="editor-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">编辑器加载失败</div>
       <div class="hint" style="margin:0 auto 8px">{{ loadError }}</div>
-      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="editor-load-error-code">错误码：{{ loadErrorCode }}</div>
       <div style="display:flex;gap:8px;justify-content:center">
         <button type="button" class="btn btn-secondary" @click="navigate('/admin/decoration')">返回列表</button>
         <button type="button" class="btn btn-primary" data-testid="editor-retry-load" @click="loadDetail(true)">重新加载</button>
@@ -1128,7 +1127,6 @@ onBeforeUnmount(() => {
         <Icon name="alert" :size="14" />
         <div style="flex:1">
           <b>草稿未保存</b>：{{ saveError }}。本地修改已保留在当前编辑器与本地缓存中，线上版本未变化。
-          <div v-if="saveErrorCode" class="hint dec-error-code" style="margin-top:4px" data-testid="autosave-error-code">错误码：{{ saveErrorCode }}</div>
           <div v-if="saveIssue && saveIssue.blockIndex >= 0" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap" data-testid="save-error-issue">
             <span class="num" data-testid="save-error-location">{{ saveIssue.location }}</span>
             <button type="button" class="btn btn-sm btn-secondary" data-testid="save-error-locate" @click="locateCoupon(saveIssue.blockIndex, saveIssue.couponTemplateId)">定位到区块与券</button>

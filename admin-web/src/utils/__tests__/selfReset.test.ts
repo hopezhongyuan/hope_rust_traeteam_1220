@@ -75,8 +75,9 @@ describe('超管自助重置表单校验与错误映射', () => {
     const secret = 'SuperSecretPass9';
     const forbidden = mapSelfResetError({ status: 403, code: 'FORBIDDEN', message: `rejected ${secret}` });
     expect(forbidden.field).toBeNull();
-    expect(forbidden.message).toContain('403');
     expect(forbidden.message).toContain('超级管理员');
+    expect(forbidden.message).not.toContain('403');
+    expect(forbidden.message).not.toContain('FORBIDDEN');
     expect(forbidden.message).not.toContain(secret);
     expect(mapSelfResetError({ status: 401, code: 'SESSION_EXPIRED' }).message).toContain('重新登录');
     expect(mapSelfResetError({ status: 0, code: 'NETWORK_ERROR' }).message).toContain('网络');

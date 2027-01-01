@@ -81,7 +81,7 @@ async function submitReject() {
 
     <div v-if="loading" class="card" style="margin-top:16px;padding:28px"><div class="skeleton" style="height:360px"></div></div>
     <div v-else-if="loadError" class="card empty-state" style="margin-top:16px" data-testid="community-detail-error">
-      <div class="empty-title">{{ notFound ? '内容不存在或已不可访问（404）' : '审核详情加载失败' }}</div>
+      <div class="empty-title">{{ notFound ? '内容不存在或已不可访问' : '审核详情加载失败' }}</div>
       <div class="empty-desc">{{ loadError }}</div>
       <button type="button" class="btn btn-primary" data-testid="community-detail-retry" @click="loadDetail">重试</button>
     </div>

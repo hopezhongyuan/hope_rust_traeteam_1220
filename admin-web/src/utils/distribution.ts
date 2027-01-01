@@ -1,4 +1,5 @@
 import { ApiClientError } from '../api/client';
+import { sanitizeMerchantMessage } from './merchantError';
 
 export interface RateValidation {
   valid: boolean;
@@ -133,7 +134,7 @@ export function bindLogText(log: { action: string; source: string; operator: str
 }
 
 const DIST_ERROR_MAP: Record<string, string> = {
-  FORBIDDEN: '无权限执行该操作（403 FORBIDDEN），服务端未修改数据并已记录失败操作日志',
+  FORBIDDEN: '当前角色没有该操作权限，请联系管理员',
   RATE_SUM_EXCEEDS: '两级比例合计超过 100%，本次未保存，原规则保持不变',
   RATE_OUT_OF_RANGE: '比例超出允许范围（0.00%–100.00%，最多两位小数）',
   CONFIRM_REQUIRED: '按分类批量覆盖需要二次确认（confirm=true）',
@@ -152,15 +153,15 @@ const DIST_ERROR_MAP: Record<string, string> = {
 export function distributionErrorMessage(err: unknown): string {
   if (err instanceof ApiClientError || (err && typeof err === 'object' && 'code' in err)) {
     const e = err as { code?: string; status?: number; message?: string };
-    const base = (e.code && DIST_ERROR_MAP[e.code]) || e.message || '';
-    const tag = e.status ? `[HTTP ${e.status}${e.code ? ` ${e.code}` : ''}] ` : '';
+    const mapped = e.code ? DIST_ERROR_MAP[e.code] : '';
     if (e.code === 'NETWORK_ERROR') return DIST_ERROR_MAP.NETWORK_ERROR;
-    if (e.code === 'VALIDATION_ERROR') return `${base || DIST_ERROR_MAP.VALIDATION_ERROR}${tag}`;
-    if (e.status === 403) return `${DIST_ERROR_MAP.FORBIDDEN}${tag}`;
-    if (e.status === 409) return `${base || '操作冲突，数据可能已被其他人处理'}${tag}`;
-    return `${base || '操作失败'}${tag}`;
+    if (e.status === 403) return DIST_ERROR_MAP.FORBIDDEN;
+    const base = mapped || sanitizeMerchantMessage(e.message, '');
+    if (e.status === 409) return base || '操作状态已变化，请刷新后重试';
+    if (mapped) return mapped;
+    return base || '操作失败，请稍后重试';
   }
-  return err instanceof Error ? err.message : '操作失败，请稍后重试';
+  return err instanceof Error ? sanitizeMerchantMessage(err.message, '操作失败，请稍后重试') : '操作失败，请稍后重试';
 }
 
 export function isConflictOrNotFound(err: unknown): boolean {

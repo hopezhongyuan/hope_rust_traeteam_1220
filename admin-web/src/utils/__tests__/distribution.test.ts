@@ -86,10 +86,19 @@ describe('04 分销员后台工具与权限映射', () => {
     expect(b).toContain('2 级');
   });
 
-  it('错误映射：409 比例超限/提现冲突/403 与网络异常给出明确口径', () => {
-    expect(distributionErrorMessage(new ApiClientError(409, { code: 'RATE_SUM_EXCEEDS' }, ''))).toContain('409');
-    expect(distributionErrorMessage(new ApiClientError(403, { code: 'FORBIDDEN' }, ''))).toContain('FORBIDDEN');
-    expect(distributionErrorMessage(new ApiClientError(409, { code: 'WITHDRAW_PENDING' }, '已有待审核'))).toContain('409');
+  it('错误映射：409 比例超限/提现冲突/403 与网络异常给出明确口径且不含状态码/错误码', () => {
+    const rate = distributionErrorMessage(new ApiClientError(409, { code: 'RATE_SUM_EXCEEDS' }, ''));
+    expect(rate).toContain('两级比例合计');
+    expect(rate).not.toMatch(/409|RATE_SUM_EXCEEDS|HTTP/);
+    const forbidden = distributionErrorMessage(new ApiClientError(403, { code: 'FORBIDDEN' }, ''));
+    expect(forbidden).toContain('当前角色没有该操作权限');
+    expect(forbidden).not.toMatch(/403|FORBIDDEN|HTTP/);
+    const pending = distributionErrorMessage(new ApiClientError(409, { code: 'WITHDRAW_NOT_PENDING' }, '已有待审核'));
+    expect(pending).toContain('仅待审核');
+    expect(pending).not.toMatch(/409|WITHDRAW_NOT_PENDING|HTTP/);
+    const unknown = distributionErrorMessage(new ApiClientError(409, { code: 'WITHDRAW_PENDING', message: '已有待审核（409 WITHDRAW_PENDING）' }, ''));
+    expect(unknown).toContain('已有待审核');
+    expect(unknown).not.toMatch(/409|WITHDRAW_PENDING|HTTP/);
     const net = new ApiClientError(0, { code: 'NETWORK_ERROR' }, '');
     expect(isNetworkFailure(net)).toBe(true);
     expect(distributionErrorMessage(net)).toContain('查询');

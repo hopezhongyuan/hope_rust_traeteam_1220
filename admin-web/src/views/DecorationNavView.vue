@@ -211,7 +211,6 @@ onMounted(() => {
       <Icon name="alert" :size="14" />
       <div style="flex:1">
         {{ errorBanner }}
-        <div v-if="errorCode" class="hint dec-error-code" data-testid="nav-error-code">错误码：{{ errorCode }}</div>
       </div>
       <button v-if="(errorCode.includes('NAV_COUNT_INVALID') || errorBanner.includes('NAV_COUNT_INVALID')) && items.length < 2" type="button" class="btn btn-sm btn-secondary" style="margin-left:8px" data-testid="nav-error-add-tab" @click="addTab">添加页签至 2 个</button>
     </div>
@@ -223,7 +222,6 @@ onMounted(() => {
     <div v-else-if="loadError" class="card empty-state" data-testid="nav-load-error">
       <div style="font-size:15px;font-weight:600;margin-bottom:8px">导航配置加载失败</div>
       <div class="hint" style="margin:0 auto 8px">{{ loadError }}</div>
-      <div v-if="loadErrorCode" class="hint dec-error-code" style="margin:0 auto 12px" data-testid="nav-load-error-code">错误码：{{ loadErrorCode }}</div>
       <button type="button" class="btn btn-primary" data-testid="nav-retry-load" @click="load">重试</button>
     </div>
 

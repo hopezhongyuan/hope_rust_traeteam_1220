@@ -558,7 +558,7 @@ export async function fetchExportDownload(urlPath: string): Promise<Blob> {
     } catch {
       payload = { message: text };
     }
-    throw new ApiClientError(res.status, payload, `下载失败（HTTP ${res.status}）`);
+    throw new ApiClientError(res.status, payload, '下载失败，请稍后重试');
   }
   return res.blob();
 }

@@ -1,5 +1,6 @@
 import { ApiClientError } from '../api/client';
 import type { TagCondition, TagLayer } from '../api/tags';
+import { sanitizeMerchantMessage } from './merchantError';
 
 export const TAG_TOTAL_LIMIT = 100;
 export const USER_TAG_LIMIT = 20;
@@ -265,11 +266,11 @@ export function validateBatchTagInput(
 export function formatTagError(err: unknown, fallback = '操作失败，请稍后重试'): string {
   if (err instanceof ApiClientError) {
     if (err.status === 403) {
-      return `无权限执行该操作（403 ${err.code}）：${err.message}。请联系管理员授予对应权限（tag:read / tag:manage / tag:assign）。`;
+      return '当前角色没有标签管理权限，请联系管理员。';
     }
-    return `${err.message}（${err.code}）`;
+    return sanitizeMerchantMessage(err.message, fallback);
   }
-  return err instanceof Error ? err.message : fallback;
+  return err instanceof Error ? sanitizeMerchantMessage(err.message, fallback) : fallback;
 }
 
 export function couponReferencesFromError(err: unknown): Array<{ template_id: number; template_name: string }> {

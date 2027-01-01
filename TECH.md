@@ -3400,7 +3400,7 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 跳过 / 未纳入本批（逐条）：
 - 需产品口径或后端配合、且不在本批明确列表：G-12（含 O-03 默认近 30 天）、S-01、S-02、S-03、M-01~M-04、D-01、A-01、A-02、I-02、P-01 等，未改。
-- G-03 残留：`utils/marketing.ts`、`utils/order.ts` 等错误映射仍含错误码字符串，因现有 303 条基线单测断言这些文案，本批未改（需与测试/口径一并调整）；分类/总览页可见错误码已清。
+- G-03 残留：`utils/marketing.ts`、`utils/order.ts` 等错误映射原含错误码字符串；已按 05 复验阻断在 §39 修复（单测断言同步更新，仍 303 全过）。
 - P-04 上传队列 429/503 文案受既有单测断言约束保留（见上）。
 - D-02「更多」折叠菜单未做，改为危险操作红色分组，原因见上。
 - U-02、I-01 等不在本批明确列表，基线已由上一批覆盖或保持原状。
@@ -3408,4 +3408,21 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 验证（本机工作树 `wt/ux-p1`）：`npm run typecheck` exit 0（admin-web + miniprogram）；`npm run lint` exit 0（0 errors / 0 warnings）；根目录全量 `npm test` **40 个测试文件 / 303 用例全部通过（303 passed / 0 failed）**；`npm run build --workspace=admin-web` exit 0（299 modules，`index-w6eCOXFx.css` 135.85 kB，`index-BylwWb3W.js` 1,364.13 kB）。本地为跑测试从 `wt/ux-p0` 复制 `node_modules`（已 gitignore，未提交）。
 
 未测项：未启动后端与浏览器/真机，1440 宽表格吸附、24 小时输入交互、折叠与空态的真实渲染待 05 独立复验；未推送、未合并、未动 `local/develop`、未改 `QUALITY.md`。
+
+## 39. G-03 复验阻断修复：商户可见正文去除状态码/错误码/权限码/幂等键（2027-01-02）
+
+针对 05 复验 5 处实证与同类回退前缀，新增 `admin-web/src/utils/merchantError.ts`（`sanitizeMerchantMessage` / `permissionLabel`），统一清洗 HTTP 4xx/5xx、英文错误码、权限码、字段名与幂等键；原始 `status` / `code` 仍保留在对象上供逻辑判断与超管技术详情使用。
+
+- `utils/marketing.ts`：`ERROR_TEXT` 全部改为商户可读文案（如 `LEVEL_THRESHOLD_DUPLICATE` →「该阈值已被占用，请换一个数值。」）；新增 `DB_UNAVAILABLE` →「数据库暂时不可用，请稍后重试。」；`marketingErrorMessage` 去掉 `HTTP {status} · {code}：` 回退前缀与 `（字段 xxx）` 后缀，403 统一无权限提示，其余经 `sanitizeMerchantMessage` 清洗。
+- `utils/order.ts`：`formatOrderActionError` 403 按权限映射为「当前角色没有发货/退款取消/售后处理权限，请联系管理员。」（不再输出 `403 FORBIDDEN` 与 `order:xxx`）；409 改为「订单状态已变化：…，请刷新后重试。」；弱网保留「结果未知/最新订单状态」指引且不含 `NETWORK_ERROR`；售后时间线退款节点移除「幂等键 idem-…」，待退款显示「退款处理中」，失败原因经清洗。
+- `utils/distribution.ts`：`FORBIDDEN` 映射去码；`distributionErrorMessage` 去掉 `[HTTP xxx CODE] ` 标签与未知 code 拼接，409/403/网络异常均输出可读文案。
+- `utils/productBatch.ts`：`batchFailureReason` 不再拼接 `（CODE）`；`formatBatchRequestError` 403 输出「当前角色没有商品编辑/上下架/商品定时权限，请联系管理员。」，通用错误不再拼接错误码。
+- `utils/tag.ts`：`formatTagError` 403 去 `403 FORBIDDEN` 与 `tag:read/manage/assign` 权限码，其他错误仅保留清洗后的业务消息。
+- `utils/selfReset.ts`：403 文案改「仅超级管理员可使用自助重置，当前账号没有该权限」。
+- `stores/assetUpload.ts`：移除排队文案「（429）」、`OSS_NOT_CONFIGURED` 的「503 OSS_NOT_CONFIGURED」、直传失败「（HTTP x）」；任务错误消息经清洗。`api/client.ts`、`api/analytics.ts`、`stores/session.ts` 兜底文案改「请求失败，请稍后重试」「下载失败，请稍后重试」。
+- `components/analytics/AsyncState.vue`：错误态标题固定「数据加载失败」，移除 `请求失败（HTTP xxx）` 与 `错误码：...` 展示；`views/AnalyticsGoodsView.vue` 刷新错误去掉错误码后缀；`views/MarketingCommunityDetailView.vue` 去掉「（404）」。
+- 装修视图（Consents/Editor/Nav/Pages/Preview/Shop/Terms/Theme、`PublishPageDialog`、`VersionsDialog`）移除商户可见的「错误码：...」展示行；`DecorationPreviewView` 的线上错误码保留在仅超管可见的「技术详情」折叠区；库存/盘点单据页既有超管「技术详情」折叠区保留不变。
+- 单测同步更新（未删除断言、未放宽覆盖，并新增不含码/状态的负向断言）：`marketing.test.ts`、`order.test.ts`、`distribution.test.ts`、`productBatch.test.ts`、`tag.test.ts`、`selfReset.test.ts`、`stores/__tests__/assetUpload.test.ts`。
+- 验证：`npm run typecheck` exit 0（admin-web + miniprogram）；`npm run lint` exit 0（0 errors / 0 warnings）；根目录全量 `npm test` **40 文件 / 303 用例全过**；`npm run build --workspace=admin-web` exit 0（`index-zlZq4oDB.css` 135.89 kB，`index-BsJ0YqLU.js` 1,361.44 kB）。
+- 已知遗留（不在本次可改范围）：`e2e/marketing10-verify.mjs:199` 与 `e2e/product-batch-verify.mjs:346` 仍断言界面包含 `LEVEL_THRESHOLD_DUPLICATE` / `SCHEDULE_ACTION_NOT_ALLOWED`，需由 QA 在 e2e 侧按新文案更新；未推送未合并，未动 `QUALITY.md` 与 `local/develop`。
 

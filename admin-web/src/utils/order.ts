@@ -1,5 +1,6 @@
 import { ApiClientError } from '../api/client';
 import type { AddressSnapshotView, AfterSaleDetail, OrderLogView, ShipmentView } from '../api/orders';
+import { permissionLabel, sanitizeMerchantMessage } from './merchantError';
 
 export const ORDER_STATUS_OPTIONS = [
   { value: 'pending_pay', label: '待支付' },
@@ -297,11 +298,12 @@ export function buildAfterSaleTimeline(detail: AfterSaleDetail): TimelineItem[] 
     });
   }
   if (detail.refund) {
+    const failReason = detail.refund.fail_reason ? sanitizeMerchantMessage(detail.refund.fail_reason, '') : '';
     items.push({
       key: 'refund',
       title: detail.refund.status === 'success' ? '原路退款成功' : detail.refund.status === 'failed' ? '原路退款失败（转人工）' : '已发起微信原路退款',
       time: detail.refund.refunded_at || detail.refund.created_at,
-      desc: `退款单 ${detail.refund.refund_no} · 幂等键 ${detail.refund.idempotency_key}${detail.refund.fail_reason ? ` · ${detail.refund.fail_reason}` : ''}`,
+      desc: `退款单 ${detail.refund.refund_no}${detail.refund.status === 'pending' ? ' · 退款处理中' : ''}${failReason ? ` · 失败原因：${failReason}` : ''}`,
       done: detail.refund.status !== 'pending',
       tone: detail.refund.status === 'success' ? 'green' : detail.refund.status === 'failed' ? 'red' : 'blue',
     });
@@ -322,15 +324,17 @@ export function buildAfterSaleTimeline(detail: AfterSaleDetail): TimelineItem[] 
 export function formatOrderActionError(err: unknown, requiredPermission: string, fallback = '操作失败，请稍后重试'): string {
   if (err instanceof ApiClientError) {
     if (err.status === 403 || err.code === 'FORBIDDEN') {
-      return `403 FORBIDDEN：当前角色缺少 ${requiredPermission} 权限，本次操作已被服务端拦截并记入失败日志。`;
+      return `当前角色没有${permissionLabel(requiredPermission)}权限，请联系管理员。`;
     }
     if (err.status === 409) {
-      return `409 状态冲突（${err.code}）：${err.message}。请刷新最新状态后确认，重复点击不会重复执行。`;
+      const detail = sanitizeMerchantMessage(err.message, '');
+      return detail ? `订单状态已变化：${detail}，请刷新后重试。` : '订单状态已变化，请刷新后重试。';
     }
     if (err.status === 0) {
-      return `网络异常（结果未知）：${err.message}。已保留当前弹层，请先查询最新订单状态再决定是否重试。`;
+      const detail = sanitizeMerchantMessage(err.message, '');
+      return `网络异常（结果未知）${detail ? `：${detail}` : ''}。已保留当前弹层，请先查询最新订单状态再决定是否重试。`;
     }
-    return `${err.status} ${err.code}：${err.message}${err.field ? `（字段：${err.field}）` : ''}`;
+    return sanitizeMerchantMessage(err.message, fallback);
   }
-  return err instanceof Error ? err.message : fallback;
+  return err instanceof Error ? sanitizeMerchantMessage(err.message, fallback) : fallback;
 }

@@ -207,7 +207,6 @@ function locate(blockIndex?: number, couponTemplateId?: number, field?: string):
           <Icon name="alert" :size="14" />
           <div style="flex:1">
             <div>{{ errorBanner }}</div>
-            <div v-if="errorCode" class="hint dec-error-code" style="margin-top:4px" data-testid="publish-error-code">错误码：{{ errorCode }}</div>
             <div v-if="couponIssue && couponIssue.blockIndex >= 0" style="margin-top:8px;display:flex;align-items:center;gap:8px;flex-wrap:wrap">
               <span class="num" data-testid="publish-error-location">{{ couponIssue.location }}</span>
               <button type="button" class="btn btn-sm btn-secondary" data-testid="publish-error-locate" @click="locate(couponIssue.blockIndex, couponIssue.couponTemplateId, `coupon-${couponIssue.couponTemplateId}`)">定位到区块与券</button>

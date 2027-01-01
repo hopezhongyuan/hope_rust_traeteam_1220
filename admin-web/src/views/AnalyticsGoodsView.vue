@@ -382,7 +382,7 @@ onMounted(async () => {
 
       <div v-if="error && (goodsData || categoryData)" class="an-banner an-banner-danger" role="alert" style="margin:12px 20px 0">
         <Icon name="alert" :size="15" />
-        <div style="flex:1">刷新失败，已保留上次列表：{{ error }}<template v-if="errorCode">（{{ errorCode }}）</template></div>
+        <div style="flex:1">刷新失败，已保留上次列表：{{ error }}</div>
         <button type="button" class="btn btn-sm btn-secondary" @click="load">重试</button>
       </div>
 

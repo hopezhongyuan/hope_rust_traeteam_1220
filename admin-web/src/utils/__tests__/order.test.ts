@@ -129,17 +129,28 @@ describe('03 后台订单展示与校验工具', () => {
       },
     }));
     expect(done.map((x) => x.key)).toEqual(['apply', 'approve', 'refund', 'complete']);
+    const refundNode = done.find((x) => x.key === 'refund');
+    expect(refundNode?.desc).toContain('AS20261225000009');
+    expect(refundNode?.desc).not.toContain('幂等键');
+    expect(refundNode?.desc).not.toContain('refund:AS20261225000009');
   });
 
-  it('403/409/弱网错误提示明确权限码、冲突码与终态查询指引', () => {
+  it('403/409/弱网错误提示使用商户文案且不含权限码、状态码与冲突码', () => {
     const f403 = formatOrderActionError(new ApiClientError(403, { code: 'FORBIDDEN', message: '无权限' }, ''), 'order:refund');
-    expect(f403).toContain('403 FORBIDDEN');
-    expect(f403).toContain('order:refund');
+    expect(f403).toContain('退款/取消订单');
+    expect(f403).toContain('联系管理员');
+    expect(f403).not.toMatch(/403|FORBIDDEN|order:refund/);
+    const f403Ship = formatOrderActionError(new ApiClientError(403, { code: 'FORBIDDEN', message: '缺少 order:ship 权限' }, ''), 'order:ship');
+    expect(f403Ship).toContain('发货');
+    expect(f403Ship).toContain('联系管理员');
+    expect(f403Ship).not.toMatch(/403|FORBIDDEN|order:ship/);
     const f409 = formatOrderActionError(new ApiClientError(409, { code: 'AFTER_SALE_ALREADY_PROCESSED', message: '已处理' }, ''), 'order:refund');
-    expect(f409).toContain('409');
-    expect(f409).toContain('AFTER_SALE_ALREADY_PROCESSED');
+    expect(f409).toContain('订单状态已变化');
+    expect(f409).toContain('请刷新后重试');
+    expect(f409).not.toMatch(/409|AFTER_SALE_ALREADY_PROCESSED|HTTP/);
     const net = formatOrderActionError(new ApiClientError(0, { code: 'NETWORK_ERROR', message: '连接失败' }, ''), 'order:ship');
     expect(net).toContain('结果未知');
     expect(net).toContain('最新订单状态');
+    expect(net).not.toMatch(/NETWORK_ERROR|HTTP/);
   });
 });
