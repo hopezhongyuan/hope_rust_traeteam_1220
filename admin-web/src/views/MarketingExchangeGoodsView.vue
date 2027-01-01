@@ -343,8 +343,8 @@ async function save() {
       <div v-if="loadError && items.length" class="mkt-warn-box">刷新失败：{{ loadError }} <button class="btn-link" @click="loadList">重试</button></div>
       <div class="tbl-wrap">
         <table class="tbl tbl-wide" style="min-width:1124px" data-testid="exchange-goods-table">
-          <thead><tr><th style="width:200px" class="sticky-col sticky-edge">名称 / 类型</th><th style="width:200px">绑定规格</th><th style="width:130px">关联券模板</th><th style="width:88px">积分价</th><th style="width:92px">库存</th><th style="width:90px">可兑换</th><th style="width:84px">状态</th><th style="width:106px">更新时间</th><th style="width:134px" class="th-right">操作</th></tr></thead>
-          <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无兑换商品" @retry="loadList" @reset="resetFilters" />
+          <thead><tr><th style="width:200px" class="sticky-col sticky-edge">名称 / 类型</th><th style="width:200px">绑定规格</th><th style="width:130px">关联券模板</th><th style="width:88px">积分价</th><th style="width:92px">库存</th><th style="width:90px">可兑换</th><th style="width:84px">状态</th><th style="width:106px">更新时间</th><th style="width:134px" class="th-right sticky-right sticky-right-edge">操作</th></tr></thead>
+          <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无兑换商品" empty-desc="点击右上角“新建兑换商品”添加首个商品，保存后会显示在这里。" @retry="loadList" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-goods-id="item.id" :data-testid="`exchange-goods-row-${item.id}`">
               <td class="sticky-col sticky-edge"><b class="cell-ellipsis" :title="item.name">{{ item.name }}</b><div class="hint">{{ item.type === 'coupon' ? '优惠券（即时发券）' : '实物兑换商品' }}</div></td>
@@ -364,7 +364,7 @@ async function save() {
               <td>{{ item.exchangeable ? '可兑换' : itemStockValue(item) <= 0 ? '库存不足' : '不可兑换' }}</td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
               <td class="num muted">{{ formatBeijingDateTime(item.updated_at) }}</td>
-              <td class="td-right"><button v-if="session.canMarketingConfig" class="btn-link" type="button" :data-testid="`exchange-goods-edit-${item.id}`" @click="openEdit(item)">编辑 / 上下架</button><span v-else class="hint">只读</span></td>
+              <td class="td-right sticky-right sticky-right-edge"><button v-if="session.canMarketingConfig" class="btn-link" type="button" :data-testid="`exchange-goods-edit-${item.id}`" @click="openEdit(item)">编辑 / 上下架</button><span v-else class="hint">只读</span></td>
             </tr>
           </tbody>
         </table>

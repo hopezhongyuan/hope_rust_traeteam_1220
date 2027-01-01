@@ -15,7 +15,7 @@
 .mkt-subtab { height: 32px; padding: 0 13px; border-radius: 999px; font-size: 12px; color: var(--text-2); white-space: nowrap; }
 .mkt-subtab:hover { background: var(--gray-soft); }
 .mkt-subtab.is-active { background: #1d1d1f; color: #fff; font-weight: 500; }
-.mkt-subnav-perm { margin-left: auto; padding-right: 8px; font-size: 11px; color: var(--text-3); }
+.mkt-subnav-perm { margin-left: auto; padding-right: 8px; font-size: 12px; color: var(--text-3); }
 
 .mkt-stat-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
 .mkt-stat { padding: 18px 20px; }

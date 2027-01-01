@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import Icon from './Icon.vue';
+import DateTime24Input from './DateTime24Input.vue';
 import type { ScheduleState } from '../api/types';
 import { api } from '../api/endpoints';
 import { ApiClientError } from '../api/client';
@@ -128,9 +129,9 @@ async function cancelSchedule(): Promise<void> {
           <div class="field-hint">草稿 / 已下架仅可定时上架；已上架仅可定时下架。当前{{ canUp ? '可设置定时上架' : '仅可设置定时下架' }}。</div>
         </div>
         <div class="field">
-          <label>执行时间（北京时间）<span class="req">*</span></label>
-          <input v-model="timeInput" class="input num" type="datetime-local" data-testid="schedule-time-input" />
-          <div class="field-hint">需晚于当前时间 5 分钟以上，按北京时间执行</div>
+          <label>执行时间（北京时间，24 小时制）<span class="req">*</span></label>
+          <DateTime24Input v-model="timeInput" data-testid="schedule-time-input" />
+          <div class="field-hint">格式 YYYY-MM-DD HH:mm，需晚于当前北京时间 5 分钟以上</div>
         </div>
         <div class="quick">
           <button type="button" @click="timeInput = beijingInputAfterMinutes(15)">15 分钟后</button>

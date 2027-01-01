@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue';
 import Icon from './Icon.vue';
+import DateTime24Input from './DateTime24Input.vue';
 import type { BatchOperationResponse } from '../api/types';
 import { api } from '../api/endpoints';
 import {
@@ -111,9 +112,9 @@ async function submit(): Promise<void> {
           <div class="field-hint">定时上架仅对草稿 / 已下架商品生效；定时下架仅对已上架商品生效；不合法商品逐条返回原因，不影响其他商品。</div>
         </div>
         <div class="field">
-          <label>执行时间（北京时间）<span class="req">*</span></label>
-          <input v-model="timeInput" class="input num" type="datetime-local" data-testid="batch-schedule-time-input" />
-          <div class="field-hint">必须晚于当前时间 5 分钟以上，按北京时间执行</div>
+          <label>执行时间（北京时间，24 小时制）<span class="req">*</span></label>
+          <DateTime24Input v-model="timeInput" data-testid="batch-schedule-time-input" />
+          <div class="field-hint">格式 YYYY-MM-DD HH:mm，必须晚于当前北京时间 5 分钟以上</div>
         </div>
         <div class="quick">
           <button type="button" @click="timeInput = beijingInputAfterMinutes(15)">15 分钟后</button>

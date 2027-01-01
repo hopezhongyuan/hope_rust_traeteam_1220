@@ -10,7 +10,7 @@ import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { navigate, route } from '../router';
 import { formatCents, formatFullTime, formatBeijingDateTime } from '../utils/format';
-import { beijingTodayDateStr } from '../utils/time';
+import { beijingDateOffset, beijingTodayDateStr } from '../utils/time';
 import {
   ORDER_STATUS_OPTIONS,
   canAdminCancelOrder,
@@ -61,6 +61,13 @@ onMounted(() => {
 
 function todayDate(): string {
   return beijingTodayDateStr();
+}
+
+function applyQuickRange(days: number): void {
+  const today = beijingTodayDateStr();
+  filters.from = days <= 1 ? today : beijingDateOffset(-(days - 1));
+  filters.to = today;
+  applyFilters();
 }
 
 function listFromKey(): string {
@@ -226,12 +233,18 @@ function onDialogCompleted(label: string): void {
             <button type="button" class="btn btn-secondary" data-testid="order-filter-reset" @click="resetFilters">重置</button>
           </div>
         </form>
+        <div class="quick-range" style="margin-top:10px">
+          <span class="hint">快捷日期（北京时间）：</span>
+          <button type="button" data-testid="order-quick-today" @click="applyQuickRange(1)">今天</button>
+          <button type="button" data-testid="order-quick-7d" @click="applyQuickRange(7)">近 7 天</button>
+          <button type="button" data-testid="order-quick-30d" @click="applyQuickRange(30)">近 30 天</button>
+        </div>
       </div>
 
       <div class="o-list-toolbar">
         <div class="o-list-count" data-testid="order-list-count">共 <b class="num">{{ total.toLocaleString('en-US') }}</b> 笔订单</div>
         <span class="hint">
-          手机号脱敏展示 · 全场包邮<template v-if="!session.canOrderShip || !session.canOrderRefund"> · 无权限的操作按钮不可点击</template>
+          手机号脱敏展示<template v-if="!session.canOrderShip || !session.canOrderRefund"> · 无操作权限的按钮已置灰</template>
         </span>
       </div>
 
@@ -249,7 +262,7 @@ function onDialogCompleted(label: string): void {
               <th class="th-right" style="width:112px">实付</th>
               <th style="width:132px">状态</th>
               <th style="width:122px">下单时间</th>
-              <th class="th-right" style="width:156px">操作</th>
+              <th class="th-right sticky-right sticky-right-edge" style="width:156px">操作</th>
             </tr>
           </thead>
           <InventoryTableState
@@ -258,7 +271,8 @@ function onDialogCompleted(label: string): void {
             :columns="7"
             :message="loadError"
             :has-filters="hasFilters"
-            empty-text="暂无符合条件的订单"
+            empty-text="暂无订单"
+            empty-desc="还没有符合条件的订单；买家下单后会显示在这里，也可通过顶部日期或状态筛选查找历史订单。"
             @retry="loadList"
             @reset="resetFilters"
           />
@@ -289,11 +303,11 @@ function onDialogCompleted(label: string): void {
                 <div v-if="item.status === 'cancelled'" class="cell-sub">{{ closeReasonLabel(item.close_reason) }}</div>
               </td>
               <td class="num" style="font-size:12px;color:var(--text-3)" :title="formatFullTime(item.created_at)">{{ formatBeijingDateTime(item.created_at) }}</td>
-              <td class="td-right">
+              <td class="td-right sticky-right sticky-right-edge">
                 <div class="row-actions" style="justify-content:flex-end">
                   <button type="button" class="btn-link" :data-testid="`order-detail-link-${item.id}`" @click="openDetail(item)">详情</button>
-                  <button v-if="canShipOrder(item.status)" type="button" class="btn-link" data-testid="row-ship-btn" @click="shipTarget = item">发货</button>
-                  <button v-if="canAdminCancelOrder(item.status)" type="button" class="btn-link danger" data-testid="row-cancel-btn" @click="cancelTarget = item">取消</button>
+                  <button v-if="canShipOrder(item.status)" type="button" class="btn-link" :disabled="!session.canOrderShip" :title="session.canOrderShip ? '' : '无操作权限'" data-testid="row-ship-btn" @click="shipTarget = item">发货</button>
+                  <button v-if="canAdminCancelOrder(item.status)" type="button" class="btn-link danger" :disabled="!session.canOrderRefund" :title="session.canOrderRefund ? '' : '无操作权限'" data-testid="row-cancel-btn" @click="cancelTarget = item">取消</button>
                   <button v-if="item.has_after_sale" type="button" class="btn-link" @click="openAfterSaleFor(item)">售后</button>
                 </div>
               </td>

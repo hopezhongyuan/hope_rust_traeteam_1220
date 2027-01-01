@@ -194,14 +194,14 @@ watch(() => route.fullKey, () => {
       </div>
       <div class="inv-list-toolbar">
         <div class="inv-list-count">共 <b>{{ formatQty(total) }}</b> 张 · 本页草稿 <b>{{ pageDraftCount }}</b> 张 · 快照差异 <b>{{ pageStaleCount }}</b> 张</div>
-        <span class="hint">无需审核 · 提交即生效 · 不冻结交易</span>
+        <span class="hint">提交即生效，无需审核</span>
       </div>
 
       <div class="inv-table-wrap">
         <table class="inv-table" data-testid="stocktake-table">
           <colgroup><col style="width:158px" /><col style="width:190px" /><col style="width:150px" /><col style="width:75px" /><col style="width:115px" /><col style="width:95px" /><col style="width:105px" /><col /><col style="width:135px" /></colgroup>
           <thead><tr><th>单据号</th><th>盘点范围</th><th>快照时间</th><th>明细</th><th>快照状态</th><th>单据状态</th><th>创建人</th><th>备注</th><th class="th-right">操作</th></tr></thead>
-          <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无盘点单" @retry="load" @reset="resetFilters" />
+          <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无盘点单" empty-desc="点击右上角“新建盘点单”发起盘点；提交后库存即时生效。" @retry="load" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :class="{ 'tr-stale': item.status === 'draft' && item.snapshot_stale }" :data-doc-id="item.id">
               <td class="mono ellipsis" :title="item.doc_no">{{ item.doc_no }}</td>

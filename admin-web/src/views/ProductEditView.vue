@@ -916,7 +916,7 @@ const scheduleSummary = computed(() => {
                 <div class="upload-fill is-main" :data-asset-id="mainImage?.asset_id || ''" data-testid="main-image-slot">
                   <span class="fill-tag">主图</span>
                   <img v-if="mainImage?.url" :src="mainImage.url" alt="主图" />
-                  <span v-else style="font-size:11px">未设置</span>
+                  <span v-else style="font-size: 12px">未设置</span>
                   <button v-if="mainImage" class="fill-del" aria-label="移除主图" @click="mainImage = null"><Icon name="close" :size="10" /></button>
                 </div>
                 <button class="upload-tile" type="button" data-testid="main-image-btn" @click="openAssetDialog('main')">

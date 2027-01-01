@@ -367,14 +367,14 @@ async function confirmEnable(): Promise<void> {
                     v-if="!showFullPhone"
                     type="button"
                     class="btn-link"
-                    style="font-size:11px"
+                    style="font-size: 12px"
                     :disabled="phoneLoading"
                     data-testid="user-phone-reveal-btn"
                     @click="revealPhone"
                   >
 {{ phoneLoading ? '查询中…' : '查看完整手机号' }}
 </button>
-                  <button v-else type="button" class="btn-link" style="font-size:11px" data-testid="user-phone-hide-btn" @click="hidePhone">隐藏</button>
+                  <button v-else type="button" class="btn-link" style="font-size: 12px" data-testid="user-phone-hide-btn" @click="hidePhone">隐藏</button>
                 </div>
               </div>
               <div class="u-kv"><div class="u-kv-label">昵称</div><div class="u-kv-value">{{ detail.nickname }}</div></div>

@@ -12,7 +12,7 @@ import type { BatchOperationResponse, CategoryAdminItem, ProductAdminListItem, S
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { dayEndIso, dayStartIso, formatCents, formatFullTime, formatPriceRange, formatBeijingDateTime } from '../utils/format';
+import { dayEndIso, dayStartIso, formatFullTime, formatPriceRange, formatBeijingDateTime } from '../utils/format';
 import {
   buildBatchResultView,
   checkBatchSelection,
@@ -45,6 +45,7 @@ const batchPermission = computed(() => ({
 }));
 const canBatchWrite = computed(() => visibleBatchActions(batchPermission.value).includes('publish'));
 const canBatchSchedule = computed(() => visibleBatchActions(batchPermission.value).includes('schedule'));
+const compact = ref(false);
 const batchPending = ref(false);
 const batchError = ref('');
 const batchResultOpen = ref(false);
@@ -501,7 +502,7 @@ watch(
             <label>更新时间</label>
             <div style="display:flex;align-items:center;gap:6px">
               <input v-model="filter.updated_from" type="date" class="input num" aria-label="更新日期起" />
-              <span class="muted" style="font-size:11px">至</span>
+              <span class="muted" style="font-size: 12px">至</span>
               <input v-model="filter.updated_to" type="date" class="input num" aria-label="更新日期止" />
             </div>
           </div>
@@ -522,6 +523,7 @@ watch(
         </div>
         <div style="display:flex;align-items:center;gap:10px">
           <span class="hint">默认按更新时间倒序</span>
+          <button class="btn btn-secondary btn-sm" type="button" data-testid="product-compact-toggle" :aria-pressed="compact" @click="compact = !compact">{{ compact ? '标准视图' : '紧凑模式' }}</button>
           <button class="btn btn-secondary btn-sm" @click="load"><Icon name="refresh" :size="12" />刷新</button>
         </div>
       </div>
@@ -601,24 +603,25 @@ watch(
       </div>
 
       <div class="tbl-wrap">
-        <table class="tbl product-table tbl-wide" style="min-width:1216px;--freeze-col1-w:86px" data-testid="product-table">
+        <table class="tbl product-table tbl-wide" :class="{ 'is-compact': compact }" style="min-width:1140px;--freeze-col1-w:80px" data-testid="product-table">
           <thead>
             <tr>
-              <th style="width:86px" class="sticky-col">
+              <th style="width:80px" class="sticky-col">
                 <label class="select-all-label">
                   <input type="checkbox" class="checkbox" :checked="allPageSelected()" :disabled="!items.length" aria-label="全选本页" data-testid="select-all-page" @change="toggleSelectAll" />
                   <span>全选本页</span>
                 </label>
               </th>
-              <th style="width:220px" class="sticky-col-2 sticky-edge">商品</th>
-              <th style="width:106px">分类</th>
-              <th style="width:114px">价格</th>
-              <th style="width:84px">SKU / 库存</th>
-              <th style="width:78px">每人限购</th>
-              <th style="width:112px">状态</th>
-              <th style="width:126px">定时状态</th>
-              <th style="width:136px">更新时间</th>
-              <th style="width:154px" class="th-right">操作</th>
+              <th style="width:198px" class="sticky-col-2 sticky-edge">商品</th>
+              <th style="width:92px">分类</th>
+              <th style="width:100px">价格</th>
+              <th style="width:62px">SKU 数</th>
+              <th style="width:76px">库存</th>
+              <th style="width:76px">每人限购</th>
+              <th style="width:88px">状态</th>
+              <th style="width:104px">定时状态</th>
+              <th style="width:118px">更新时间</th>
+              <th style="width:146px" class="th-right sticky-right sticky-right-edge">操作</th>
             </tr>
           </thead>
           <tbody v-if="loading">
@@ -627,12 +630,13 @@ watch(
               <td><div style="display:flex;gap:12px"><div class="skeleton" style="width:56px;height:56px;border-radius:12px"></div><div><div class="skeleton" style="width:180px;height:15px;margin-bottom:8px"></div><div class="skeleton" style="width:140px;height:12px"></div></div></div></td>
               <td><div class="skeleton" style="width:90px;height:14px"></div></td>
               <td><div class="skeleton" style="width:100px;height:14px"></div></td>
+              <td><div class="skeleton" style="width:44px;height:14px"></div></td>
               <td><div class="skeleton" style="width:56px;height:14px"></div></td>
               <td><div class="skeleton" style="width:44px;height:14px"></div></td>
               <td><div class="skeleton" style="width:70px;height:22px;border-radius:7px"></div></td>
-              <td><div class="skeleton" style="width:96px;height:22px;border-radius:7px"></div></td>
+              <td><div class="skeleton" style="width:90px;height:22px;border-radius:7px"></div></td>
               <td><div class="skeleton" style="width:72px;height:14px"></div></td>
-              <td><div class="skeleton" style="width:130px;height:14px;margin-left:auto"></div></td>
+              <td class="sticky-right sticky-right-edge"><div class="skeleton" style="width:122px;height:14px;margin-left:auto"></div></td>
             </tr>
           </tbody>
           <tbody v-else-if="items.length">
@@ -642,7 +646,7 @@ watch(
                 <div class="prod-cell">
                   <div class="thumb lg">
                     <img v-if="item.main_image_url" :src="item.main_image_url" :alt="item.name" />
-                    <span v-else>1:1</span>
+                    <span v-else>暂无图片</span>
                   </div>
                   <div class="prod-meta">
                     <div class="cell-name" :title="item.name">{{ item.name }}</div>
@@ -654,11 +658,14 @@ watch(
               <td>
                 <div class="price-range">{{ formatPriceRange(item.price_min_cents, item.price_max_cents) }}</div>
                 <div class="price-sub">
-                  {{ item.price_min_cents === null ? '待补 SKU 价格' : item.price_min_cents !== item.price_max_cents ? `最低 ${formatCents(item.price_min_cents)} 起` : '单价格' }}
+                  {{ item.price_min_cents === null ? '待补 SKU 价格' : item.price_min_cents !== item.price_max_cents ? '规格价' : '统一价' }}
                 </div>
               </td>
               <td>
-                <div class="num" style="font-size:12px">{{ item.sku_count }} / {{ item.inventory_connected && item.stock_total !== null ? item.stock_total : '—' }}</div>
+                <span class="num" style="font-size:12px">{{ item.sku_count }} 个</span>
+              </td>
+              <td>
+                <span class="num" style="font-size:12px">{{ item.inventory_connected && item.stock_total !== null ? `${item.stock_total.toLocaleString('en-US')} 件` : '—' }}</span>
                 <div v-if="!item.inventory_connected" class="price-sub" style="color:var(--amber)">库存暂未同步</div>
               </td>
               <td :data-testid="'purchase-limit-cell-' + item.id">
@@ -688,7 +695,7 @@ watch(
                 </div>
               </td>
               <td class="muted num update-cell" style="font-size:12px">{{ formatBeijingDateTime(item.updated_at) }}</td>
-              <td class="td-right">
+              <td class="td-right sticky-right sticky-right-edge">
                 <div class="row-actions">
                   <template v-if="!item.deleted_at">
                     <button class="btn-link" :data-edit-id="item.id" @click="goEdit(item)">编辑</button>
@@ -765,11 +772,12 @@ watch(
 <style scoped>
 .filter-grid {
   display: grid;
-  grid-template-columns: minmax(220px, 1.35fr) minmax(136px, 1fr) minmax(128px, 0.9fr) minmax(136px, 1fr) minmax(278px, 1.85fr) auto;
+  grid-template-columns: minmax(200px, 1.2fr) minmax(128px, 0.9fr) minmax(120px, 0.85fr) minmax(128px, 0.9fr) minmax(310px, 2.05fr) auto;
   gap: 12px;
   align-items: end;
 }
 .product-table .cell-name { max-width: 100%; }
+.product-table .row-actions { gap: 8px; }
 .product-table .update-cell { white-space: nowrap; }
 .select-all-label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
 .batch-bar {

@@ -187,9 +187,9 @@ async function submit(): Promise<void> {
       </form>
 
       <div class="auth-security">
-        <div class="auth-security-row"><Icon name="lock" :size="12" /><span>连续 5 次密码错误将锁定账号 15 分钟，失败不提示剩余次数</span></div>
-        <div class="auth-security-row"><Icon name="shield" :size="12" /><span>账号不存在与密码错误返回相同提示；停用账号请联系超级管理员</span></div>
-        <div class="auth-security-row"><Icon name="doc" :size="12" /><span>登录成功、失败、锁定与解锁均记录到操作日志</span></div>
+        <div class="auth-security-row"><Icon name="lock" :size="12" /><span>连续输错 5 次密码将锁定 15 分钟</span></div>
+        <div class="auth-security-row"><Icon name="shield" :size="12" /><span>停用账号请联系超级管理员启用</span></div>
+        <div class="auth-security-row"><Icon name="doc" :size="12" /><span>登录记录会写入操作日志</span></div>
       </div>
     </div>
   </div>

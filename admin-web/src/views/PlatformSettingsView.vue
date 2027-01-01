@@ -488,7 +488,9 @@ function onDeleteError(code: string): void {
       </div>
 
       <!-- 来源优先级与审计口径 -->
-      <div class="plt-bottom-grid">
+      <details class="section-fold" data-testid="platform-bottom-fold">
+        <summary>配置来源与操作日志说明</summary>
+        <div class="plt-bottom-grid section-fold-body" style="margin-top:0">
         <div v-if="isSuper" class="card">
           <div class="card-head"><div class="card-title">配置来源说明</div></div>
           <div class="card-body">
@@ -508,7 +510,8 @@ function onDeleteError(code: string): void {
             <p class="plt-p plt-muted">不记录明文、密文、掩码、PEM 或证书序列号；日志只读，不可修改或删除。</p>
           </div>
         </div>
-      </div>
+        </div>
+      </details>
     </template>
 
     <PlatformGroupEditModal

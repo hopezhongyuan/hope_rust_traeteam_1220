@@ -210,6 +210,13 @@ function onExportCreated() {
   navigate('/admin/analytics/exports');
 }
 
+function scrollToSection(id: string, expand = false): void {
+  const el = document.getElementById(id);
+  if (!el) return;
+  if (expand && el instanceof HTMLDetailsElement) el.open = true;
+  el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
 onMounted(load);
 </script>
 
@@ -258,7 +265,7 @@ onMounted(load);
 
     <div v-if="error && data" class="an-banner an-banner-danger an-banner-stack" role="alert" data-testid="an-refresh-error">
       <Icon name="alert" :size="15" />
-      <div style="flex:1"><b>刷新失败，已保留上次成功结果</b><div class="an-banner-sub">{{ error }}<template v-if="errorCode">（{{ errorCode }}）</template></div></div>
+      <div style="flex:1"><b>刷新失败，已保留上次成功结果</b><div class="an-banner-sub">{{ error }}</div></div>
       <button type="button" class="btn btn-sm btn-secondary" @click="load">重试</button>
     </div>
 
@@ -284,7 +291,14 @@ onMounted(load);
           </template>
         </AsyncState>
 
-        <div class="an-metric-grid" data-testid="overview-metric-grid">
+        <nav class="anchor-nav" aria-label="页内导航">
+          <button type="button" @click="scrollToSection('an-overview-metrics')">核心指标</button>
+          <button type="button" @click="scrollToSection('an-stock-turnover')">库存周转</button>
+          <button type="button" @click="scrollToSection('an-trend')">趋势与环比</button>
+          <button type="button" @click="scrollToSection('an-compare-detail', true)">明细对比</button>
+        </nav>
+
+        <div id="an-overview-metrics" class="an-metric-grid" data-testid="overview-metric-grid">
           <button
             v-for="card in cards"
             :key="card.key"
@@ -305,13 +319,13 @@ onMounted(load);
           </button>
         </div>
 
-        <div class="card an-turnover-card" data-testid="stock-turnover-card">
+        <div id="an-stock-turnover" class="card an-turnover-card" data-testid="stock-turnover-card">
           <div class="an-turnover-main">
             <div class="an-metric-label">库存周转 · {{ data.stock_turnover.label }}</div>
             <div class="an-metric-value num">{{ data.stock_turnover.available ? formatTurnoverDays(data.stock_turnover.turnover_days_bps) : '—' }}</div>
             <div class="an-metric-foot">
               <template v-if="data.stock_turnover.available">周转率 {{ formatBps(data.stock_turnover.turnover_ratio_bps) }} · 周期 {{ data.stock_turnover.start }} 至 {{ data.stock_turnover.end }}（{{ data.stock_turnover.period_days }} 天）</template>
-              <template v-else>当前「仅本人」数据范围不开放全仓库存周转指标（{{ data.stock_turnover.source }}）</template>
+              <template v-else>当前「仅本人」数据范围不开放全仓库存周转指标</template>
             </div>
           </div>
           <div class="an-turnover-stats">
@@ -323,7 +337,7 @@ onMounted(load);
           </div>
         </div>
 
-        <div class="an-two-col an-banner-stack">
+        <div id="an-trend" class="an-two-col an-banner-stack">
           <div class="card an-chart-card">
             <div class="card-head">
               <div>
@@ -369,12 +383,9 @@ onMounted(load);
           </div>
         </div>
 
-        <div class="card an-banner-stack">
-          <div class="card-head">
-            <div class="card-title">销售与订单明细对比</div>
-            <span class="hint">上升绿 · 下降红 · 中性灰；比率差以百分点（pt）展示</span>
-          </div>
-          <div class="tbl-wrap">
+        <details id="an-compare-detail" class="section-fold" data-testid="an-compare-detail">
+          <summary>销售与订单明细对比 <span class="hint" style="font-weight:400">上升绿 · 下降红 · 中性灰；比率差以百分点（pt）展示</span></summary>
+          <div class="section-fold-body tbl-wrap" style="border:0">
             <table class="tbl an-table">
               <thead><tr><th>指标</th><th class="th-right">本期</th><th class="th-right">上一周期</th><th class="th-right">增减</th><th class="th-right">变化比例</th><th>方向</th></tr></thead>
               <tbody>
@@ -396,17 +407,17 @@ onMounted(load);
               </tbody>
             </table>
           </div>
-        </div>
+        </details>
 
-        <div class="card an-banner-stack">
-          <div class="card-head"><div class="card-title">指标口径说明</div><span class="tag">当前口径 {{ data.cal_version }}</span></div>
-          <div class="card-body an-def-grid">
+        <details class="section-fold">
+          <summary>指标口径说明 <span class="tag" style="font-weight:400">当前口径 {{ data.cal_version }}</span></summary>
+          <div class="section-fold-body an-def-grid">
             <div v-for="def in data.definitions" :key="def.code" class="an-def-item">
               <b>{{ def.name }}</b>
               <p>{{ def.definition }}</p>
             </div>
           </div>
-        </div>
+        </details>
       </template>
     </AsyncState>
 

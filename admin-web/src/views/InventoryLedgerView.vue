@@ -159,7 +159,7 @@ watch(() => route.fullKey, () => {
           <thead>
             <tr><th>时间</th><th>类型</th><th>SKU / 商品</th><th class="th-right">数量</th><th class="th-right">在库 前→后</th><th class="th-right">锁定 前→后</th><th>单据号</th><th>操作人</th></tr>
           </thead>
-          <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="8" :message="loadError" :has-filters="hasFilters" empty-text="没有符合条件的库存流水" @retry="load" @reset="resetFilters" />
+          <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="8" :message="loadError" :has-filters="hasFilters" empty-text="暂无库存流水" empty-desc="入库、出库或盘点提交后，库存流水会自动记录在这里。" @retry="load" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="row in items" :key="row.id" :data-ledger-id="row.id">
               <td class="num muted ellipsis" :title="formatFullTime(row.created_at)">{{ formatFullTime(row.created_at) }}</td>
@@ -171,7 +171,7 @@ watch(() => route.fullKey, () => {
               <td class="qty"><span class="diff" :class="diffClass(row.change_qty)">{{ formatSignedQty(row.change_qty) }}</span></td>
               <td class="qty">{{ formatQty(row.on_hand_before) }} → <b>{{ formatQty(row.on_hand_after) }}</b></td>
               <td class="qty muted">{{ formatQty(row.locked_before) }} → {{ formatQty(row.locked_after) }}</td>
-              <td><button class="btn-link mono ellipsis" style="max-width:100%;font-size:11px" :title="`按单据号筛选：${row.doc_no}`" @click="filterByDoc(row.doc_no)">{{ row.doc_no }}</button></td>
+              <td><button class="btn-link mono ellipsis" style="max-width:100%;font-size: 12px" :title="`按单据号筛选：${row.doc_no}`" @click="filterByDoc(row.doc_no)">{{ row.doc_no }}</button></td>
               <td class="ellipsis" :title="row.operator_name">{{ row.operator_name }}</td>
             </tr>
           </tbody>

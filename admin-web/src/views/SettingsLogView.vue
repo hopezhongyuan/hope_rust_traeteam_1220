@@ -187,7 +187,7 @@ function closeDrawer(): void {
               <th>操作对象</th>
               <th style="width:130px">结果</th>
               <th style="width:110px">IP</th>
-              <th style="width:64px">详情</th>
+              <th style="width:64px" class="sticky-right sticky-right-edge">详情</th>
             </tr>
           </thead>
           <tbody>
@@ -212,7 +212,7 @@ function closeDrawer(): void {
                 </span>
               </td>
               <td class="mono" style="font-size:12px">{{ item.ip || '—' }}</td>
-              <td>
+              <td class="sticky-right sticky-right-edge">
                 <button type="button" class="btn-link log-detail-btn" data-action="detail" :data-log-id="item.id" @click="openDetail(item.id)">详情</button>
               </td>
             </tr>

@@ -163,7 +163,7 @@ async function abandonAndLogout(): Promise<void> {
 
         <div class="notice">
           <Icon name="lock" :size="14" />
-          <span>新密码不能与当前密码或最近 3 次使用过的密码相同；修改操作会记录到操作日志。</span>
+          <span>新密码不能与当前密码或最近 3 次相同；修改成功后其他设备需重新登录。</span>
         </div>
       </form>
 

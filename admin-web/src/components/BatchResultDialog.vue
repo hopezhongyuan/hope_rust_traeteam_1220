@@ -62,5 +62,5 @@ const summary = computed(() => (props.result ? batchResultSummary(props.result) 
 .batch-result-row.is-failed { border-color: #f3c6cc; background: #fff8f8; }
 .batch-result-name { font-size: 12px; color: var(--text); line-height: 1.5; word-break: break-all; }
 .batch-result-side { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex: 0 0 auto; max-width: 58%; }
-.batch-result-reason { font-size: 11px; color: var(--red); line-height: 1.45; text-align: right; word-break: break-all; }
+.batch-result-reason { font-size: 12px; color: var(--red); line-height: 1.45; text-align: right; word-break: break-all; }
 </style>

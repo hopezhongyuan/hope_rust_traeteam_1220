@@ -8,8 +8,9 @@ withDefaults(
     message?: string;
     hasFilters?: boolean;
     emptyText?: string;
+    emptyDesc?: string;
   }>(),
-  { message: '', hasFilters: false, emptyText: '暂无记录' },
+  { message: '', hasFilters: false, emptyText: '暂无数据', emptyDesc: '' },
 );
 const emit = defineEmits<{ retry: []; reset: [] }>();
 </script>
@@ -39,9 +40,10 @@ const emit = defineEmits<{ retry: []; reset: [] }>();
       <td :colspan="columns">
         <div class="empty-state" data-testid="table-empty">
           <div class="empty-icon"><Icon name="box" :size="26" /></div>
-          <div class="empty-title">{{ emptyText }}</div>
-          <div class="empty-desc">{{ hasFilters ? '当前筛选条件下没有匹配结果，可清除筛选后重试。' : '当前还没有可展示的数据。' }}</div>
+          <div class="empty-title">{{ hasFilters ? '没有符合条件的数据' : emptyText }}</div>
+          <div class="empty-desc">{{ hasFilters ? '当前筛选条件下没有匹配结果，可清除筛选后查看全部。' : (emptyDesc || '暂无数据，可稍后刷新，或按页面指引新建。') }}</div>
           <button v-if="hasFilters" class="btn btn-secondary" @click="emit('reset')">清除筛选</button>
+          <slot name="empty-action" />
         </div>
       </td>
     </tr>

@@ -166,7 +166,7 @@ function onImagePicked(picked: PickerSelected[]): void {
   const first = picked[0];
   if (first) {
     formImage.value = { asset_id: first.asset_id, url: first.url };
-    showToast(`已选择分类图（asset_id ${first.asset_id}），保存分类后建立引用`);
+    showToast('已选择分类图，保存分类后生效');
   }
   pickerOpen.value = false;
 }
@@ -215,7 +215,7 @@ async function submitCategory(): Promise<void> {
   } catch (err) {
     if (err instanceof ApiClientError) {
       if (err.field === 'name' || err.code === 'CATEGORY_NAME_TAKEN') formFieldError.value = err.message;
-      else formError.value = `${err.message}（${err.code}）`;
+      else formError.value = err.message;
     } else {
       formError.value = '保存失败，请稍后重试';
     }
@@ -251,11 +251,11 @@ async function confirmDelete(): Promise<void> {
   deleteError.value = '';
   try {
     await api.deleteCategory(deletingItem.value.id);
-    showToast(`已软删分类「${deletingItem.value.name}」`);
+    showToast(`已删除分类「${deletingItem.value.name}」`);
     confirmOpen.value = false;
     await load();
   } catch (err) {
-    deleteError.value = err instanceof ApiClientError ? `${err.message}（${err.code}）` : '删除失败，请重试';
+    deleteError.value = err instanceof ApiClientError ? err.message : '删除失败，请重试';
   } finally {
     deletingLoading.value = false;
   }
@@ -283,10 +283,10 @@ watch(() => session.roleKey, () => load());
         <div>
           <div class="card-title">分类列表</div>
           <div class="card-sub" data-testid="cat-summary">
-            一级 {{ level1List.length }} 个 · 二级 {{ level2Count }} 个 · 二级商品合计 {{ totalProductCount }} 件 · 二级缩进 24px
+            一级 {{ level1List.length }} 个 · 二级 {{ level2Count }} 个 · 二级商品合计 {{ totalProductCount }} 件
           </div>
         </div>
-        <span class="hint">排序值越小越靠前；同级重复时按 ID 兜底</span>
+        <span class="hint">排序值越小越靠前</span>
       </div>
 
       <div v-if="loadError" class="alert-banner" style="margin:16px 20px 0" data-testid="cat-load-error">
@@ -300,7 +300,7 @@ watch(() => session.roleKey, () => load());
           <thead>
             <tr>
               <th style="width:108px">排序</th>
-              <th>分类名称 / 1:1 分类图</th>
+              <th>分类名称 / 分类图</th>
               <th style="width:84px">商品数</th>
               <th style="width:76px">状态</th>
               <th style="width:108px">更新时间</th>
@@ -340,17 +340,17 @@ watch(() => session.roleKey, () => load());
                   <div class="cat-name-cell" :class="{ 'cat-child': item.level === 2 }">
                     <div class="thumb cat-thumb">
                       <img v-if="item.image_url" :src="item.image_url" :alt="item.name" />
-                      <span v-else>1:1</span>
+                      <span v-else>无图</span>
                     </div>
                     <div class="cat-name-main">
                       <div class="cat-name-line">
                         <span>{{ item.name }}</span>
                         <span v-if="item.level === 1" class="level-tag">一级</span>
-                        <span v-if="item.image_placeholder && !item.image_url" class="tag" style="height:18px;font-size:9.5px">占位图</span>
+                        <span v-if="item.image_placeholder && !item.image_url" class="tag" style="height:18px;font-size: 11px">待补分类图</span>
                       </div>
                       <div class="cell-sub">
-                        <template v-if="item.level === 1">{{ childrenOf(item.id).length }} 个二级 · ID {{ item.id }}</template>
-                        <template v-else>{{ parentName(item) }} · 二级 · ID {{ item.id }}</template>
+                        <template v-if="item.level === 1">{{ childrenOf(item.id).length }} 个二级</template>
+                        <template v-else>{{ parentName(item) }} · 二级</template>
                       </div>
                     </div>
                   </div>
@@ -402,7 +402,7 @@ watch(() => session.roleKey, () => load());
             <div class="dialog-sub">
               <template v-if="catMode === 'create-l1'">上级：无 · 同级名称不可重复</template>
               <template v-else-if="catMode === 'create-l2'">上级：{{ items.find((i) => i.id === formParentId)?.name }} · 二级分类将出现在小程序分类页</template>
-              <template v-else>{{ formParentId !== null ? `${parentName({ parent_id: formParentId } as CategoryAdminItem)} / ` : '' }}{{ formName }} · 未删除</template>
+              <template v-else>{{ formParentId !== null ? `${parentName({ parent_id: formParentId } as CategoryAdminItem)} / ` : '' }}{{ formName }}</template>
             </div>
           </div>
           <button class="dialog-close" aria-label="关闭" @click="catModalOpen = false"><Icon name="close" :size="12" /></button>
@@ -422,13 +422,13 @@ watch(() => session.roleKey, () => load());
               <div class="upload-fill is-main" :data-asset-id="formImage?.asset_id || ''" data-testid="cat-image-slot">
                 <span class="fill-tag">1:1</span>
                 <img v-if="formImage?.url" :src="formImage.url" alt="分类图预览" />
-                <span v-else style="font-size:11px">未选择</span>
+                <span v-else style="font-size: 12px">未选择</span>
               </div>
               <button class="upload-tile" type="button" data-testid="cat-pick-image" @click="pickerOpen = true">
                 <Icon name="img" :size="17" /><span>{{ formImage ? '更换' : '选择分类图' }}</span>
               </button>
             </div>
-            <div class="field-hint">1:1，≥600×600，≤2MB；从素材中心选择原图，保存分类后建立素材引用</div>
+            <div class="field-hint">建议 1:1 正方形图，≥600×600，≤2MB；从素材库选择，保存后生效</div>
           </div>
           <div class="field">
             <label>分类名称 <span class="req">*</span></label>

@@ -68,6 +68,13 @@ export function formatMoney(cents: number | null | undefined): string {
   return `${neg ? '-' : ''}¥${Math.floor(abs / 100).toLocaleString('en-US')}.${String(abs % 100).padStart(2, '0')}`;
 }
 
+/** 操作人展示：系统自动处理统一显示为“系统”，避免暴露内部账号名。 */
+export function operatorLabel(operator: string | null | undefined): string {
+  const raw = (operator || '').trim();
+  if (!raw || raw.toLowerCase() === 'system') return '系统';
+  return raw;
+}
+
 export function channelLabel(channel: string): string {
   return ({ claim: '领券中心', grant: '定向发放', exchange: '积分兑换' } as Record<string, string>)[channel] || channel || '—';
 }

@@ -91,7 +91,7 @@ async function submitDelete(): Promise<void> {
           <Icon name="alert" :size="14" />
           <div>
             <div>{{ errorText }}</div>
-            <div v-if="errorCode" class="mono" style="font-size:11px;margin-top:4px">{{ errorCode }}</div>
+            <div v-if="errorCode" class="mono" style="font-size: 12px;margin-top:4px">{{ errorCode }}</div>
           </div>
         </div>
 

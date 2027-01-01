@@ -73,9 +73,9 @@ function barTitle(s: BarSeries, i: number, v: number | null): string {
       </div>
       <span class="an-chart-unit">{{ unitLabel }}</span>
     </div>
-    <svg :viewBox="`0 0 ${W} ${H}`" class="an-svg-chart" role="img" aria-label="柱状统计图" style="font-size:11px" data-testid="an-bar-chart">
+    <svg :viewBox="`0 0 ${W} ${H}`" class="an-svg-chart" role="img" aria-label="柱状统计图" style="font-size: 12px" data-testid="an-bar-chart">
       <line v-for="t in ticks" :key="t.y" :x1="padLeft" :x2="W - padRight" :y1="t.y" :y2="t.y" stroke="#ebebf0" />
-      <text v-for="t in ticks" :key="`t-${t.y}`" :x="padLeft - 8" :y="t.y + 4" text-anchor="end" fill="#8e8e93" font-size="11">{{ axisLabel(t.value) }}</text>
+      <text v-for="t in ticks" :key="`t-${t.y}`" :x="padLeft - 8" :y="t.y + 4" text-anchor="end" fill="#6e6e73" font-size="11">{{ axisLabel(t.value) }}</text>
       <g v-for="(label, i) in labels" :key="label">
         <template v-for="(s, si) in series" :key="s.key">
           <rect

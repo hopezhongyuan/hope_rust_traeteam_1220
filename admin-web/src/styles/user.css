@@ -16,7 +16,7 @@
 .u-avatar-tone-4 { background: linear-gradient(145deg, #9fd8bd, #68b592); }
 .u-avatar-tone-5 { background: linear-gradient(145deg, #e5b3c2, #c98599); }
 .u-avatar-default { background: var(--gray-soft); color: #8e8e93; }
-.u-sub-cell { font-size: 11px; color: var(--red); margin-top: 4px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.u-sub-cell { font-size: 12px; color: var(--red); margin-top: 4px; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .u-detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 16px; }
 .u-detail-id { display: flex; align-items: center; gap: 14px; }
@@ -27,14 +27,14 @@
 .u-stat-label { font-size: 12px; color: var(--text-3); display: flex; align-items: center; gap: 6px; }
 .u-stat-value { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; margin-top: 7px; font-variant-numeric: tabular-nums; line-height: 1.15; }
 .u-stat-value small { font-size: 12px; font-weight: 400; color: var(--text-3); margin-left: 3px; }
-.u-stat-sub { font-size: 11px; color: var(--text-3); margin-top: 5px; }
+.u-stat-sub { font-size: 12px; color: var(--text-3); margin-top: 5px; }
 
 .u-detail-grid { display: grid; grid-template-columns: 1.35fr 0.65fr; gap: 16px; align-items: start; }
 .u-kv-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px 22px; }
 .u-kv { min-width: 0; }
-.u-kv-label { font-size: 11px; color: var(--text-3); }
+.u-kv-label { font-size: 12px; color: var(--text-3); }
 .u-kv-value { font-size: 13px; margin-top: 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
-.u-card-foot { padding: 12px 20px; border-top: 1px solid var(--line); font-size: 11px; color: var(--text-3); line-height: 1.55; }
+.u-card-foot { padding: 12px 20px; border-top: 1px solid var(--line); font-size: 12px; color: var(--text-3); line-height: 1.55; }
 .u-status-box { display: flex; flex-direction: column; gap: 12px; }
 .u-status-line { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; }
 .u-status-line .k { color: var(--text-3); font-size: 12px; }
@@ -56,5 +56,5 @@
 .u-audit-row { padding: 10px 20px; border-bottom: 1px solid #f4f4f7; font-size: 12px; }
 .u-audit-row:last-child { border-bottom: none; }
 .u-audit-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.u-audit-reason { font-size: 11px; color: var(--text-3); margin-top: 3px; line-height: 1.45; word-break: break-all; }
+.u-audit-reason { font-size: 12px; color: var(--text-3); margin-top: 3px; line-height: 1.45; word-break: break-all; }
 .u-err-text { color: var(--red); font-size: 12px; }

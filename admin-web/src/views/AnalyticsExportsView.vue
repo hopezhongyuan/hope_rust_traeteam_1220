@@ -301,7 +301,7 @@ onBeforeUnmount(stopPolling);
               <input v-model="keywordInput" class="input" style="width:200px;height:32px" placeholder="按任务号搜索" data-testid="export-filter-keyword" @keyup.enter="applyFilters" />
               <button type="button" class="btn btn-secondary btn-sm" data-testid="export-filter-search" @click="applyFilters">筛选</button>
             </div>
-            <span class="hint">仅显示当前账号创建的任务，他人任务不可见</span>
+            <span class="hint">仅展示本账号创建的导出任务</span>
           </div>
 
           <AsyncState

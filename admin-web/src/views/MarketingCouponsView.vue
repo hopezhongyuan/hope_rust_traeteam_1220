@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue';
 import InventoryPager from '../components/InventoryPager.vue';
+import DateTime24Input from '../components/DateTime24Input.vue';
 import InventoryTableState from '../components/InventoryTableState.vue';
 import CouponGrantDialog from '../components/marketing/CouponGrantDialog.vue';
 import { marketingApi, type CouponTemplateItem } from '../api/marketing';
@@ -200,8 +201,8 @@ async function toggleStatus(item: CouponTemplateItem) {
       </div>
       <div v-if="loadError && items.length" class="mkt-warn-box" data-testid="coupon-refresh-error">操作或刷新提示：{{ loadError }} <button class="btn-link" @click="loadList">重试</button></div>
       <div class="tbl-wrap">
-        <table class="tbl tbl-wide" style="min-width:1180px" data-testid="coupon-table">
-          <thead><tr><th style="width:176px" class="sticky-col sticky-edge">券名称</th><th style="width:110px">模板 ID</th><th style="width:82px">类型</th><th style="width:112px">面额 / 门槛</th><th style="width:180px">有效期</th><th style="width:156px">已发 / 上限（剩余）</th><th style="width:136px">未用 / 已用 / 过期</th><th style="width:88px">状态</th><th style="width:140px" class="th-right">操作</th></tr></thead>
+        <table class="tbl tbl-wide" style="min-width:1080px" data-testid="coupon-table">
+          <thead><tr><th style="width:164px" class="sticky-col sticky-edge">券名称</th><th style="width:92px">模板 ID</th><th style="width:72px">类型</th><th style="width:102px">面额 / 门槛</th><th style="width:162px">有效期</th><th style="width:144px">已发 / 上限（剩余）</th><th style="width:124px">未用 / 已用 / 过期</th><th style="width:80px">状态</th><th style="width:140px" class="th-right sticky-right sticky-right-edge">操作</th></tr></thead>
           <InventoryTableState v-if="tableMode !== 'success'" :mode="tableMode" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无优惠券模板" @retry="loadList" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-coupon-id="item.id" :data-testid="`coupon-row-${item.id}`">
@@ -213,8 +214,8 @@ async function toggleStatus(item: CouponTemplateItem) {
               <td class="num">{{ formatPoints(item.issued_qty) }} / {{ formatPoints(item.total_qty) }}（{{ formatPoints(item.remaining_qty) }}）</td>
               <td class="num">{{ item.unused_count }} / {{ item.used_count }} / {{ item.expired_count }}</td>
               <td><span class="chip" :class="item.status === 'disabled' ? 'chip-gray' : marketingStatusChipClass(item.state)">{{ item.status === 'disabled' ? '已停用' : marketingStatusLabel(item.state) }}</span></td>
-              <td class="td-right">
-                <div style="display:flex;gap:10px;justify-content:flex-end">
+              <td class="td-right sticky-right sticky-right-edge">
+                <div style="display:flex;gap:8px;justify-content:flex-end">
                   <button v-if="session.canMarketingCoupon" type="button" class="btn-link" :data-testid="`coupon-grant-btn-${item.id}`" @click="grantTarget = item">发放</button>
                   <button v-if="session.canMarketingCoupon" type="button" class="btn-link" :data-testid="`coupon-edit-${item.id}`" @click="openEdit(item)">编辑</button>
                   <button v-if="session.canMarketingCoupon" type="button" class="btn-link" :disabled="busyId === item.id" :data-testid="`coupon-toggle-${item.id}`" @click="toggleStatus(item)">{{ item.status === 'enabled' ? '停用' : '启用' }}</button>
@@ -253,8 +254,8 @@ async function toggleStatus(item: CouponTemplateItem) {
           </div>
           <div v-if="form.validType === 'relative'" class="field"><label>领取后有效天数（1–365）*</label><input v-model="form.validDays" class="input num" data-testid="coupon-days-input" /></div>
           <div v-else style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
-            <div class="field"><label>开始时间（北京时间）*</label><input v-model="form.validFrom" type="datetime-local" class="input" data-testid="coupon-from-input" /></div>
-            <div class="field"><label>结束时间（北京时间）*</label><input v-model="form.validTo" type="datetime-local" class="input" data-testid="coupon-to-input" /></div>
+            <div class="field"><label>开始时间（北京时间，24 小时制）*</label><DateTime24Input v-model="form.validFrom" data-testid="coupon-from-input" /><div class="field-hint">格式 YYYY-MM-DD HH:mm</div></div>
+            <div class="field"><label>结束时间（北京时间，24 小时制）*</label><DateTime24Input v-model="form.validTo" data-testid="coupon-to-input" /><div class="field-hint">格式 YYYY-MM-DD HH:mm</div></div>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:12px">
             <div class="field"><label>发放上限 *</label><input v-model="form.totalQty" class="input num" data-testid="coupon-total-input" /></div>

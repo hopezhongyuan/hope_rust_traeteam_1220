@@ -177,7 +177,7 @@ watch(() => route.fullKey, () => {
         <table class="inv-table" data-testid="stock-out-table">
           <colgroup><col style="width:158px" /><col style="width:112px" /><col style="width:65px" /><col style="width:95px" /><col style="width:98px" /><col style="width:105px" /><col style="width:148px" /><col /><col style="width:155px" /></colgroup>
           <thead><tr><th>单据号</th><th>出库原因</th><th>明细</th><th class="th-right">合计数量</th><th>状态</th><th>制单人</th><th>提交时间</th><th>备注</th><th class="th-right">操作</th></tr></thead>
-          <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无出库单" @retry="load" @reset="resetFilters" />
+          <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="暂无出库单" empty-desc="点击右上角“新建出库单”录入出库；提交后库存即时扣减。" @retry="load" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="item in items" :key="item.id" :data-doc-id="item.id">
               <td class="mono ellipsis" :title="item.doc_no">{{ item.doc_no }}</td>
