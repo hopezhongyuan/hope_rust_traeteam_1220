@@ -16,6 +16,7 @@ import {
   trimImagesForLayout,
   type CouponLookupCard,
 } from '../decoration';
+import { restoreFocusTo, type FocusDocumentLike, type FocusRootLike, type FocusableElementLike } from '../dialogFocus';
 
 type DecoBlock = ReturnType<typeof createDefaultBlock>;
 
@@ -26,6 +27,7 @@ const rawFiles = import.meta.glob(
     '../../views/Decoration*.vue',
     '../../components/decoration/*.vue',
     '../../components/assets/AssetPickerDialog.vue',
+    '../dialogFocus.ts',
   ],
   { query: '?raw', import: 'default', eager: true },
 ) as Record<string, string>;
@@ -185,15 +187,19 @@ describe('店铺装修 P2 · 预览未发布与版本 v0 映射', () => {
     expect(resolvePreviewBadge('草稿预览', true)).toBe('未发布');
     expect(resolvePreviewBadge('线上快照', false)).toBe('线上快照 · 与线上一致');
     const preview = readSrc('DecorationPreviewView.vue');
-    expect(preview).toContain('该页面尚未发布');
+    expect(preview).toContain('该微页面尚未发布');
+    expect(preview).toContain('该微页面已下线');
+    expect(preview).toContain("detail.value?.status === 'offline'");
     expect(preview).toContain('发布后，这里会显示小程序线上效果。当前草稿仅后台可见。');
     expect(preview).toContain('<summary>技术详情</summary>');
     expect(preview).not.toContain('未发布修改或未上线');
+    expect(preview).not.toContain('该页面尚未发布');
     expect(preview).not.toContain('DEC-E-01');
     expect(preview).not.toContain('DEC-E-02');
     const visible = stripNonMerchantText(preview);
     expect(visible).not.toContain('PAGE_NOT_PUBLISHED');
     expect(visible).not.toContain('404');
+    expect(visible).not.toMatch(/(?<!微)页面/);
   });
 
   it('版本历史 current_version 为 0/空显示「尚未发布」，有版本显示「当前线上 vN」', () => {
@@ -252,5 +258,108 @@ describe('店铺装修 P2 · 更多菜单收纳后操作仍可达', () => {
     expect(css.toLowerCase()).not.toContain('#8e8e93');
     expect(css.toLowerCase()).toContain('#6e6e73');
     expect(css).toContain('--text-3: #6e6e73');
+  });
+});
+
+describe('店铺装修 P2 复验整改 D1-D3 · 菜单与弹层焦点归还、长列表菜单可见', () => {
+  function makeDoc(): FocusDocumentLike {
+    return {
+      activeElement: null,
+      getComputedStyle: () => ({ display: 'block', visibility: 'visible' }),
+    };
+  }
+
+  function makeButton(doc: FocusDocumentLike, opts: { disabled?: boolean; connected?: boolean } = {}): FocusableElementLike {
+    const el: FocusableElementLike = {
+      disabled: Boolean(opts.disabled),
+      isConnected: opts.connected !== false,
+      hasAttribute: () => false,
+      getAttribute: () => null,
+      style: {},
+      parentElement: null,
+      focus() {
+        if (!el.disabled) doc.activeElement = el;
+      },
+      getClientRects: () => [{}],
+      getBoundingClientRect: () => ({ width: 12, height: 12 }),
+    };
+    return el;
+  }
+
+  it('restoreFocusTo：优先目标，目标不可用（禁用/断开）时回退容器内可聚焦元素', () => {
+    const doc = makeDoc();
+    const target = makeButton(doc);
+    const fallback = makeButton(doc);
+    const root = { querySelectorAll: () => [fallback] } as unknown as FocusRootLike;
+    expect(restoreFocusTo(target, root, doc)).toBe(true);
+    expect(doc.activeElement).toBe(target);
+
+    const disabled = makeButton(doc, { disabled: true });
+    doc.activeElement = null;
+    expect(restoreFocusTo(disabled, root, doc)).toBe(true);
+    expect(doc.activeElement).toBe(fallback);
+
+    const detached = makeButton(doc, { connected: false });
+    doc.activeElement = null;
+    expect(restoreFocusTo(detached, root, doc)).toBe(true);
+    expect(doc.activeElement).toBe(fallback);
+  });
+
+  it('D1 菜单 Esc/点外部/动作后焦点归还「更多」按钮（编辑器与列表）', () => {
+    const editor = readSrc('DecorationEditorView.vue');
+    expect(editor).toContain('restoreFocusTo(');
+    expect(editor).toContain('`block-more-${idx}`');
+    expect(editor).toContain(':ref="(el) => setBlockMoreRef(idx, el)"');
+    expect(editor).toContain('focusBlockMenuReturn(idx - 1)');
+    expect(editor).toContain('focusBlockMenuReturn(idx + 1)');
+    expect(editor).toContain("closeBlockMenu({ restoreFocus: true })");
+    expect(editor).toContain('onBlockMenuDocumentClick');
+    expect(editor).toContain('blockMoreButtonNear');
+
+    const pages = readSrc('DecorationPagesView.vue');
+    expect(pages).toContain('restoreFocusTo(');
+    expect(pages).toContain(':ref="(el) => setPageMoreRef(row.id, el)"');
+    expect(pages).toContain('focusPageMenuReturn(id)');
+    expect(pages).toContain("closePageMenu({ restoreFocus: true })");
+    expect(pages).toContain('onPageMenuDocumentClick');
+    expect(pages).toContain('pageMoreButtonNear');
+  });
+
+  it('D2 菜单触发的弹层关闭后焦点回到「更多」按钮（删除区块/下方插入/列表下线删除）', () => {
+    const editor = readSrc('DecorationEditorView.vue');
+    expect(editor).toContain('returnFocus: blockLibReturnFocus');
+    expect(editor).toContain('returnFocus: deleteBlockReturnFocus');
+    expect(editor).toContain('blockLibFromMenu.value = true');
+    expect(editor).toContain('openBlockLib(idx + 1)');
+    expect(editor).toContain('openDeleteBlock(idx, true)');
+    expect(editor).toContain('blockLibFromMenu');
+    expect(editor).toContain('deleteBlockFromMenu');
+
+    const pages = readSrc('DecorationPagesView.vue');
+    expect(pages).toContain('returnFocus: offlineReturnFocus');
+    expect(pages).toContain('returnFocus: deleteReturnFocus');
+    expect(pages).toContain('openOfflineConfirm(row, true)');
+    expect(pages).toContain('openDeleteConfirm(row, true)');
+
+    const focus = readSrc('dialogFocus.ts');
+    expect(focus).toContain('returnFocus?: () => HTMLElement | null');
+    expect(focus).toContain('__focusTrapReturnFocus');
+    expect(focus).toContain('export function restoreFocusTo');
+  });
+
+  it('D3 菜单展开自动滚入可视区且不被滚动容器裁剪', () => {
+    const editor = readSrc('DecorationEditorView.vue');
+    expect(editor).toContain("menu.scrollIntoView({ block: 'nearest', inline: 'nearest' })");
+    expect(editor).toContain('void nextTick(() => scrollBlockMenuIntoView(index))');
+    expect(editor).toContain(':ref="(el) => setBlockMenuRef(idx, el)"');
+
+    const pages = readSrc('DecorationPagesView.vue');
+    expect(pages).toContain("menu.scrollIntoView({ block: 'nearest', inline: 'nearest' })");
+    expect(pages).toContain('void nextTick(() => scrollPageMenuIntoView(id))');
+    expect(pages).toContain(':ref="(el) => setPageMenuRef(row.id, el)"');
+
+    const css = decorationCss;
+    // 左栏菜单内联展开在滚动列表项内，避免被 overflow-y:auto 容器裁剪
+    expect(css).toContain('.dec-struct-item .dec-more-menu { position: static;');
   });
 });

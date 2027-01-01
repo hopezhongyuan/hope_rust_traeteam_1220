@@ -28,7 +28,7 @@ import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { formatBeijingDateTime } from '../utils/format';
-import { vFocusTrap } from '../utils/dialogFocus';
+import { restoreFocusTo, vFocusTrap, type FocusRootLike, type FocusableElementLike } from '../utils/dialogFocus';
 import {
   BLOCK_TYPE_META,
   MAX_BANNER_IMAGES,
@@ -397,10 +397,12 @@ const libSelectedType = ref<BlockType>('banner');
 const blockLibError = ref('');
 const insertIndex = ref(0);
 
-function openBlockLib(atIndex?: number): void {
+function openBlockLib(atIndex?: number, fromMenu?: boolean): void {
   blockLibError.value = '';
   libSelectedType.value = 'banner';
   insertIndex.value = typeof atIndex === 'number' ? Math.max(0, Math.min(blocks.value.length, atIndex)) : blocks.value.length;
+  if (typeof fromMenu === 'boolean') blockLibFromMenu.value = fromMenu;
+  else if (atIndex === undefined) blockLibFromMenu.value = false;
   blockLibOpen.value = true;
 }
 
@@ -498,25 +500,126 @@ function onBlockDragEnd(): void {
 
 // 左栏结构项「更多」菜单：上移/下移/下方插入/复制/删除收纳于此，操作仍可达
 const openBlockMenu = ref<number | null>(null);
+const structureListRef = ref<HTMLElement | null>(null);
+const blockMoreButtons = new Map<number, HTMLButtonElement>();
+const blockMenuEls = new Map<number, HTMLElement>();
 
-function toggleBlockMenu(index: number): void {
-  openBlockMenu.value = openBlockMenu.value === index ? null : index;
+function setBlockMoreRef(index: number, el: unknown): void {
+  if (el && typeof (el as HTMLElement).focus === 'function') blockMoreButtons.set(index, el as HTMLButtonElement);
+  else blockMoreButtons.delete(index);
 }
 
-function closeBlockMenu(): void {
+function setBlockMenuRef(index: number, el: unknown): void {
+  if (el && typeof (el as HTMLElement).scrollIntoView === 'function') blockMenuEls.set(index, el as HTMLElement);
+  else blockMenuEls.delete(index);
+}
+
+function blockMoreButtonNear(index: number): HTMLButtonElement | null {
+  const count = blocks.value.length;
+  if (!count) return null;
+  const start = Math.max(0, Math.min(index, count - 1));
+  for (let d = 0; d < count; d += 1) {
+    const before = blockMoreButtons.get(start - d);
+    if (before) return before;
+    const after = blockMoreButtons.get(start + d);
+    if (after) return after;
+  }
+  return null;
+}
+
+function addBlockButtonEl(): HTMLElement | null {
+  return typeof document !== 'undefined' ? (document.querySelector('[data-testid="add-block-btn"]') as HTMLElement | null) : null;
+}
+
+/** 菜单关闭/动作后把焦点交还对应「更多」按钮；目标已变（如删除）则回退到就近可聚焦元素。 */
+function focusBlockMenuReturn(index: number): void {
+  void nextTick(() => {
+    const preferred = blockMoreButtonNear(index) || addBlockButtonEl();
+    restoreFocusTo(
+      preferred as unknown as FocusableElementLike | null,
+      (structureListRef.value || null) as unknown as FocusRootLike | null,
+    );
+  });
+}
+
+/** 菜单展开后自动滚入可视区，避免长列表底部菜单落在容器可视区外。 */
+function scrollBlockMenuIntoView(index: number): void {
+  const menu = blockMenuEls.get(index);
+  if (!menu) return;
+  try {
+    menu.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  } catch {
+    /* 测试/旧环境不支持 scrollIntoView 时忽略 */
+  }
+}
+
+function toggleBlockMenu(index: number): void {
+  if (openBlockMenu.value === index) {
+    openBlockMenu.value = null;
+    focusBlockMenuReturn(index);
+    return;
+  }
+  openBlockMenu.value = index;
+  void nextTick(() => scrollBlockMenuIntoView(index));
+}
+
+function closeBlockMenu(options: { restoreFocus?: boolean; focusIndex?: number } = {}): void {
+  const index = openBlockMenu.value;
+  if (index === null) return;
   openBlockMenu.value = null;
+  if (options.restoreFocus !== false) focusBlockMenuReturn(options.focusIndex ?? index);
+}
+
+function onBlockMenuDocumentClick(): void {
+  if (openBlockMenu.value === null) return;
+  const index = openBlockMenu.value;
+  const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+  const menuEl = blockMenuEls.get(index);
+  // 焦点在菜单内或落在空白处时归还「更多」按钮；若用户点了其它可聚焦控件则不抢焦点
+  const shouldRestore = !active || active === document.body || Boolean(menuEl && menuEl.contains(active));
+  closeBlockMenu({ restoreFocus: shouldRestore });
+}
+
+const deleteBlockIndex = ref<number | null>(null);
+const deleteBlockOriginIndex = ref(0);
+const deleteBlockFromMenu = ref(false);
+const blockLibFromMenu = ref(false);
+
+function openDeleteBlock(index: number, fromMenu = false): void {
+  deleteBlockOriginIndex.value = index;
+  deleteBlockFromMenu.value = fromMenu;
+  deleteBlockIndex.value = index;
+}
+
+function blockLibReturnFocus(): HTMLElement | null {
+  if (!blockLibFromMenu.value) return null;
+  return blockMoreButtonNear(insertIndex.value) || addBlockButtonEl();
+}
+
+function deleteBlockReturnFocus(): HTMLElement | null {
+  if (!deleteBlockFromMenu.value) return null;
+  return blockMoreButtonNear(deleteBlockOriginIndex.value) || addBlockButtonEl();
 }
 
 function runBlockMenuAction(idx: number, action: 'up' | 'down' | 'insert' | 'copy' | 'delete'): void {
   openBlockMenu.value = null;
-  if (action === 'up') moveBlock(idx, -1);
-  else if (action === 'down') moveBlock(idx, 1);
-  else if (action === 'insert') openBlockLib(idx + 1);
-  else if (action === 'copy') duplicateBlock(idx);
-  else deleteBlockIndex.value = idx;
+  if (action === 'up') {
+    moveBlock(idx, -1);
+    focusBlockMenuReturn(idx - 1);
+  } else if (action === 'down') {
+    moveBlock(idx, 1);
+    focusBlockMenuReturn(idx + 1);
+  } else if (action === 'insert') {
+    blockLibFromMenu.value = true;
+    openBlockLib(idx + 1);
+  } else if (action === 'copy') {
+    duplicateBlock(idx);
+    focusBlockMenuReturn(idx + 1);
+  } else {
+    openDeleteBlock(idx, true);
+  }
 }
 
-const deleteBlockIndex = ref<number | null>(null);
 const deleteBlockTarget = computed(() => (deleteBlockIndex.value !== null ? blocks.value[deleteBlockIndex.value] : null));
 
 function confirmDeleteBlock(): void {
@@ -957,17 +1060,17 @@ onMounted(async () => {
 });
 
 function onDocumentKeydown(event: KeyboardEvent): void {
-  if (event.key === 'Escape') closeBlockMenu();
+  if (event.key === 'Escape') closeBlockMenu({ restoreFocus: true });
 }
 
 onMounted(() => {
-  document.addEventListener('click', closeBlockMenu);
+  document.addEventListener('click', onBlockMenuDocumentClick);
   document.addEventListener('keydown', onDocumentKeydown);
 });
 
 onBeforeUnmount(() => {
   clearSaveTimer();
-  document.removeEventListener('click', closeBlockMenu);
+  document.removeEventListener('click', onBlockMenuDocumentClick);
   document.removeEventListener('keydown', onDocumentKeydown);
 });
 </script>
@@ -1068,7 +1171,7 @@ onBeforeUnmount(() => {
             <div class="card-title" style="font-size:14px">微页面结构 · {{ blocks.length }} <span class="card-sub">上限 {{ MAX_BLOCKS }}</span></div>
           </div>
           <div class="card-body" style="padding:12px">
-            <div class="dec-struct-list" data-testid="structure-list">
+            <div ref="structureListRef" class="dec-struct-list" data-testid="structure-list">
               <div
                 v-for="(b, idx) in blocks"
                 :key="b.key || idx"
@@ -1096,6 +1199,7 @@ onBeforeUnmount(() => {
                   <span class="dec-struct-drag" title="拖拽调整顺序" aria-hidden="true">⋮⋮</span>
                   <span class="dec-struct-title">{{ idx + 1 }} · {{ blockTypeLabel(b.type) }}</span>
                   <button
+                    :ref="(el) => setBlockMoreRef(idx, el)"
                     type="button"
                     class="dec-struct-more"
                     :aria-expanded="openBlockMenu === idx"
@@ -1110,6 +1214,7 @@ onBeforeUnmount(() => {
                 <div class="dec-struct-sub" :title="blockSummary(b)">{{ blockSummary(b) }}</div>
                 <div
                   v-if="openBlockMenu === idx"
+                  :ref="(el) => setBlockMenuRef(idx, el)"
                   class="dec-more-menu"
                   role="menu"
                   :data-testid="`block-more-menu-${idx}`"
@@ -1418,7 +1523,7 @@ onBeforeUnmount(() => {
                 <button type="button" class="btn btn-sm btn-secondary" :disabled="selectedIndex >= blocks.length - 1" data-testid="prop-move-down" @click="moveBlock(selectedIndex, 1)">下移区块</button>
                 <button type="button" class="btn btn-sm btn-secondary" data-testid="prop-copy-block" @click="duplicateBlock(selectedIndex)">复制区块</button>
                 <span class="dec-prop-ops-sep" aria-hidden="true" data-testid="prop-ops-sep"></span>
-                <button type="button" class="btn btn-sm btn-danger" :disabled="!canEdit" data-testid="prop-delete-block" @click="deleteBlockIndex = selectedIndex">删除区块</button>
+                <button type="button" class="btn btn-sm btn-danger" :disabled="!canEdit" data-testid="prop-delete-block" @click="openDeleteBlock(selectedIndex, false)">删除区块</button>
               </div>
             </div>
           </div>
@@ -1428,7 +1533,7 @@ onBeforeUnmount(() => {
 
     <!-- M2 区块库 -->
     <div v-if="blockLibOpen" class="modal-mask" @click.self="blockLibOpen = false">
-      <div v-focus-trap="() => (blockLibOpen = false)" class="dialog" style="width:600px" role="dialog" aria-label="添加区块" data-testid="block-lib-modal">
+      <div v-focus-trap="{ onClose: () => (blockLibOpen = false), returnFocus: blockLibReturnFocus }" class="dialog" style="width:600px" role="dialog" aria-label="添加区块" data-testid="block-lib-modal">
         <div class="dialog-head">
           <div><div class="dialog-title">添加区块</div><div class="dialog-sub">可选择插入位置，添加后可拖拽或上移/下移调整顺序</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="blockLibOpen = false"><Icon name="close" :size="12" /></button>
@@ -1470,7 +1575,7 @@ onBeforeUnmount(() => {
 
     <!-- M8 删除区块 -->
     <div v-if="deleteBlockTarget" class="modal-mask" @click.self="deleteBlockIndex = null">
-      <div v-focus-trap="() => (deleteBlockIndex = null)" class="dialog" role="dialog" aria-label="删除区块确认" data-testid="delete-block-modal">
+      <div v-focus-trap="{ onClose: () => (deleteBlockIndex = null), returnFocus: deleteBlockReturnFocus }" class="dialog" role="dialog" aria-label="删除区块确认" data-testid="delete-block-modal">
         <div class="dialog-head">
           <div><div class="dialog-title">删除区块 · {{ blockTypeLabel(deleteBlockTarget.type) }}</div><div class="dialog-sub">{{ blockSummary(deleteBlockTarget) }}</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="deleteBlockIndex = null"><Icon name="close" :size="12" /></button>

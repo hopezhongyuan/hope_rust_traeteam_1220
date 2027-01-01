@@ -3319,3 +3319,18 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 - **切换单图为破坏性收敛**：双列多图切单图时只保留首张（有字段 touched 标记，可撤销依赖浏览器/页面回退前状态，未提供二次确认）；如 05 认为需二次确认再另行评估。
 - **字号与颜色范围**：仅装修页面根节点内局部覆盖，素材中心、商品等其它模块样式不变；手机壳内 9/9.5px 为小程序仿真字号保留。
 
+### 35.6 05 复验 P2 × 4 整改（D1–D4，2026-12-31）
+
+05 复核（QUALITY §33）结论：八条中 6 条完全通过、2 条部分通过，无 P0/P1，需修 4 项，均落在本批新增的「更多」菜单与预览空态。保留 05 的 `QUALITY.md` 与 `e2e/decoration06-verify.mjs` 改动不动。
+
+| 编号 | 问题 | 修复落点 |
+| --- | --- | --- |
+| D1 | 菜单项焦点按 Esc 落 body；上移/复制后丢焦点 | `admin-web/src/utils/dialogFocus.ts` 新增 `restoreFocusTo(preferred, fallbackRoot, doc)`：优先聚焦目标，目标不可用（断开/禁用/不可聚焦）时回退容器内首个可聚焦元素；`DecorationEditorView.vue` 为「更多」按钮与菜单登记元素引用（`setBlockMoreRef`/`setBlockMenuRef`、`blockMoreButtonNear`），`toggleBlockMenu`/`closeBlockMenu`/`onBlockMenuDocumentClick`/`onDocumentKeydown` 在 Esc、点外部（焦点在菜单内或空白处）、执行动作后调用 `focusBlockMenuReturn` 归还焦点，上移/下移/复制按动作后新索引定位（`idx-1`/`idx+1`），目标已变时回退就近「更多」按钮或「添加区块」/列表容器；`DecorationPagesView.vue` 同样以 `setPageMoreRef`/`setPageMenuRef`、`pageMoreButtonNear`、`focusPageMenuReturn` 处理行内「更多」菜单 |
+| D2 | 菜单项触发弹层 Esc 后焦点未归还 | `vFocusTrap` 绑定值扩展为 `(() => void) \| { onClose?, returnFocus? }`（兼容既有函数写法），卸载时优先解析 `returnFocus()`，为 null 再退回打开前焦点元素，仍失败则回退页面主内容区首个可聚焦元素并在下一微任务重试一次；编辑器 `block-lib-modal` 绑定 `returnFocus: blockLibReturnFocus`（菜单「下方插入」来源，回「更多」或添加按钮）、`delete-block-modal` 绑定 `returnFocus: deleteBlockReturnFocus`（菜单来源回原「更多」按钮，删除后回就近可聚焦元素）；列表 `offline-modal`/`delete-page-modal` 绑定 `returnFocus: offlineReturnFocus`/`deleteReturnFocus`；属性面板等非菜单入口保持原有归还逻辑 |
+| D3 | 20 区块长列表底部「更多」菜单落在可视区外 | 左栏菜单本身内联展开在滚动列表项内（`.dec-struct-item .dec-more-menu { position: static }`）不被 `overflow-y:auto` 裁剪；菜单展开后 `nextTick` 调用 `scrollBlockMenuIntoView`/`scrollPageMenuIntoView` 执行 `scrollIntoView({ block: 'nearest', inline: 'nearest' })` 自动滚入可视区 |
+| D4 | 预览线上空态含裸「页面」且已下线复用未发布文案 | `DecorationPreviewView.vue` 新增 `onlineEmptyTitle`/`onlineEmptyDesc`：`detail.status === 'offline'` 显示「该微页面已下线」+ 下线说明，其余未发布显示「该微页面尚未发布」+「发布后，这里会显示小程序线上效果。当前草稿仅后台可见。」；标题/说明挂 `data-testid="online-empty-title"`/`online-empty-desc`，预览页可见文本不再出现裸「页面」 |
+
+验证（整改后重跑）：`npm run typecheck`（admin-web）exit 0；`npm run lint` exit 0（0 errors / 0 warnings）；`npm test`（根目录全量 vitest）**40 个测试文件 / 303 passed / 0 failed**（其中 `decorationP2.test.ts` 18 项，含 `restoreFocusTo` 纯函数用例与 D1–D4 源码/样式断言；`decorationUx.test.ts` 7 项、`decoration06.test.ts` 14 项全过）；`npm run build --workspace=admin-web` 通过（296 modules，`index-DdgFiO9A.js` 1,355.54 kB）。
+
+未测项：D1–D3 的真实浏览器焦点路径与菜单滚动定位未在本机跑 e2e（需 05 定向复验）；`e2e/decoration06-verify.mjs` 由 05 维护，本轮未改未跑；`restoreFocusTo` 纯函数用例使用注入文档模拟，真实布局与 `getClientRects` 行为以浏览器为准。
+

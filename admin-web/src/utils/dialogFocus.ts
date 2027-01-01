@@ -21,6 +21,7 @@ export interface FocusableElementLike {
   hidden?: boolean;
   disabled?: boolean;
   tabIndex?: number;
+  isConnected?: boolean;
   style?: { display?: string; visibility?: string };
   parentElement?: FocusableElementLike | null;
   getBoundingClientRect?: () => { width?: number; height?: number } | null;
@@ -157,6 +158,26 @@ export function focusNextFocusable(
   return null;
 }
 
+/**
+ * 菜单关闭 / 弹层关闭后的焦点归还：优先回到指定目标；目标已不可用（被移除、禁用或
+ * 不可聚焦）时回退到容器内第一个可聚焦元素。
+ */
+export function restoreFocusTo(
+  preferred: FocusableElementLike | null | undefined,
+  fallbackRoot?: FocusRootLike | null,
+  doc?: FocusDocumentLike,
+): boolean {
+  const d = doc ?? defaultDocument();
+  if (preferred && preferred.isConnected !== false && isElementFocusable(preferred, d)) {
+    if (tryFocus(preferred, d)) return true;
+  }
+  const list = getFocusableElements(fallbackRoot, d);
+  for (const candidate of list) {
+    if (tryFocus(candidate, d)) return true;
+  }
+  return false;
+}
+
 /** 弹层打开时把焦点移入第一个真正可聚焦的元素。 */
 export function focusFirstFocusable(root: FocusRootLike | null | undefined, doc?: FocusDocumentLike): FocusableElementLike | null {
   const list = getFocusableElements(root, doc);
@@ -196,24 +217,48 @@ export function handleDialogKeydown(
   return 'trap';
 }
 
+export interface FocusTrapOptions {
+  onClose?: () => void;
+  /** 关闭后优先归还焦点的目标（如触发弹层的「更多」按钮）；返回 null 时退回打开前焦点元素。 */
+  returnFocus?: () => HTMLElement | null;
+}
+
+export type FocusTrapBinding = (() => void) | FocusTrapOptions | undefined;
+
 type FocusTrapElement = HTMLElement & {
   __focusTrapPrevious?: HTMLElement | null;
   __focusTrapKeydown?: (event: KeyboardEvent) => void;
   __focusTrapOnClose?: () => void;
+  __focusTrapReturnFocus?: () => HTMLElement | null;
 };
 
-function setCloseHandler(el: FocusTrapElement, value: unknown): void {
-  el.__focusTrapOnClose = typeof value === 'function' ? (value as () => void) : undefined;
+function setTrapOptions(el: FocusTrapElement, value: FocusTrapBinding): void {
+  if (typeof value === 'function') {
+    el.__focusTrapOnClose = value;
+    el.__focusTrapReturnFocus = undefined;
+  } else if (value && typeof value === 'object') {
+    el.__focusTrapOnClose = typeof value.onClose === 'function' ? value.onClose : undefined;
+    el.__focusTrapReturnFocus = typeof value.returnFocus === 'function' ? value.returnFocus : undefined;
+  } else {
+    el.__focusTrapOnClose = undefined;
+    el.__focusTrapReturnFocus = undefined;
+  }
 }
 
-/** 弹层焦点管理指令：打开时焦点移入、Tab 困守、Esc 关闭、关闭后归还焦点。 */
-export const vFocusTrap: Directive<FocusTrapElement, (() => void) | undefined> = {
+function focusFallbackRoot(): FocusRootLike | null {
+  if (typeof document === 'undefined') return null;
+  const main = document.querySelector('main, .main, .page, [data-testid$="-page"]') as HTMLElement | null;
+  return (main || document.body) as unknown as FocusRootLike | null;
+}
+
+/** 弹层焦点管理指令：打开时焦点移入、Tab 困守、Esc 关闭、关闭后归还焦点（可指定归还目标与回退）。 */
+export const vFocusTrap: Directive<FocusTrapElement, FocusTrapBinding> = {
   mounted(el, binding) {
     const doc = defaultDocument();
     el.__focusTrapPrevious = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
     if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     if (!el.hasAttribute('aria-modal')) el.setAttribute('aria-modal', 'true');
-    setCloseHandler(el, binding.value);
+    setTrapOptions(el, binding.value);
     if (!focusFirstFocusable(el as unknown as FocusRootLike, doc)) el.focus?.();
     const onKeydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
@@ -231,16 +276,36 @@ export const vFocusTrap: Directive<FocusTrapElement, (() => void) | undefined> =
     document.addEventListener('keydown', onKeydown, true);
   },
   updated(el, binding) {
-    setCloseHandler(el, binding.value);
+    setTrapOptions(el, binding.value);
   },
   unmounted(el) {
     if (el.__focusTrapKeydown) {
       document.removeEventListener('keydown', el.__focusTrapKeydown, true);
       delete el.__focusTrapKeydown;
     }
-    const previous = el.__focusTrapPrevious;
-    if (previous && typeof previous.focus === 'function' && previous.isConnected !== false) previous.focus();
+    let preferred: HTMLElement | null = null;
+    try {
+      preferred = el.__focusTrapReturnFocus?.() ?? null;
+    } catch {
+      preferred = null;
+    }
+    if (!preferred) preferred = el.__focusTrapPrevious ?? null;
+    const restore = (): boolean =>
+      restoreFocusTo(
+        preferred as unknown as FocusableElementLike | null,
+        focusFallbackRoot(),
+        defaultDocument(),
+      );
+    if (!restore()) {
+      // 同一次 DOM patch 内回退目标可能稍后才稳定，下一微任务再试一次
+      if (typeof Promise !== 'undefined') {
+        void Promise.resolve().then(() => {
+          restore();
+        });
+      }
+    }
     delete el.__focusTrapPrevious;
     delete el.__focusTrapOnClose;
+    delete el.__focusTrapReturnFocus;
   },
 };

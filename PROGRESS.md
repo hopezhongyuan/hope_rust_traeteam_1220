@@ -235,6 +235,17 @@ P1 整改（负责人定案）：① 会话存储由 sessionStorage 迁至 local
 
 验证：`npm run typecheck`（admin-web）通过；`npm run lint` 通过（0 errors / 0 warnings）；`npx vitest run` **23 个测试文件 / 166 passed**（新增 `decorationP2.test.ts` 14 项；既有 `decorationUx.test.ts` 7 项、`decoration06.test.ts` 14 项等全部通过）；`npm run build --workspace=admin-web` 通过。未执行浏览器 e2e/真机/开发者工具；P1 成果保持（焦点困守与 Esc、定位滚动高亮、拖拽排序与任意插入、发布校验逐条定位与按钮禁用、底导字数即时校验、黑话清理）；风险与未测项见 TECH §35.5（既有 e2e 脚本需先点开更多菜单再操作，本轮未改 e2e）。
 
+复验整改（05 复核 QUALITY §33：6 条完全通过、2 条部分通过、无 P0/P1，需修 D1–D4；保留 05 的 `QUALITY.md` 与 `e2e/decoration06-verify.mjs` 改动不动）：
+
+| 编号 | 整改 | 责任 | 状态 | 分支/提交 | 证据 |
+| --- | --- | --- | --- | --- | --- |
+| D1 | 「更多」菜单 Esc / 点外部 / 执行动作后焦点归还对应「更多」按钮；上移/下移/复制按动作后新索引定位，目标已变回退就近可聚焦元素（编辑器与列表一致） | 04 多端前端工程师 | 已实现、待 05 定向复验 | `fix/4-ux-p2`（本行所在提交） | [dialogFocus.ts](admin-web/src/utils/dialogFocus.ts) `restoreFocusTo`、[DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue)、[DecorationPagesView.vue](admin-web/src/views/DecorationPagesView.vue) |
+| D2 | 菜单项触发弹层（删除区块、下方插入、列表下线/删除）关闭后焦点回到触发「更多」按钮；`vFocusTrap` 支持 `returnFocus` 解析并保留既有函数绑定兼容 | 04 多端前端工程师 | 已实现、待 05 定向复验 | `fix/4-ux-p2`（本行所在提交） | [dialogFocus.ts](admin-web/src/utils/dialogFocus.ts)、[DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue)、[DecorationPagesView.vue](admin-web/src/views/DecorationPagesView.vue) |
+| D3 | 左栏/列表菜单展开后 `scrollIntoView({block:'nearest'})` 自动滚入可视区；左栏菜单内联展开不被滚动容器裁剪 | 04 多端前端工程师 | 已实现、待 05 定向复验 | `fix/4-ux-p2`（本行所在提交） | [DecorationEditorView.vue](admin-web/src/views/DecorationEditorView.vue)、[DecorationPagesView.vue](admin-web/src/views/DecorationPagesView.vue)、[decoration.css](admin-web/src/styles/decoration.css) |
+| D4 | 预览线上空态改「该微页面尚未发布」；`status==='offline'` 区分显示「该微页面已下线」；预览可见文本无裸「页面」，补单测覆盖 | 04 多端前端工程师 | 已实现、待 05 定向复验 | `fix/4-ux-p2`（本行所在提交） | [DecorationPreviewView.vue](admin-web/src/views/DecorationPreviewView.vue)、[decorationP2.test.ts](admin-web/src/utils/__tests__/decorationP2.test.ts) |
+
+复验整改后验证：`npm run typecheck`（admin-web）exit 0；`npm run lint` exit 0（0 errors / 0 warnings）；`npm test` **40 个测试文件 / 303 passed**（`decorationP2.test.ts` 18 项，含 `restoreFocusTo` 纯函数用例与 D1–D4 断言；`decorationUx.test.ts` 7 项、`decoration06.test.ts` 14 项全过）；`npm run build --workspace=admin-web` 通过（`index-DdgFiO9A.js` 1,355.54 kB）。未跑浏览器 e2e，D1–D3 真实焦点与滚动定位待 05 定向复验（见 TECH §35.6）。
+
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |

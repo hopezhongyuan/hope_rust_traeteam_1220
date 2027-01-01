@@ -78,6 +78,13 @@ const onlineUnpublished = computed(() => {
   const code = String(onlineErrorCode.value || '');
   return !detail.value?.published_version_no || code.includes('PAGE_NOT_PUBLISHED');
 });
+// 空态按页面状态区分：已下线 / 尚未发布
+const onlineEmptyTitle = computed(() => (detail.value?.status === 'offline' ? '该微页面已下线' : '该微页面尚未发布'));
+const onlineEmptyDesc = computed(() =>
+  detail.value?.status === 'offline'
+    ? '该微页面已下线，小程序暂不可访问。重新发布后，这里会显示小程序线上效果。'
+    : '发布后，这里会显示小程序线上效果。当前草稿仅后台可见。',
+);
 
 function locateInEditor(blockIndex: number, couponTemplateId?: number, field?: string): void {
   if (!detail.value || blockIndex < 0) return;
@@ -205,8 +212,8 @@ onMounted(() => { void loadAll(); });
                   <Icon name="alert" :size="14" />
                   <div style="flex:1">
                     <template v-if="onlineUnpublished">
-                      <b>该页面尚未发布</b>
-                      <div style="margin-top:4px" data-testid="online-empty-desc">发布后，这里会显示小程序线上效果。当前草稿仅后台可见。</div>
+                      <b data-testid="online-empty-title">{{ onlineEmptyTitle }}</b>
+                      <div style="margin-top:4px" data-testid="online-empty-desc">{{ onlineEmptyDesc }}</div>
                     </template>
                     <template v-else>
                       <b>小程序暂不可访问该微页面</b>
