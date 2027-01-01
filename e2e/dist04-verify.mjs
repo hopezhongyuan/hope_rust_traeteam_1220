@@ -283,7 +283,7 @@ export async function runDist04E2e(ctx) {
   await page.click('[data-testid="rule-edit-submit"]');
   await page.waitForSelector('[data-testid="rule-server-error"]');
   const overText = await page.textContent('[data-testid="rule-server-error"]');
-  assert(overText.includes('RATE_SUM_EXCEEDS') && overText.includes('409'), `04 超 100% 未显示真实 409 RATE_SUM_EXCEEDS：${overText}`);
+  assert(overText.includes('两级比例合计超过 100%') && overText.includes('本次未保存') && overText.includes('原规则保持不变') && !overText.includes('RATE_SUM_EXCEEDS') && !overText.includes('409'), `04 超 100% 应以商户可读文案提示且不含状态码与错误码：${overText}`);
   await page.click('[data-testid="rule-edit-modal"] .dialog-close');
   const preserved = (await adminApi(`/admin/distribution/rules?keyword=${encodeURIComponent(prod.name)}&page_size=50`)).body.items.find((i) => i.product_id === prod.id);
   assert(preserved.level1_bps === 1200 && preserved.level2_bps === 600, '04 比例超限失败后原规则被改动');

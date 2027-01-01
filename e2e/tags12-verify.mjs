@@ -557,7 +557,7 @@ export async function runTags12E2e(ctx) {
     await page.click('[data-testid="tag-form-submit"]');
     await page.waitForSelector('[data-testid="tag-form-server-error"]');
     const form403Text = await page.textContent('[data-testid="tag-form-server-error"]');
-    assert(form403Text.includes('403') && form403Text.includes(real403.body.message) && form403Text.includes('tag:manage'), `403 弹层提示应含状态码与后端原因：${form403Text}`);
+    assert(form403Text.includes('标签管理') && form403Text.includes('联系管理员') && !form403Text.includes('403') && !form403Text.includes('tag:manage') && !form403Text.includes('FORBIDDEN'), `403 弹层应以商户可读文案提示且不含状态码、错误码与权限码：${form403Text}`);
     await page.unroute(createListPattern, fulfillReal403Once);
     await page.click('[data-testid="tag-form-cancel"]');
     await page.waitForSelector('[data-testid="tag-form-modal"]', { state: 'detached' });
