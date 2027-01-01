@@ -174,7 +174,7 @@ async function reconcile(item: WithdrawItem): Promise<WithdrawItem | null> {
 async function runAction(action: WithdrawAction): Promise<void> {
   if (!target.value || submitting.value) return;
   if (!session.canDistWithdraw) {
-    modalError.value = '当前账号缺少 distribution:withdraw 权限，无法执行提现审核与打款操作。';
+    modalError.value = '当前账号没有提现审核与打款权限，无法执行该操作。';
     return;
   }
   const body: { reason?: string; payout_ref?: string; note?: string } | undefined =
@@ -207,12 +207,12 @@ async function runAction(action: WithdrawAction): Promise<void> {
       const latest = await reconcile(current);
       const latestText = latest ? `当前服务端状态为「${withdrawStatusLabel(latest.status)}」` : '状态查询未返回匹配单据，请手动刷新';
       modalNotice.value = isNetworkFailure(err)
-        ? `网络异常，提交结果未确认，已先查询服务端终态避免重复扣款：${latestText}。确认仍为待处理后可人工重试（服务端幂等保护）。`
+        ? `网络异常，提交结果尚未确认，已先查询最新状态避免重复扣款：${latestText}。确认仍为待处理后可在弹层中重试。`
         : '';
       if (isNetworkFailure(err)) modalError.value = distributionErrorMessage(err);
       else modalError.value = `${distributionErrorMessage(err)}（已同步：${latestText}）`;
       if (latest && ((action === 'approve' && latest.status !== 'pending') || ((action === 'payout' || action === 'payout-fail') && latest.status === 'completed') || (action === 'reject' && latest.status === 'rejected'))) {
-        modalNotice.value = `服务端已处理该请求：${withdraw_noLine(latest)}，状态为「${withdrawStatusLabel(latest.status)}」，无需重复提交。`;
+        modalNotice.value = `该请求已处理：${withdraw_noLine(latest)}，状态为「${withdrawStatusLabel(latest.status)}」，无需重复提交。`;
       }
     } else {
       modalError.value = distributionErrorMessage(err);
@@ -254,7 +254,7 @@ function withdraw_noLine(w: WithdrawItem): string {
       <div class="d-stat-card">
         <div class="d-stat-k">操作权限</div>
         <div class="d-stat-v" style="font-size:17px">{{ session.canDistWithdraw ? '可审核与打款' : '只读（不可操作）' }}</div>
-        <div class="d-stat-sub">{{ session.canDistWithdraw ? 'distribution:withdraw 已授予' : '缺少 distribution:withdraw' }}</div>
+        <div class="d-stat-sub">{{ session.canDistWithdraw ? '当前账号可审核提现' : '当前账号仅可查看' }}</div>
       </div>
     </div>
 
@@ -341,7 +341,7 @@ function withdraw_noLine(w: WithdrawItem): string {
                       class="btn-link"
                       :data-testid="`withdraw-approve-btn-${item.id}`"
                       :disabled="!session.canDistWithdraw"
-                      :title="session.canDistWithdraw ? '' : '需要 distribution:withdraw 权限'"
+                      :title="session.canDistWithdraw ? '' : '当前账号无提现审核权限'"
                       @click="openModal(item, 'approve')"
                     >
 审核
@@ -351,7 +351,7 @@ function withdraw_noLine(w: WithdrawItem): string {
                       class="btn-link danger"
                       :data-testid="`withdraw-reject-btn-${item.id}`"
                       :disabled="!session.canDistWithdraw"
-                      :title="session.canDistWithdraw ? '' : '需要 distribution:withdraw 权限'"
+                      :title="session.canDistWithdraw ? '' : '当前账号无提现审核权限'"
                       @click="openModal(item, 'reject')"
                     >
 拒绝
@@ -363,7 +363,7 @@ function withdraw_noLine(w: WithdrawItem): string {
                     class="btn-link"
                     :data-testid="`withdraw-payout-btn-${item.id}`"
                     :disabled="!session.canDistWithdraw"
-                    :title="session.canDistWithdraw ? '' : '需要 distribution:withdraw 权限'"
+                    :title="session.canDistWithdraw ? '' : '当前账号无提现审核权限'"
                     @click="openModal(item, 'payout')"
                   >
 记录打款
@@ -380,7 +380,7 @@ function withdraw_noLine(w: WithdrawItem): string {
     </div>
 
     <div v-if="modalOpen && target" class="modal-mask" @click.self="!submitting && (modalOpen = false)">
-      <div class="dialog" role="dialog" aria-modal="true" :aria-label="modalMode === 'approve' ? '审核提现' : modalMode === 'reject' ? '拒绝提现' : modalMode === 'payout' ? '记录人工打款' : '提现详情'" data-testid="withdraw-modal" :data-mode="modalMode">
+      <div v-focus-trap="() => { if (!submitting) modalOpen = false; }" class="dialog" role="dialog" aria-modal="true" :aria-label="modalMode === 'approve' ? '审核提现' : modalMode === 'reject' ? '拒绝提现' : modalMode === 'payout' ? '记录人工打款' : '提现详情'" data-testid="withdraw-modal" :data-mode="modalMode">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">

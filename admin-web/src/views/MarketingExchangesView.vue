@@ -92,14 +92,13 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
     </div>
 
     <div v-if="detailItem" class="modal-mask" data-testid="exchange-detail-modal" @click.self="detailItem = null">
-      <div class="dialog">
-        <div class="dialog-head"><div><div class="dialog-title">兑换单详情</div><div class="dialog-sub num">{{ detailItem.exchange_no }}</div></div><button type="button" class="dialog-close" @click="detailItem = null">×</button></div>
+      <div v-focus-trap="() => (detailItem = null)" class="dialog" role="dialog" aria-modal="true" aria-labelledby="exchange-detail-title">
+        <div class="dialog-head"><div><div id="exchange-detail-title" class="dialog-title">兑换单详情</div><div class="dialog-sub num">{{ detailItem.exchange_no }}</div></div><button type="button" class="dialog-close" aria-label="关闭" @click="detailItem = null">×</button></div>
         <div class="dialog-body">
           <div class="mkt-kv"><span>用户</span><span>{{ detailItem.nickname }}（{{ detailItem.user_no || detailItem.user_id }}）</span></div>
-          <div class="mkt-kv"><span>兑换内容</span><span>{{ detailItem.goods_name }}（{{ detailItem.goods_type }}）</span></div>
-          <div class="mkt-kv"><span>消耗积分</span><b class="num">{{ formatPoints(detailItem.points) }} 分</b></div>
+          <div class="mkt-kv"><span>兑换内容</span><span>{{ detailItem.goods_name }}</span></div>
+          <div class="mkt-kv"><span>消耗积分</span><b class="num">{{ formatPoints(detailItem.points) }} 积分</b></div>
           <div class="mkt-kv"><span>状态</span><span class="chip" :class="marketingStatusChipClass(detailItem.status)">{{ marketingStatusLabel(detailItem.status) }}</span></div>
-          <div class="mkt-kv"><span>幂等键</span><span class="num" style="font-size:12px">{{ detailItem.idempotency_key }}</span></div>
           <div class="mkt-kv"><span>提交时间</span><span class="num">{{ formatFullTime(detailItem.created_at) }}</span></div>
           <template v-if="detailItem.coupon">
             <div class="mkt-divider"></div>
@@ -107,7 +106,7 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
             <div class="mkt-kv"><span>面额 / 门槛</span><span class="num">{{ formatMoney(detailItem.coupon.amount) }} / 满 {{ formatMoney(detailItem.coupon.threshold) }}</span></div>
             <div class="mkt-kv"><span>有效期至</span><span class="num">{{ formatFullTime(detailItem.coupon.valid_to) }}</span></div>
           </template>
-          <div class="mkt-note-bar">兑换单不可撤销；本详情展示列表接口返回的完整快照，后台无单独详情接口。</div>
+          <div class="mkt-note-bar">兑换单提交后不可撤销。</div>
         </div>
         <div class="dialog-foot"><button type="button" class="btn btn-secondary" @click="detailItem = null">关闭</button></div>
       </div>

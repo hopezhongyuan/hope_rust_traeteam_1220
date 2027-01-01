@@ -20,7 +20,7 @@ const emit = defineEmits<{ confirm: []; close: [] }>();
 
 <template>
   <div v-if="open" class="modal-mask" @click.self="emit('close')">
-    <div class="dialog" role="dialog" aria-modal="true" :aria-label="title">
+    <div v-focus-trap="() => { if (!loading) emit('close'); }" class="dialog" role="dialog" aria-modal="true" :aria-label="title">
       <div class="dialog-head">
         <div>
           <div class="dialog-title">{{ title }}</div>

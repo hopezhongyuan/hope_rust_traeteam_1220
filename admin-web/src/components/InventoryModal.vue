@@ -48,6 +48,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 <template>
   <div v-if="open" class="modal-mask" @click.self="close">
     <div
+      v-focus-trap="close"
       class="dialog"
       :style="{ width: wide ? '640px' : '560px' }"
       role="dialog"

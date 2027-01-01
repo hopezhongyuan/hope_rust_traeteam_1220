@@ -124,7 +124,7 @@ async function onSubmitClick(): Promise<void> {
     banner.value = {
       kind: 'red',
       title: '本地格式校验未通过，未发送保存请求',
-      detail: '请修正标红字段；本次提交不会触达服务端，库内配置与版本保持不变。',
+      detail: '请修正标红字段；本次尚未提交，已保存的配置保持不变。',
       state: 'local_invalid',
       code: 'LOCAL_VALIDATION_FAILED',
     };
@@ -134,7 +134,7 @@ async function onSubmitClick(): Promise<void> {
     banner.value = {
       kind: 'amber',
       title: '本组输入均为空，留空表示保持原值',
-      detail: '敏感字段与普通字段留空都不会清空现有值；如需移除库内配置请使用列表中的「删除库内值」。',
+      detail: '敏感字段与普通字段留空都不会清空现有值；如需移除库内配置请使用列表中的「移除库内配置」。',
       state: 'idle',
     };
     return;
@@ -162,7 +162,7 @@ async function doSave(values: Record<string, string>): Promise<void> {
   saveState.value = 'saving';
   banner.value = {
     kind: 'blue',
-    title: '保存中：正在按组原子提交并执行本地自检…',
+    title: '保存中：正在保存整组配置并自检…',
     detail: `提交字段：${Object.keys(values).join('、')}。提交期间按钮已禁用，请勿重复点击。`,
     state: 'saving',
   };
@@ -175,8 +175,8 @@ async function doSave(values: Record<string, string>): Promise<void> {
     for (const key of Object.keys(fileMeta)) delete fileMeta[key];
     banner.value = {
       kind: res.self_check.overall === 'fail' ? 'amber' : 'green',
-      title: `保存成功并已热生效 · 本地自检：${selfCheckOverallLabel(res.self_check.overall)}`,
-      detail: `更新字段：${res.updated_fields.join('、')}。来源已切换为库内配置（db），无需重启。${res.self_check.overall === 'fail' ? '本次保存已生效；自动自检结果仅作诊断展示，不回滚已提交保存。' : ''}`,
+      title: `保存成功并已生效 · 自检：${selfCheckOverallLabel(res.self_check.overall)}`,
+      detail: `更新字段：${res.updated_fields.join('、')}。已切换为后台保存的配置，无需重启。${res.self_check.overall === 'fail' ? '本次保存已生效；自动自检结果仅作参考，不会回滚已保存的配置。' : ''}`,
       state: 'saved',
     };
     emit('applied', {
@@ -236,8 +236,8 @@ async function reconcileUnknown(): Promise<void> {
     const apiErr = err instanceof ApiClientError ? err : null;
     banner.value = {
       kind: apiErr?.code === 'PLATFORM_SECRET_DECRYPT_FAILED' ? 'red' : 'amber',
-      title: apiErr?.code === 'PLATFORM_SECRET_DECRYPT_FAILED' ? '读取失败：库内密文解密失败（503 不回落环境变量）' : '核对读取失败，请稍后重试',
-      detail: apiErr?.code === 'PLATFORM_SECRET_DECRYPT_FAILED' ? '主密钥故障期间不展示任何字段值或环境变量回退值。' : '仍无法确认上次提交结果，请确认网络恢复后再次读取核对。',
+      title: apiErr?.code === 'PLATFORM_SECRET_DECRYPT_FAILED' ? '读取失败：已保存的加密配置无法解密' : '核对读取失败，请稍后重试',
+      detail: apiErr?.code === 'PLATFORM_SECRET_DECRYPT_FAILED' ? '配置无法解密期间不展示任何字段值。' : '仍无法确认上次提交结果，请确认网络恢复后再次读取核对。',
       state: saveState.value === 'unknown' ? 'unknown' : 'idle',
       code: apiErr?.code,
     };
@@ -309,11 +309,11 @@ function badgeForCertMeta(field?: PlatformFieldView): string {
 
 <template>
   <div v-if="open" class="modal-mask" data-testid="platform-edit-modal" :data-group="group" @click.self="closeModal">
-    <div class="dialog plt-dialog" role="dialog" aria-modal="true" :aria-label="`编辑${groupTitle}参数`">
+    <div v-focus-trap="() => { if (!isSaving) closeModal(); }" class="dialog plt-dialog" role="dialog" aria-modal="true" :aria-label="`编辑${groupTitle}参数`">
       <div class="dialog-head">
         <div>
-          <div class="dialog-title">编辑整组：{{ groupTitle }}（按组原子提交）</div>
-          <div class="dialog-sub">留空保持原值；敏感字段与私钥不回填、不回显 PEM。先本地校验 → 整组保存 → 服务端本地自检 → 生效。</div>
+          <div class="dialog-title">编辑整组：{{ groupTitle }}</div>
+          <div class="dialog-sub">留空保持原值；敏感字段与私钥不回填、不回显。校验通过后整组一起保存并立即生效。</div>
         </div>
         <button type="button" class="dialog-close" aria-label="关闭" :disabled="isSaving" data-testid="platform-edit-close" @click="closeModal">
           <Icon name="close" :size="12" />
@@ -329,7 +329,7 @@ function badgeForCertMeta(field?: PlatformFieldView): string {
           <span class="plt-step" :class="{ 'is-active': saveState === 'saving', 'is-ok': saveState === 'saved', 'is-fail': saveState === 'rolled_back' }">3 本地自检</span>
           <span class="plt-step-arrow">→</span>
           <span class="plt-step" :class="{ 'is-ok': saveState === 'saved', 'is-fail': saveState === 'rolled_back' }">4 生效 / 未写入</span>
-          <span class="chip chip-blue" style="margin-left:auto">仅超管可写</span>
+          <span class="chip chip-blue" style="margin-left:auto">仅超级管理员可保存</span>
         </div>
 
         <div
@@ -360,9 +360,9 @@ function badgeForCertMeta(field?: PlatformFieldView): string {
           </div>
           <p class="plt-p">本次将替换 <b>{{ highRiskList.length }}</b> 个敏感凭据 / 证书字段：<span class="mono">{{ highRiskList.join('、') }}</span>。</p>
           <ul class="plt-risk-list">
-            <li>保存成功后立即热生效并覆盖库内旧值，不保留历史版本；</li>
-            <li>若任一字段未通过服务端强校验或事务内密文切换校验，整组回滚，旧值继续生效；</li>
-            <li>操作日志仅记录变更字段名与来源变化（db / env / missing），绝不记录字段值。</li>
+            <li>保存成功后立即生效并覆盖原配置，不保留历史版本；</li>
+            <li>若任一字段未通过校验，整组不保存，原配置继续生效；</li>
+            <li>操作日志仅记录变更字段名与来源变化，绝不记录字段值。</li>
           </ul>
           <div class="plt-high-risk-actions">
             <button type="button" class="btn btn-secondary btn-sm" :disabled="isSaving" data-testid="platform-high-risk-cancel" @click="cancelHighRisk">返回修改</button>
@@ -386,7 +386,7 @@ function badgeForCertMeta(field?: PlatformFieldView): string {
               </span>
               <span v-if="isHighRiskField(spec.key)" class="chip chip-gray">高危</span>
             </div>
-            <div class="plt-field-key mono">{{ spec.dotKey }} · {{ spec.key }} · env {{ spec.envName }}</div>
+            <div v-if="isSuper" class="plt-field-key mono">{{ spec.dotKey }} · {{ spec.key }} · env {{ spec.envName }}</div>
 
             <div v-if="currentField(spec.key)" class="plt-current-line">
               <span>当前生效值（掩码）：</span>
@@ -410,7 +410,7 @@ function badgeForCertMeta(field?: PlatformFieldView): string {
                   :data-testid="`platform-file-${spec.key}`"
                   @change="onFileChange(spec.key, $event)"
                 />
-                <div class="plt-upload-meta">仅 .pem / .key，UTF-8，≤8KB；本地读取文本后随本组 JSON 一并提交（不走 OSS、不伪造 multipart 上传）。</div>
+                <div class="plt-upload-meta">仅 .pem / .key，UTF-8，≤8KB；读取后随本组配置一并保存。</div>
                 <div v-if="fileMeta[spec.key]" class="plt-pem-summary" :data-testid="`platform-file-info-${spec.key}`">
                   <span class="chip chip-green">已读取文本</span>
                   <span>{{ fileMeta[spec.key].name }}（{{ fileMeta[spec.key].bytes }} 字节）</span>
@@ -447,7 +447,7 @@ function badgeForCertMeta(field?: PlatformFieldView): string {
                   </div>
                   <button type="button" class="btn-link danger" :disabled="isSaving" @click="clearPickedFile(spec.key)">移除本次选择</button>
                 </div>
-                <div class="plt-field-hint">仅展示解析元数据，不回显 PEM 原文、不提供证书下载；过期证书本地拦截并由服务端复核拒绝。</div>
+                <div class="plt-field-hint">仅展示解析结果，不回显原文、不提供下载；过期证书无法保存。</div>
               </div>
             </template>
 
@@ -495,7 +495,7 @@ function badgeForCertMeta(field?: PlatformFieldView): string {
               <span>{{ u.name }}：{{ u.message }}</span>
             </div>
           </div>
-          <div class="plt-field-hint">更新字段：{{ lastUpdatedFields.join('、') }}。自动自检结果仅作诊断展示（self_check 不写操作日志），不回滚已提交保存。</div>
+          <div class="plt-field-hint">更新字段：{{ lastUpdatedFields.join('、') }}。自动自检结果仅作参考，不会回滚已保存的配置。</div>
         </div>
       </div>
 

@@ -49,11 +49,11 @@ function onSubmit(): void {
 
 <template>
   <div v-if="open && user" class="modal-mask" @click.self="!loading && emit('close')">
-    <div class="dialog" role="dialog" aria-modal="true" aria-label="禁用账号" data-testid="user-disable-modal">
+    <div v-focus-trap="() => { if (!loading) emit('close'); }" class="dialog" role="dialog" aria-modal="true" aria-label="禁用账号" data-testid="user-disable-modal">
       <div class="dialog-head">
         <div>
           <div class="dialog-title">禁用账号</div>
-          <div class="dialog-sub">{{ user.nickname }} · {{ user.user_no }} · {{ user.phone_masked }}</div>
+          <div class="dialog-sub">{{ user.nickname }} · {{ user.user_no }} · {{ user.phone_masked }} · 操作人 {{ session.user?.name }}（{{ session.role.roleLabel }}）</div>
         </div>
         <button type="button" class="dialog-close" aria-label="关闭" :disabled="loading" @click="emit('close')">
           <Icon name="close" :size="12" />
@@ -63,7 +63,7 @@ function onSubmit(): void {
       <div class="dialog-body">
         <div class="danger-box">
           <Icon name="alert" :size="14" />
-          <div>禁用后立即失效登录态，小程序请求返回 403。用户资产、积分、余额与流水全部保留，可随时启用。</div>
+          <div>禁用后用户将立即退出登录，无法继续访问小程序。用户资产、积分、余额与流水全部保留，可随时启用。</div>
         </div>
 
         <div class="field">
@@ -79,7 +79,7 @@ function onSubmit(): void {
             <option v-for="r in USER_DISABLE_REASONS" :key="r" :value="r">{{ r }}</option>
           </select>
           <div v-if="reasonError" class="field-error" data-testid="user-disable-reason-error">{{ reasonError }}</div>
-          <div v-else class="field-hint">原因会写入审计日志，并在用户详情展示</div>
+          <div v-else class="field-hint">原因会记录到操作日志，并在用户详情展示</div>
         </div>
 
         <div class="field">
@@ -95,14 +95,9 @@ function onSubmit(): void {
           ></textarea>
           <div class="field-hint">
             <span v-if="noteError" class="u-err-text" data-testid="user-disable-note-error">{{ noteError }}</span>
-            <span v-else>仅管理员可见</span>
+            <span v-else>仅管理员可见，最多 100 字</span>
             <span class="counter">{{ Array.from(note).length }} / 100</span>
           </div>
-        </div>
-
-        <div class="field">
-          <label>操作人</label>
-          <div class="readonly-line">{{ session.user?.name }} · {{ session.user?.role_name }}</div>
         </div>
 
         <div v-if="serverError" class="alert-banner" style="margin:0" data-testid="user-disable-error">

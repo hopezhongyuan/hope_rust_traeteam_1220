@@ -12,11 +12,11 @@ const emit = defineEmits<{ confirm: []; close: [] }>();
 
 <template>
   <div v-if="open" class="modal-mask" @click.self="emit('close')">
-    <div class="dialog" role="dialog" aria-modal="true" aria-label="取消定时任务" data-testid="batch-cancel-schedule-dialog">
+    <div v-focus-trap="() => { if (!loading) emit('close'); }" class="dialog" role="dialog" aria-modal="true" aria-label="取消定时任务" data-testid="batch-cancel-schedule-dialog">
       <div class="dialog-head">
         <div>
           <div class="dialog-title">取消批量定时任务？</div>
-          <div class="dialog-sub">已选 {{ count }} 件商品 · 需要权限 product:schedule</div>
+          <div class="dialog-sub">已选 {{ count }} 件商品 · 取消后到点不再自动执行</div>
         </div>
         <button class="dialog-close" aria-label="关闭" @click="emit('close')"><Icon name="close" :size="12" /></button>
       </div>

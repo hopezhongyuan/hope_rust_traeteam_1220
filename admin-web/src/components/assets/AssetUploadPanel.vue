@@ -72,8 +72,8 @@ defineExpose({
   <div class="as-upload-panel">
     <div v-if="!session.canAssetUpload" class="as-forbidden-inline" data-testid="upload-forbidden-state">
       <div class="empty-icon"><Icon name="lock" :size="28" /></div>
-      <div class="empty-title">缺少 asset:upload 权限</div>
-      <div class="empty-desc">当前角色「{{ session.role.roleLabel }}」无上传权限，上传按钮与拖拽上传已停用。直接调用接口服务端亦会返回 403。</div>
+      <div class="empty-title">无素材上传权限</div>
+      <div class="empty-desc">当前角色「{{ session.role.roleLabel }}」无上传权限，上传按钮与拖拽上传已停用。如需上传请联系超级管理员开通权限。</div>
     </div>
 
     <template v-else>
@@ -87,7 +87,7 @@ defineExpose({
         <div class="as-concurrency-hint">
           <span class="chip chip-blue">并发上限 3</span>
           <span class="chip chip-gray">单批 ≤20 张</span>
-          <span class="hint">第 4 个任务自动排队；若服务端返回 429 将等待重试</span>
+          <span class="hint">第 4 个任务自动排队，稍后自动开始</span>
         </div>
       </div>
 
@@ -120,8 +120,7 @@ defineExpose({
       <div v-if="uploadStore.lastBatchRejection" class="alert-banner" style="margin:0" data-testid="batch-limit-banner">
         <Icon name="alert" :size="14" />
         <div>
-          <b>{{ uploadStore.lastBatchRejection.status }} {{ uploadStore.lastBatchRejection.code }}：</b>
-          {{ uploadStore.lastBatchRejection.message }}
+          <b>{{ uploadStore.lastBatchRejection.message }}</b>
         </div>
         <button type="button" class="btn-link" style="margin-left:auto" @click="uploadStore.clearBatchRejection()">知道了</button>
       </div>
@@ -129,7 +128,7 @@ defineExpose({
       <div v-if="uploadStore.ossConfigError" class="alert-banner as-oss-banner" style="margin:0" data-testid="oss-config-error">
         <Icon name="alert" :size="14" />
         <div>
-          <b>503 OSS_NOT_CONFIGURED：</b>{{ uploadStore.ossConfigError }}。请联系 SRE 配置 OSS_ENDPOINT / OSS_BUCKET / 密钥后再重试，失败任务不会生成素材记录。
+          <b>素材存储暂不可用：</b>{{ uploadStore.ossConfigError }}。请联系运维人员完成存储配置后再重试，失败任务不会生成素材记录。
         </div>
         <button type="button" class="btn-link" style="margin-left:auto" @click="uploadStore.ossConfigError = ''">关闭</button>
       </div>
@@ -152,7 +151,7 @@ defineExpose({
 
       <div class="notice">
         <Icon name="info" :size="14" />
-        <div>失败任务保留在队列中，重试沿用同一幂等键，成功后仅生成 1 条素材记录；OSS 未配置或网络失败时不会显示成功。</div>
+        <div>失败任务保留在队列中，重试成功后仅生成 1 条素材记录；存储未配置或网络失败时不会显示成功。</div>
       </div>
     </template>
   </div>

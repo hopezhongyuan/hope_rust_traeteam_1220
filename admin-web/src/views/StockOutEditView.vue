@@ -9,6 +9,7 @@ import type { InventoryBalanceItem, StockOutOrderDetail } from '../api/types';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
+import { internalToolsVisible } from '../stores/internalAccess';
 import { formatFullTime } from '../utils/format';
 import {
   creatorLabel,
@@ -65,6 +66,7 @@ const overFromServer = ref(false);
 const dupOpen = ref(false);
 
 const isReadonly = computed(() => status.value === 'submitted' || route.query.mode === 'view');
+const internalToolsOn = computed(() => internalToolsVisible());
 const reasonText = computed(() => outReasonLabel(reason.value));
 
 function rowQty(row: EditLine): number | null {
@@ -316,7 +318,7 @@ onMounted(() => { if (initialId) void loadDetail(initialId); });
         </template>
         <template v-else>
           <button class="btn btn-secondary" @click="goLedger"><Icon name="doc" :size="14" />查看流水</button>
-          <button v-if="status === 'submitted' && session.canInventoryOut" class="btn btn-primary" :disabled="submitting" data-testid="repeat-out-btn" @click="repeatSubmit">{{ submitting ? '校验中…' : '再次提交（幂等验证）' }}</button>
+          <button v-if="internalToolsOn && status === 'submitted' && session.canInventoryOut" class="btn btn-primary" :disabled="submitting" data-testid="repeat-out-btn" @click="repeatSubmit">{{ submitting ? '校验中…' : '再次提交（幂等验证）' }}</button>
         </template>
     </Teleport>
 
@@ -342,10 +344,17 @@ onMounted(() => { if (initialId) void loadDetail(initialId); });
         <div><b>{{ overLines.length }} 行超出可用库存：</b><span v-for="(row, i) in overLines" :key="row.key">{{ i > 0 ? '；' : '' }}{{ row.sku_code }} 可用 {{ availableOf(row.sku_id) }} 件，申请 {{ rowQty(row) }} 件</span>。整单不会落库，请调整数量或先入库。</div>
       </div>
       <div v-else-if="actionError" class="inv-banner is-red" data-testid="out-action-error">
-        <Icon name="alert" :size="15" /><div><b v-if="actionErrorCode">{{ actionErrorCode }}：</b>{{ actionError }}</div>
+        <Icon name="alert" :size="15" />
+        <div>
+          <div>{{ actionError }}</div>
+          <details v-if="session.isSuperAdmin && actionErrorCode" class="tech-details">
+            <summary>技术详情</summary>
+            <div class="tech-details-body"><span class="mono">错误码：{{ actionErrorCode }}</span></div>
+          </details>
+        </div>
       </div>
       <div v-else-if="status === 'submitted'" class="inv-banner is-green">
-        <Icon name="check" :size="15" /><div>出库单已提交并生效，内容只读。重复提交将按幂等规则返回原结果，不重复扣减。</div>
+        <Icon name="check" :size="15" /><div>出库单已提交并生效，内容只读。同一单据不会重复扣减库存。</div>
       </div>
 
       <div class="doc-form">
@@ -405,18 +414,23 @@ onMounted(() => { if (initialId) void loadDetail(initialId); });
             <div class="row"><span class="k">合计数量</span><span class="v">{{ formatQty(totalQty) }} 件</span></div>
             <div class="row"><span class="k">影响在库</span><span class="v minus">−{{ formatQty(totalQty) }}</span></div>
             <div class="row"><span class="k">超出可用</span><span class="v" :class="{ minus: overExcessTotal > 0 }">{{ overExcessTotal ? `${formatQty(overExcessTotal)} 件` : '0 件' }}</span></div>
-            <div class="row"><span class="k">幂等键</span><span class="v mono ellipsis" :title="idemKeyLabel('out', docNo)">{{ idemKeyLabel('out', docNo) }}</span></div>
           </div>
           <div class="summary-foot">
             <div v-if="overLines.length" class="danger-box"><Icon name="alert" :size="14" /><div>当前不可提交：存在超可用行。调整数量后按钮恢复，可用量以服务端实时校验为准。</div></div>
-            <div v-else class="notice"><Icon name="shield" :size="14" /><div>提交采用条件更新扣减在库并写负数流水；并发出库只有一笔成功。</div></div>
+            <div v-else class="notice"><Icon name="shield" :size="14" /><div>库存不足时整单不会提交；同一单据不会重复扣减库存。</div></div>
+            <details v-if="session.isSuperAdmin" class="tech-details">
+              <summary>技术详情</summary>
+              <div class="tech-details-body">
+                <div class="row"><span class="k">幂等键</span><span class="v mono ellipsis" :title="idemKeyLabel('out', docNo)">{{ idemKeyLabel('out', docNo) }}</span></div>
+              </div>
+            </details>
           </div>
         </div>
       </div>
     </template>
 
     <InventoryModal :open="overOpen" title="可用库存不足，无法出库" :subtitle="`${docNo || '出库草稿'} · ${reasonText} · 整单不落库`" cancel-text="取消" confirm-text="返回修改数量" test-id="over-stock-modal" @close="overOpen = false" @confirm="overOpen = false">
-      <div class="danger-box"><Icon name="alert" :size="14" /><div>返回 409 <span class="mono">INSUFFICIENT_STOCK</span>。可用 = 在库 − 锁定，锁定中的数量不可出库；请调整数量或先完成入库。</div></div>
+      <div class="danger-box"><Icon name="alert" :size="14" /><div>可用库存不足，整单未提交。可用 = 在库 − 锁定，锁定中的数量不可出库；请调整数量或先完成入库。</div></div>
       <div class="diff-box">
         <div class="diff-row head"><div>SKU</div><div>可用 / 申请</div><div>结果</div></div>
         <div v-for="row in modalOverRows" :key="row.sku_id" class="diff-row" :data-over-sku="row.sku_id">
@@ -429,13 +443,13 @@ onMounted(() => { if (initialId) void loadDetail(initialId); });
       <div class="field-hint">库存不足不会生成任何流水，也不会占用可用量。</div>
     </InventoryModal>
 
-    <InventoryModal :open="dupOpen" title="该单据已提交" :subtitle="`${docNo} · 幂等键 ${idemKeyLabel('out', docNo)}`" test-id="out-dup-modal" @close="dupOpen = false">
-      <div class="notice"><Icon name="check" :size="14" /><div>重复提交返回原结果，不会重复扣减库存或新增出库流水。</div></div>
+    <InventoryModal :open="dupOpen" title="该单据已提交" :subtitle="`${docNo} · 同一单据不会重复扣减库存`" test-id="out-dup-modal" @close="dupOpen = false">
+      <div class="notice"><Icon name="check" :size="14" /><div>该单据已提交生效，系统已返回原结果，不会重复扣减库存或新增出库流水。</div></div>
       <div class="summary-card" style="border:1px solid var(--line);border-radius:12px;padding:4px 14px">
         <div class="row"><span class="k">原单据状态</span><span class="v">已提交</span></div>
         <div class="row"><span class="k">原提交时间</span><span class="v">{{ formatFullTime(submittedAt) }}</span></div>
         <div class="row"><span class="k">本次变动</span><span class="v">0 件</span></div>
-        <div class="row"><span class="k">幂等键</span><span class="v mono">{{ idemKeyLabel('out', docNo) }}</span></div>
+        <div v-if="internalToolsOn" class="row"><span class="k">幂等键</span><span class="v mono">{{ idemKeyLabel('out', docNo) }}</span></div>
       </div>
       <template #footer><button class="btn btn-primary" @click="dupOpen = false">知道了</button></template>
     </InventoryModal>

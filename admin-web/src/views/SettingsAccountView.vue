@@ -418,7 +418,7 @@ async function confirmUnlock(): Promise<void> {
           type="button"
           class="btn btn-primary"
           :disabled="!canWrite"
-          :title="canWrite ? '' : '需要 role:write 权限'"
+          :title="canWrite ? '' : '当前账号无角色配置权限'"
           data-testid="account-create-btn"
           @click="openCreate"
         >
@@ -428,7 +428,7 @@ async function confirmUnlock(): Promise<void> {
 
     <div v-if="!canWrite" class="notice notice-amber" style="margin-bottom:16px" data-testid="account-readonly-notice">
       <Icon name="lock" :size="14" />
-      <span>当前角色缺少 <b class="mono">role:write</b> 权限，仅可查看子账号列表，所有写操作按钮已禁用。</span>
+      <span>当前账号没有角色配置权限，仅可查看子账号列表，所有写操作按钮已禁用。</span>
     </div>
 
     <div class="card">
@@ -496,7 +496,7 @@ async function confirmUnlock(): Promise<void> {
               <td>
                 <div style="display:flex;align-items:center;gap:6px">
                   <span class="cell-name-strong">{{ item.name }}</span>
-                  <span v-if="item.is_super" class="chip chip-blue">超管</span>
+                  <span v-if="item.is_super" class="chip chip-blue">超级管理员</span>
                 </div>
                 <div v-if="item.must_change_password" class="cell-sub">下次登录需改密</div>
               </td>
@@ -576,11 +576,11 @@ async function confirmUnlock(): Promise<void> {
 
     <!-- 新建 / 编辑子账号 -->
     <div v-if="formModal.open" class="modal-mask" data-testid="account-form-modal">
-      <div class="dialog" role="dialog" aria-modal="true" :aria-label="formModal.mode === 'create' ? '新建子账号' : '编辑子账号'">
+      <div v-focus-trap="() => { if (!formModal.submitting) formModal.open = false; }" class="dialog" role="dialog" aria-modal="true" :aria-label="formModal.mode === 'create' ? '新建子账号' : '编辑子账号'">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">{{ formModal.mode === 'create' ? '新建子账号' : '编辑子账号' }}</div>
-            <div class="dialog-sub">{{ formModal.mode === 'create' ? '新账号首次登录需强制修改密码，角色仅可分配非超管角色。' : '手机号不可修改；变更角色后既有会话不失效，下一次请求按新权限判定。' }}</div>
+            <div class="dialog-sub">{{ formModal.mode === 'create' ? '新账号首次登录需修改密码，仅可分配非超级管理员角色。' : '手机号不可修改；变更角色后下一次操作按新权限生效。' }}</div>
           </div>
           <button type="button" class="dialog-close" aria-label="关闭" :disabled="formModal.submitting" @click="formModal.open = false">
             <Icon name="close" :size="12" />
@@ -621,7 +621,7 @@ async function confirmUnlock(): Promise<void> {
               <option :value="0" disabled>请选择角色</option>
               <option v-for="r in assignableRoles" :key="r.id" :value="r.id">{{ r.name }}（{{ r.code }}）</option>
             </select>
-            <div v-if="formModal.targetIsSuper" class="field-hint">唯一超管不可降级或改派角色。</div>
+            <div v-if="formModal.targetIsSuper" class="field-hint">唯一超级管理员不可降级或改派角色。</div>
             <div v-if="formErrors.role_id" class="field-error">{{ formErrors.role_id }}</div>
           </div>
 
@@ -660,7 +660,7 @@ async function confirmUnlock(): Promise<void> {
 
     <!-- 停用 -->
     <div v-if="disableModal.open && disableModal.item" class="modal-mask" data-testid="account-disable-modal">
-      <div class="dialog" role="dialog" aria-modal="true">
+      <div v-focus-trap="() => { if (!disableModal.submitting) disableModal.open = false; }" class="dialog" role="dialog" aria-modal="true" aria-label="停用子账号">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">停用子账号</div>
@@ -677,7 +677,7 @@ async function confirmUnlock(): Promise<void> {
           </div>
           <div class="field">
             <label>补充说明<span class="counter">{{ disableModal.note.length }}/100</span></label>
-            <input v-model="disableModal.note" class="input" maxlength="100" placeholder="选填，说明将写入审计日志" data-testid="disable-note" />
+            <input v-model="disableModal.note" class="input" maxlength="100" placeholder="选填，说明将记录到操作日志" data-testid="disable-note" />
           </div>
           <div v-if="disableModal.error" class="auth-error" data-testid="disable-error"><Icon name="alert" :size="14" /><span>{{ disableModal.error }}</span></div>
         </div>
@@ -692,7 +692,7 @@ async function confirmUnlock(): Promise<void> {
 
     <!-- 启用 -->
     <div v-if="enableModal.open && enableModal.item" class="modal-mask" data-testid="account-enable-modal">
-      <div class="dialog" role="dialog" aria-modal="true">
+      <div v-focus-trap="() => { if (!enableModal.submitting) enableModal.open = false; }" class="dialog" role="dialog" aria-modal="true" aria-label="启用子账号">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">启用子账号</div>
@@ -701,7 +701,7 @@ async function confirmUnlock(): Promise<void> {
           <button type="button" class="dialog-close" aria-label="关闭" @click="enableModal.open = false"><Icon name="close" :size="12" /></button>
         </div>
         <div class="dialog-body">
-          <div class="notice"><Icon name="info" :size="14" /><span>启用将同步清除停用审计、失败计数与锁定状态。账号原密码保持不变（除非已被重置）。</span></div>
+          <div class="notice"><Icon name="info" :size="14" /><span>启用后将清除失败计数与锁定状态。账号原密码保持不变（除非已被重置）。</span></div>
           <div v-if="enableModal.error" class="auth-error" data-testid="enable-error"><span>{{ enableModal.error }}</span></div>
         </div>
         <div class="dialog-foot">
@@ -713,7 +713,7 @@ async function confirmUnlock(): Promise<void> {
 
     <!-- 重置密码 -->
     <div v-if="resetModal.open && resetModal.item" class="modal-mask" data-testid="account-reset-modal">
-      <div class="dialog" role="dialog" aria-modal="true">
+      <div v-focus-trap="() => { if (!resetModal.submitting) resetModal.open = false; }" class="dialog" role="dialog" aria-modal="true" aria-label="重置密码">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">重置密码</div>
@@ -743,7 +743,7 @@ async function confirmUnlock(): Promise<void> {
 
     <!-- 解锁 -->
     <div v-if="unlockModal.open && unlockModal.item" class="modal-mask" data-testid="account-unlock-modal">
-      <div class="dialog" role="dialog" aria-modal="true">
+      <div v-focus-trap="() => { if (!unlockModal.submitting) unlockModal.open = false; }" class="dialog" role="dialog" aria-modal="true" aria-label="解锁账号">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">解锁账号</div>

@@ -102,18 +102,18 @@ async function cancelSchedule(): Promise<void> {
 
 <template>
   <div v-if="open && product" class="modal-mask" @click.self="emit('close')">
-    <div class="dialog" role="dialog" aria-modal="true" aria-label="定时上下架" data-testid="schedule-dialog">
+    <div v-focus-trap="() => { if (!saving && !cancelling) emit('close'); }" class="dialog" role="dialog" aria-modal="true" aria-label="定时上下架" data-testid="schedule-dialog">
       <div class="dialog-head">
         <div>
           <div class="dialog-title">定时上下架</div>
-          <div class="dialog-sub">{{ product.name }} · 当前状态：{{ statusText }} · 需要权限 product:schedule</div>
+          <div class="dialog-sub">{{ product.name }} · 当前状态：{{ statusText }}</div>
         </div>
         <button class="dialog-close" aria-label="关闭" @click="emit('close')"><Icon name="close" :size="12" /></button>
       </div>
       <div class="dialog-body">
         <div v-if="!session.canSchedule" class="notice notice-amber">
           <Icon name="lock" :size="14" />
-          <div>当前角色未授予 <b>product:schedule</b> 权限，服务端将返回 403；可在弹层中验证或前往无权限页查看。</div>
+          <div>当前账号没有定时上下架权限，无法提交；如需使用请联系超级管理员开通。</div>
         </div>
         <div class="field">
           <label>执行动作</label>
@@ -130,7 +130,7 @@ async function cancelSchedule(): Promise<void> {
         <div class="field">
           <label>执行时间（北京时间）<span class="req">*</span></label>
           <input v-model="timeInput" class="input num" type="datetime-local" data-testid="schedule-time-input" />
-          <div class="field-hint">需晚于当前时间 5 分钟以上；提交时按 Asia/Shanghai (+08:00) 转为 UTC ISO</div>
+          <div class="field-hint">需晚于当前时间 5 分钟以上，按北京时间执行</div>
         </div>
         <div class="quick">
           <button type="button" @click="timeInput = beijingInputAfterMinutes(15)">15 分钟后</button>

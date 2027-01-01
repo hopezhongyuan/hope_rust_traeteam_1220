@@ -185,7 +185,7 @@ async function toggleStatus(item: CouponTemplateItem) {
     <div class="mkt-stat-grid" style="margin-top:16px">
       <div class="card mkt-stat"><div class="mkt-stat-label">当前页进行中模板</div><div class="mkt-stat-value num">{{ pageSummary.active }}</div><div class="hint">总筛选命中 {{ formatPoints(total) }} 个模板</div></div>
       <div class="card mkt-stat"><div class="mkt-stat-label">当前页已发放</div><div class="mkt-stat-value num">{{ formatPoints(pageSummary.issued) }}</div><div class="hint">按当前页模板汇总</div></div>
-      <div class="card mkt-stat"><div class="mkt-stat-label">当前页已核销</div><div class="mkt-stat-value num">{{ formatPoints(pageSummary.used) }}</div><div class="hint">退款退券以服务端实例状态为准</div></div>
+      <div class="card mkt-stat"><div class="mkt-stat-label">当前页已核销</div><div class="mkt-stat-value num">{{ formatPoints(pageSummary.used) }}</div><div class="hint">退款退券以实际券状态为准</div></div>
       <div class="card mkt-stat"><div class="mkt-stat-label">核销率（当前页）</div><div class="mkt-stat-value num">{{ pageSummary.issued ? ((pageSummary.used / pageSummary.issued) * 100).toFixed(1) : '0.0' }}%</div><div class="hint">已核销 / 已发放</div></div>
     </div>
 
@@ -231,11 +231,11 @@ async function toggleStatus(item: CouponTemplateItem) {
     <CouponGrantDialog :open="Boolean(grantTarget)" :coupon="grantTarget" @close="grantTarget = null" @granted="loadList" />
 
     <div v-if="editOpen" class="modal-mask" data-testid="coupon-modal" @click.self="editOpen = false">
-      <div class="dialog" style="width:620px">
-        <div class="dialog-head"><div><div class="dialog-title">{{ editItem ? '编辑优惠券' : '新建优惠券' }}</div><div class="dialog-sub">门槛为 0 自动归为无门槛券；高于 0 归为满减券。</div></div><button type="button" class="dialog-close" @click="editOpen = false">×</button></div>
+      <div v-focus-trap="() => { if (!saving) editOpen = false; }" class="dialog" style="width:620px" role="dialog" aria-modal="true" aria-labelledby="coupon-dialog-title">
+        <div class="dialog-head"><div><div id="coupon-dialog-title" class="dialog-title">{{ editItem ? '编辑优惠券' : '新建优惠券' }}</div><div class="dialog-sub">门槛为 0 自动归为无门槛券；高于 0 归为满减券。</div></div><button type="button" class="dialog-close" aria-label="关闭" @click="editOpen = false">×</button></div>
         <div class="dialog-body">
           <div class="field">
-            <label>模板 ID</label>
+            <label>模板编号</label>
             <div style="display:flex;align-items:center;gap:8px" data-testid="coupon-edit-id-row">
               <span class="num" data-testid="coupon-edit-id">{{ editItem ? `#${editItem.id}` : '保存后自动生成' }}</span>
               <button v-if="editItem" type="button" class="btn-link" data-testid="coupon-edit-copy-id" @click="copyCouponId(editItem.id)">复制</button>
@@ -261,7 +261,7 @@ async function toggleStatus(item: CouponTemplateItem) {
             <div class="field"><label>每人限领（1–100）</label><input v-model="form.perUserLimit" class="input num" data-testid="coupon-limit-input" /></div>
             <div class="field"><label>模板状态</label><select v-model="form.status" class="select"><option value="enabled">启用</option><option value="disabled">停用</option></select></div>
           </div>
-          <div v-if="editItem" class="field-hint">已发放 {{ editItem.issued_qty }} 张，发放总量不可低于已发数量（否则返回 409 TOTAL_QTY_BELOW_ISSUED）。</div>
+          <div v-if="editItem" class="field-hint">已发放 {{ editItem.issued_qty }} 张，发放总量不可低于已发数量。</div>
           <div v-if="saveError" class="mkt-error-box" data-testid="coupon-save-error">{{ saveError }}</div>
         </div>
         <div class="dialog-foot"><button type="button" class="btn btn-secondary" @click="editOpen = false">取消</button><button type="button" class="btn btn-primary" :disabled="saving" data-testid="coupon-save-btn" @click="save">{{ saving ? '保存中…' : editItem ? '保存修改' : '创建' }}</button></div>

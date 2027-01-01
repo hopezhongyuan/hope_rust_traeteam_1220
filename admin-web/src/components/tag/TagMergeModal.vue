@@ -104,7 +104,7 @@ async function executeMerge(): Promise<void> {
 
 <template>
   <div v-if="open && source" class="modal-mask" @click.self="!merging && emit('close')">
-    <div class="dialog" style="width:640px" role="dialog" aria-modal="true" aria-label="合并标签" data-testid="tag-merge-modal">
+    <div v-focus-trap="() => { if (!merging) emit('close'); }" class="dialog" style="width:640px" role="dialog" aria-modal="true" aria-label="合并标签" data-testid="tag-merge-modal">
       <div class="dialog-head">
         <div>
           <div class="dialog-title">合并标签</div>
@@ -129,7 +129,7 @@ async function executeMerge(): Promise<void> {
             <option value="">{{ loadingTargets ? '加载中…' : candidates.length ? '请选择同层启用目标标签' : '暂无同层启用目标标签' }}</option>
             <option v-for="t in candidates" :key="t.id" :value="String(t.id)">{{ t.name }}（{{ tagLayerLabel(t.layer) }} · {{ t.member_count }} 人）</option>
           </select>
-          <div class="field-hint">仅列出同层、启用且未合并的标签；跨层、已停用或已合并状态以服务端校验结果为准。</div>
+          <div class="field-hint">仅列出同类型、启用且未合并的标签。</div>
         </div>
 
         <div v-if="previewLoading" class="tg-notice" data-testid="tag-merge-preview-loading">正在获取合并预览…</div>

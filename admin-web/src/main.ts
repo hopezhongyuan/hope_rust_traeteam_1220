@@ -1,6 +1,7 @@
 import { createApp } from 'vue';
 import App from './App.vue';
 import { restoreSession } from './stores/session';
+import { vFocusTrap } from './utils/dialogFocus';
 import './styles/main.css';
 import './styles/inventory.css';
 import './styles/asset.css';
@@ -15,5 +16,5 @@ import './styles/analytics.css';
 import './styles/platform.css';
 
 restoreSession().finally(() => {
-  createApp(App).mount('#app');
+  createApp(App).directive('focus-trap', vFocusTrap).mount('#app');
 });

@@ -43,7 +43,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown));
 
 <template>
   <div v-if="open" class="modal-mask" @click.self="close">
-    <div class="dialog order-dialog" role="dialog" aria-modal="true" :aria-label="title" :data-testid="testId">
+    <div v-focus-trap="close" class="dialog order-dialog" role="dialog" aria-modal="true" :aria-label="title" :data-testid="testId">
       <div class="dialog-head">
         <div style="min-width:0">
           <div class="dialog-title">{{ title }}</div>

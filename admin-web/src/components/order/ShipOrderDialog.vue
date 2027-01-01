@@ -131,9 +131,9 @@ async function submit(): Promise<void> {
       <div v-if="fieldErrors.tracking_no" class="field-error" data-testid="ship-tracking-error">{{ fieldErrors.tracking_no }}</div>
     </div>
     <div v-if="mode === 'edit'" class="field">
-      <label>更正说明（写入订单日志）</label>
+      <label>更正说明（记录到订单日志）</label>
       <input v-model="reason" class="input" placeholder="选填，例如用户反馈原单号填写有误" maxlength="200" data-testid="ship-edit-reason" />
     </div>
-    <div v-if="mode === 'ship'" class="field-hint">重复发货将被服务端拒绝（409 ALREADY_SHIPPED）；连点提交只会生效一次。</div>
+    <div v-if="mode === 'ship'" class="field-hint">重复发货不会生效；连点提交只会生效一次。</div>
   </OrderModalShell>
 </template>

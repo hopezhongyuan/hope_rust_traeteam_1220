@@ -76,7 +76,7 @@ onMounted(() => {
   if (!session.hasPermission('platform:read')) {
     navigate('/admin/403', {
       perm: 'platform:read',
-      message: '当前角色缺少 platform:read 权限，无法查看平台参数。',
+      message: '当前账号没有查看平台参数的权限。',
       from: route.fullKey,
     }, { replace: true });
     return;
@@ -99,7 +99,7 @@ async function loadSettings(initial = false): Promise<void> {
       navigate('/admin/403', {
         perm: 'platform:read',
         code,
-        message: '当前账号缺少 platform:read 权限，服务端已拒绝读取平台参数。',
+        message: '当前账号没有查看平台参数的权限。',
         from: route.fullKey,
       }, { replace: true });
       return;
@@ -112,8 +112,8 @@ async function loadSettings(initial = false): Promise<void> {
     }
     loadErrorCode.value = code;
     loadError.value = apiErr?.status === 0
-      ? '网络连接失败，无法读取平台参数；未展示缓存或伪造状态。'
-      : '平台参数读取失败，请重试；页面未展示伪造的配置或自检状态。';
+      ? '网络连接失败，无法读取平台参数，请稍后重试。'
+      : '平台参数读取失败，请稍后重试。';
   } finally {
     loading.value = false;
   }
@@ -130,7 +130,7 @@ async function onSelfCheck(): Promise<void> {
     decryptError.value = false;
     notice.value = {
       kind: result.overall === 'fail' ? 'red' : 'green',
-      text: `本地自检已完成：${selfCheckOverallLabel(result.overall)}（${result.items.length} 项本地规则 + ${result.unverified.length} 项未验证）。本地校验不代表已在微信侧生效。`,
+      text: `自检已完成：${selfCheckOverallLabel(result.overall)}（本地检查 ${result.items.length} 项，另有 ${result.unverified.length} 项无法在本地验证）。本地校验不代表已在微信侧生效。`,
     };
   } catch (err) {
     const apiErr = err instanceof ApiClientError ? err : null;
@@ -140,10 +140,10 @@ async function onSelfCheck(): Promise<void> {
       return;
     }
     checkError.value = apiErr?.code === 'SUPER_ADMIN_ONLY'
-      ? '无权限执行该操作（SUPER_ADMIN_ONLY）'
+      ? '无权限执行该操作，请联系超级管理员'
       : apiErr?.code === 'FORBIDDEN'
-        ? '缺少 platform:read 权限，无法读取自检结果'
-        : '本地自检请求失败，请稍后重试（未写入任何配置）';
+        ? '当前账号没有读取自检结果的权限'
+        : '自检请求失败，请稍后重试（未修改任何配置）';
   } finally {
     checking.value = false;
   }
@@ -200,14 +200,14 @@ function onFieldDeleted(payload: { source: string; fieldLabel: string; settings:
   deleteTarget.value = null;
   notice.value = {
     kind: 'green',
-    text: `已删除「${payload.fieldLabel}」的库内配置，当前来源：${sourceText(payload.source)}。已重新执行本地自检并写审计（仅字段名与来源）。`,
+    text: `已移除「${payload.fieldLabel}」的库内配置，当前来源：${sourceText(payload.source)}。已重新自检并记录操作日志。`,
   };
-  showToast(`已删除库内配置，当前来源：${sourceText(payload.source)}`);
+  showToast(`已移除库内配置，当前来源：${sourceText(payload.source)}`);
 }
 
 function onDeleteError(code: string): void {
   if (code === 'SUPER_ADMIN_ONLY') {
-    notice.value = { kind: 'red', text: '删除被拒绝：写操作仅超管可执行（403 SUPER_ADMIN_ONLY），已写失败审计。' };
+    notice.value = { kind: 'red', text: '移除被拒绝：仅超级管理员可执行该操作。' };
   }
 }
 </script>
@@ -222,7 +222,7 @@ function onDeleteError(code: string): void {
           type="button"
           class="btn btn-secondary btn-sm"
           :disabled="checking"
-          title="手动执行只读本地自检（需 platform:read，不改配置、不写审计）"
+          title="手动执行本地自检，不会修改配置"
           data-testid="platform-self-check-btn"
           @click="onSelfCheck"
         >
@@ -233,18 +233,17 @@ function onDeleteError(code: string): void {
     <div v-if="!isSuper" class="plt-banner plt-banner-gray plt-readonly-banner" data-testid="platform-readonly-banner">
       <div class="plt-banner-title">
         <Icon name="lock" :size="14" /><strong>只读视图 · 当前角色 {{ session.user?.role_name || '—' }}</strong>
-        <span class="chip chip-gray mono">platform:read</span>
       </div>
       <div class="plt-banner-detail">
-        当前账号仅具备读取权限，页面不展示保存、上传、替换与删除入口。可查看来源、掩码值、平台证书解析元数据与最近本地自检结果，并可触发只读本地自检（不改配置、不写审计）；写接口由服务端强制 403 SUPER_ADMIN_ONLY。
+        当前账号仅可查看平台参数，不展示保存、上传、替换与移除入口。可查看配置状态、掩码值与最近自检结果，并可手动执行本地自检（不会修改配置）。
       </div>
     </div>
     <div v-else class="plt-banner plt-banner-blue">
       <div class="plt-banner-title">
         <Icon name="shield" :size="14" /><strong>超级管理员视图</strong>
-        <span class="chip chip-blue">仅超管可写</span>
+        <span class="chip chip-blue">仅超级管理员可修改</span>
       </div>
-      <div class="plt-banner-detail">按组原子提交、保存后自动本地自检；高危凭据 / 证书变更需二次确认；删除库内值需输入确认词。</div>
+      <div class="plt-banner-detail">整组配置一起保存，保存后自动自检；凭据与证书变更需二次确认；移除库内配置需输入确认词。</div>
     </div>
 
     <!-- 证书到期预警条 -->
@@ -266,14 +265,14 @@ function onDeleteError(code: string): void {
     <!-- 主密钥 / 解密故障：不回落 env、不展示字段值 -->
     <div v-if="decryptError" class="card" data-testid="platform-decrypt-error">
       <div class="card-head">
-        <div class="card-title">主密钥故障 · 库内密文解密失败</div>
-        <span class="chip chip-red mono">503 PLATFORM_SECRET_DECRYPT_FAILED</span>
+        <div class="card-title">配置读取失败</div>
+        <span class="chip chip-red">已保存的加密配置无法解密</span>
       </div>
       <div class="card-body">
         <div class="plt-banner plt-banner-red" data-state="decrypt_failed">
-          <div class="plt-banner-title"><Icon name="alert" :size="14" /><strong>无法解密数据库中的平台参数密文</strong></div>
+          <div class="plt-banner-title"><Icon name="alert" :size="14" /><strong>无法读取已保存的加密配置</strong></div>
           <div class="plt-banner-detail">
-            请检查 CONFIG_ENCRYPTION_KEY 是否匹配或库内密文行是否被篡改。系统不会回退使用同名环境变量，也不会展示任何字段明文、掩码或环境变量回退值。请修复密钥 / 密文后重新读取。
+            请联系超级管理员检查服务端配置密钥是否一致，修复后重新读取。系统不会改用其他来源的配置，也不会展示任何明文或掩码。
           </div>
         </div>
         <div class="plt-status-grid" style="margin-top:16px">
@@ -296,7 +295,7 @@ function onDeleteError(code: string): void {
         <div class="plt-skeleton-line" style="width:90%;margin-top:14px"></div>
         <div class="plt-skeleton-line" style="width:82%;margin-top:12px"></div>
         <div class="plt-skeleton-line" style="width:76%;margin-top:12px"></div>
-        <div class="plt-muted" style="margin-top:14px;font-size:12px">正在从服务端读取加密配置与本地自检结果…</div>
+        <div class="plt-muted" style="margin-top:14px;font-size:12px">正在读取配置与自检结果…</div>
       </div>
     </div>
 
@@ -305,7 +304,7 @@ function onDeleteError(code: string): void {
       <div class="card-body">
         <div class="plt-banner plt-banner-red">
           <div class="plt-banner-title"><Icon name="alert" :size="14" /><strong>{{ loadError }}</strong></div>
-          <div v-if="loadErrorCode" class="mono plt-banner-detail">{{ loadErrorCode }}</div>
+          <div v-if="loadErrorCode && isSuper" class="mono plt-banner-detail">{{ loadErrorCode }}</div>
         </div>
         <button type="button" class="btn btn-secondary btn-sm" style="margin-top:12px" data-testid="platform-load-retry-btn" @click="loadSettings(true)">重试读取</button>
       </div>
@@ -327,19 +326,18 @@ function onDeleteError(code: string): void {
             <span class="chip" :class="s.status.chipClass" :data-testid="`platform-group-status-${s.meta.group}`">{{ s.status.text }}</span>
           </div>
           <div class="plt-summary-count">{{ s.status.configuredCount }} / {{ s.status.totalCount }} 已配置</div>
-          <div class="plt-muted plt-small-line">库内配置 {{ s.status.dbCount }} 项 · 环境变量 {{ s.status.envCount }} 项</div>
-          <div class="plt-muted plt-small-line">{{ s.meta.groupKeyText }}</div>
+          <div class="plt-muted plt-small-line">库内保存 {{ s.status.dbCount }} 项 · 环境变量 {{ s.status.envCount }} 项</div>
         </div>
         <div class="plt-summary-card" data-testid="platform-last-check-summary">
           <div class="plt-summary-head">
-            <span class="plt-summary-title">最近本地自检</span>
+            <span class="plt-summary-title">最近自检</span>
             <span v-if="report" class="chip" :class="report.overall === 'fail' ? 'chip-red' : report.overall === 'warn' ? 'chip-amber' : 'chip-green'">
               {{ selfCheckOverallLabel(report.overall) }}
             </span>
           </div>
           <div class="plt-summary-time">{{ report ? formatDateTimeZh(report.checked_at) : '—' }}</div>
-          <div class="plt-muted plt-small-line">{{ report?.items.length || 0 }} 项本地规则 · {{ report?.unverified.length || 0 }} 项未验证</div>
-          <div class="plt-muted plt-small-line">读：platform:read · 写：仅超管</div>
+          <div class="plt-muted plt-small-line">本地检查 {{ report?.items.length || 0 }} 项 · 未验证 {{ report?.unverified.length || 0 }} 项</div>
+          <div class="plt-muted plt-small-line">修改配置仅超级管理员可操作</div>
         </div>
       </div>
 
@@ -354,7 +352,11 @@ function onDeleteError(code: string): void {
               </span>
               <span class="chip chip-gray">{{ computeGroupStatus(meta.group, settings, false).configuredCount }} / {{ computeGroupStatus(meta.group, settings, false).totalCount }} 已配置</span>
             </div>
-            <div class="card-sub">{{ meta.desc }} 组标识：{{ meta.group }}。</div>
+            <div class="card-sub">{{ meta.desc }}</div>
+            <details v-if="isSuper" class="tech-details">
+              <summary>技术详情</summary>
+              <div class="tech-details-body"><div class="mono">{{ meta.groupKeyText }} · 组标识 {{ meta.group }}</div></div>
+            </details>
           </div>
           <div v-if="isSuper" class="page-actions">
             <button
@@ -372,10 +374,10 @@ function onDeleteError(code: string): void {
             <thead>
               <tr>
                 <th style="width:27%">字段</th>
-                <th style="width:31%">当前值（掩码）/ 元数据</th>
+                <th style="width:31%">当前值</th>
                 <th style="width:12%">来源</th>
                 <th>规则与状态</th>
-                <th v-if="isSuper" style="width:112px">库内值操作</th>
+                <th v-if="isSuper" style="width:112px">操作</th>
               </tr>
             </thead>
             <tbody>
@@ -388,8 +390,13 @@ function onDeleteError(code: string): void {
               >
                 <td>
                   <div class="plt-field-name">{{ row.label }}</div>
-                  <div class="mono plt-key-line">{{ specLabel(row.field) }}</div>
-                  <div class="mono plt-key-sub">{{ row.field }}</div>
+                  <details v-if="isSuper" class="tech-details">
+                    <summary>技术详情</summary>
+                    <div class="tech-details-body">
+                      <div class="mono plt-key-line">{{ specLabel(row.field) }}</div>
+                      <div class="mono plt-key-sub">{{ row.field }}</div>
+                    </div>
+                  </details>
                 </td>
                 <td>
                   <div class="plt-value-primary" :class="{ 'mono': row.sensitive || row.field !== 'wechat_pay_platform_public_key' }" :data-testid="`platform-value-${row.field}`">
@@ -404,12 +411,11 @@ function onDeleteError(code: string): void {
                 </td>
                 <td>
                   <span class="chip" :class="sourceChipClass(row.source)" :data-testid="`platform-source-${row.field}`">{{ sourceText(row.source) }}</span>
-                  <div class="mono plt-key-sub" style="margin-top:4px">{{ row.source }}</div>
                 </td>
                 <td>
                   <div v-if="expiryNote(row)" class="plt-status-note">{{ expiryNote(row) }}</div>
                   <div v-if="row.updated_by_name && row.source === 'db'" class="plt-muted plt-small-line">
-                    v{{ row.version || 1 }} · {{ row.updated_by_name }} · {{ formatDateTimeZh(row.updated_at) }}
+                    {{ row.updated_by_name }} · {{ formatDateTimeZh(row.updated_at) }}
                   </div>
                   <div v-else class="plt-muted plt-small-line">{{ fieldSpecOf(row.field)?.ruleText }}</div>
                 </td>
@@ -421,9 +427,9 @@ function onDeleteError(code: string): void {
                     :data-testid="`platform-delete-${row.field}`"
                     @click="deleteTarget = row"
                   >
-删除库内值
+移除库内配置
 </button>
-                  <span v-else class="plt-muted plt-small-line">非库内来源</span>
+                  <span v-else class="plt-muted plt-small-line">—</span>
                 </td>
               </tr>
             </tbody>
@@ -436,10 +442,10 @@ function onDeleteError(code: string): void {
         <div class="card-head">
           <div>
             <div class="card-title">
-              最近本地自检结果
+              最近自检结果
               <span class="chip" :class="report.overall === 'fail' ? 'chip-red' : report.overall === 'warn' ? 'chip-amber' : 'chip-green'">{{ selfCheckOverallLabel(report.overall) }}</span>
             </div>
-            <div class="card-sub">检查时间 {{ formatDateTimeZh(report.checked_at) }} · 仅本地静态与密码学校验，不发起任何微信网络请求</div>
+            <div class="card-sub">检查时间 {{ formatDateTimeZh(report.checked_at) }} · 仅本地校验，不会向微信发起请求</div>
           </div>
           <div style="display:flex;gap:6px;flex-wrap:wrap">
             <span class="chip chip-green">通过 {{ checkCounts.pass }}</span>
@@ -450,7 +456,7 @@ function onDeleteError(code: string): void {
         </div>
         <div class="card-body">
           <div class="plt-banner plt-banner-gray" style="margin-bottom:14px">
-            自检边界：自检仅做本地检查，不发起微信网络请求；固定提示「本地配置校验通过，不代表已在微信侧生效」。不验证凭据在微信侧真伪，不验证商户号与私钥匹配，不验证回调地址公网可达。手动自检不写操作日志。
+            自检仅做本地校验，不会向微信发起请求，因此结果不代表已在微信侧生效；手动自检不会写入操作日志。
           </div>
           <div class="plt-check-grid">
             <div v-for="item in report.items" :key="item.code" class="plt-check-item" :data-code="item.code" :data-status="item.status">
@@ -460,20 +466,20 @@ function onDeleteError(code: string): void {
                   {{ selfCheckItemBadge(item.status).text }}
                 </span>
               </div>
-              <div class="mono plt-key-sub">{{ item.code }}<span v-if="item.field"> · {{ item.field }}</span></div>
+              <div v-if="isSuper" class="mono plt-key-sub">{{ item.code }}<span v-if="item.field"> · {{ item.field }}</span></div>
               <div class="plt-check-msg">{{ item.message }}</div>
             </div>
           </div>
 
           <div class="plt-unverified-section" data-testid="platform-unverified-list">
-            <div class="plt-unverified-title">未验证项（本地无法判定，固定标记「未验证」）</div>
+            <div class="plt-unverified-title">无法在本地验证的项</div>
             <div class="plt-unverified-grid">
               <div v-for="u in report.unverified" :key="u.code" class="plt-check-item" :data-code="u.code" data-status="unverified">
                 <div class="plt-check-item-top">
                   <span class="plt-check-name">{{ u.name }}</span>
                   <span class="chip chip-gray" data-testid="platform-unverified-badge">未验证</span>
                 </div>
-                <div class="mono plt-key-sub">{{ u.code }}</div>
+                <div v-if="isSuper" class="mono plt-key-sub">{{ u.code }}</div>
                 <div class="plt-check-msg">{{ u.message }}</div>
               </div>
             </div>
@@ -483,23 +489,23 @@ function onDeleteError(code: string): void {
 
       <!-- 来源优先级与审计口径 -->
       <div class="plt-bottom-grid">
-        <div class="card">
-          <div class="card-head"><div class="card-title">来源优先级与解密口径</div></div>
+        <div v-if="isSuper" class="card">
+          <div class="card-head"><div class="card-title">配置来源说明</div></div>
           <div class="card-body">
-            <div class="plt-source-row"><span class="chip chip-blue">db · 库内配置</span><span>库内有密文且可解密，优先使用并覆盖环境变量</span></div>
-            <div class="plt-source-row"><span class="chip chip-gray">env · 环境变量</span><span>库内无该字段，回落启动期环境变量快照</span></div>
-            <div class="plt-source-row"><span class="chip chip-gray">missing · 未配置</span><span>库内与环境变量均无该字段</span></div>
-            <div class="plt-source-row"><span class="chip chip-red">503 解密失败</span><span>明确报错（主密钥故障），绝不回落环境变量</span></div>
+            <div class="plt-source-row"><span class="chip chip-blue">库内配置</span><span>后台保存的配置优先使用，并覆盖环境变量</span></div>
+            <div class="plt-source-row"><span class="chip chip-gray">环境变量</span><span>后台未保存时，使用服务端环境变量中的配置</span></div>
+            <div class="plt-source-row"><span class="chip chip-gray">未配置</span><span>后台与环境变量均未配置该项</span></div>
+            <div class="plt-source-row"><span class="chip chip-red">读取失败</span><span>已保存配置无法解密时明确报错，不改用其他来源</span></div>
           </div>
         </div>
         <div class="card">
           <div class="card-head">
-            <div class="card-title">操作日志与审计口径</div>
-            <button type="button" class="btn btn-secondary btn-sm" data-testid="platform-audit-card-btn" @click="goAudit">查看 09 操作日志</button>
+            <div class="card-title">操作日志说明</div>
+            <button type="button" class="btn btn-secondary btn-sm" data-testid="platform-audit-card-btn" @click="goAudit">查看操作日志</button>
           </div>
           <div class="card-body">
-            <p class="plt-p">审计记录模块 <span class="mono">platform</span>，只包含本次变更的字段名数组、来源变化（<span class="mono">db / env / missing</span>）、结果与错误码。</p>
-            <p class="plt-p plt-muted">绝不记录字段值明文、密文、掩码片段、长度、指纹、PEM 或证书序列号；日志详情只读，不可修改或删除。</p>
+            <p class="plt-p">平台参数的保存与移除会记录操作日志，仅包含变更的字段名与来源变化，不记录字段值。</p>
+            <p class="plt-p plt-muted">不记录明文、密文、掩码、PEM 或证书序列号；日志只读，不可修改或删除。</p>
           </div>
         </div>
       </div>

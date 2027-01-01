@@ -96,7 +96,7 @@ function goPage(p: number, ps: number): void {
 }
 function requireOutPermission(action: string): boolean {
   if (session.canInventoryOut) return true;
-  navigate('/admin/403', { perm: INVENTORY_OUT, message: `缺少权限码 inventory:out，无法${action}。`, from: LIST_PATH });
+  navigate('/admin/403', { perm: INVENTORY_OUT, message: `当前账号没有出库操作权限，无法${action}。`, from: LIST_PATH });
   return false;
 }
 function openNew(): void {
@@ -170,7 +170,7 @@ watch(() => route.fullKey, () => {
       </div>
       <div class="inv-list-toolbar">
         <div class="inv-list-count">共 <b>{{ formatQty(total) }}</b> 张 · 本页合计 <b>{{ formatQty(pageTotalQty) }}</b> 件</div>
-        <span class="hint">超可用返回 409 并附当前可用量</span>
+        <span class="hint">出库数量超过可用库存时无法提交，并提示当前可用量</span>
       </div>
 
       <div class="inv-table-wrap">

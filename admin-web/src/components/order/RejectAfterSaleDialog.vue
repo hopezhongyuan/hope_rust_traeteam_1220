@@ -78,7 +78,7 @@ async function submit(): Promise<void> {
         class="input o-textarea"
         :class="{ 'is-error': fieldError }"
         rows="4"
-        placeholder="理由将展示给买家，不能为空（需 order:aftersale 权限）"
+        placeholder="理由将展示给买家，不能为空"
         data-testid="reject-reason-input"
       />
       <div v-if="fieldError" class="field-error" data-testid="reject-reason-error">{{ fieldError }}</div>

@@ -55,7 +55,7 @@ watch(
 
 <template>
   <div v-if="open && asset" class="as-drawer-mask" data-testid="reference-drawer" @click.self="emit('close')">
-    <aside class="as-drawer" role="dialog" aria-modal="true" aria-label="引用来源">
+    <aside v-focus-trap="() => emit('close')" class="as-drawer" role="dialog" aria-modal="true" aria-label="引用来源">
       <div class="as-drawer-head">
         <div>
           <div class="dialog-title">引用来源</div>
@@ -86,7 +86,7 @@ watch(
           <div v-for="n in 3" :key="n" class="skeleton" style="height:72px;border-radius:10px"></div>
         </div>
         <div v-else-if="errorMessage" class="as-state-box" data-testid="reference-drawer-error">
-          <div class="as-state-title">{{ errorStatus === 403 ? '403 · 无权限查看引用来源' : '引用来源加载失败' }}</div>
+          <div class="as-state-title">{{ errorStatus === 403 ? '无权限查看引用来源' : '引用来源加载失败' }}</div>
           <p class="as-state-desc">{{ errorMessage }}</p>
           <div style="display:flex;gap:8px;justify-content:center">
             <button type="button" class="btn btn-sm btn-secondary" @click="load">重试</button>

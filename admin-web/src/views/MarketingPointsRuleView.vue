@@ -86,10 +86,10 @@ async function save() {
           <div class="field">
             <label for="point-ratio">每消费 1 元返多少积分 *</label>
             <input id="point-ratio" v-model="ratioInput" class="input num" inputmode="decimal" :disabled="!session.canMarketingConfig" data-testid="point-ratio-input" />
-            <div class="field-hint">填 1 即返 1 积分；也可填 100%（100% 即每元 1 积分）。范围 0–10，步进 0.1，0 表示不返还。</div>
+            <div class="field-hint">填 1 表示每消费 1 元返 1 积分；范围 0–10，步进 0.1，0 表示不返还。</div>
             <div v-if="ratioError" class="field-error" data-testid="point-ratio-local-error">{{ ratioError }}</div>
           </div>
-          <div v-if="!session.canMarketingConfig" class="mkt-warn-box" data-testid="point-rule-readonly">当前角色缺少 marketing:config，仅可只读查看。</div>
+          <div v-if="!session.canMarketingConfig" class="mkt-warn-box" data-testid="point-rule-readonly">当前账号无积分规则配置权限，仅可查看。</div>
           <div v-if="saveError" class="mkt-error-box" data-testid="point-rule-save-error">{{ saveError }}</div>
           <div style="margin-top:18px;display:flex;gap:10px">
             <button v-if="session.canMarketingConfig" type="button" class="btn btn-primary" :disabled="saving || Boolean(ratioError)" data-testid="point-ratio-save" @click="save">{{ saving ? '保存中…' : '保存规则' }}</button>

@@ -114,7 +114,7 @@ async function submitReject() {
       <div class="card mkt-stat"><div class="mkt-stat-label">敏感词待审命中</div><div class="mkt-stat-value num">{{ summary.hit_pending_count }}</div><div class="hint">标黄提示，须人工判断语境</div></div>
     </div>
 
-    <div class="mkt-note-bar">敏感词词库为服务端内置最小集合，当前未开放后台词库配置；命中词仅作人工复核提示，命中内容不会自动拒绝。按会员等级、黑名单或用户封禁审核亦不在本期范围。</div>
+    <div class="mkt-note-bar">敏感词命中仅作人工复核提示，不会自动拒绝内容。</div>
 
     <div class="card" style="margin-top:16px">
       <div class="mkt-status-tabs">
@@ -159,8 +159,8 @@ async function submitReject() {
     </div>
 
     <div v-if="rejectOpen" class="modal-mask" data-testid="community-reject-modal" @click.self="rejectOpen = false">
-      <div class="dialog">
-        <div class="dialog-head"><div><div class="dialog-title">拒绝内容</div><div class="dialog-sub">{{ rejectTarget?.title }}</div></div><button type="button" class="dialog-close" @click="rejectOpen = false">×</button></div>
+      <div v-focus-trap="() => { if (!rejecting) rejectOpen = false; }" class="dialog" role="dialog" aria-modal="true" aria-labelledby="community-reject-title">
+        <div class="dialog-head"><div><div id="community-reject-title" class="dialog-title">拒绝内容</div><div class="dialog-sub">{{ rejectTarget?.title }}</div></div><button type="button" class="dialog-close" aria-label="关闭" @click="rejectOpen = false">×</button></div>
         <div class="dialog-body">
           <div class="field"><label for="reject-reason-input">拒绝理由 *</label><textarea id="reject-reason-input" v-model="rejectReason" class="textarea" rows="4" maxlength="200" placeholder="理由将展示给作者，不能为空" data-testid="reject-reason-input"></textarea><div class="field-hint">{{ [...rejectReason].length }} / 200 · 作者修改重提会生成新的待审记录，旧记录保留。</div></div>
           <div v-if="rejectError" class="mkt-error-box" data-testid="reject-error">{{ rejectError }}</div>

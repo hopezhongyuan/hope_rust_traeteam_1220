@@ -175,34 +175,34 @@ async function toggleStatus(item: AdItem) {
       <InventoryPager :total="total" :page="page" :page-size="pageSize" :loading="loading" @change="changePage" />
     </div>
 
-    <div class="mkt-note-bar">曝光量与点击量统计不在本期范围（07 不承接）；服务端在展示时校验跳转商品在售、分类启用或微页面已发布，目标失效自动跳过取下一优先级。</div>
+    <div class="mkt-note-bar">目标商品下架、分类停用或微页面未发布时，该广告会自动跳过并展示下一条。</div>
 
-    <AssetPickerDialog :open="pickerOpen" mode="single" :limit="1" :selected-ids="form.assetId ? [Number(form.assetId)] : []" title="选择弹窗广告图片（05 素材）" caller-label="10 弹窗广告" @close="pickerOpen = false" @confirm="onPicked" />
+    <AssetPickerDialog :open="pickerOpen" mode="single" :limit="1" :selected-ids="form.assetId ? [Number(form.assetId)] : []" title="选择弹窗广告图片" caller-label="弹窗广告" @close="pickerOpen = false" @confirm="onPicked" />
 
     <div v-if="editOpen" class="modal-mask" data-testid="ad-modal" @click.self="editOpen = false">
-      <div class="dialog" style="width:640px">
-        <div class="dialog-head"><div><div class="dialog-title">{{ editItem ? '编辑弹窗广告' : '新建弹窗广告' }}</div><div class="dialog-sub">建议 1:1 正方形图片，按 05 规则不超过 5MB</div></div><button type="button" class="dialog-close" @click="editOpen = false">×</button></div>
+      <div v-focus-trap="() => { if (!saving) editOpen = false; }" class="dialog" style="width:640px" role="dialog" aria-modal="true" aria-labelledby="ad-dialog-title">
+        <div class="dialog-head"><div><div id="ad-dialog-title" class="dialog-title">{{ editItem ? '编辑弹窗广告' : '新建弹窗广告' }}</div><div class="dialog-sub">建议使用 1:1 正方形图片，大小不超过 5MB</div></div><button type="button" class="dialog-close" aria-label="关闭" @click="editOpen = false">×</button></div>
         <div class="dialog-body">
           <div class="field"><label>名称 *</label><input v-model="form.title" class="input" maxlength="60" data-testid="ad-title-input" /></div>
           <div class="field">
-            <label>广告图片（05 素材）*</label>
+            <label>广告图片 *</label>
             <div style="display:flex;align-items:center;gap:14px">
               <img v-if="previewImageUrl" :src="previewImageUrl" alt="广告预览" style="width:76px;height:76px;border-radius:14px;object-fit:cover;background:#f5f5f7" />
               <div style="flex:1">
-                <div style="display:flex;gap:8px"><input v-model="form.assetId" class="input num" placeholder="asset_id" style="width:140px" data-testid="ad-asset-input" /><button type="button" class="btn btn-secondary" data-testid="ad-pick-image-btn" @click="pickerOpen = true">05 素材选择器</button></div>
-                <div class="field-hint">选择器需 asset:read 权限；也可直接填写已知 05 asset_id，服务端会回填权威 URL 并登记引用。</div>
+                <div style="display:flex;gap:8px"><input v-model="form.assetId" class="input num" placeholder="素材编号" style="width:140px" data-testid="ad-asset-input" /><button type="button" class="btn btn-secondary" data-testid="ad-pick-image-btn" @click="pickerOpen = true">选择素材</button></div>
+                <div class="field-hint">可直接填写已有素材编号，系统会自动获取图片并登记引用。</div>
               </div>
             </div>
           </div>
           <div style="display:grid;grid-template-columns:160px 1fr;gap:12px">
             <div class="field"><label>跳转类型</label><select v-model="form.jumpType" class="select" data-testid="ad-jump-type"><option value="product">商品</option><option value="category">分类</option><option value="page">微页面</option></select></div>
-            <div class="field"><label>跳转目标 *</label><input v-model="form.jumpTarget" class="input num" :placeholder="form.jumpType === 'page' ? 'home 或微页面 ID' : '正整数 ID'" data-testid="ad-jump-target" /></div>
+            <div class="field"><label>跳转目标 *</label><input v-model="form.jumpTarget" class="input num" :placeholder="form.jumpType === 'page' ? '首页填 home，或填写微页面编号' : '请填写数字编号'" data-testid="ad-jump-target" /></div>
           </div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
             <div class="field"><label>开始时间（北京时间）</label><input v-model="form.startAt" type="datetime-local" class="input" data-testid="ad-start-input" /></div>
             <div class="field"><label>结束时间（北京时间）</label><input v-model="form.endAt" type="datetime-local" class="input" data-testid="ad-end-input" /></div>
           </div>
-          <div v-if="editItem && (editItem.start_at || editItem.end_at)" class="field-hint">服务端 PATCH 不支持显式清空已设置时段，省略字段将保留原值；如需调整请填写新的起止时间。</div>
+          <div v-if="editItem && (editItem.start_at || editItem.end_at)" class="field-hint">开始 / 结束时间留空将保留原设置；如需调整请填写新的起止时间。</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:12px">
             <div class="field"><label>优先级（越大越优先）</label><input v-model="form.priority" class="input num" data-testid="ad-priority-input" /></div>
             <div class="field"><label>状态</label><select v-model="form.status" class="select"><option value="enabled">启用</option><option value="disabled">停用</option></select></div>

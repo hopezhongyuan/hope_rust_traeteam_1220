@@ -232,7 +232,7 @@ function openModal(name: 'ship' | 'edit' | 'cancel' | 'remark'): void {
                 <div v-for="r in order.refunds" :key="r.id" class="o-refund-item">
                   <div>
                     <div class="cell-name num">{{ r.refund_no }} · {{ formatCents(r.amount) }}</div>
-                    <div class="cell-sub num">幂等键 {{ r.idempotency_key }} · {{ formatFullTime(r.refunded_at || r.created_at) }}</div>
+                    <div class="cell-sub num">{{ formatFullTime(r.refunded_at || r.created_at) }}</div>
                     <div v-if="r.fail_reason" class="cell-error">{{ r.fail_reason }}</div>
                   </div>
                   <span class="chip" :class="refundStatusChip(r.status)">{{ refundStatusLabel(r.status) }}</span>

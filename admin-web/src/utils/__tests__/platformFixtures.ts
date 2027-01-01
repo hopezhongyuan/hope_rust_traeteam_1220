@@ -77,7 +77,7 @@ Csgu9koQL0cdTuyWjw==
 -----END PRIVATE KEY-----
 `;
 
-export const CERT_VALID_60D = `-----BEGIN CERTIFICATE-----
+const CERT_VALID_60D_TEMPLATE = `-----BEGIN CERTIFICATE-----
 MIIDFTCCAf2gAwIBAgIIW5DS56HEfzgwDQYJKoZIhvcNAQELBQAwIDEeMBwGA1UE
 AwwVSG9wZSBUZXN0IFBsYXRmb3JtIENBMB4XDTI2MTIyNzA5MjU0MVoXDTI3MDIy
 NTA5MjU0MVowIDEeMBwGA1UEAwwVSG9wZSBUZXN0IFBsYXRmb3JtIENBMIIBIjAN
@@ -98,7 +98,7 @@ xaKgvyC9PADXPTATzWw764XCIhfOHtXziA==
 -----END CERTIFICATE-----
 `;
 
-export const CERT_WARN_30D_18D = `-----BEGIN CERTIFICATE-----
+const CERT_WARN_30D_18D_TEMPLATE = `-----BEGIN CERTIFICATE-----
 MIIDFzCCAf+gAwIBAgIIcTKg9MnotnEwDQYJKoZIhvcNAQELBQAwITEfMB0GA1UE
 AwwWSG9wZSBUZXN0IFBsYXRmb3JtIDMwZDAeFw0yNjEyMjcwOTI1NDFaFw0yNzAx
 MTQwOTI1NDFaMCExHzAdBgNVBAMMFkhvcGUgVGVzdCBQbGF0Zm9ybSAzMGQwggEi
@@ -119,7 +119,7 @@ vla+RAwtbOnBf4lcGm5240BeqghDgPCTYzJN
 -----END CERTIFICATE-----
 `;
 
-export const CERT_WARN_7D_5D = `-----BEGIN CERTIFICATE-----
+const CERT_WARN_7D_5D_TEMPLATE = `-----BEGIN CERTIFICATE-----
 MIIDFTCCAf2gAwIBAgIIESIzRFVmd4gwDQYJKoZIhvcNAQELBQAwIDEeMBwGA1UE
 AwwVSG9wZSBUZXN0IFBsYXRmb3JtIDdkMB4XDTI2MTIyNzA5MjU0MVoXDTI3MDEw
 MTA5MjU0MVowIDEeMBwGA1UEAwwVSG9wZSBUZXN0IFBsYXRmb3JtIDdkMIIBIjAN
@@ -140,7 +140,7 @@ KbD+wUht3zeKXlSp34K36uqvGKb/LREFWA==
 -----END CERTIFICATE-----
 `;
 
-export const CERT_EXPIRED = `-----BEGIN CERTIFICATE-----
+const CERT_EXPIRED_TEMPLATE = `-----BEGIN CERTIFICATE-----
 MIICuTCCAaGgAwIBAgIJAJmqu8zd7v8AMA0GCSqGSIb3DQEBCwUAMBwxGjAYBgNV
 BAMMEUhvcGUgVGVzdCBFeHBpcmVkMB4XDTI2MTExNzA5MjU0N1oXDTI2MTIyNTA5
 MjU0N1owHDEaMBgGA1UEAwwRSG9wZSBUZXN0IEV4cGlyZWQwggEiMA0GCSqGSIb3
@@ -158,3 +158,83 @@ DeWQaq0RTGc+zhT1rnYnGMc2KLLtCtGRCcZ7MZ34/VDfTAa9OW+UQrOU/4cBY1/N
 n4pXwJBRKixCbssNM7rncggQr2AtEvvICpiln/0=
 -----END CERTIFICATE-----
 `;
+
+// 证书有效期按当前时间动态生成，避免固定 notAfter 随系统日期推移过期导致测试失效。
+// 仅替换 X.509 DER 中固定 13 字节的 UTCTime（YYMMDDHHMMSSZ），序列号、公钥、签名等字节保持不变。
+const FIXTURE_DAY_MS = 86_400_000;
+const FIXTURE_NOW_MS = Date.now();
+
+function fixtureUtcTime(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number): string => String(n).padStart(2, '0');
+  return `${pad(d.getUTCFullYear() % 100)}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}${pad(d.getUTCHours())}${pad(d.getUTCMinutes())}${pad(d.getUTCSeconds())}Z`;
+}
+
+function decodeCertTemplate(pem: string): Uint8Array {
+  const b64 = pem
+    .replace(/-----BEGIN CERTIFICATE-----/g, '')
+    .replace(/-----END CERTIFICATE-----/g, '')
+    .replace(/\s+/g, '');
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return bytes;
+}
+
+function encodeCertPem(bytes: Uint8Array): string {
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  const b64 = btoa(bin);
+  const lines = b64.match(/.{1,64}/g) || [];
+  return `-----BEGIN CERTIFICATE-----\n${lines.join('\n')}\n-----END CERTIFICATE-----\n`;
+}
+
+function isUtcTimeAt(bytes: Uint8Array, index: number): boolean {
+  if (bytes[index + 12] !== 0x5a) return false; // 'Z'
+  for (let i = 0; i < 12; i++) {
+    const c = bytes[index + i];
+    if (c < 0x30 || c > 0x39) return false;
+  }
+  return true;
+}
+
+function certWithValidity(templatePem: string, notBeforeMs: number, notAfterMs: number): string {
+  const bytes = decodeCertTemplate(templatePem);
+  const replacements = [fixtureUtcTime(notBeforeMs), fixtureUtcTime(notAfterMs)];
+  let found = 0;
+  for (let i = 0; i <= bytes.length - 13 && found < replacements.length; i++) {
+    if (!isUtcTimeAt(bytes, i)) continue;
+    const text = replacements[found];
+    for (let j = 0; j < 13; j++) bytes[i + j] = text.charCodeAt(j);
+    found += 1;
+    i += 12;
+  }
+  if (found !== replacements.length) {
+    throw new Error('证书夹具缺少可替换的有效期 UTCTime');
+  }
+  return encodeCertPem(bytes);
+}
+
+export const CERT_VALID_60D = certWithValidity(
+  CERT_VALID_60D_TEMPLATE,
+  FIXTURE_NOW_MS - FIXTURE_DAY_MS,
+  FIXTURE_NOW_MS + 60 * FIXTURE_DAY_MS,
+);
+
+export const CERT_WARN_30D_18D = certWithValidity(
+  CERT_WARN_30D_18D_TEMPLATE,
+  FIXTURE_NOW_MS - FIXTURE_DAY_MS,
+  FIXTURE_NOW_MS + 18 * FIXTURE_DAY_MS,
+);
+
+export const CERT_WARN_7D_5D = certWithValidity(
+  CERT_WARN_7D_5D_TEMPLATE,
+  FIXTURE_NOW_MS - FIXTURE_DAY_MS,
+  FIXTURE_NOW_MS + 5 * FIXTURE_DAY_MS,
+);
+
+export const CERT_EXPIRED = certWithValidity(
+  CERT_EXPIRED_TEMPLATE,
+  FIXTURE_NOW_MS - 60 * FIXTURE_DAY_MS,
+  FIXTURE_NOW_MS - 5 * FIXTURE_DAY_MS,
+);

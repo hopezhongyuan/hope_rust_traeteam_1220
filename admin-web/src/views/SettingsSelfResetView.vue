@@ -96,8 +96,8 @@ async function submit(): Promise<void> {
     <div class="card" style="max-width:680px">
       <div class="card-head">
         <div>
-          <div class="card-title">超管自助重置</div>
-          <div class="card-sub">修改当前登录超管账号的手机号或密码，留空项保持不变。</div>
+          <div class="card-title">超级管理员账号维护</div>
+          <div class="card-sub">修改当前登录的超级管理员账号手机号或密码，留空项保持不变。</div>
         </div>
       </div>
 
@@ -181,7 +181,7 @@ async function submit(): Promise<void> {
 
         <div class="notice" style="margin-bottom:16px">
           <Icon name="lock" :size="14" />
-          <span>仅超级管理员可执行；修改密码成功后当前会话继续有效，其他设备会话立即退出登录，仅改手机号不退出任何会话。密码不会明文回显，也不会写入日志。</span>
+          <span>仅超级管理员可执行；修改密码成功后当前登录保持有效，其他设备上的登录会话立即失效；仅修改手机号不会退出任何登录。密码不会明文回显，也不会记录到操作日志。</span>
         </div>
 
         <div style="display:flex;justify-content:flex-end;gap:9px">

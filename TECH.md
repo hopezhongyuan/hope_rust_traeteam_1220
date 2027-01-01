@@ -3334,3 +3334,41 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 未测项：D1–D3 的真实浏览器焦点路径与菜单滚动定位未在本机跑 e2e（需 05 定向复验）；`e2e/decoration06-verify.mjs` 由 05 维护，本轮未改未跑；`restoreFocusTo` 纯函数用例使用注入文档模拟，真实布局与 `getClientRects` 行为以浏览器为准。
 
+## 36. PC 后台体验整改第一批：P0 四条 + 全局弹层键盘 + 伴随项（2027-01-01，分支 `fix/ux-p0-clean`，基线 `origin/main` `35e1207`）
+
+仅改 `admin-web`，未改 Rust、接口契约、迁移、依赖、`miniprogram`、`QUALITY.md`。按走查报告（`wt/audit-20270101/report.html`）编号落点：
+
+| 编号 | 落点 |
+| --- | --- |
+| G-01 / A-02 / I-01 | `utils/navigation.ts` 为 5 个内部验收页签（库存·异常与边界态、营销·边界说明、分销·异常与冲突处理、数据·数据范围、数据·批次与对账）加 `internal: true`，`visibleTabsForModule`/`visibleModules` 默认排除（`includeInternal` 默认 false），新增 `internalNavTabs`/`isInternalPath`；新建 `stores/internalAccess.ts`（默认关闭、不持久化、仅超级管理员可开，退出/降级自动复位）；`App.vue` 侧边栏仅超级管理员渲染「内部验收」开关（`data-testid="internal-access-toggle"`）与独立分组，非超管访问内部路径重定向 `/admin/403` 且 `activeView` 兜底为 `ForbiddenView`；`AnalyticsScopesView` 的「验证行级范围拒绝（400）」、权限边界卡与「验证接口 403」、`StockInEditView`/`StockOutEditView`/`StocktakeEntryView` 的「再次提交（幂等验证）」、`AssetCenterView` 的「单选/多选选择器」测试入口均加 `internalToolsOn`（超管且显式开启）门控，代码保留不删；新建入库/出库单面包屑改为「新建入库单 / 新建出库单」，编辑/详情分别显示「编辑入库单 / 入库单详情」「编辑出库单 / 出库单详情」。 |
+| G-02 | `main.ts` 全局注册 `v-focus-trap`（复用装修 `utils/dialogFocus.ts`，不改装修已验收行为）；`dialogFocus.ts` 增加活动弹层栈，嵌套时仅最上层响应 Esc/Tab，挂载时补 `role="dialog"` 与 `aria-modal`；全部非装修弹层（`components/*`、`components/order|tag|user|settings|assets|marketing|analytics/*` 及 `views/*` 共 30+ 弹层/抽屉）补 `v-focus-trap`（带保存中/加载中守卫）与 `role="dialog"`/`aria-modal`/`aria-labelledby` 或 `aria-label`；营销系列原先缺少 dialog 语义的弹层已补齐。装修侧 20 弹层与素材选择器未改模板绑定。 |
+| U-01 | `UserListView.vue` 新增 `clearSelection()`，在筛选/搜索字段变化 `watch`、查询、重置与翻页时清空已选并关闭批量弹层，计数与批量按钮禁用态随 `selectedUserIds` 同步；相关 `user:write` 权限码文案改为商户语言。 |
+| P-01 | `ProductEditView.vue` 移除 `TECH §3.4.2/§3.4.7`、`BR-PRD-04`、`BR-SKU-06/07`、`Q-03/Q-08`、`08 initial-stock`、`initial:{product_id}` 幂等键、模块序号与接口名，改为商户语言。 |
+| G-03 / P-01 等文案清理 | 覆盖：`ProductEditView`、`ProductListView`、`CategoryView`、`UserTagListView`、`TagFormModal`/`TagMergeModal`/`TagAssignModal`/`TagMembersDrawer`/`TagDeleteModal`、`MarketingLevelsView`/`MarketingCouponsView`/`MarketingAdsView`/`MarketingCommunityListView`/`MarketingExchangesView`/`MarketingExchangeGoodsView`/`MarketingPointsRuleView`、`DistributionRulesView`/`DistributionDetailView`/`DistributionCommissionsView`/`DistributionDistributorsView`/`DistributionWithdrawalsView`、`StockInEditView`/`StockOutEditView`/`StockInListView`/`StockOutListView`/`StocktakeListView`/`StocktakeEntryView`/`InventoryBalanceView`/`InventoryLedgerView`（删除「幂等键」列）、`SettingsLogView`、`SettingsRoleView`、`PlatformSettingsView` 及 `PlatformGroupEditModal`/`PlatformDeleteModal`、`SettingsAccountView`/`SettingsSelfResetView`、`OrderListView`/`OrderDetailView`/`AfterSaleListView`/`AfterSaleDetailView` 与订单 5 个弹层、`AnalyticsOverviewView`/`AnalyticsGoodsView`/`AnalyticsUsersView`/`AnalyticsDistributorsView`/`AnalyticsExportsView`/`FreshnessBanners`/`ExportCreateModal`、`UserDetailView`、`AssetCenterView`/`AssetUploadPanel`/`AssetPickerDialog`/`AssetPreviewModal`/`AssetReferencesDrawer`、`OverviewView`、`LoginView`、`ForbiddenView`、`App.vue`、`utils/pageRules.ts`（使用说明全量改商户口径）、`utils/settings.ts`（日志字段中文映射与 ISO 时间格式化）。错误码/权限码/幂等键从正文移除，`StockIn/OutEditView`、`PlatformSettingsView`、`SettingsLogView`、`ForbiddenView` 将原始码/键/ID 收进仅超级管理员可见的 `<details>`「技术详情」折叠区；「超管」统一为「超级管理员」。 |
+| M-01 | 积分单位统一为「积分」/「元」：`MarketingPointsRuleView`、`UserDetailView`、`UserEnableDialog`、`MarketingExchangesView` 等「分」改「积分」；金额沿用 `¥`。 |
+| I-02 | `InventoryBalanceView` 低库存文案改为「低库存标准：可用库存 ≤ 10」；分类下拉二级选项改为「└ 分类名」去除重复根节点。 |
+| S-02 | `utils/settings.ts` 扩充 `ACTION_LABELS`（含 `decoration/theme.save`、`page.create`、`inventory.release` 等）并为未知动作码按业务前缀回落中文；`SettingsLogView` 列表只显示中文模块/动作/对象，原始动作码、对象类型、错误码、请求 ID、UA 收进超管「技术详情」；差异字段名映射中文（`logFieldLabel`），ISO 时间前端格式化。 |
+| S-03（部分） | `PlatformSettingsView` 平台参数页面移除权限码、环境变量键名与库内/来源原始代码；字段键名、组标识、版本、来源原始码收进超管「技术详情」；「删除库内值」改为「移除库内配置」；`PlatformGroupEditModal`/`PlatformDeleteModal` 同步商户语言；未做按 02 业务分组的完整重命名与结构重排（留第二批）。 |
+| G-09（部分） | `OverviewView`「刷新品牌」改「同步品牌信息」并清理规划口吻文案；导航「概览」更名因涉及已验收 `navigation.test.ts` 断言与路由文案，未在本批改名（留第二批）。 |
+
+验证（本机工作树 `C:\My_Project_Leo\TraeStage3\wt\ux-p0`）：`npm run typecheck --workspace=admin-web` exit 0；`npm run lint` exit 0（0 errors / 0 warnings）；`npm test`（根目录全量，含 admin-web 与 miniprogram）40 个测试文件：39 通过 / 1 失败，303 用例：302 passed / 1 failed；唯一失败为 `admin-web/src/utils/__tests__/platform.test.ts`「证书解析序列号…」时间相关夹具（当前系统日期 2027-01-01，固定证书夹具已过期），已在基线主仓库同文件复现为既有失败，与本次改动无关，未修改该测试；`npm run build --workspace=admin-web` exit 0（297 modules，`index-BGpAXI83.js` 1,357.83 kB）。
+
+未做项 / 留第二批：G-09 导航「概览」更名；S-03 平台参数按 02 业务分组完整重命名与折叠结构；部分页面次要文案（如 `MarketingCouponGrantsView` 渠道英文括注、`SettingsAccountView` 其余提示、`AssetPickerDialog` 角色提示）仍有个别研发口吻；内部验收页（已隐藏）正文未逐条改写；未跑浏览器 e2e 与 05 独立验收（弹层键盘焦点与内部验收入口需 05 在浏览器复验）。
+
+## 37. 05 复验整改 4 项（P2-01 / P2-02 / P2-03 / 测试夹具时间漂移，2027-01-02）
+
+在 §36 基础上追加，仅改 `admin-web` 前端与其测试、文档，未改业务代码、`QUALITY.md`、Rust/依赖，未推送未合并。
+
+| 编号 | 落点 |
+| --- | --- |
+| P2-01 | `MarketingLevelsView.vue` 会员数合计卡片提示由「来自服务端各等级 member_count」改为「按各等级会员数汇总」，原始字段名 `member_count` 仅保留在仅超级管理员可见的 `<details>`「技术详情」折叠区；同卡片「折扣率为万分比（9000 = 9 折）」改为「折扣率如 90 表示 9 折」。 |
+| P2-02 | `StockInEditView.vue`（`in-action-error`）、`StockOutEditView.vue`（`out-action-error`）、`StocktakeEntryView.vue`（`stocktake-action-error`）错误横幅正文只展示商户可读提示，服务端错误码移入仅超级管理员可见的「技术详情」折叠区；`StocktakeEntryView.vue` 明细区底部残留的 `SNAPSHOT_STALE` 原文改为「快照差异未处理时无法直接提交，请先重算差异」。 |
+| P2-03 | `App.vue` 路由守卫与 `activeView` 将 `/admin/decoration/states` 纳入内部验收口径：仅 `session.isSuperAdmin && internalAccessState.enabled`（侧边栏显式开启「内部验收」）且 `isDecorationQaStatesEnabled(route.query)` 为真时才渲染 `DecorationStatesView`；普通账号直访重定向 `/admin/403`（「该页面为内部验收工具，仅超级管理员可见。」），超级管理员未开启开关时提示「内部验收工具默认隐藏，请在侧边栏开启「内部验收」后进入。」；`DecorationStatesView.vue` 的 5 个探测按钮与探测结果区加 `internalToolsVisible()` 门控（未开启时显示一行提示，代码保留不删）；`isDecorationQaStatesEnabled` 纯函数与既有装修测试不变。 |
+| 测试夹具时间漂移 | `admin-web/src/utils/__tests__/platformFixtures.ts` 的 4 个证书夹具改为以模块加载时 `Date.now()` 为基准动态生成有效期：`CERT_VALID_60D`（+60 天）、`CERT_WARN_30D_18D`（+18 天）、`CERT_WARN_7D_5D`（+5 天）、`CERT_EXPIRED`（−5 天），notBefore 统一为 −1 天（过期证书为 −60 天）；实现为仅替换 X.509 DER 中固定 13 字节的 UTCTime，序列号（如 `5B90D2E7A1C47F38`）、RSA 位数、公钥与签名等字节不变，`platform.test.ts` 断言与覆盖未降级，未改业务代码。 |
+
+验证（本机工作树 `wt/ux-p0`）：`npm run typecheck --workspace=admin-web` exit 0；`npm run lint` exit 0（0 errors / 0 warnings）；根目录全量 `npm test`（admin-web + miniprogram）**40 个测试文件 / 303 用例全部通过（303 passed / 0 failed）**；`npm run build --workspace=admin-web` exit 0（297 modules，`index-C0g-Owrh.js` 1,359.03 kB）。
+
+未测项：P2-03 的浏览器直访/开关路径与库存错误横幅真实渲染未在本机跑 e2e，待 05 定向复验；未推送、未合并、未动 `local/develop`、未改 `QUALITY.md`。
+
+补充（P2-04 残留，2027-01-02）：`admin-web/src/components/NewStocktakeDialog.vue` 移除对所有账号展示的「服务端错误码：{{ errorCode }}」行，正文仅保留 `InventoryModal` 的商户可读错误提示，错误码收进仅超级管理员可见的 `<details>`「技术详情」折叠区；仅改该组件，未动其它文件。后续批次 P3（本批不动，已登记）：① 装修「发布页面」弹层 Esc 关闭后焦点落在 `main` 而非触发按钮；② 超级管理员新开会话直访内部页时 403 文案误用普通账号措辞。
+

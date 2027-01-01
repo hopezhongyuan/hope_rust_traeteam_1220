@@ -6,6 +6,8 @@ export interface NavTab {
   matchPaths: string[];
   matchPrefix?: boolean;
   testid: string;
+  /** 内部验收页签：默认不出现在任何导航，仅超级管理员显式开启「内部验收」后可见。 */
+  internal?: boolean;
 }
 
 export interface NavModule {
@@ -66,7 +68,7 @@ export const NAV_MODULES: NavModule[] = [
       { key: 'stock-out', label: '出库单', path: '/admin/inventory/out', permission: 'inventory:read', matchPaths: ['/admin/inventory/out', '/admin/inventory/out/new'], testid: 'tab-stock-out' },
       { key: 'stocktake', label: '盘点单', path: '/admin/inventory/stocktake', permission: 'inventory:read', matchPaths: ['/admin/inventory/stocktake'], matchPrefix: true, testid: 'tab-stocktake' },
       { key: 'inventory-ledger', label: '库存流水', path: '/admin/inventory/ledger', permission: 'inventory:read', matchPaths: ['/admin/inventory/ledger'], testid: 'tab-inventory-ledger' },
-      { key: 'inventory-states', label: '异常与边界态', path: '/admin/inventory/states', permission: 'inventory:read', matchPaths: ['/admin/inventory/states'], testid: 'tab-inventory-states' },
+      { key: 'inventory-states', label: '异常与边界态', path: '/admin/inventory/states', permission: 'inventory:read', matchPaths: ['/admin/inventory/states'], testid: 'tab-inventory-states', internal: true },
     ],
   },
   {
@@ -82,7 +84,7 @@ export const NAV_MODULES: NavModule[] = [
       { key: 'mkt-coupon-grants', label: '发放与领取', path: '/admin/marketing/coupon-grants', permission: 'marketing:read', matchPaths: ['/admin/marketing/coupon-grants'], testid: 'tab-mkt-coupon-grants' },
       { key: 'mkt-ads', label: '弹窗广告', path: '/admin/marketing/ads', permission: 'marketing:read', matchPaths: ['/admin/marketing/ads'], testid: 'tab-mkt-ads' },
       { key: 'mkt-community', label: '社区审核', path: '/admin/marketing/community', permission: 'marketing:read', matchPaths: ['/admin/marketing/community', '/admin/marketing/community/detail'], testid: 'tab-mkt-community' },
-      { key: 'mkt-states', label: '边界说明', path: '/admin/marketing/states', permission: 'marketing:read', matchPaths: ['/admin/marketing/states'], testid: 'tab-mkt-states' },
+      { key: 'mkt-states', label: '边界说明', path: '/admin/marketing/states', permission: 'marketing:read', matchPaths: ['/admin/marketing/states'], testid: 'tab-mkt-states', internal: true },
     ],
   },
   {
@@ -94,7 +96,7 @@ export const NAV_MODULES: NavModule[] = [
       { key: 'dist-distributors', label: '分销员', path: '/admin/distribution', permission: 'distribution:read', matchPaths: ['/admin/distribution', '/admin/distribution/detail'], testid: 'tab-dist-distributors' },
       { key: 'dist-commissions', label: '佣金与结算', path: '/admin/distribution/commissions', permission: 'distribution:read', matchPaths: ['/admin/distribution/commissions'], testid: 'tab-dist-commissions' },
       { key: 'dist-withdrawals', label: '提现审核', path: '/admin/distribution/withdrawals', permission: 'distribution:read', matchPaths: ['/admin/distribution/withdrawals'], testid: 'tab-dist-withdrawals' },
-      { key: 'dist-states', label: '异常与冲突处理', path: '/admin/distribution/states', permission: 'distribution:read', matchPaths: ['/admin/distribution/states'], testid: 'tab-dist-states' },
+      { key: 'dist-states', label: '异常与冲突处理', path: '/admin/distribution/states', permission: 'distribution:read', matchPaths: ['/admin/distribution/states'], testid: 'tab-dist-states', internal: true },
     ],
   },
   {
@@ -120,8 +122,8 @@ export const NAV_MODULES: NavModule[] = [
       { key: 'an-dist', label: '分销分析', path: '/admin/analytics/distributors', permission: 'analytics:read', matchPaths: ['/admin/analytics/distributors'], testid: 'tab-an-dist' },
       { key: 'an-users', label: '用户分析', path: '/admin/analytics/users', permission: 'analytics:read', matchPaths: ['/admin/analytics/users'], testid: 'tab-an-users' },
       { key: 'an-exports', label: '导出中心', path: '/admin/analytics/exports', permission: 'analytics:export', matchPaths: ['/admin/analytics/exports'], testid: 'tab-an-exports' },
-      { key: 'an-scopes', label: '数据范围', path: '/admin/analytics/scopes', permission: 'analytics:read', matchPaths: ['/admin/analytics/scopes'], testid: 'tab-an-scopes' },
-      { key: 'an-states', label: '批次与对账', path: '/admin/analytics/states', permission: 'analytics:read', matchPaths: ['/admin/analytics/states'], testid: 'tab-an-states' },
+      { key: 'an-scopes', label: '数据范围', path: '/admin/analytics/scopes', permission: 'analytics:read', matchPaths: ['/admin/analytics/scopes'], testid: 'tab-an-scopes', internal: true },
+      { key: 'an-states', label: '批次与对账', path: '/admin/analytics/states', permission: 'analytics:read', matchPaths: ['/admin/analytics/states'], testid: 'tab-an-states', internal: true },
     ],
   },
   {
@@ -145,14 +147,50 @@ export function tabMatchesPath(tab: NavTab, path: string): boolean {
   return false;
 }
 
-export function visibleTabsForModule(mod: NavModule, hasPermission: (code: string) => boolean): NavTab[] {
-  return mod.tabs.filter((tab) => !tab.permission || hasPermission(tab.permission));
+export interface NavVisibilityOptions {
+  /** 是否包含内部验收页签；默认 false，商户导航永不渲染内部验收内容。 */
+  includeInternal?: boolean;
 }
 
-export function visibleModules(hasPermission: (code: string) => boolean): Array<{ module: NavModule; tabs: NavTab[] }> {
+export function visibleTabsForModule(
+  mod: NavModule,
+  hasPermission: (code: string) => boolean,
+  options: NavVisibilityOptions = {},
+): NavTab[] {
+  return mod.tabs.filter(
+    (tab) => (!tab.internal || options.includeInternal === true) && (!tab.permission || hasPermission(tab.permission)),
+  );
+}
+
+export function visibleModules(
+  hasPermission: (code: string) => boolean,
+  options: NavVisibilityOptions = {},
+): Array<{ module: NavModule; tabs: NavTab[] }> {
   return NAV_MODULES
-    .map((module) => ({ module, tabs: visibleTabsForModule(module, hasPermission) }))
+    .map((module) => ({ module, tabs: visibleTabsForModule(module, hasPermission, options) }))
     .filter((entry) => entry.tabs.length > 0);
+}
+
+export interface InternalNavTab extends NavTab {
+  moduleKey: string;
+  moduleLabel: string;
+}
+
+/** 内部验收页签清单（独立「内部验收」分组使用，仅超级管理员显式开启后可见）。 */
+export function internalNavTabs(hasPermission: (code: string) => boolean): InternalNavTab[] {
+  const list: InternalNavTab[] = [];
+  for (const mod of NAV_MODULES) {
+    for (const tab of mod.tabs) {
+      if (!tab.internal) continue;
+      if (tab.permission && !hasPermission(tab.permission)) continue;
+      list.push({ ...tab, moduleKey: mod.key, moduleLabel: mod.label });
+    }
+  }
+  return list;
+}
+
+export function isInternalPath(path: string): boolean {
+  return NAV_MODULES.some((mod) => mod.tabs.some((tab) => tab.internal && tabMatchesPath(tab, path)));
 }
 
 export function defaultLandingPath(hasPermission: (code: string) => boolean): string {

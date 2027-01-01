@@ -153,11 +153,11 @@ const cards = computed<MetricCard[]>(() => {
     },
     {
       key: 'refund_rate', label: '退款率', value: formatBps(m.refund_rate_bps), exactTitle: formatBps(m.refund_rate_bps),
-      compare: c?.refund_rate, compareText: cmpText(c?.refund_rate, true), direction: c?.refund_rate.direction || null, foot: '整体口径：退款额 ÷ GMV', target: '/admin/analytics/goods',
+      compare: c?.refund_rate, compareText: cmpText(c?.refund_rate, true), direction: c?.refund_rate.direction || null, foot: '退款额 ÷ 成交总额（GMV）', target: '/admin/analytics/goods',
     },
     {
       key: 'new_users', label: '新增用户', value: formatInt(m.new_users, empty), exactTitle: formatInt(m.new_users, empty),
-      compare: c?.new_users, compareText: cmpText(c?.new_users), direction: c?.new_users.direction || null, foot: '当日首次注册 · 可与 02 对账', target: '/admin/analytics/users',
+      compare: c?.new_users, compareText: cmpText(c?.new_users), direction: c?.new_users.direction || null, foot: '当日首次注册', target: '/admin/analytics/users',
     },
     {
       key: 'conversion_rate', label: '下单转化', value: formatBps(m.conversion_rate_bps), exactTitle: formatBps(m.conversion_rate_bps),
@@ -221,7 +221,7 @@ onMounted(load);
           type="button"
           class="btn btn-primary"
           :disabled="!session.canAnalyticsExport"
-          :title="session.canAnalyticsExport ? '新建异步导出任务' : '缺少 analytics:export 权限，导出已禁用'"
+          :title="session.canAnalyticsExport ? '新建导出任务' : '当前账号无导出权限，导出已禁用'"
           data-testid="overview-export-btn"
           @click="exportOpen = true"
         >
@@ -272,7 +272,7 @@ onMounted(load);
       <template v-if="data">
         <div v-if="data.legacy_cal_version" class="an-banner an-banner-warn an-banner-stack" data-testid="overview-legacy-banner">
           <Icon name="clock" :size="15" />
-          <div><b>历史口径版本标注</b><div class="an-banner-sub">本区间口径版本为 {{ data.cal_versions.join('、') }}（当前口径 {{ data.cal_version }}）。口径变更只对新数据生效，历史值不自动重算。</div></div>
+          <div><b>历史口径版本标注</b><div class="an-banner-sub">本区间部分数据按历史口径统计（版本 {{ data.cal_versions.join('、') }}）。口径变更只对新数据生效，历史数据不会自动重算。</div></div>
         </div>
 
         <AsyncState v-if="data.empty" :empty="true" empty-title="该区间暂无经营统计数据" empty-desc="区间内没有可统计的支付、退款或用户行为汇总，指标卡以「—」展示而非补 0；可切换至近 7 天或近 30 天查看。" compact>
@@ -319,7 +319,7 @@ onMounted(load);
             <div><span>期末库存</span><b class="num">{{ data.stock_turnover.available ? formatInt(data.stock_turnover.end_stock) : '—' }}</b></div>
             <div><span>平均库存</span><b class="num">{{ data.stock_turnover.available ? formatInt(data.stock_turnover.avg_stock) : '—' }}</b></div>
             <div><span>出库数量</span><b class="num">{{ data.stock_turnover.available ? formatInt(data.stock_turnover.out_qty) : '—' }}</b></div>
-            <div><span>数据来源</span><b style="font-size:12px">{{ data.stock_turnover.source === 'stat_daily' ? 'T+1 库存快照' : data.stock_turnover.source === 'inventory_ledger' ? '08 出入库台账' : '不可用' }}</b></div>
+            <div><span>数据来源</span><b style="font-size:12px">{{ data.stock_turnover.source === 'stat_daily' ? '每日库存快照' : data.stock_turnover.source === 'inventory_ledger' ? '库存出入库台账' : '暂不可用' }}</b></div>
           </div>
         </div>
 
@@ -371,7 +371,7 @@ onMounted(load);
 
         <div class="card an-banner-stack">
           <div class="card-head">
-            <div class="card-title">销售 / 订单明细与环比对账表</div>
+            <div class="card-title">销售与订单明细对比</div>
             <span class="hint">上升绿 · 下降红 · 中性灰；比率差以百分点（pt）展示</span>
           </div>
           <div class="tbl-wrap">

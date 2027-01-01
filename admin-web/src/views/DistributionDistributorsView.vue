@@ -301,7 +301,7 @@ async function submitStatus(): Promise<void> {
                     :class="{ danger: item.status === 'active' }"
                     :data-testid="`distributor-toggle-btn-${item.id}`"
                     :disabled="!session.canDistManage"
-                    :title="session.canDistManage ? '' : '需要 distribution:manage 权限'"
+                    :title="session.canDistManage ? '' : '当前账号无分销员管理权限'"
                     @click="openStatusModal(item, item.status === 'active' ? 'disable' : 'enable')"
                   >
 {{ item.status === 'active' ? '停用' : '启用' }}
@@ -317,7 +317,7 @@ async function submitStatus(): Promise<void> {
     </div>
 
     <div v-if="statusModalOpen && statusTarget" class="modal-mask" @click.self="!statusSaving && (statusModalOpen = false)">
-      <div class="dialog" role="dialog" aria-modal="true" :aria-label="statusAction === 'disable' ? '停用分销员' : '启用分销员'" data-testid="distributor-status-modal">
+      <div v-focus-trap="() => { if (!statusSaving) statusModalOpen = false; }" class="dialog" role="dialog" aria-modal="true" :aria-label="statusAction === 'disable' ? '停用分销员' : '启用分销员'" data-testid="distributor-status-modal">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">{{ statusAction === 'disable' ? '停用分销员' : '启用分销员' }}</div>
@@ -330,7 +330,7 @@ async function submitStatus(): Promise<void> {
             {{ statusAction === 'disable' ? '停用后该分销员不再产生新佣金，推广链接不再建立新绑定；历史佣金、待结算 T+7 入账与提现记录仍可查看。' : '启用后恢复新佣金资格与推广链接绑定能力，既有上下级关系保持不变。' }}
           </div>
           <div class="field">
-            <label>原因（选填，写入操作日志）</label>
+            <label>原因（选填，记录到操作日志）</label>
             <input v-model="statusReason" class="input" :placeholder="statusAction === 'disable' ? '如：违规推广 / 用户申请 / 账号异常' : '如：整改完成 / 用户申请恢复'" data-testid="distributor-status-reason" />
           </div>
           <div class="field">

@@ -226,7 +226,7 @@ async function submitBatch(): Promise<void> {
       level2_bps: v.l2,
       confirm: true,
     });
-    batchSuccess.value = `已批量更新「${res.category_name}」${res.updated_count} 个商品（一级 ${formatBpsPercent(res.level1_bps)}，二级 ${formatBpsPercent(res.level2_bps)}），已写入 1 条批量操作日志。`;
+    batchSuccess.value = `已批量更新「${res.category_name}」${res.updated_count} 个商品（一级 ${formatBpsPercent(res.level1_bps)}，二级 ${formatBpsPercent(res.level2_bps)}），已记录操作日志。`;
     showToast(`批量设置完成：${res.updated_count} 个商品`);
     await loadList();
   } catch (err) {
@@ -243,7 +243,7 @@ async function submitBatch(): Promise<void> {
       <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="rule-refresh-btn" @click="loadList">
           <Icon name="refresh" :size="14" />刷新
         </button>
-        <button type="button" class="btn btn-primary" :disabled="!session.canDistConfig" :title="session.canDistConfig ? '' : '需要 distribution:config 权限'" data-testid="rule-batch-open-btn" @click="openBatch">
+        <button type="button" class="btn btn-primary" :disabled="!session.canDistConfig" :title="session.canDistConfig ? '' : '当前账号无佣金配置权限'" data-testid="rule-batch-open-btn" @click="openBatch">
           按分类批量
         </button>
     </Teleport>
@@ -267,7 +267,7 @@ async function submitBatch(): Promise<void> {
       <div class="d-stat-card">
         <div class="d-stat-k">本页二级平均比例</div>
         <div class="d-stat-v num">{{ formatBpsPercent(avgL2) }}</div>
-        <div class="d-stat-sub">权限：{{ session.canDistConfig ? 'distribution:config' : '只读（缺 config）' }}</div>
+        <div class="d-stat-sub">{{ session.canDistConfig ? '当前账号可修改佣金配置' : '当前账号仅可查看佣金配置' }}</div>
       </div>
     </div>
 
@@ -302,7 +302,7 @@ async function submitBatch(): Promise<void> {
 
       <div class="d-toolbar" style="border-top:1px solid var(--line);border-bottom:none">
         <span style="font-size:12px;color:var(--text-2)" data-testid="rule-list-count">共 <b class="num">{{ total }}</b> 个商品 · 未配置按 0 计，不产生佣金</span>
-        <span class="hint">合计 &gt; 100% 由服务端返回 409 RATE_SUM_EXCEEDS 并保留原值</span>
+        <span class="hint">两级合计不能超过 100%，超出时无法保存并保留原值</span>
       </div>
 
       <div v-if="loadError && items.length" class="d-error-bar" data-testid="rule-refresh-error" @click="loadList">
@@ -361,7 +361,7 @@ async function submitBatch(): Promise<void> {
                   class="btn-link"
                   :data-testid="`rule-edit-btn-${item.product_id}`"
                   :disabled="!session.canDistConfig"
-                  :title="session.canDistConfig ? '编辑比例' : '需要 distribution:config 权限'"
+                  :title="session.canDistConfig ? '编辑比例' : '当前账号无佣金配置权限'"
                   @click="openEdit(item)"
                 >
 {{ item.configured ? '编辑' : '配置' }}
@@ -377,7 +377,7 @@ async function submitBatch(): Promise<void> {
 
     <!-- 编辑单品比例 -->
     <div v-if="editOpen && editItem" class="modal-mask" @click.self="!saving && (editOpen = false)">
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="编辑佣金比例" data-testid="rule-edit-modal">
+      <div v-focus-trap="() => { if (!saving) editOpen = false; }" class="dialog" role="dialog" aria-modal="true" aria-label="编辑佣金比例" data-testid="rule-edit-modal">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">编辑佣金比例</div>
@@ -410,7 +410,7 @@ async function submitBatch(): Promise<void> {
           </div>
           <div class="d-rate-box" :class="{ 'is-error': !editValidation.valid }" data-testid="rule-rate-preview">{{ editValidation.message }}</div>
           <div v-if="saveError" class="d-err-inline" data-testid="rule-server-error">{{ saveError }}</div>
-          <p class="hint" style="margin:0">保存按目标值幂等写入并记录前后值操作日志。若遇网络异常，可用相同比例重试，不会重复叠加。</p>
+          <p class="hint" style="margin:0">保存后立即生效并记录操作日志。若遇网络异常，可用相同比例重试，不会重复叠加。</p>
         </div>
         <div class="dialog-foot">
           <button type="button" class="btn btn-secondary" :disabled="saving" @click="editOpen = false">取消</button>
@@ -423,7 +423,7 @@ async function submitBatch(): Promise<void> {
 
     <!-- 分类批量设置 -->
     <div v-if="batchOpen" class="modal-mask" @click.self="!batchSaving && (batchOpen = false)">
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="按分类批量设置" data-testid="rule-batch-modal">
+      <div v-focus-trap="() => { if (!batchSaving) batchOpen = false; }" class="dialog" role="dialog" aria-modal="true" aria-label="按分类批量设置" data-testid="rule-batch-modal">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">按分类批量设置</div>
@@ -438,7 +438,7 @@ async function submitBatch(): Promise<void> {
               <option value="" disabled>请选择分类</option>
               <option v-for="c in categoryOptions" :key="c.id" :value="String(c.id)">{{ c.level === 1 ? `[一级] ${c.label}` : c.label }}</option>
             </select>
-            <div v-if="batchTargetCategory" class="field-hint">将写入分类「{{ batchTargetCategory.label }}」覆盖范围内的全部未删除商品。</div>
+            <div v-if="batchTargetCategory" class="field-hint">将批量设置分类「{{ batchTargetCategory.label }}」下的全部商品。</div>
           </div>
           <div class="d-choice-row">
             <div class="field">

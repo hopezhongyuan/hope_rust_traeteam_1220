@@ -197,11 +197,11 @@ async function submit(): Promise<void> {
 
 <template>
   <div v-if="open" class="modal-mask" @click.self="!saving && emit('close')">
-    <div class="dialog tg-dialog-wide" role="dialog" aria-modal="true" :aria-label="isEdit ? '编辑标签' : '新建标签'" data-testid="tag-form-modal">
+    <div v-focus-trap="() => { if (!saving) emit('close'); }" class="dialog tg-dialog-wide" role="dialog" aria-modal="true" :aria-label="isEdit ? '编辑标签' : '新建标签'" data-testid="tag-form-modal">
       <div class="dialog-head">
         <div>
           <div class="dialog-title">{{ isEdit ? '编辑标签' : '新建标签' }} <span class="tag tg-layer-manual" style="margin-left:6px">{{ isManual ? '手工标签' : '自动规则' }}</span></div>
-          <div class="dialog-sub">交易 / 行为 / 来源层按白名单规则自动打标；保存后即时触发重算成员。手工层不配置规则，仅人工打标。</div>
+          <div class="dialog-sub">交易 / 行为 / 来源类标签按规则自动打标；保存后立即重新计算成员。手工标签不配置规则，仅人工打标。</div>
         </div>
         <button type="button" class="dialog-close" aria-label="关闭" :disabled="saving" data-testid="tag-form-close" @click="emit('close')">
           <Icon name="close" :size="12" />
@@ -214,14 +214,14 @@ async function submit(): Promise<void> {
             <label>标签名称 <span class="req">*</span></label>
             <input v-model="form.name" class="input" :class="{ 'is-error': nameError }" maxlength="16" placeholder="1–16 字，全局唯一" data-testid="tag-form-name" @input="nameError = ''" />
             <div v-if="nameError" class="field-error" data-testid="tag-form-name-error">{{ nameError }}</div>
-            <div v-else class="field-hint">1–16 字，trim 后全局唯一（重名返回 409 TAG_NAME_DUPLICATE）</div>
+            <div v-else class="field-hint">1–16 字，名称全局唯一，重名会提示「名称已存在」</div>
           </div>
           <div class="field">
             <label>标签层 <span class="req">*</span></label>
             <select v-model="form.layer" class="select" :disabled="isEdit" data-testid="tag-form-layer" @change="onLayerChange">
-              <option v-for="opt in TAG_LAYER_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }} {{ opt.value }}{{ opt.value === 'manual' ? '（无规则）' : '' }}</option>
+              <option v-for="opt in TAG_LAYER_OPTIONS" :key="opt.value" :value="opt.value">{{ opt.label }}{{ opt.value === 'manual' ? '（无规则）' : '' }}</option>
             </select>
-            <div class="field-hint">{{ isEdit ? `创建后不可改层（当前：${tagLayerLabel(form.layer)}）` : '层决定可配置的规则字段白名单' }}</div>
+            <div class="field-hint">{{ isEdit ? `创建后不可改层（当前：${tagLayerLabel(form.layer)}）` : '标签类型决定可配置的规则项' }}</div>
           </div>
         </div>
 
@@ -313,7 +313,7 @@ async function submit(): Promise<void> {
               <button type="button" class="btn btn-secondary btn-sm" :disabled="form.conditions.length >= MAX_RULE_CONDITIONS" data-testid="tag-condition-add" @click="addCondition">
                 <Icon name="plus" :size="12" />添加条件
               </button>
-              <span class="hint">字段仅限后端白名单；注册渠道本期不可用，同一字段不可重复</span>
+              <span class="hint">同一字段不可重复添加</span>
             </div>
           </div>
           <div v-if="ruleError" class="field-error" style="margin-top:6px" data-testid="tag-form-rule-error">{{ ruleError }}</div>
@@ -321,8 +321,8 @@ async function submit(): Promise<void> {
 
         <div class="tg-notice">
           <Icon name="info" :size="14" />
-          <span v-if="isManual">手工标签仅可由具备 tag:assign 权限的账号人工打标与移除，不配置自动规则。</span>
-          <span v-else>保存后服务端<b>即时全量重算</b>该标签成员，返回结果已包含最新人数与最近重算时间；规则变更会递增规则版本。</span>
+          <span v-if="isManual">手工标签由运营人员人工打标与移除，不配置自动规则。</span>
+          <span v-else>保存后立即<b>重新计算</b>该标签的全部成员，并展示最新人数与最近重算时间。</span>
         </div>
 
         <div v-if="serverError" class="alert-banner" style="margin:0" data-testid="tag-form-server-error">

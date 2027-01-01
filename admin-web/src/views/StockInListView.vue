@@ -99,7 +99,7 @@ function goPage(p: number, ps: number): void {
 
 function requireInPermission(action: string): boolean {
   if (session.canInventoryIn) return true;
-  navigate('/admin/403', { perm: INVENTORY_IN, message: `缺少权限码 inventory:in，无法${action}。`, from: LIST_PATH });
+  navigate('/admin/403', { perm: INVENTORY_IN, message: `当前账号没有入库操作权限，无法${action}。`, from: LIST_PATH });
   return false;
 }
 

@@ -219,12 +219,11 @@ function onUpdated(d: AfterSaleDetail, text: string): void {
           </div>
 
           <div class="card">
-            <div class="card-head"><div class="card-title">退款去向与幂等</div></div>
+            <div class="card-head"><div class="card-title">退款去向</div></div>
             <div class="card-body">
               <div class="kv-label">退款方式</div>
               <div class="kv-value">微信原路退回 · 预计 1–3 个工作日到账</div>
-              <div class="kv-label" style="margin-top:12px">幂等键</div>
-              <div class="kv-value mono num">refund:{{ detail.after_sale_no }}</div>
+              <div class="kv-value" style="margin-top:8px;color:var(--text-3);font-size:12px">同一售后单只会退款一次，重复操作不会重复退款。</div>
               <template v-if="detail.refund">
                 <div class="kv-label" style="margin-top:12px">退款单</div>
                 <div class="kv-value num" data-testid="as-refund-no">{{ detail.refund.refund_no }} · {{ formatCents(detail.refund.amount) }}</div>

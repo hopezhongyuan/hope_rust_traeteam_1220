@@ -123,7 +123,7 @@ function defaultToday(): string {
 
 function onCreated(task: ExportTaskView) {
   rowError.value = null;
-  showToast(task.idempotent ? '请求已幂等去重，返回 30 秒内相同导出任务' : `导出任务 ${task.task_no} 已创建，正在排队`);
+  showToast(task.idempotent ? '已存在相同条件的导出任务，已直接复用' : `导出任务 ${task.task_no} 已创建，正在排队`);
   if (statusFilter.value && statusFilter.value !== 'queued') statusFilter.value = '';
   load(false).then(() => {
     setTimeout(() => load(true), 1200);
@@ -217,7 +217,7 @@ onBeforeUnmount(stopPolling);
           type="button"
           class="btn btn-primary"
           :disabled="!session.canAnalyticsExport"
-          :title="session.canAnalyticsExport ? '新建导出任务（并发超限时由服务端返回 429）' : '缺少 analytics:export 权限，创建按钮已禁用'"
+          :title="session.canAnalyticsExport ? '新建导出任务' : '当前账号无导出权限，创建按钮已禁用'"
           data-testid="export-create-btn"
           @click="openCreate()"
         >
@@ -255,21 +255,21 @@ onBeforeUnmount(stopPolling);
               <span>单文件 ≤ {{ formatInt(data.row_limit) }} 行</span>
               <span>文件保留 {{ data.file_ttl_days }} 天</span>
               <span>签名链接 {{ data.download_url_ttl_seconds / 60 }} 分钟有效</span>
-              <span v-if="data.active_count >= data.concurrency_limit" class="chip chip-amber">并发已满，继续创建将由服务端返回 429</span>
+              <span v-if="data.active_count >= data.concurrency_limit" class="chip chip-amber">并发已满，请等待现有任务完成</span>
             </div>
           </div>
         </div>
 
         <div v-if="data.active_count >= data.concurrency_limit" class="an-banner an-banner-warn an-banner-stack" data-testid="export-concurrency-full-banner">
           <Icon name="info" :size="15" />
-          <div>已有 {{ data.active_count }} 个排队或生成中的任务。点击「新建导出」提交第 4 个不同参数的任务将触发真实 429 EXPORT_CONCURRENCY_LIMIT 弹层。</div>
+          <div>已有 {{ data.active_count }} 个排队或生成中的任务（同时最多 {{ data.concurrency_limit }} 个），请等待现有任务完成后再创建。</div>
         </div>
 
         <div v-if="downloadNotice" class="an-banner an-banner-green an-banner-stack" data-testid="export-download-success">
           <Icon name="check" :size="15" />
           <div style="flex:1">
             <b>已下载 {{ downloadNotice.filename }}</b>
-            <div class="an-banner-sub">本次通过 10 分钟 HMAC-SHA256 签名 URL 获取，链接有效至 {{ formatTimeLabel(downloadNotice.expiresAt) }}；下载已写审计日志。签名链接需配合本人 Bearer 登录态使用，他人直接访问返回 403。</div>
+            <div class="an-banner-sub">下载链接有效至 {{ formatTimeLabel(downloadNotice.expiresAt) }}；下载已记录操作日志。链接仅本人登录后可访问。</div>
           </div>
           <button type="button" class="btn-link" @click="downloadNotice = null">收起</button>
         </div>
@@ -277,8 +277,8 @@ onBeforeUnmount(stopPolling);
         <div v-if="rowError" class="an-banner an-banner-danger an-banner-stack" role="alert" data-testid="export-row-error">
           <Icon name="alert" :size="15" />
           <div style="flex:1">
-            <b>{{ rowError.status === 410 ? '文件已过期（410）' : rowError.status === 403 ? '无权限或签名失效（403）' : `操作失败（HTTP ${rowError.status}）` }}</b>
-            <div class="an-banner-sub"><b class="num">{{ rowError.code }}</b> · {{ rowError.message }}<template v-if="rowError.status === 410">。请点击「重新导出」创建新任务。</template><template v-if="rowError.code === 'EXPORT_URL_EXPIRED'">。再次点击「下载」将自动重新获取 10 分钟签名链接。</template></div>
+            <b>{{ rowError.status === 410 ? '文件已过期' : rowError.status === 403 ? '无权限或链接失效' : '操作失败' }}</b>
+            <div class="an-banner-sub">{{ rowError.message }}<template v-if="rowError.status === 410">。请点击「重新导出」创建新任务。</template><template v-if="rowError.code === 'EXPORT_URL_EXPIRED'">。再次点击「下载」将自动重新获取下载链接。</template></div>
           </div>
           <button type="button" class="btn-link" @click="rowError = null">关闭</button>
         </div>
@@ -320,7 +320,7 @@ onBeforeUnmount(stopPolling);
                     <td>
                       <div class="cell-name num">{{ item.task_no }}</div>
                       <div class="an-cell-sub">{{ item.user_name }} · {{ formatTimeLabel(item.created_at) }} 创建</div>
-                      <div v-if="item.idempotent" class="an-cell-sub">幂等命中返回</div>
+                      <div v-if="item.idempotent" class="an-cell-sub">复用已有任务</div>
                     </td>
                     <td>
                       <div style="font-size:13px">{{ item.data_scope_label }}</div>
@@ -375,7 +375,7 @@ onBeforeUnmount(stopPolling);
               <button type="button" class="btn btn-secondary btn-sm" :disabled="!data.has_more || loading" data-testid="export-page-next" @click="page += 1; load()">下一页</button>
             </div>
           </div>
-          <div class="an-card-footnote">文件 7 天有效（第 8 天返回 410 EXPORT_EXPIRED）；下载签名 URL 10 分钟有效（过期返回 403 EXPORT_URL_EXPIRED，再次点击「下载」自动重新获取）；单文件上限 10 万行（超出返回 400 EXPORT_ROW_LIMIT）；同一账号排队 + 生成中最多 3 个（超出返回 429）。</div>
+          <div class="an-card-footnote">导出文件 7 天后失效，请及时下载；下载链接 10 分钟内有效，过期后再次点击「下载」会自动重新获取；单文件最多 10 万行；同一账号同时进行中的导出任务最多 3 个。</div>
         </div>
       </template>
     </AsyncState>

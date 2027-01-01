@@ -109,7 +109,7 @@ async function submitStatus(): Promise<void> {
 async function submitUnbind(): Promise<void> {
   if (!detail.value || submitting.value) return;
   if (!unbindReason.value.trim()) {
-    actionError.value = '请填写解绑原因（将写入绑定日志与操作日志）';
+    actionError.value = '请填写解绑原因（将记录到操作日志）';
     return;
   }
   submitting.value = true;
@@ -150,7 +150,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
           type="button"
           class="btn btn-secondary"
           :disabled="!canManage || !detail.parent"
-          :title="!canManage ? '需要 distribution:manage 权限' : !detail.parent ? '当前无上级关系' : '解绑与上级关系'"
+          :title="!canManage ? '当前账号无分销员管理权限' : !detail.parent ? '当前无上级关系' : '解绑与上级关系'"
           data-testid="detail-unbind-btn"
           @click="openUnbind"
         >
@@ -161,7 +161,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
           class="btn"
           :class="detail.status === 'active' ? 'btn-danger' : 'btn-primary'"
           :disabled="!canManage"
-          :title="canManage ? '' : '需要 distribution:manage 权限'"
+          :title="canManage ? '' : '当前账号无分销员管理权限'"
           data-testid="detail-toggle-status-btn"
           @click="openStatus(detail.status === 'active' ? 'disable' : 'enable')"
         >
@@ -224,12 +224,12 @@ async function reconcileAfterError(err: unknown): Promise<void> {
         <div class="card-body">
           <div class="d-chain" data-testid="detail-relation-chain">
             <div class="d-chain-node">
-              <div class="hint">上级（一级 parent）</div>
+              <div class="hint">直属上级</div>
               <template v-if="detail.parent">
                 <div style="font-weight:600;margin-top:5px">{{ detail.parent.nickname || `用户 ${detail.parent.user_id}` }}</div>
                 <div class="cell-sub num">推广码 {{ detail.parent.dist_code }} · {{ formatBeijingDateTime(detail.parent.bound_at) }}</div>
               </template>
-              <div v-else style="font-weight:600;margin-top:5px;color:var(--text-3)">无上级（顶层或未绑定）</div>
+              <div v-else style="font-weight:600;margin-top:5px;color:var(--text-3)">暂无上级</div>
             </div>
             <Icon name="chev" :size="16" />
             <div class="d-chain-node is-current">
@@ -386,7 +386,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
               <div class="d-kv-item"><div class="d-kv-k">冻结（待审/待打款）</div><div class="d-kv-v num">{{ formatCents(detail.summary.frozen_amount) }}</div></div>
               <div class="d-kv-item" style="background:var(--blue-soft)"><div class="d-kv-k">可提现</div><div class="d-kv-v num" style="color:var(--blue-deep)">{{ formatCents(detail.summary.withdrawable_amount) }}</div></div>
             </div>
-            <p class="hint" style="margin:12px 0 0;line-height:1.6">可提现 = max(0, 已入账 − 冻结 − 已提现)。提现最低 ¥1.00，提交即冻结；打款为人工线下操作并回填凭证，不做自动转账。</p>
+            <p class="hint" style="margin:12px 0 0;line-height:1.6">可提现金额为已入账金额减去冻结与已提现金额，最低提现 ¥1.00；提交提现后金额即冻结，由管理员人工打款并登记凭证，系统不自动转账。</p>
           </div>
         </div>
       </div>
@@ -394,11 +394,11 @@ async function reconcileAfterError(err: unknown): Promise<void> {
 
     <!-- 解绑弹层 -->
     <div v-if="unbindOpen && detail" class="modal-mask" @click.self="!submitting && (unbindOpen = false)">
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="解绑分销关系" data-testid="detail-unbind-modal">
+      <div v-focus-trap="() => { if (!submitting) unbindOpen = false; }" class="dialog" role="dialog" aria-modal="true" aria-label="解绑分销关系" data-testid="detail-unbind-modal">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">解绑分销关系</div>
-            <div class="dialog-sub">{{ detail.nickname || '微信用户' }} · 上级 {{ detail.parent?.nickname || '—' }}</div>
+            <div class="dialog-sub">{{ detail.nickname || '微信用户' }} · 直属上级 {{ detail.parent?.nickname || '—' }}</div>
           </div>
           <button type="button" class="dialog-close" aria-label="关闭" :disabled="submitting" @click="unbindOpen = false"><Icon name="close" :size="12" /></button>
         </div>
@@ -410,7 +410,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
           </div>
           <div class="field">
             <label>补充说明</label>
-            <input v-model="unbindNote" class="input" placeholder="选填，写入 bind_log.detail 与操作日志" data-testid="unbind-note-input" />
+            <input v-model="unbindNote" class="input" placeholder="选填，会记录到操作日志" data-testid="unbind-note-input" />
           </div>
           <div v-if="actionError" class="d-err-inline" data-testid="unbind-error">{{ actionError }}</div>
         </div>
@@ -423,7 +423,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
 
     <!-- 启停弹层 -->
     <div v-if="statusOpen && detail" class="modal-mask" @click.self="!submitting && (statusOpen = false)">
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="变更分销员状态" data-testid="detail-status-modal">
+      <div v-focus-trap="() => { if (!submitting) statusOpen = false; }" class="dialog" role="dialog" aria-modal="true" aria-label="变更分销员状态" data-testid="detail-status-modal">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">{{ statusAction === 'disable' ? '停用分销员' : '启用分销员' }}</div>
@@ -432,7 +432,7 @@ async function reconcileAfterError(err: unknown): Promise<void> {
           <button type="button" class="dialog-close" aria-label="关闭" :disabled="submitting" @click="statusOpen = false"><Icon name="close" :size="12" /></button>
         </div>
         <div class="dialog-body">
-          <div class="d-warn-inline">停用只停止新佣金与新绑定，不影响停用前已产生的待结算 T+7 入账与历史数据读取。重复执行同状态操作幂等。</div>
+          <div class="d-warn-inline">停用只停止新佣金与新绑定，不影响停用前已产生的待结算 T+7 入账与历史数据读取。重复操作不会产生额外影响。</div>
           <div class="field">
             <label>原因（选填）</label>
             <input v-model="statusReason" class="input" data-testid="detail-status-reason" placeholder="填写原因便于操作审计追溯" />

@@ -246,6 +246,22 @@ P1 整改（负责人定案）：① 会话存储由 sessionStorage 迁至 local
 
 复验整改后验证：`npm run typecheck`（admin-web）exit 0；`npm run lint` exit 0（0 errors / 0 warnings）；`npm test` **40 个测试文件 / 303 passed**（`decorationP2.test.ts` 18 项，含 `restoreFocusTo` 纯函数用例与 D1–D4 断言；`decorationUx.test.ts` 7 项、`decoration06.test.ts` 14 项全过）；`npm run build --workspace=admin-web` 通过（`index-DdgFiO9A.js` 1,355.54 kB）。未跑浏览器 e2e，D1–D3 真实焦点与滚动定位待 05 定向复验（见 TECH §35.6）。
 
+## 1T. 2027-01-01 PC 后台体验整改第一批（P0 + 全局弹层键盘 + 伴随项，前端侧）
+
+- 范围：走查报告（`wt/audit-20270101/report.html`）G-01、A-02/I-01、G-02、U-01、P-01/G-03 文案研发化、M-01、I-02、S-02、S-03（部分）、G-09（部分）；分支 `fix/ux-p0-clean`，基线 `origin/main` `35e1207`，工作树 `wt/ux-p0`，仅改 `admin-web`。
+- 落点详见 [TECH.md](TECH.md) §36。内部验收 5 页与探测/越权/幂等验证/选择器测试入口改为仅超级管理员可见且默认隐藏（侧边栏「内部验收」显式开关，代码保留不删）；全部非装修弹层接入 `v-focus-trap`（Esc 关闭、焦点进入/循环/归还、dialog 语义），装修侧行为未改；用户列表筛选/搜索/翻页清空已选并禁用批量操作；多页面研发口吻文案与错误码/权限码/幂等键清理并收进超管「技术详情」。
+- 验证：typecheck 通过；lint 0 errors/0 warnings；根目录全量 `npm test` 40 文件 / 303 用例：302 通过、1 失败（`platform.test.ts` 证书时间夹具在 2027-01-01 过期，基线主仓库同失败，既有问题，未改测试）；admin-web build 通过。
+- 状态：待 05 独立验收（含浏览器弹层键盘与内部验收入口复验）；未推送、未合并。
+- 留第二批：G-09 导航「概览」更名；S-03 平台参数按业务分组完整重命名与折叠结构；个别页面次要研发口吻文案；内部验收页正文改写。
+
+## 1U. 2027-01-02 05 复验整改 4 项（P2-01 / P2-02 / P2-03 / 测试夹具时间漂移，前端侧）
+
+- 落点详见 [TECH.md](TECH.md) §37：会员等级页 `member_count` 字段名改商户语言并收进超管「技术详情」；库存入库/出库/盘点单据错误横幅移除错误码原文并收进超管「技术详情」、盘点残留 `SNAPSHOT_STALE` 改商户提示；`/admin/decoration/states` 纳入内部验收口径（仅超管且显式开启「内部验收」可访问，普通账号直访 403，5 个探测按钮门控，代码保留）；`platformFixtures.ts` 证书夹具改为相对当前时间动态生成，不改业务代码与断言。
+- 验证：typecheck 通过；lint 0 errors/0 warnings；根目录全量 `npm test` **40 文件 / 303 用例全部通过**；admin-web build 通过。
+- 状态：待 05 定向复验（含浏览器直访 `/admin/decoration/states?qa=1` 与库存错误横幅）；未推送、未合并。
+- P2-04 残留已补：`NewStocktakeDialog.vue` 错误码收进仅超管「技术详情」折叠区（详见 [TECH.md](TECH.md) §37 补充）；全量测试 303 全过。
+- 后续批次 P3（本批不动，仅登记）：装修「发布页面」弹层 Esc 后焦点落在 main 而非触发按钮；超管新开会话直访内部页时 403 文案误用普通账号措辞。
+
 ## 2. 业务模块状态
 
 | 模块 | 需求版本 | 状态 | 责任 |

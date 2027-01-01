@@ -107,7 +107,7 @@ function goPage(p: number, ps: number): void {
 
 function openCreate(): void {
   if (!session.canInventoryStocktake) {
-    navigate('/admin/403', { perm: INVENTORY_STOCKTAKE, message: '缺少权限码 inventory:stocktake，无法新建盘点单。', from: LIST_PATH });
+    navigate('/admin/403', { perm: INVENTORY_STOCKTAKE, message: '当前账号没有盘点操作权限，无法新建盘点单。', from: LIST_PATH });
     return;
   }
   createOpen.value = true;
@@ -134,7 +134,7 @@ const deleteLoading = ref(false);
 const deleteError = ref('');
 function askDelete(item: StocktakeOrderDto): void {
   if (!session.canInventoryStocktake) {
-    navigate('/admin/403', { perm: INVENTORY_STOCKTAKE, message: '缺少权限码 inventory:stocktake，无法删除盘点草稿。', from: LIST_PATH });
+    navigate('/admin/403', { perm: INVENTORY_STOCKTAKE, message: '当前账号没有盘点操作权限，无法删除盘点草稿。', from: LIST_PATH });
     return;
   }
   deleteTarget.value = item;
@@ -194,7 +194,7 @@ watch(() => route.fullKey, () => {
       </div>
       <div class="inv-list-toolbar">
         <div class="inv-list-count">共 <b>{{ formatQty(total) }}</b> 张 · 本页草稿 <b>{{ pageDraftCount }}</b> 张 · 快照差异 <b>{{ pageStaleCount }}</b> 张</div>
-        <span class="hint">不设审核 · 提交即生效 · 不冻结交易</span>
+        <span class="hint">无需审核 · 提交即生效 · 不冻结交易</span>
       </div>
 
       <div class="inv-table-wrap">

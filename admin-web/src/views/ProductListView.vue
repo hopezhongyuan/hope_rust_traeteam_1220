@@ -334,7 +334,7 @@ async function quickOffSale(item: ProductAdminListItem): Promise<void> {
   markRowPending(item.id, true);
   try {
     await api.offSaleProduct(item.id);
-    showToast(`已下架「${item.name}」：小程序实时读取接口，不再返回该商品`);
+    showToast(`已下架「${item.name}」`);
     await load();
   } catch (err) {
     if (!(err instanceof ApiClientError && err.status === 403)) {
@@ -659,7 +659,7 @@ watch(
               </td>
               <td>
                 <div class="num" style="font-size:12px">{{ item.sku_count }} / {{ item.inventory_connected && item.stock_total !== null ? item.stock_total : '—' }}</div>
-                <div v-if="!item.inventory_connected" class="price-sub" style="color:var(--amber)">08 未联通</div>
+                <div v-if="!item.inventory_connected" class="price-sub" style="color:var(--amber)">库存暂未同步</div>
               </td>
               <td :data-testid="'purchase-limit-cell-' + item.id">
                 <span class="num" style="font-size:12px">{{ item.purchase_limit && item.purchase_limit > 0 ? '限购 ' + item.purchase_limit + ' 件' : '不限' }}</span>

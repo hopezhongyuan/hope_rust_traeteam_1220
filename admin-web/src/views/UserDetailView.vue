@@ -83,7 +83,7 @@ const tagRemoveError = ref('');
 async function onUserTagsAssigned(res: UserTagMutationResponse | TagBatchAssignResponse): Promise<void> {
   tagAssignOpen.value = false;
   const added = 'added_count' in res ? res.added_count : 0;
-  tagNotice.value = `已为用户添加 ${added} 个手工标签并写入操作审计。`;
+  tagNotice.value = `已为用户添加 ${added} 个手工标签。`;
   showToast('手工标签已添加并写审计');
   await loadDetail(showFullPhone.value);
 }
@@ -153,7 +153,7 @@ async function revealPhone(): Promise<void> {
     showFullPhone.value = false;
     if (detail.value) detail.value.phone_full = null;
     if (err instanceof ApiClientError && err.status === 403) {
-      phoneError.value = `申请查看完整手机号被服务端拒绝（403 ${err.code}），已记录失败审计，仍仅展示脱敏手机号。`;
+      phoneError.value = '查看完整手机号被拒绝，请确认当前账号具备查看手机号的权限；当前仍仅展示脱敏手机号。';
     } else {
       phoneError.value = err instanceof Error ? err.message : '查看完整手机号失败';
     }
@@ -210,7 +210,7 @@ function goBack(): void {
 }
 
 function openOrdersTip(): void {
-  showToast('我的订单属 03 订单模块，本期不接入');
+  showToast('我的订单功能暂未开放');
 }
 
 async function confirmDisable(payload: { reason: string; note: string }): Promise<void> {
@@ -220,14 +220,14 @@ async function confirmDisable(payload: { reason: string; note: string }): Promis
   try {
     await disableAdminUser(detail.value.id, payload);
     disableOpen.value = false;
-    showToast('已禁用账号，登录态立即失效，审计已写入');
+    showToast('已禁用账号，用户将立即退出登录');
     await Promise.all([loadDetail(showFullPhone.value), ledgerTab.value === 'points' ? loadPoints(1) : loadBalances(1)]);
   } catch (err) {
     actionServerError.value = err instanceof Error ? err.message : '禁用失败';
     if (err instanceof ApiClientError && err.code === 'USER_ALREADY_DISABLED') {
       actionServerError.value = `已是禁用状态：${err.message}`;
     } else if (err instanceof ApiClientError && err.status === 403) {
-      actionServerError.value = `无权限执行该操作（403）：${err.message}`;
+      actionServerError.value = `无权限执行该操作：${err.message}`;
     }
   } finally {
     actionLoading.value = false;
@@ -283,7 +283,7 @@ async function confirmEnable(): Promise<void> {
             type="button"
             class="btn btn-danger"
             :disabled="!canWrite"
-            :title="canWrite ? '' : '缺少 user:write 权限'"
+            :title="canWrite ? '' : '当前账号无用户管理权限'"
             data-testid="user-detail-disable-btn"
             @click="actionServerError = ''; disableOpen = true"
           >
@@ -294,7 +294,7 @@ async function confirmEnable(): Promise<void> {
             type="button"
             class="btn btn-primary"
             :disabled="!canWrite"
-            :title="canWrite ? '' : '缺少 user:write 权限'"
+            :title="canWrite ? '' : '当前账号无用户管理权限'"
             data-testid="user-detail-enable-btn"
             @click="actionServerError = ''; enableOpen = true"
           >
@@ -327,18 +327,18 @@ async function confirmEnable(): Promise<void> {
       <div class="u-stat-grid">
         <div class="u-stat">
           <div class="u-stat-label"><Icon name="star" :size="12" />积分</div>
-          <div class="u-stat-value" data-testid="user-detail-points">{{ formatPoints(detail.points.balance) }}<small>分</small></div>
+          <div class="u-stat-value" data-testid="user-detail-points">{{ formatPoints(detail.points.balance) }}<small>积分</small></div>
           <div class="u-stat-sub">累计获得 {{ formatPoints(detail.points.total_earned) }} · 消耗 {{ formatPoints(detail.points.total_spent) }}</div>
         </div>
         <div class="u-stat">
           <div class="u-stat-label"><Icon name="wallet" :size="12" />余额</div>
           <div class="u-stat-value" data-testid="user-detail-balance">¥{{ detail.balance.balance_yuan }}</div>
-          <div class="u-stat-sub">{{ formatPoints(detail.balance.balance_cents) }} 分 · 仅佣金入账</div>
+          <div class="u-stat-sub">仅佣金入账</div>
         </div>
         <div class="u-stat">
           <div class="u-stat-label"><Icon name="shield" :size="12" />等级</div>
           <div class="u-stat-value" style="font-size:17px">{{ detail.level_name }}</div>
-          <div class="u-stat-sub">等级值 {{ detail.level_value }} · 由 10 营销维护</div>
+          <div class="u-stat-sub">由会员等级规则自动评定</div>
         </div>
         <div class="u-stat">
           <div class="u-stat-label"><Icon name="clock" :size="12" />最近登录</div>
@@ -415,7 +415,7 @@ async function confirmEnable(): Promise<void> {
 
             <div class="danger-box">
               <Icon name="alert" :size="14" />
-              <div>{{ detail.status === 1 ? '禁用后立即失效登录态，小程序请求返回 403；资产、积分、余额与流水全部保留。' : '启用后用户可重新登录；旧会话不会复活，积分、余额与历史流水保持不变。' }}</div>
+              <div>{{ detail.status === 1 ? '禁用后用户将立即退出登录；资产、积分、余额与流水全部保留。' : '启用后用户可重新登录；旧会话不会复活，积分、余额与历史流水保持不变。' }}</div>
             </div>
 
             <button
@@ -427,7 +427,7 @@ async function confirmEnable(): Promise<void> {
               data-testid="user-side-disable-btn"
               @click="actionServerError = ''; disableOpen = true"
             >
-{{ canWrite ? '禁用账号' : '禁用账号（无 user:write 权限）' }}
+{{ canWrite ? '禁用账号' : '禁用账号（无权限）' }}
 </button>
             <button
               v-else
@@ -438,7 +438,7 @@ async function confirmEnable(): Promise<void> {
               data-testid="user-side-enable-btn"
               @click="actionServerError = ''; enableOpen = true"
             >
-{{ canWrite ? '启用账号' : '启用账号（无 user:write 权限）' }}
+{{ canWrite ? '启用账号' : '启用账号（无权限）' }}
 </button>
           </div>
           <div class="u-card-foot">禁用 / 启用 / 换绑均记录操作人、时间与原因；本期不提供重置登录态操作。</div>
@@ -484,7 +484,7 @@ async function confirmEnable(): Promise<void> {
               </div>
             </div>
             <div class="tg-utag-group" data-testid="user-manual-tags">
-              <div class="tg-utag-title">手工标签 <span>{{ canAssignTag ? '可增删，移除须填原因' : '当前账号无 tag:assign 权限，只读展示' }}</span></div>
+              <div class="tg-utag-title">手工标签 <span>{{ canAssignTag ? '可增删，移除须填原因' : '当前账号无打标权限，仅可查看' }}</span></div>
               <div v-if="!manualTags.length" class="tg-utag-empty">暂无手工标签</div>
               <div v-else class="tg-utag-list">
                 <div v-for="t in manualTags" :key="t.id" class="tg-utag-item" :data-tag-id="t.id" data-testid="user-manual-tag-item">
@@ -510,7 +510,7 @@ async function confirmEnable(): Promise<void> {
             </div>
           </div>
         </div>
-        <div class="u-card-foot">打标与移除需 tag:assign 权限；自动标签只读，手工标签移除必须填写原因，均写操作日志与只追加成员日志。</div>
+        <div class="u-card-foot">自动标签只读；手工标签移除必须填写原因，打标与移除都会记录操作日志。</div>
       </div>
 
       <!-- 流水卡片 -->
@@ -534,7 +534,7 @@ async function confirmEnable(): Promise<void> {
           </div>
           <div v-else-if="!pData?.items.length" class="empty-state" style="padding:32px 20px" data-state="empty" data-testid="user-points-empty">
             <div class="empty-title">暂无积分流水</div>
-            <div class="empty-desc" style="margin-bottom:0">积分发放与扣减由 10 营销写入后会在此展示。</div>
+            <div class="empty-desc" style="margin-bottom:0">积分发放与扣减记录会在此展示。</div>
           </div>
           <template v-else>
             <table class="tbl u-mini-tbl" data-state="success" data-testid="user-points-table">
@@ -574,7 +574,7 @@ async function confirmEnable(): Promise<void> {
           </div>
           <div v-else-if="!bData?.items.length" class="empty-state" style="padding:32px 20px" data-state="empty" data-testid="user-balance-empty">
             <div class="empty-title">暂无余额流水</div>
-            <div class="empty-desc" style="margin-bottom:0">余额仅由 04 佣金入账与回冲扣款写入，不充值、不提现。</div>
+            <div class="empty-desc" style="margin-bottom:0">余额仅由佣金入账与回冲产生，不支持充值或提现。</div>
           </div>
           <template v-else>
             <table class="tbl" data-state="success" data-testid="user-balance-table">

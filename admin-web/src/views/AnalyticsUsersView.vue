@@ -138,7 +138,7 @@ onMounted(load);
   <section class="page an-page" data-testid="analytics-users-page">
 <Teleport to="#admin-top-actions" defer>
       <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="users-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
-        <button type="button" class="btn btn-primary" :disabled="!session.canAnalyticsExport" :title="session.canAnalyticsExport ? '导出用户分析数据' : '缺少 analytics:export 权限'" data-testid="users-export-btn" @click="exportOpen = true">导出</button>
+        <button type="button" class="btn btn-primary" :disabled="!session.canAnalyticsExport" :title="session.canAnalyticsExport ? '导出用户分析数据' : '当前账号无导出权限'" data-testid="users-export-btn" @click="exportOpen = true">导出</button>
     </Teleport>
 
     <DateRangeFilter
@@ -174,14 +174,14 @@ onMounted(load);
         <div class="an-banner an-banner-stack" :class="data.reconciliation_with_user_table ? 'an-banner-green' : 'an-banner-warn'" data-testid="user-reconcile-status">
           <Icon :name="data.reconciliation_with_user_table ? 'check' : 'alert'" :size="15" />
           <div>
-            <b>{{ data.reconciliation_with_user_table ? '新增用户已与 02 用户表完成对账' : '新增用户与 02 用户表对账未确认' }}</b>
+            <b>{{ data.reconciliation_with_user_table ? '新增用户统计已核对' : '新增用户统计待核对' }}</b>
             <div class="an-banner-sub">本期新增用户 <b class="num">{{ formatInt(data.summary.new_users, noPeriodData) }}</b> 人 · 期内支付用户 <b class="num">{{ formatInt(data.summary.paying_users, noPeriodData) }}</b> 人</div>
           </div>
         </div>
 
         <div class="an-metric-grid an-banner-stack" data-testid="user-summary-grid">
           <div class="card an-metric-card an-static-card">
-            <div class="an-metric-label">新增用户（注册口径）</div>
+            <div class="an-metric-label">新增用户（注册数）</div>
             <div class="an-metric-value num" data-testid="user-new-users">{{ formatInt(data.summary.new_users, noPeriodData) }}</div>
             <div class="an-metric-foot">新客（首次支付）{{ formatInt(data.summary.new_customers, noPeriodData) }} 人 · 注册未支付不计入新客</div>
           </div>
@@ -204,9 +204,9 @@ onMounted(load);
 
         <div class="an-two-col an-banner-stack">
           <div class="card an-chart-card">
-            <div class="card-head"><div><div class="card-title">新增用户趋势</div><div class="card-sub">按自然日注册统计，与 02 用户表口径一致 · 单位：人</div></div></div>
+            <div class="card-head"><div><div class="card-title">新增用户趋势</div><div class="card-sub">按自然日注册统计 · 单位：人</div></div></div>
             <div class="card-body" style="padding-top:10px">
-              <AsyncState :empty="data.new_users_trend.every((p) => !p.has_data)" empty-title="该区间暂无新增用户数据" empty-desc="无统计数据的日期不以 0 冒充新增人数，可切换时间范围。" compact>
+              <AsyncState :empty="data.new_users_trend.every((p) => !p.has_data)" empty-title="该区间暂无新增用户数据" empty-desc="无统计数据的日期不显示为 0，可切换时间范围查看。" compact>
                 <BarChart :labels="trendLabels" :series="trendSeries" value-kind="number" unit-label="单位：人" />
               </AsyncState>
             </div>

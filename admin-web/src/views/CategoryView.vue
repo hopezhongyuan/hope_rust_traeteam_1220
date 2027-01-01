@@ -208,7 +208,7 @@ async function submitCategory(): Promise<void> {
         status: formStatus.value ? 1 : 0,
         image: imagePayload,
       });
-      showToast(`已新建分类「${name}」，小程序分类树已读取实时接口`);
+      showToast(`已新建分类「${name}」`);
     }
     catModalOpen.value = false;
     await load();
@@ -272,7 +272,7 @@ watch(() => session.roleKey, () => load());
 <template>
   <section class="page" data-page="cat">
     <Teleport to="#admin-top-actions" defer>
-      <span v-if="!session.canWrite" class="chip chip-gray">只读身份（缺 product:write）</span>
+      <span v-if="!session.canWrite" class="chip chip-gray">只读身份</span>
         <button class="btn btn-primary" data-testid="create-cat-btn" @click="openCreateL1">
           <Icon name="plus" :size="14" />新建一级分类
         </button>
@@ -360,7 +360,7 @@ watch(() => session.roleKey, () => load());
                   <div
                     class="switch sm"
                     :class="{ 'is-on': item.status === 1, 'is-disabled': pendingIds.has(item.id) }"
-                    :title="session.canWrite ? '点击切换启停' : '只读角色点击验证服务端 403'"
+                    :title="session.canWrite ? '点击切换启停' : '当前账号仅可查看'"
                     role="switch"
                     :aria-checked="item.status === 1"
                     :aria-label="`启停-${item.name}`"
@@ -393,7 +393,7 @@ watch(() => session.roleKey, () => load());
 
     <!-- 分类编辑/新建弹层 -->
     <div v-if="catModalOpen" class="modal-mask" @click.self="catModalOpen = false">
-      <div class="dialog" role="dialog" aria-modal="true" data-testid="cat-modal">
+      <div v-focus-trap="() => { if (!formSaving) catModalOpen = false; }" class="dialog" role="dialog" aria-modal="true" :aria-label="catMode === 'edit' ? '编辑分类' : '新建分类'" data-testid="cat-modal">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">
@@ -451,7 +451,7 @@ watch(() => session.roleKey, () => load());
               <div class="field-hint">停用仅隐藏小程序分类入口</div>
             </div>
           </div>
-          <div class="notice"><Icon name="alert" :size="14" /><div>停用或删除分类不会改变已上架商品的状态，商品可见性只由商品自身状态决定（Q-02）。</div></div>
+          <div class="notice"><Icon name="alert" :size="14" /><div>停用或删除分类不会改变已上架商品的状态，商品是否可见只由商品自身状态决定。</div></div>
           <div v-if="formError" class="alert-banner" style="margin:0" data-testid="cat-save-error"><Icon name="alert" :size="14" /><div>{{ formError }}</div></div>
         </div>
         <div class="dialog-foot">
@@ -477,7 +477,7 @@ watch(() => session.roleKey, () => load());
       :open="confirmOpen"
       :title="`删除分类「${deletingItem?.name || ''}」？`"
       subtitle="软删后不再出现在后台选择器与小程序分类树"
-      body="删除为软删除操作，历史审计记录保留；同级名称删除后如接口允许可再次使用。"
+      body="删除后历史记录保留；同级名称在删除后可再次使用。"
       :pre-blocked-reason="preBlocked"
       :server-error="deleteError"
       :loading="deletingLoading"

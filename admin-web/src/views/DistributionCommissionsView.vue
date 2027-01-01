@@ -241,7 +241,7 @@ async function openOrder(item: AdminCommissionItem): Promise<void> {
         <button type="button" class="d-tab" :class="{ 'is-active': tab === 'ledger' }" data-testid="commissions-tab-ledger" @click="switchTab('ledger')">佣金流水明细</button>
         <button type="button" class="d-tab" :class="{ 'is-active': tab === 'settlements' }" data-testid="commissions-tab-settlements" @click="switchTab('settlements')">T+7 结算批次</button>
       </div>
-      <span class="hint">T+7 资格：订单完成所在上海自然日 ≤ 今日 − 7 天；同日重复任务幂等</span>
+      <span class="hint">T+7 结算：订单完成满 7 天后进入可结算（按北京时间自然日计算）</span>
     </div>
 
     <template v-if="tab === 'ledger'">
@@ -259,7 +259,7 @@ async function openOrder(item: AdminCommissionItem): Promise<void> {
         <div class="d-stat-card">
           <div class="d-stat-k">当前筛选 · 已回冲相关</div>
           <div class="d-stat-v num" style="font-size:22px;color:var(--red)" data-testid="commission-sum-reversed">{{ formatCents(summary.reversed_amount) }}</div>
-          <div class="d-stat-sub">已回冲金额 + 待抵扣义务合计口径</div>
+          <div class="d-stat-sub">已回冲金额与待抵扣合计</div>
         </div>
         <button type="button" class="d-stat-card" data-testid="commission-offset-card" @click="filters.status = 'offset'; applyFilters()">
           <div class="d-stat-k">当前筛选 · 待抵扣</div>
@@ -311,7 +311,7 @@ async function openOrder(item: AdminCommissionItem): Promise<void> {
 
         <div class="d-toolbar" style="border-top:1px solid var(--line)">
           <span style="font-size:12px;color:var(--text-2)" data-testid="commissions-list-count">共 <b class="num">{{ total }}</b> 条佣金流水</span>
-          <span class="hint">幂等键 commission:订单号:层级 · 同一订单两级各一条</span>
+          <span class="hint">同一订单两级佣金各记一条，不会重复入账</span>
         </div>
 
         <div v-if="loadError && items.length" class="d-error-bar" data-testid="commissions-refresh-error" @click="loadList">

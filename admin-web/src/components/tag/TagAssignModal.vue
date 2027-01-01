@@ -107,11 +107,11 @@ async function submit(): Promise<void> {
 <template>
   <Teleport to="body">
     <div v-if="open" class="modal-mask" style="z-index:90" @click.self="!submitting && emit('close')">
-      <div class="dialog" style="width:580px" role="dialog" aria-modal="true" aria-label="添加手工标签" data-testid="tag-assign-modal">
+      <div v-focus-trap="() => { if (!submitting) emit('close'); }" class="dialog" style="width:580px" role="dialog" aria-modal="true" aria-label="添加手工标签" data-testid="tag-assign-modal">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">{{ title || (isBatch ? `批量打手工标签（已选 ${userIds.length} 位用户）` : '添加手工标签') }}</div>
-            <div class="dialog-sub">{{ subtitle || '仅可选择手工层且启用的标签；自动规则标签只读（T-10）。打标需 tag:assign 权限。' }}</div>
+            <div class="dialog-sub">{{ subtitle || '仅可选择启用中的手工标签；自动规则标签不可手动添加。' }}</div>
           </div>
           <button type="button" class="dialog-close" aria-label="关闭" :disabled="submitting" data-testid="tag-assign-close" @click="emit('close')">
             <Icon name="close" :size="12" />
@@ -160,7 +160,7 @@ async function submit(): Promise<void> {
           <div class="field">
             <label>原因（选填，≤100 字）</label>
             <input v-model="reason" class="input" maxlength="100" placeholder="例如：线下活动留资、客服回访标记" data-testid="tag-assign-reason" />
-            <div class="field-hint">写入 09 操作日志（tag.assign）与只追加成员变更日志；移除手工标签时原因必填。</div>
+            <div class="field-hint">打标与移除会记录到操作日志；移除手工标签时原因必填。</div>
           </div>
 
           <div v-if="validationError" class="alert-banner" style="margin:0;background:var(--amber-soft);color:#7a4a00" data-testid="tag-assign-validation-error">
