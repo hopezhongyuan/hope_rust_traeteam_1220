@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import type { PermissionNode } from '../../api/types';
 import {
   AUTHORITATIVE_BUSINESS_CODES,
+  actionLabel,
   allBusinessCodes,
   buildPermissionPayload,
+  logObjectDisplay,
   formatCountdown,
   generateStrongPassword,
   isAccountLocked,
@@ -124,5 +126,14 @@ describe('09 权限与密码纯函数', () => {
     const rows = logDiffRows({ role_name: '商品运营', password_hash: 'abc' }, { role_name: '只读审计', password_hash: 'def' });
     expect(rows.find((r) => r.key === 'password_hash')?.beforeText).toBe('已隐藏');
     expect(rows.find((r) => r.key === 'role_name')).toMatchObject({ beforeText: '商品运营', afterText: '只读审计', changed: true });
+  });
+
+  it('操作日志对象显示「名称（#ID）」，动作码未命中回退原码，不猜测业务含义', () => {
+    expect(logObjectDisplay({ object_type: 'role', object_label: '商品运营', object_id: '3' })).toBe('商品运营（#3）');
+    expect(logObjectDisplay({ object_type: 'role', object_label: null, object_id: 3 })).toBe('角色（#3）');
+    expect(logObjectDisplay({ object_type: 'unknown_type', object_label: '', object_id: null })).toBe('业务对象');
+    expect(actionLabel('role.permissions_update')).toBe('保存角色权限');
+    expect(actionLabel('custom:unknown.action')).toBe('custom:unknown.action');
+    expect(actionLabel('custom:unknown.action')).not.toMatch(/[\u4e00-\u9fa5]/);
   });
 });

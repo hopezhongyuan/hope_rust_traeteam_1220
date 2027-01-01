@@ -9,6 +9,7 @@ import {
   canEditShipment,
   canShipOrder,
   closeReasonLabel,
+  defaultRecentRange,
   formatBps,
   formatLogDetail,
   formatOrderActionError,
@@ -152,5 +153,12 @@ describe('03 后台订单展示与校验工具', () => {
     expect(net).toContain('结果未知');
     expect(net).toContain('最新订单状态');
     expect(net).not.toMatch(/NETWORK_ERROR|HTTP/);
+  });
+
+  it('订单与售后默认近 30 天（含今日，北京时间自然日），可一键切回全部时间', () => {
+    const range = defaultRecentRange(30, Date.parse('2027-01-02T04:00:00Z'));
+    expect(range).toEqual({ from: '2026-12-04', to: '2027-01-02' });
+    expect(defaultRecentRange(7, Date.parse('2027-01-02T04:00:00Z'))).toEqual({ from: '2026-12-27', to: '2027-01-02' });
+    expect(range.from <= range.to).toBe(true);
   });
 });

@@ -39,6 +39,7 @@ const drawerOpen = ref(false);
 const detailLoading = ref(false);
 const detailError = ref('');
 const detail = ref<OperationLogDetail | null>(null);
+const detailRawCreatedAt = computed(() => detail.value?.created_at || '—');
 
 const totalPages = computed(() => Math.max(1, Math.ceil(total.value / pageSize)));
 const diffRows = computed(() => (detail.value ? logDiffRows(detail.value.before_json, detail.value.after_json) : []));
@@ -273,7 +274,7 @@ function closeDrawer(): void {
                     <span class="kv-key">操作人 ID</span><span class="kv-val num">{{ detail.actor_id ?? '—' }}</span>
                     <span class="kv-key">原始模块 / 动作</span><span class="kv-val mono">{{ detail.module }} / {{ detail.action }}</span>
                     <span class="kv-key">对象类型 / ID</span><span class="kv-val mono">{{ detail.object_type }} / {{ detail.object_id ?? '—' }}</span>
-                    <span class="kv-key">发生时间（原始）</span><span class="kv-val mono">{{ detail.created_at || '—' }}</span>
+                    <span class="kv-key">发生时间（原始）</span><span class="kv-val mono">{{ detailRawCreatedAt }}</span>
                     <span class="kv-key">变更字段名</span><span class="kv-val mono">{{ diffRows.map((row) => row.key).join('、') || '—' }}</span>
                     <span class="kv-key">请求 ID</span><span class="kv-val mono" data-testid="log-detail-request-id">{{ detail.request_id || '—' }}</span>
                     <span class="kv-key">User-Agent</span><span class="kv-val">{{ detail.user_agent || '—' }}</span>
