@@ -68,11 +68,11 @@ async function submit(): Promise<void> {
   >
     <div class="danger-box">
       {{ isPaid
-        ? `该订单已支付，取消后将原路退款 ${formatCents(refundCents)}，不调用 08 release、库存不回补。订单将转为已取消。`
-        : '该订单尚未支付，取消后订单不可恢复，锁定库存将按 SKU 调用 08 release 释放，不产生退款。' }}
+        ? `该订单已支付，取消后将原路退款 ${formatCents(refundCents)}，库存不回补。订单将转为已取消。`
+        : '该订单尚未支付，取消后订单不可恢复，已锁定库存将被释放，不产生退款。' }}
     </div>
     <div class="field">
-      <label>取消原因 <span class="req">*</span>（需 order:refund 权限）</label>
+      <label>取消原因 <span class="req">*</span></label>
       <div class="o-reason-options">
         <button
           v-for="item in presets"

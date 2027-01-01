@@ -49,7 +49,7 @@ function onSubmit(): void {
 <template>
   <Teleport to="body">
     <div v-if="open" class="modal-mask" style="z-index:95" @click.self="!loading && emit('close')">
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="移除手工标签" data-testid="tag-remove-reason-modal">
+      <div v-focus-trap="() => { if (!loading) emit('close'); }" class="dialog" role="dialog" aria-modal="true" aria-label="移除手工标签" data-testid="tag-remove-reason-modal">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">移除手工标签</div>

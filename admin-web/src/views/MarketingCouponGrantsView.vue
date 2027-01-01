@@ -110,8 +110,8 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
     </div>
 
     <div v-if="grantModalOpen" class="modal-mask" @click.self="grantModalOpen = false">
-      <div class="dialog" style="z-index:1;width:680px">
-        <div class="dialog-head"><div><div class="dialog-title">选择要发放的券模板</div><div class="dialog-sub">确认模板后填写发放对象</div></div><button type="button" class="dialog-close" @click="grantModalOpen = false">×</button></div>
+      <div v-focus-trap="() => (grantModalOpen = false)" class="dialog" style="z-index:1;width:680px" role="dialog" aria-modal="true" aria-labelledby="grant-pick-title">
+        <div class="dialog-head"><div><div id="grant-pick-title" class="dialog-title">选择要发放的券模板</div><div class="dialog-sub">确认模板后填写发放对象</div></div><button type="button" class="dialog-close" aria-label="关闭" @click="grantModalOpen = false">×</button></div>
         <div class="dialog-body">
           <div class="field"><label>券模板 *</label><select v-model="pickerTemplateId" class="select" data-testid="grant-select-template"><option value="">请选择</option><option v-for="t in templates.filter((x) => x.status === 'enabled')" :key="t.id" :value="String(t.id)">{{ t.name }}（剩 {{ t.remaining_qty }}）</option></select></div>
         </div>

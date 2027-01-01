@@ -166,7 +166,7 @@ async function submit(): Promise<void> {
           <div style="display:flex;justify-content:space-between;align-items:center;gap:12px">
             <div>
               <b>账号已锁定</b>
-              <div>{{ loginError }}。锁定期间正确密码同样拒绝，请联系超管解锁或等待到期。</div>
+              <div>{{ loginError }}。锁定期间正确密码同样无法登录，请联系超级管理员解锁或等待到期。</div>
             </div>
             <div class="auth-lock-time num" data-testid="lock-countdown">{{ lockText }}</div>
           </div>
@@ -188,8 +188,8 @@ async function submit(): Promise<void> {
 
       <div class="auth-security">
         <div class="auth-security-row"><Icon name="lock" :size="12" /><span>连续 5 次密码错误将锁定账号 15 分钟，失败不提示剩余次数</span></div>
-        <div class="auth-security-row"><Icon name="shield" :size="12" /><span>账号不存在与密码错误返回相同提示；停用账号请联系超管</span></div>
-        <div class="auth-security-row"><Icon name="doc" :size="12" /><span>登录成功、失败、锁定与解锁均写入只追加操作日志</span></div>
+        <div class="auth-security-row"><Icon name="shield" :size="12" /><span>账号不存在与密码错误返回相同提示；停用账号请联系超级管理员</span></div>
+        <div class="auth-security-row"><Icon name="doc" :size="12" /><span>登录成功、失败、锁定与解锁均记录到操作日志</span></div>
       </div>
     </div>
   </div>

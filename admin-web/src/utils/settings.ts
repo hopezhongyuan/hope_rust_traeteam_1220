@@ -1,5 +1,6 @@
 import type { OperationLogDetail, PermissionNode } from '../api/types';
 import { beijingTodayDateStr, formatBeijingDate } from './time';
+import { formatFullTime } from './format';
 
 const DAY_MS = 86_400_000;
 
@@ -234,6 +235,71 @@ const ACTION_LABELS: Record<string, string> = {
   'platform.config_delete': '平台参数删除',
   config_save: '平台参数保存',
   self_check: '平台参数自检',
+  'decoration/theme.save': '保存店铺装修',
+  'decoration/theme.publish': '发布店铺装修',
+  'decoration/theme.rollback': '回滚店铺装修',
+  'decoration/page.save': '保存微页面',
+  'decoration/page.delete': '删除微页面',
+  'decoration/nav.save': '保存底部导航',
+  'page.create': '新建微页面',
+  'page.update': '编辑微页面',
+  'page.delete': '删除微页面',
+  'inventory.release': '释放锁定库存',
+  'inventory.lock': '锁定库存',
+  'product.create': '新建商品',
+  'product.update': '编辑商品',
+  'product.delete': '删除商品',
+  'product.publish': '上架商品',
+  'product.off_sale': '下架商品',
+  'product.schedule': '设置定时上下架',
+  'order.ship': '订单发货',
+  'order.refund': '订单退款',
+  'order.cancel': '取消订单',
+  'order.remark': '添加订单备注',
+  'aftersale.reject': '拒绝售后',
+  'aftersale.approve': '同意售后',
+  'user.disable': '禁用用户',
+  'user.enable': '启用用户',
+  'user.tag_assign': '用户打标',
+  'tag.create': '新建标签',
+  'tag.update': '编辑标签',
+  'tag.delete': '删除标签',
+  'tag.merge': '合并标签',
+  'export.create': '新建导出',
+  'export.download': '下载导出文件',
+  'asset.upload': '上传素材',
+  'asset.delete': '删除素材',
+  'asset.rename': '重命名素材',
+  'distribution.rule_update': '修改佣金配置',
+  'distribution.unbind': '解绑分销关系',
+  'distribution.withdraw_approve': '审核提现',
+  'distribution.withdraw_payout': '记录提现打款',
+  'marketing.coupon_save': '保存优惠券',
+  'marketing.coupon_issue': '发放优惠券',
+  'marketing.level_save': '保存会员等级',
+  'marketing.points_rule_save': '保存积分规则',
+  'marketing.exchange_review': '审核社区内容',
+};
+
+const FIELD_LABELS: Record<string, string> = {
+  last_login_at: '最近登录时间',
+  last_login_ip: '最近登录 IP',
+  must_change_password: '需修改密码',
+  role_name: '角色名称',
+  status: '状态',
+  remark: '备注',
+  name: '名称',
+  phone: '手机号',
+  password: '密码',
+  password_hash: '密码摘要',
+  is_enabled: '是否启用',
+  permissions: '权限项',
+  config_value: '配置值',
+  theme_name: '主题名称',
+  published_version: '已发布版本',
+  stock: '库存',
+  price: '价格',
+  rule_version: '规则版本',
 };
 
 export function moduleLabel(code: string): string {
@@ -241,11 +307,40 @@ export function moduleLabel(code: string): string {
 }
 
 export function actionLabel(action: string): string {
-  return ACTION_LABELS[action] || action || '—';
+  if (ACTION_LABELS[action]) return ACTION_LABELS[action];
+  if (!action) return '—';
+  // 未知动作码按业务前缀给出可读名称，原始动作码仅在技术详情中展示
+  const head = action.split(/[./]/)[0];
+  const byPrefix: Record<string, string> = {
+    auth: '登录认证操作',
+    account: '子账号操作',
+    role: '角色权限操作',
+    platform: '平台参数操作',
+    product: '商品操作',
+    order: '订单操作',
+    aftersale: '售后操作',
+    inventory: '库存操作',
+    stocktake: '盘点操作',
+    asset: '素材操作',
+    user: '用户操作',
+    tag: '标签操作',
+    decoration: '店铺装修操作',
+    page: '微页面操作',
+    distribution: '分销操作',
+    marketing: '营销操作',
+    analytics: '数据导出操作',
+    export: '数据导出操作',
+  };
+  return byPrefix[head] || '业务操作';
+}
+
+export function logFieldLabel(key: string): string {
+  return FIELD_LABELS[key] || key;
 }
 
 export interface LogDiffRow {
   key: string;
+  label: string;
   beforeText: string;
   afterText: string;
   changed: boolean;
@@ -259,8 +354,15 @@ function isSensitiveKey(key: string): boolean {
 
 function displayValue(value: unknown): string {
   if (value === undefined) return '—';
-  if (value === null) return 'null';
-  if (typeof value === 'string') return value.length > 200 ? `${value.slice(0, 200)}…` : value;
+  if (value === null) return '—';
+  if (typeof value === 'boolean') return value ? '是' : '否';
+  if (typeof value === 'string') {
+    if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(value)) {
+      const formatted = formatFullTime(value);
+      return formatted || value;
+    }
+    return value.length > 200 ? `${value.slice(0, 200)}…` : value;
+  }
   return JSON.stringify(value);
 }
 
@@ -279,6 +381,7 @@ export function logDiffRows(
     if (before == null && after == null) return [];
     return [{
       key: 'value',
+      label: '变更内容',
       beforeText: displayValue(before),
       afterText: displayValue(after),
       changed: JSON.stringify(before ?? null) !== JSON.stringify(after ?? null),
@@ -292,6 +395,7 @@ export function logDiffRows(
     const av = a?.[key];
     return {
       key,
+      label: logFieldLabel(key),
       beforeText: hidden ? '已隐藏' : displayValue(bv),
       afterText: hidden ? '已隐藏' : displayValue(av),
       changed: !hidden && JSON.stringify(bv ?? null) !== JSON.stringify(av ?? null),

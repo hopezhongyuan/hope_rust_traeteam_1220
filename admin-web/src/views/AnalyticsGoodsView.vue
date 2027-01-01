@@ -272,7 +272,7 @@ onMounted(async () => {
           type="button"
           class="btn btn-primary"
           :disabled="!session.canAnalyticsExport"
-          :title="session.canAnalyticsExport ? '按当前筛选条件导出' : '缺少 analytics:export 权限'"
+          :title="session.canAnalyticsExport ? '按当前筛选条件导出' : '当前账号无导出权限'"
           data-testid="goods-export-btn"
           @click="exportOpen = true"
         >
@@ -410,7 +410,7 @@ onMounted(async () => {
                 <th class="th-right">退款额</th>
                 <th class="th-right">维度退款率</th>
                 <th class="th-right">下单转化</th>
-                <th>口径 / 版本</th>
+                <th>统计口径</th>
               </tr>
             </thead>
             <tbody>
@@ -491,7 +491,7 @@ onMounted(async () => {
 
       <div class="an-card-footnote">
         <p style="margin:0 0 6px">{{ noteText }}</p>
-        <p style="margin:0">口径说明（ANL-BR-CAL-11）：商品 / 分类退款率 = 维度退款额 ÷ 维度销售额；整体退款率另按退款额 ÷ GMV 计算，二者不可混用。下单转化 = 支付订单数 ÷ 下单用户数。与 03 明细对账差异 &gt;0.5% 触发告警。</p>
+        <p style="margin:0">说明：商品 / 分类退款率 = 对应维度退款额 ÷ 销售额；整体退款率 = 退款额 ÷ 成交总额（GMV），两者不可混用。下单转化 = 支付订单数 ÷ 下单用户数。</p>
       </div>
     </div>
 

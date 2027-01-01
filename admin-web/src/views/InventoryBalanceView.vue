@@ -164,7 +164,7 @@ watch(
             <select v-model="filter.category_id" class="select">
               <option value="">全部分类</option>
               <option v-for="c in categories" :key="c.id" :value="String(c.id)">
-                {{ c.level === 2 ? '└ ' : '' }}{{ categoryDisplayName(categories, c.id, c.name) }}
+                {{ c.level === 2 ? '└ ' : '' }}{{ c.name }}
               </option>
             </select>
           </div>
@@ -186,7 +186,7 @@ watch(
 
       <div class="inv-list-toolbar">
         <div class="inv-list-count">筛选命中 <b>{{ formatQty(total) }}</b> 个 SKU · 共 {{ totalPages }} 页</div>
-        <span class="hint">低库存阈值固定 10 · 不提供配置</span>
+        <span class="hint">低库存标准：可用库存 ≤ 10</span>
       </div>
 
       <div class="inv-table-wrap">

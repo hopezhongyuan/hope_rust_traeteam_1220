@@ -232,6 +232,14 @@ type FocusTrapElement = HTMLElement & {
   __focusTrapReturnFocus?: () => HTMLElement | null;
 };
 
+/** 当前已挂载的弹层栈：嵌套弹层时只有最上层响应 Esc / Tab，避免同时关闭多层。 */
+const activeTrapStack: FocusTrapElement[] = [];
+
+function removeFromTrapStack(el: FocusTrapElement): void {
+  const index = activeTrapStack.indexOf(el);
+  if (index >= 0) activeTrapStack.splice(index, 1);
+}
+
 function setTrapOptions(el: FocusTrapElement, value: FocusTrapBinding): void {
   if (typeof value === 'function') {
     el.__focusTrapOnClose = value;
@@ -258,10 +266,13 @@ export const vFocusTrap: Directive<FocusTrapElement, FocusTrapBinding> = {
     el.__focusTrapPrevious = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
     if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
     if (!el.hasAttribute('aria-modal')) el.setAttribute('aria-modal', 'true');
+    if (!el.hasAttribute('role')) el.setAttribute('role', 'dialog');
     setTrapOptions(el, binding.value);
     if (!focusFirstFocusable(el as unknown as FocusRootLike, doc)) el.focus?.();
+    activeTrapStack.push(el);
     const onKeydown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
+      if (activeTrapStack[activeTrapStack.length - 1] !== el) return;
       handleDialogKeydown(
         event,
         el as unknown as FocusRootLike,
@@ -279,6 +290,7 @@ export const vFocusTrap: Directive<FocusTrapElement, FocusTrapBinding> = {
     setTrapOptions(el, binding.value);
   },
   unmounted(el) {
+    removeFromTrapStack(el);
     if (el.__focusTrapKeydown) {
       document.removeEventListener('keydown', el.__focusTrapKeydown, true);
       delete el.__focusTrapKeydown;

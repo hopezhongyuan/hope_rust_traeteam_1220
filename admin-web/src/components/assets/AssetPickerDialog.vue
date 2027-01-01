@@ -120,7 +120,7 @@ async function loadPicker(showSkeleton = true): Promise<void> {
         selected.value = res.selected;
         pendingInitialIds.value = [];
         if (removedDeleted > 0) {
-          notice.value = `有 ${removedDeleted} 个已选素材已软删（409 ASSET_DELETED），已自动取消选中且不可再选`;
+          notice.value = `有 ${removedDeleted} 个已选素材已被删除，已自动取消选中且不可再选`;
         }
         return;
       } catch (err) {

@@ -54,10 +54,10 @@ async function submit() {
 
 <template>
   <div v-if="open && coupon" class="modal-mask" data-testid="grant-modal" @click.self="emit('close')">
-    <div class="dialog" role="dialog" aria-modal="true">
+    <div v-focus-trap="() => { if (!saving) emit('close'); }" class="dialog" role="dialog" aria-modal="true" aria-labelledby="grant-dialog-title">
       <div class="dialog-head">
         <div>
-          <div class="dialog-title">定向发放 · {{ coupon.name }}</div>
+          <div id="grant-dialog-title" class="dialog-title">定向发放 · {{ coupon.name }}</div>
           <div class="dialog-sub">面额 ¥{{ (coupon.amount / 100).toFixed(2) }} · 已发 {{ coupon.issued_qty }}/{{ coupon.total_qty }} · 每人限领 {{ coupon.per_user_limit }} 张</div>
         </div>
         <button type="button" class="dialog-close" aria-label="关闭" @click="emit('close')">×</button>
@@ -69,7 +69,7 @@ async function submit() {
             <label><input v-model="target" type="radio" value="users" data-testid="grant-target-users" />指定用户 ID</label>
             <label><input v-model="target" type="radio" value="all" data-testid="grant-target-all" />全部启用用户（自动跳过已达限领者）</label>
           </div>
-          <div class="field-hint">按会员等级定向发放未实现，本弹层不提供该选项。</div>
+          <div class="field-hint">可选择指定用户或全部启用用户；已达每人限领数量的用户会自动跳过。</div>
         </div>
         <div v-if="target === 'users'" class="field">
           <label for="mkt-grant-user-ids">用户 ID 列表 *</label>

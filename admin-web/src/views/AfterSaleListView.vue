@@ -200,7 +200,7 @@ function openOrder(item: AfterSaleListItem): void {
 
       <div class="o-list-toolbar">
         <div class="o-list-count" data-testid="as-list-count">共 <b class="num">{{ total }}</b> 笔售后单</div>
-        <span class="hint">退款金额不得超过所选明细行可退金额 · 拒绝需填写理由（order:aftersale）· 同意与退货确认需 order:refund</span>
+        <span class="hint">退款金额不得超过所选明细行可退金额 · 拒绝需填写理由 · 同意退款需退款权限</span>
       </div>
 
       <div v-if="loadError && items.length" class="o-error-bar" data-testid="as-refresh-error" @click="loadList">

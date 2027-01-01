@@ -241,8 +241,8 @@ async function runRecalculate(row: TagDetail): Promise<void> {
       <button type="button" class="btn-link" style="margin-left:auto" aria-label="关闭提示" @click="notice.text = ''">关闭</button>
     </div>
 
-    <div v-if="canManage && items.length" class="tg-perm-hint">当前具备 tag:manage 权限，可管理标签与规则；成员移除需 tag:assign 权限。</div>
-    <div v-else class="tg-perm-hint">当前仅查看标签列表（{{ canManage ? '具备管理权限' : '未授予 tag:manage，不渲染编辑/合并/删除按钮' }}）。</div>
+    <div v-if="canManage && items.length" class="tg-perm-hint">当前账号可管理标签与规则，并可移除标签成员。</div>
+    <div v-else class="tg-perm-hint">当前账号仅可查看标签列表，无法编辑、合并或删除标签。</div>
 
     <div class="card">
       <div class="u-list-toolbar">
@@ -308,7 +308,7 @@ async function runRecalculate(row: TagDetail): Promise<void> {
                 <div class="tg-summary-cell" :title="row.rule_summary || ''">
                   {{ row.rule_summary || (row.layer === 'manual' ? '—（人工打标 / 移除）' : '—') }}
                 </div>
-                <div v-if="row.last_run_status === 'failed'" class="tg-fail-text" :title="row.last_run_error || ''">重算失败：{{ row.last_run_error || '服务端未返回原因' }}</div>
+                <div v-if="row.last_run_status === 'failed'" class="tg-fail-text" :title="row.last_run_error || ''">重算失败：{{ row.last_run_error || '暂无原因' }}</div>
               </td>
               <td class="td-right num" style="font-weight:600" data-testid="tag-row-count">{{ row.member_count.toLocaleString('en-US') }}</td>
               <td class="muted num" style="font-size:12px" data-testid="tag-row-last-run">{{ formatBeijingDateTime(row.last_run_at) }}</td>
@@ -367,7 +367,7 @@ async function runRecalculate(row: TagDetail): Promise<void> {
           <button type="button" class="pg" aria-label="下一页" :disabled="loading || page >= totalPages" @click="goPage(page + 1)"><Icon name="chev" :size="12" /></button>
         </div>
       </div>
-      <div class="u-card-foot">上限 100（含停用，不含已删）/ 单用户 20 / 名称 trim 后全局唯一；规则保存与重新启用自动标签即时重算，每日 03:00（北京时间）全量兜底。注册渠道字段本期不可用。</div>
+      <div class="u-card-foot">最多 100 个标签（含停用，不含已删除）；每位用户最多 20 个标签；名称全局唯一。规则保存与重新启用自动标签后立即重算，每日 03:00（北京时间）全量兜底。</div>
     </div>
 
     <TagFormModal :open="formOpen" :tag="editingTag" @close="formOpen = false" @saved="onSaved" />

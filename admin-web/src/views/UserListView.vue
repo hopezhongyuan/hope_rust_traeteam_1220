@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import Icon from '../components/Icon.vue';
 import UserDisableDialog from '../components/user/UserDisableDialog.vue';
 import UserEnableDialog from '../components/user/UserEnableDialog.vue';
@@ -175,13 +175,28 @@ async function loadList(): Promise<void> {
   }
 }
 
+/** 筛选 / 搜索 / 翻页变化后，之前勾选的用户已不在当前列表视野内，必须清空选择并同步计数与批量操作禁用态。 */
+function clearSelection(): void {
+  selectedUserIds.value = [];
+  batchOpen.value = false;
+}
+
+watch(
+  () => [filters.keyword, filters.level_value, filters.status, filters.tagIds.join(','), filters.tagMatch].join('|'),
+  () => {
+    if (selectedUserIds.value.length) clearSelection();
+  },
+);
+
 function applyFilters(): void {
+  clearSelection();
   page.value = 1;
   syncListUrl();
   void loadList();
 }
 
 function resetFilters(): void {
+  clearSelection();
   filters.keyword = '';
   filters.level_value = '';
   filters.status = '';
@@ -221,6 +236,7 @@ function onBatchAssigned(result: TagBatchAssignResponse | import('../api/tags').
 
 function goPage(target: number): void {
   if (loading.value || target < 1 || target > totalPages.value || target === page.value) return;
+  clearSelection();
   page.value = target;
   syncListUrl();
   void loadList();
@@ -244,7 +260,7 @@ function openEnable(item: AdminUserItem): void {
 
 function errText(err: unknown): string {
   if (err instanceof ApiClientError && err.status === 403) {
-    return `无权限执行该操作（403 FORBIDDEN）：${err.message}。请联系超管授予 user:write 权限。`;
+    return '无操作权限：请联系超级管理员为当前角色开通用户管理操作权限后重试。';
   }
   return err instanceof Error ? err.message : '操作失败，请稍后重试';
 }
@@ -376,7 +392,7 @@ async function confirmEnable(): Promise<void> {
             </button>
             <button v-if="selectedUserIds.length" type="button" class="btn-link" data-testid="user-batch-clear" @click="selectedUserIds = []">清空</button>
           </template>
-          <span class="hint">手机号脱敏展示 · {{ canWrite ? '已具备禁用/启用权限' : '无 user:write 权限' }}</span>
+          <span class="hint">手机号脱敏展示<template v-if="!canWrite"> · 当前账号仅可查看</template></span>
         </div>
       </div>
 
@@ -508,7 +524,7 @@ async function confirmEnable(): Promise<void> {
                     type="button"
                     class="btn-link danger"
                     :disabled="!canWrite"
-                    :title="canWrite ? '禁用该用户' : '缺少 user:write 权限'"
+                    :title="canWrite ? '禁用该用户' : '当前账号无禁用权限'"
                     :data-testid="`user-disable-btn-${item.id}`"
                     @click="openDisable(item)"
                   >
@@ -519,7 +535,7 @@ async function confirmEnable(): Promise<void> {
                     type="button"
                     class="btn-link"
                     :disabled="!canWrite"
-                    :title="canWrite ? '启用该用户' : '缺少 user:write 权限'"
+                    :title="canWrite ? '启用该用户' : '当前账号无启用权限'"
                     :data-testid="`user-enable-btn-${item.id}`"
                     @click="openEnable(item)"
                   >

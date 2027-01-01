@@ -5,11 +5,13 @@ import { getLog, listLogs } from '../api/settings';
 import type { OperationLogDetail, OperationLogItem } from '../api/types';
 import { formatFullTime } from '../utils/format';
 import { route } from '../router';
+import { session } from '../stores/session';
 import {
   actionLabel,
   defaultLogDateRange,
   LOG_MODULE_OPTIONS,
   logDiffRows,
+  logFieldLabel,
   moduleLabel,
 } from '../utils/settings';
 
@@ -113,17 +115,17 @@ function closeDrawer(): void {
         <Icon name="refresh" :size="14" />刷新
       </button>
     </Teleport>
-<div v-if="filters.module === 'platform'" class="chip chip-blue" style="margin-top:6px" data-testid="log-module-platform-chip">当前模块筛选：平台参数（module=platform · 只读详情）</div>
+<div v-if="filters.module === 'platform'" class="chip chip-blue" style="margin-top:6px" data-testid="log-module-platform-chip">当前模块筛选：平台参数</div>
     <div class="notice" style="margin-bottom:16px" data-testid="log-append-only-notice">
       <Icon name="lock" :size="14" />
-      <span>操作日志为只追加审计记录：<b>不可修改、不可删除</b>，数据库触发器同步拒绝 UPDATE / DELETE；在线保留 1 年，本期不提供导出。</span>
+      <span>操作日志为只追加记录：<b>不可修改、不可删除</b>，在线保留 1 年。</span>
     </div>
 
     <div class="card">
       <div class="filter-bar" style="border-bottom:1px solid var(--line)">
         <div class="field is-grow">
           <label>操作人</label>
-          <input v-model="filters.actor" class="input" placeholder="姓名 / 角色名 / 操作人 ID" data-testid="log-filter-actor" @keyup.enter="applyFilters" />
+          <input v-model="filters.actor" class="input" placeholder="姓名 / 角色名" data-testid="log-filter-actor" @keyup.enter="applyFilters" />
         </div>
         <div class="field">
           <label>模块</label>
@@ -170,7 +172,7 @@ function closeDrawer(): void {
       <div v-else-if="items.length === 0" class="empty-state" data-testid="log-empty">
         <div class="empty-icon"><Icon name="doc" :size="28" /></div>
         <div class="empty-title">该时间范围内暂无操作日志</div>
-        <div class="empty-desc">日志在线保留近 1 年；更早或归档日志不在线返回</div>
+        <div class="empty-desc">日志在线保留近 1 年，更早的记录无法查询</div>
         <button type="button" class="btn btn-secondary" @click="resetFilters">恢复近 7 天查询</button>
       </div>
 
@@ -179,7 +181,7 @@ function closeDrawer(): void {
           <thead>
             <tr>
               <th style="width:150px">时间</th>
-              <th style="width:160px">操作人（角色快照）</th>
+              <th style="width:160px">操作人</th>
               <th style="width:110px">模块</th>
               <th style="width:160px">动作</th>
               <th>操作对象</th>
@@ -192,26 +194,22 @@ function closeDrawer(): void {
             <tr v-for="item in items" :key="item.id" :data-log-id="item.id">
               <td class="num" style="font-size:12px">{{ formatFullTime(item.created_at) }}</td>
               <td>
-                <div>{{ item.actor_name || '未登录 / 系统' }}</div>
-                <div class="cell-sub">角色快照：{{ item.actor_role || '—' }}<span v-if="item.actor_id"> · #{{ item.actor_id }}</span></div>
+                <div>{{ item.actor_name || '系统' }}</div>
+                <div class="cell-sub">{{ item.actor_role || '—' }}</div>
               </td>
               <td>
                 <div>{{ moduleLabel(item.module) }}</div>
-                <div class="cell-sub mono">{{ item.module }}</div>
               </td>
               <td>
                 <div>{{ actionLabel(item.action) }}</div>
-                <div class="cell-sub mono">{{ item.action }}</div>
               </td>
               <td>
                 <div>{{ item.object_label || '—' }}</div>
-                <div class="cell-sub mono">{{ item.object_type }}<span v-if="item.object_id">#{{ item.object_id }}</span></div>
               </td>
               <td>
                 <span class="chip" :class="item.result === 1 ? 'chip-green' : 'chip-red'">
                   {{ item.result === 1 ? '成功' : '失败' }}
                 </span>
-                <div v-if="item.error_code" class="cell-sub mono" style="color:var(--red)">{{ item.error_code }}</div>
               </td>
               <td class="mono" style="font-size:12px">{{ item.ip || '—' }}</td>
               <td>
@@ -234,11 +232,11 @@ function closeDrawer(): void {
     <!-- 只读详情抽屉 -->
     <template v-if="drawerOpen">
       <div class="drawer-mask" data-testid="log-drawer-mask" @click="closeDrawer"></div>
-      <aside class="drawer" role="dialog" aria-modal="true" aria-label="操作日志只读详情" data-readonly="true" data-testid="log-detail-drawer">
+      <aside v-focus-trap="closeDrawer" class="drawer" role="dialog" aria-modal="true" aria-label="操作日志只读详情" data-readonly="true" data-testid="log-detail-drawer">
         <div class="drawer-head">
           <div>
             <div class="dialog-title">操作日志详情</div>
-            <div class="dialog-sub">只读视图 · 日志只追加不可改删，不提供保存或删除入口</div>
+            <div class="dialog-sub">只读视图，日志不可修改或删除</div>
           </div>
           <button type="button" class="dialog-close" aria-label="关闭详情" data-testid="log-drawer-close" @click="closeDrawer">
             <Icon name="close" :size="12" />
@@ -251,23 +249,33 @@ function closeDrawer(): void {
             <div class="drawer-section">
               <div class="drawer-section-title">基本信息</div>
               <div class="kv-grid">
-                <span class="kv-key">日志 ID</span><span class="kv-val num">#{{ detail.id }}</span>
                 <span class="kv-key">结果</span>
                 <span class="kv-val">
                   <span class="chip" :class="detail.result === 1 ? 'chip-green' : 'chip-red'">{{ detail.result === 1 ? '成功' : '失败' }}</span>
-                  <b v-if="detail.error_code" class="mono" style="margin-left:6px;color:var(--red)">{{ detail.error_code }}</b>
                 </span>
                 <span class="kv-key">操作人</span>
-                <span class="kv-val">{{ detail.actor_name || '未登录 / 系统' }}<span v-if="detail.actor_id" class="muted">（ID {{ detail.actor_id }}）</span></span>
-                <span class="kv-key">角色名快照</span><span class="kv-val" data-testid="log-detail-role-snapshot">{{ detail.actor_role || '—' }}</span>
-                <span class="kv-key">模块 / 动作</span><span class="kv-val">{{ moduleLabel(detail.module) }} · {{ actionLabel(detail.action) }}（<span class="mono">{{ detail.module }} / {{ detail.action }}</span>）</span>
+                <span class="kv-val">{{ detail.actor_name || '系统' }}</span>
+                <span class="kv-key">操作人角色</span><span class="kv-val" data-testid="log-detail-role-snapshot">{{ detail.actor_role || '—' }}</span>
+                <span class="kv-key">模块 / 动作</span><span class="kv-val">{{ moduleLabel(detail.module) }} · {{ actionLabel(detail.action) }}</span>
                 <span class="kv-key">操作对象</span>
-                <span class="kv-val">{{ detail.object_label || '—' }}（<span class="mono">{{ detail.object_type }}<span v-if="detail.object_id"> / {{ detail.object_id }}</span></span>）</span>
+                <span class="kv-val">{{ detail.object_label || '—' }}</span>
                 <span class="kv-key">来源 IP</span><span class="kv-val mono">{{ detail.ip || '—' }}</span>
                 <span class="kv-key">发生时间</span><span class="kv-val num">{{ formatFullTime(detail.created_at) }}</span>
-                <span class="kv-key">请求 ID</span><span class="kv-val mono" data-testid="log-detail-request-id">{{ detail.request_id || '—' }}</span>
-                <span class="kv-key">User-Agent</span><span class="kv-val">{{ detail.user_agent || '—（跨模块网关日志未采集 UA）' }}</span>
               </div>
+              <details v-if="session.isSuperAdmin" class="tech-details">
+                <summary>技术详情</summary>
+                <div class="tech-details-body">
+                  <div class="kv-grid">
+                    <span class="kv-key">日志 ID</span><span class="kv-val num">#{{ detail.id }}</span>
+                    <span class="kv-key">错误码</span><span class="kv-val mono">{{ detail.error_code || '—' }}</span>
+                    <span class="kv-key">操作人 ID</span><span class="kv-val num">{{ detail.actor_id ?? '—' }}</span>
+                    <span class="kv-key">原始模块 / 动作</span><span class="kv-val mono">{{ detail.module }} / {{ detail.action }}</span>
+                    <span class="kv-key">对象类型 / ID</span><span class="kv-val mono">{{ detail.object_type }} / {{ detail.object_id ?? '—' }}</span>
+                    <span class="kv-key">请求 ID</span><span class="kv-val mono" data-testid="log-detail-request-id">{{ detail.request_id || '—' }}</span>
+                    <span class="kv-key">User-Agent</span><span class="kv-val">{{ detail.user_agent || '—' }}</span>
+                  </div>
+                </div>
+              </details>
             </div>
 
             <div class="drawer-section">
@@ -278,19 +286,19 @@ function closeDrawer(): void {
                 </thead>
                 <tbody>
                   <tr v-for="row in diffRows" :key="row.key">
-                    <td class="mono">{{ row.key }}</td>
+                    <td :title="session.isSuperAdmin ? row.key : undefined">{{ logFieldLabel(row.key) }}</td>
                     <td class="diff-cell-before num" :class="{ 'is-changed': row.changed }">{{ row.beforeText }}</td>
                     <td class="diff-cell-after num" :class="{ 'is-changed': row.changed }">{{ row.afterText }}</td>
                   </tr>
                 </tbody>
               </table>
-              <div v-else class="readonly-line" data-testid="log-diff-empty">本条记录无 before / after 字段摘要（如登录失败或退出等事件）。</div>
+              <div v-else class="readonly-line" data-testid="log-diff-empty">本条记录没有字段变更摘要（如登录失败或退出等事件）。</div>
               <p class="hint" style="margin:8px 0 0">红底为变更前旧值，绿底为变更后新值；密码、密钥、哈希与密文永不记录（敏感字段仅显示「已隐藏」）。</p>
             </div>
           </template>
         </div>
         <div class="dialog-foot" style="justify-content:space-between">
-          <span class="hint">只读审计记录 · 无编辑 / 删除操作</span>
+          <span class="hint">只读记录，不可编辑或删除</span>
           <button type="button" class="btn btn-secondary" data-testid="log-drawer-ok" @click="closeDrawer">关闭</button>
         </div>
       </aside>

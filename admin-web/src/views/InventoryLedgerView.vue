@@ -146,7 +146,7 @@ watch(() => route.fullKey, () => {
       </div>
       <div class="inv-list-toolbar">
         <div class="inv-list-count">共 <b>{{ formatQty(total) }}</b> 条流水 · 本页涉及 <b>{{ distinctSkus }}</b> 个 SKU</div>
-        <span class="hint">流水只读 · 幂等键唯一 · 在线保留 2 年</span>
+        <span class="hint">流水只读 · 同一单据不会重复记账 · 在线保留 2 年</span>
       </div>
 
       <div v-if="retentionNotice" class="inv-banner is-amber" style="margin:14px 20px 0">
@@ -155,11 +155,11 @@ watch(() => route.fullKey, () => {
 
       <div class="inv-table-wrap" style="margin-top:0">
         <table class="inv-table" data-testid="ledger-table">
-          <colgroup><col style="width:132px" /><col style="width:80px" /><col style="width:200px" /><col style="width:78px" /><col style="width:112px" /><col style="width:100px" /><col style="width:155px" /><col style="width:105px" /><col /></colgroup>
+          <colgroup><col style="width:132px" /><col style="width:80px" /><col style="width:200px" /><col style="width:78px" /><col style="width:112px" /><col style="width:100px" /><col style="width:155px" /><col /></colgroup>
           <thead>
-            <tr><th>时间</th><th>类型</th><th>SKU / 商品</th><th class="th-right">数量</th><th class="th-right">在库 前→后</th><th class="th-right">锁定 前→后</th><th>单据号</th><th>操作人</th><th>幂等键</th></tr>
+            <tr><th>时间</th><th>类型</th><th>SKU / 商品</th><th class="th-right">数量</th><th class="th-right">在库 前→后</th><th class="th-right">锁定 前→后</th><th>单据号</th><th>操作人</th></tr>
           </thead>
-          <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="9" :message="loadError" :has-filters="hasFilters" empty-text="没有符合条件的库存流水" @retry="load" @reset="resetFilters" />
+          <InventoryTableState v-if="loading || loadError || !items.length" :mode="loading ? 'loading' : loadError ? 'error' : 'empty'" :columns="8" :message="loadError" :has-filters="hasFilters" empty-text="没有符合条件的库存流水" @retry="load" @reset="resetFilters" />
           <tbody v-else>
             <tr v-for="row in items" :key="row.id" :data-ledger-id="row.id">
               <td class="num muted ellipsis" :title="formatFullTime(row.created_at)">{{ formatFullTime(row.created_at) }}</td>
@@ -173,7 +173,6 @@ watch(() => route.fullKey, () => {
               <td class="qty muted">{{ formatQty(row.locked_before) }} → {{ formatQty(row.locked_after) }}</td>
               <td><button class="btn-link mono ellipsis" style="max-width:100%;font-size:11px" :title="`按单据号筛选：${row.doc_no}`" @click="filterByDoc(row.doc_no)">{{ row.doc_no }}</button></td>
               <td class="ellipsis" :title="row.operator_name">{{ row.operator_name }}</td>
-              <td class="mono muted ellipsis" style="font-size:11px" :title="row.idempotency_key">{{ row.idempotency_key }}</td>
             </tr>
           </tbody>
         </table>

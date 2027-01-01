@@ -76,6 +76,8 @@ import {
   OVERVIEW_PATH,
   OVERVIEW_PERMISSION,
   defaultLandingPath,
+  internalNavTabs,
+  isInternalPath,
   moduleForPath,
   tabMatchesPath,
   visibleModules,
@@ -84,6 +86,11 @@ import {
 } from './utils/navigation';
 import { rulesForRoute } from './utils/pageRules';
 import { isDecorationQaStatesEnabled } from './utils/decoration';
+import {
+  internalAccessState,
+  resetInternalAccess,
+  toggleInternalAccess,
+} from './stores/internalAccess';
 
 onForbidden((err: ApiClientError, apiPath: string, requiredPermission?: string) => {
   if (route.path === '/admin/403' || route.path === '/admin/login' || !session.isAuthenticated) return;
@@ -209,6 +216,8 @@ const activeModule = computed<NavModule | null>(() => {
 
 const sidebarEntries = computed(() => visibleModules(hasPerm));
 const tabRowTabs = computed(() => (activeModule.value ? visibleTabsForModule(activeModule.value, hasPerm) : []));
+const internalOn = computed(() => Boolean(session.isSuperAdmin) && internalAccessState.enabled);
+const internalNavList = computed(() => (internalOn.value ? internalNavTabs(hasPerm) : []));
 
 const crumb = computed(() => {
   if (route.path === '/admin/403') return '无权限';
@@ -223,8 +232,8 @@ const crumb = computed(() => {
   if (p === '/admin/decoration/edit') return '微页面编辑器';
   if (p === '/admin/decoration/preview') return '页面预览';
   if (p === '/admin/marketing/community/detail') return route.query.type === 'comment' ? '评论审核详情' : '主题审核详情';
-  if (p === '/admin/inventory/in/new') return '新建 / 编辑入库单';
-  if (p === '/admin/inventory/out/new') return '新建 / 编辑出库单';
+  if (p === '/admin/inventory/in/new') return route.query.id ? (route.query.mode === 'view' ? '入库单详情' : '编辑入库单') : '新建入库单';
+  if (p === '/admin/inventory/out/new') return route.query.id ? (route.query.mode === 'view' ? '出库单详情' : '编辑出库单') : '新建出库单';
   if (p.startsWith('/admin/inventory/stocktake/') && p !== '/admin/inventory/stocktake') return '盘点录入';
   const tab = mod?.tabs.find((t) => tabMatchesPath(t, p));
   if (tab) return tab.label;
@@ -240,12 +249,19 @@ watch(
   () => `${route.fullKey}|${session.roleKey}|${session.mustChangePassword}|${session.permissions.join(',')}`,
   () => {
     if (!session.isAuthenticated || session.mustChangePassword || route.path === '/admin/login') return;
+    if (isInternalPath(route.path) && !session.isSuperAdmin) {
+      navigate('/admin/403', {
+        message: '该页面为内部验收工具，仅超级管理员可见。',
+        from: route.fullKey,
+      }, { replace: true });
+      return;
+    }
     const denied = routeDeniedPermission.value;
     if (denied && route.path !== '/admin/403') {
       navigate('/admin/403', {
         perm: denied,
         message: denied === 'tag:read'
-          ? `当前角色缺少 tag:read 权限，无法访问用户标签页面。`
+          ? '当前账号没有查看用户标签的权限。'
           : route.path.startsWith('/admin/user')
             ? `当前角色缺少 ${denied} 权限，无法访问用户管理页面。`
           : route.path.startsWith('/admin/order') || route.path.startsWith('/admin/after-sale')
@@ -261,7 +277,7 @@ watch(
                     : denied === 'asset:read'
                       ? `当前角色缺少 ${denied} 权限，无法访问素材中心页面。`
                       : denied === 'platform:read'
-                        ? '当前角色缺少 platform:read 权限，无法访问平台参数配置页面。'
+                        ? '当前账号没有查看平台参数的权限。'
                         : `当前角色缺少 ${denied} 权限，无法访问该库存页面。`,
         from: route.fullKey,
       }, { replace: true });
@@ -279,6 +295,14 @@ watch(
   ([auth]) => {
     if (auth) void loadShopBrand(true);
     else resetBrandState();
+  },
+  { immediate: true },
+);
+
+watch(
+  () => Boolean(session.isSuperAdmin),
+  (superAdmin) => {
+    if (!superAdmin) resetInternalAccess();
   },
   { immediate: true },
 );
@@ -320,6 +344,7 @@ const brandDisplayName = computed(() => brandState.name.trim() || '管理后台'
 
 const activeView = computed(() => {
   if (route.path === '/admin/403' || routeDeniedPermission.value) return ForbiddenView;
+  if (isInternalPath(route.path) && !session.isSuperAdmin) return ForbiddenView;
   if (route.path === '/admin/overview') return OverviewView;
   if (route.path === '/admin/category') return CategoryView;
   if (route.path === '/admin/product') return ProductListView;
@@ -415,6 +440,35 @@ const activeView = computed(() => {
           <Icon :name="entry.module.icon" :size="15" />
           <span>{{ entry.module.label }}</span>
         </button>
+
+        <template v-if="session.isSuperAdmin">
+          <div class="nav-internal-divider" aria-hidden="true"></div>
+          <button
+            type="button"
+            class="nav-item nav-internal-toggle"
+            :class="{ 'is-active': internalOn }"
+            :aria-pressed="internalOn"
+            data-testid="internal-access-toggle"
+            @click="toggleInternalAccess"
+          >
+            <Icon name="shield" :size="15" />
+            <span>内部验收</span>
+            <span class="nav-internal-state">{{ internalOn ? '已开启' : '默认隐藏' }}</span>
+          </button>
+          <div v-if="internalOn" class="nav-internal-group" data-testid="internal-nav-group">
+            <button
+              v-for="tab in internalNavList"
+              :key="tab.key"
+              type="button"
+              class="nav-subitem"
+              :class="{ 'is-active': route.path === tab.path }"
+              :data-testid="`nav-internal-${tab.key}`"
+              @click="navigate(tab.path)"
+            >
+              <span>{{ tab.moduleLabel }} · {{ tab.label }}</span>
+            </button>
+          </div>
+        </template>
       </nav>
 
       <div class="side-foot">
@@ -444,7 +498,7 @@ const activeView = computed(() => {
             <Icon name="chev" :size="11" class="crumb-sep" />
             <b class="crumb-current">{{ crumb }}</b>
           </div>
-          <RulePopover v-if="ruleItems.length" :key="route.fullKey" :items="ruleItems" :title="`${crumb} · 业务口径`" />
+          <RulePopover v-if="ruleItems.length" :key="route.fullKey" :items="ruleItems" :title="`${crumb} · 使用说明`" />
         </div>
         <div class="top-actions-wrap">
           <div id="admin-top-actions" class="top-actions" data-testid="top-actions"></div>

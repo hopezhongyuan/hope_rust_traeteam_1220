@@ -111,12 +111,12 @@ async function confirmRemove(reason: string): Promise<void> {
 <template>
   <Teleport to="body">
     <div v-if="open && tag" class="tg-drawer-mask" data-testid="tag-members-drawer" @click.self="emit('close')">
-      <aside class="tg-drawer" role="dialog" aria-modal="true" :aria-label="`标签成员 ${tag.name}`">
+      <aside v-focus-trap="() => emit('close')" class="tg-drawer" role="dialog" aria-modal="true" :aria-label="`标签成员 ${tag.name}`">
         <div class="dialog-head" style="padding:18px 22px 14px;border-bottom:1px solid var(--line)">
           <div>
             <div class="dialog-title">标签成员 · {{ tag.name }} <span class="tg-layer-chip" :class="tagLayerClass(tag.layer)">{{ tagLayerLabel(tag.layer) }}</span></div>
             <div class="dialog-sub">
-              当前 {{ total.toLocaleString('en-US') }} 人 · 最近重算 {{ formatBeijingDateTime(tag.last_run_at) }}<span v-if="tag.rule_version"> · 规则版本 v{{ tag.rule_version }}</span> · 手机号仅展示脱敏值
+              当前 {{ total.toLocaleString('en-US') }} 人 · 最近重算 {{ formatBeijingDateTime(tag.last_run_at) }} · 手机号仅展示脱敏值
             </div>
           </div>
           <button type="button" class="dialog-close" aria-label="关闭成员抽屉" data-testid="tag-members-close" @click="emit('close')">
@@ -128,15 +128,15 @@ async function confirmRemove(reason: string): Promise<void> {
           <form class="tg-members-filter" @submit.prevent="applySearch">
             <div class="field">
               <label>搜索成员</label>
-              <input v-model="keyword" class="input" placeholder="昵称 / 用户 ID（user_no）" data-testid="tag-members-keyword" />
+              <input v-model="keyword" class="input" placeholder="昵称 / 用户编号" data-testid="tag-members-keyword" />
             </div>
             <div class="field">
               <label>来源</label>
               <select v-model="source" class="select" data-testid="tag-members-source">
                 <option value="">全部来源</option>
-                <option value="auto">自动 auto</option>
-                <option value="manual">手动 manual</option>
-                <option value="merge">合并 merge</option>
+                <option value="auto">自动</option>
+                <option value="manual">手动</option>
+                <option value="merge">合并</option>
               </select>
             </div>
             <button type="submit" class="btn btn-primary" data-testid="tag-members-search">查询</button>
@@ -152,7 +152,7 @@ async function confirmRemove(reason: string): Promise<void> {
             </div>
             <div v-else-if="!items.length && !loadError" class="empty-state" style="padding:32px" data-testid="tag-members-empty">
               <div class="empty-title">暂无匹配成员</div>
-              <div class="empty-desc">自动标签由规则重算命中生成；手工标签可由具备 tag:assign 权限的账号打标。</div>
+              <div class="empty-desc">自动标签由规则重算命中生成；手工标签由运营人员人工打标。</div>
             </div>
             <div v-else class="tbl-wrap">
               <table class="tbl" data-testid="tag-members-table">

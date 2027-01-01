@@ -8,6 +8,7 @@ import type { StocktakeItemDto, StocktakeOrderDetail } from '../api/types';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
+import { internalToolsVisible } from '../stores/internalAccess';
 import { formatFullTime } from '../utils/format';
 import {
   creatorLabel,
@@ -48,6 +49,7 @@ const dupOpen = ref(false);
 const isReadonly = computed(() =>
   !detail.value || detail.value.status !== 'draft' || route.query.mode === 'view' || !session.canInventoryStocktake,
 );
+const internalToolsOn = computed(() => internalToolsVisible());
 const scopeText = computed(() => {
   const d = detail.value;
   if (!d) return '—';
@@ -174,7 +176,7 @@ async function recalculate(): Promise<void> {
     await persistDraft(false);
     const updated = await api.stocktakeRecalculate(orderId);
     applyDetail(updated);
-    recalcHint.value = `已按当前在库重算：快照时间与差异口径已更新（${formatFullTime(updated.snapshot_at)}）。`;
+    recalcHint.value = `已按当前在库重算：快照时间与差异已更新（${formatFullTime(updated.snapshot_at)}）。`;
     showToast('已按当前库存重算差异');
   } catch (err) {
     if (err instanceof ApiClientError && err.status === 403) return;
@@ -189,7 +191,7 @@ function openSnapshotModal(errorMessage = ''): void {
   modalError.value = '';
   snapRemark.value = headerRemark.value || '按当前库存重算差异确认';
   if (errorMessage) modalError.value = '';
-  snapModalNotice.value = errorMessage || '快照保存后部分 SKU 的在库发生变化。直接提交会被服务端以 409 SNAPSHOT_STALE 拒绝，请按当前库存重算并二次确认。';
+  snapModalNotice.value = errorMessage || '快照保存后部分 SKU 的在库数量发生变化。直接提交会提示库存已变化，请按当前库存重算并确认。';
   snapOpen.value = true;
 }
 const snapModalNotice = ref('');
@@ -233,7 +235,7 @@ async function confirmSubmit(): Promise<void> {
       } catch {
         // 保留当前明细
       }
-      openSnapshotModal('提交时检测到服务端快照与当前库存不一致（409 SNAPSHOT_STALE），已为你刷新当前数量，请按当前重算并确认。');
+      openSnapshotModal('提交时检测到快照与当前库存不一致，已为你刷新当前数量，请按当前重算并确认。');
     } else {
       modalError.value = err instanceof Error ? err.message : '提交失败';
     }
@@ -305,7 +307,7 @@ onMounted(() => {
         </template>
         <template v-else>
           <button class="btn btn-secondary" @click="goLedger"><Icon name="doc" :size="14" />查看流水</button>
-          <button v-if="detail.status === 'submitted' && session.canInventoryStocktake" class="btn btn-primary" :disabled="submitting" data-testid="repeat-stocktake-btn" @click="repeatSubmit">{{ submitting ? '校验中…' : '再次提交（幂等验证）' }}</button>
+          <button v-if="internalToolsOn && detail.status === 'submitted' && session.canInventoryStocktake" class="btn btn-primary" :disabled="submitting" data-testid="repeat-stocktake-btn" @click="repeatSubmit">{{ submitting ? '校验中…' : '再次提交（幂等验证）' }}</button>
         </template>
     </Teleport>
     <div v-if="detail" class="doc-meta-strip">
@@ -329,13 +331,13 @@ onMounted(() => {
     <template v-else-if="detail">
       <div v-if="!isReadonly && staleItems.length" class="inv-banner is-amber" data-testid="snapshot-stale-banner">
         <Icon name="alert" :size="15" />
-        <div><b>快照差异 {{ staleItems.length }} 项：</b>快照保存后部分 SKU 发生出入库（{{ staleItems.slice(0, 2).map((i) => `${i.sku_code} 快照 ${i.snapshot_qty} → 当前 ${i.current_on_hand}`).join('；') }}）。直接提交会与服务端冲突并返回 409 SNAPSHOT_STALE，请重算差异或点击下方提交进入重算确认。</div>
+        <div><b>快照差异 {{ staleItems.length }} 项：</b>快照保存后部分 SKU 发生出入库（{{ staleItems.slice(0, 2).map((i) => `${i.sku_code} 快照 ${i.snapshot_qty} → 当前 ${i.current_on_hand}`).join('；') }}）。直接提交会提示库存已变化，请重算差异或点击下方提交进入重算确认。</div>
       </div>
       <div v-if="actionError" class="inv-banner is-red" data-testid="stocktake-action-error">
         <Icon name="alert" :size="15" /><div><b v-if="actionErrorCode">{{ actionErrorCode }}：</b>{{ actionError }}</div>
       </div>
       <div v-else-if="recalcHint" class="inv-banner is-green"><Icon name="check" :size="15" /><div>{{ recalcHint }}</div></div>
-      <div v-if="isReadonly" class="inv-banner is-blue"><Icon name="lock" :size="14" /><div>{{ detail.status === 'submitted' ? '已提交盘点单只读，不可再修改实盘数；差异为 0 的明细未写盈亏流水。' : '当前身份缺少 inventory:stocktake 或处于查看模式，仅展示盘点内容。' }}</div></div>
+      <div v-if="isReadonly" class="inv-banner is-blue"><Icon name="lock" :size="14" /><div>{{ detail.status === 'submitted' ? '已提交盘点单只读，不可再修改实盘数；差异为 0 的明细未写盈亏流水。' : '当前账号仅可查看盘点单，无法修改。' }}</div></div>
 
       <div class="doc-form">
         <div class="card line-card">
@@ -389,18 +391,18 @@ onMounted(() => {
     </template>
 
     <InventoryModal :open="confirmOpen" title="确认提交盘点单" :subtitle="detail ? `${detail.doc_no} · ${scopeText} · ${detail.item_count} 行明细` : ''" confirm-text="确认提交并生效" cancel-text="取消" :loading="submitting" :server-error="modalError" test-id="stocktake-confirm-modal" @close="confirmOpen = false" @confirm="confirmSubmit">
-      <div class="notice"><Icon name="shield" :size="14" /><div>提交按服务端最新在库核算差异并更新余额；差异非 0 写盘盈/盘亏流水，差异 0 不写流水。提交后单据只读。</div></div>
+      <div class="notice"><Icon name="shield" :size="14" /><div>提交时按最新在库数量核算差异并更新库存；有差异会生成盘盈 / 盘亏流水，无差异不生成流水。提交后单据只读。</div></div>
       <div class="summary-card" style="border:1px solid var(--line);border-radius:12px;padding:4px 14px">
         <div class="row"><span class="k">盘盈合计</span><span class="v plus">{{ formatSignedQty(summaryStats.gain) }}</span></div>
         <div class="row"><span class="k">盘亏合计</span><span class="v minus">{{ formatSignedQty(-summaryStats.loss) }}</span></div>
         <div class="row"><span class="k">净差异</span><span class="v">{{ formatSignedQty(summaryStats.net) }}</span></div>
-        <div class="row"><span class="k">预计写入流水</span><span class="v">{{ summaryStats.diffCount }} 条（以服务端重算为准）</span></div>
+        <div class="row"><span class="k">预计生成流水</span><span class="v">{{ summaryStats.diffCount }} 条（以提交时重算为准）</span></div>
       </div>
       <div class="field"><label>提交备注 <span v-if="summaryStats.diffCount > 0" class="req">*（非 0 差异必填）</span></label><input v-model="confirmRemark" class="input" maxlength="255" placeholder="填写盘点差异原因以便审计" /></div>
     </InventoryModal>
 
     <InventoryModal :open="snapOpen" title="盘点快照已过期" :subtitle="detail ? `${detail.doc_no} · 快照 ${formatFullTime(detail.snapshot_at)} · ${staleItems.length} 项差异` : ''" confirm-text="按当前重算并提交" cancel-text="返回重新盘点" :loading="submitting" :server-error="modalError" wide test-id="snapshot-stale-modal" @close="snapOpen = false" @confirm="confirmRecalcAndSubmit">
-      <div class="danger-box"><Icon name="alert" :size="14" /><div>409 <span class="mono">SNAPSHOT_STALE</span>。{{ snapModalNotice }}</div></div>
+      <div class="danger-box"><Icon name="alert" :size="14" /><div>{{ snapModalNotice }}</div></div>
       <div class="diff-box">
         <div class="diff-row head"><div>SKU / 实盘数</div><div>按快照差异</div><div>按当前差异</div></div>
         <div v-for="item in staleItems" :key="item.sku_id" class="diff-row">
@@ -411,10 +413,10 @@ onMounted(() => {
         <div v-if="!staleItems.length" style="padding:14px;color:var(--text-3);font-size:12px;text-align:center">当前已无快照差异</div>
       </div>
       <div class="field"><label>重算提交备注</label><input v-model="snapRemark" class="input" maxlength="255" /></div>
-      <div class="notice notice-amber"><Icon name="alert" :size="14" /><div>重算仅调整差异口径，不改实盘数；服务端在同一事务内按当前在库计算差异并写流水，单据提交后只读。</div></div>
+      <div class="notice notice-amber"><Icon name="alert" :size="14" /><div>重算只更新差异计算，不改实盘数；按当前在库数量计算差异并生成流水，提交后单据只读。</div></div>
     </InventoryModal>
 
-    <InventoryModal :open="dupOpen" title="该盘点单已提交" :subtitle="detail ? `${detail.doc_no} · 提交即生效 · 幂等保护` : ''" test-id="stocktake-dup-modal" @close="dupOpen = false">
+    <InventoryModal :open="dupOpen" title="该盘点单已提交" :subtitle="detail ? `${detail.doc_no} · 提交即生效` : ''" test-id="stocktake-dup-modal" @close="dupOpen = false">
       <div class="notice"><Icon name="check" :size="14" /><div>重复提交直接返回原单据与原流水，不会重复调整库存。</div></div>
       <div class="summary-card" style="border:1px solid var(--line);border-radius:12px;padding:4px 14px">
         <div class="row"><span class="k">原单据状态</span><span class="v">已提交</span></div>

@@ -52,12 +52,12 @@ async function confirmDelete(): Promise<void> {
 
 <template>
   <div v-if="open && tag" class="modal-mask" @click.self="!loading && emit('close')">
-    <div class="dialog" role="dialog" aria-modal="true" :aria-label="blocked ? '无法删除标签' : '删除标签'" data-testid="tag-delete-modal">
+    <div v-focus-trap="() => { if (!loading) emit('close'); }" class="dialog" role="dialog" aria-modal="true" :aria-label="blocked ? '无法删除标签' : '删除标签'" data-testid="tag-delete-modal">
       <div class="dialog-head">
         <div>
           <div class="dialog-title" :style="blocked ? 'color:var(--red)' : ''">{{ blocked ? `无法删除「${tag.name}」` : `删除标签「${tag.name}」` }}</div>
           <div class="dialog-sub">
-            {{ blocked ? '该标签正被优惠券模板引用，需先解除引用后再删除（409 TAG_IN_USE），当前不允许删除。' : '删除为软删除：成员关系与审计日志保留，不再参与筛选与打标，名称可重新使用；自动标签删除同时停用规则。' }}
+            {{ blocked ? '该标签正被优惠券模板引用，需先解除引用后再删除。' : '删除后不再参与筛选与打标，历史成员与操作日志保留，名称可重新使用；自动标签删除同时停用规则。' }}
           </div>
         </div>
         <button type="button" class="dialog-close" aria-label="关闭" :disabled="loading" @click="emit('close')"><Icon name="close" :size="12" /></button>

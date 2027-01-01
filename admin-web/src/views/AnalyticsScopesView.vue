@@ -8,6 +8,7 @@ import type { CategoryAdminItem } from '../api/types';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
+import { internalToolsVisible } from '../stores/internalAccess';
 import { formatTimeLabel, scopeKindLabel } from '../utils/analytics';
 import { categoryNameMap, loadAllCategories } from '../utils/analytics-categories';
 
@@ -21,6 +22,7 @@ const errorStatus = ref(0);
 let loadSeq = 0;
 
 const catMap = computed(() => categoryNameMap(categories.value));
+const internalToolsOn = computed(() => internalToolsVisible());
 
 const editOpen = ref(false);
 const editing = ref<RoleScopeView | null>(null);
@@ -161,7 +163,7 @@ onMounted(load);
   <section class="page an-page" data-testid="analytics-scopes-page">
 <Teleport to="#admin-top-actions" defer>
       <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="scopes-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
-        <button type="button" class="btn btn-secondary" data-testid="scopes-test-row-level" @click="testRowLevelDenied">验证行级范围拒绝（400）</button>
+        <button v-if="internalToolsOn" type="button" class="btn btn-secondary" data-testid="scopes-test-row-level" @click="testRowLevelDenied">验证行级范围拒绝（400）</button>
     </Teleport>
 
     <div class="an-banner an-banner-info an-banner-stack">
@@ -226,8 +228,8 @@ onMounted(load);
           </table>
         </div>
         <div v-if="!session.canRoleWrite" class="an-card-footnote" style="display:flex;align-items:center;justify-content:space-between;gap:12px">
-          <span>当前账号缺少 role:write，配置按钮已禁用；服务端对越权修改返回真实 403 并写失败日志。</span>
-          <button type="button" class="btn-link" data-testid="scope-probe-role-write" @click="testRoleWritePermission">验证接口 403</button>
+          <span>当前账号缺少角色权限配置权限，配置按钮已禁用。</span>
+          <button v-if="internalToolsOn" type="button" class="btn-link" data-testid="scope-probe-role-write" @click="testRoleWritePermission">验证接口 403</button>
         </div>
       </div>
 
@@ -245,8 +247,8 @@ onMounted(load);
           </div>
         </div>
 
-        <div class="card">
-          <div class="card-head"><div class="card-title">权限与行级自定义边界验证</div><span class="tag">真实接口返回</span></div>
+        <div v-if="internalToolsOn" class="card" data-testid="scope-boundary-card">
+          <div class="card-head"><div class="card-title">权限与行级自定义边界验证</div><span class="tag">内部验收 · 真实接口返回</span></div>
           <div class="card-body">
             <p class="an-note-text" style="margin-top:0">数据范围仅按角色固定，不支持 user_ids、order_ids 或 row/custom 等行级字段（ANL-E-18）。点击右上「验证行级范围拒绝」或下方按钮，向真实服务端发送探测请求并展示返回码。</p>
             <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px">
@@ -271,7 +273,7 @@ onMounted(load);
     </AsyncState>
 
     <div v-if="editOpen && editing" class="modal-mask" data-testid="scope-edit-modal">
-      <div class="dialog an-scope-dialog" role="dialog" aria-modal="true" aria-labelledby="scope-edit-title">
+      <div v-focus-trap="() => { if (!saving) editOpen = false; }" class="dialog an-scope-dialog" role="dialog" aria-modal="true" aria-labelledby="scope-edit-title">
         <div class="dialog-head">
           <div><div id="scope-edit-title" class="dialog-title">配置角色数据范围 · {{ editing.role_name }}</div><div class="dialog-sub">仅支持角色级固定范围，不支持行级自定义；保存后对该角色下次查询即时生效</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" :disabled="saving" @click="editOpen = false"><Icon name="close" :size="15" /></button>

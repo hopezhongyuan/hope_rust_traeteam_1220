@@ -63,11 +63,11 @@ async function submitDelete(): Promise<void> {
 
 <template>
   <div v-if="field" class="modal-mask" data-testid="platform-delete-modal" @click.self="close">
-    <div class="dialog" role="dialog" aria-modal="true" aria-label="删除库内平台参数">
+    <div v-focus-trap="close" class="dialog" role="dialog" aria-modal="true" aria-label="移除库内平台配置">
       <div class="dialog-head">
         <div>
-          <div class="dialog-title">删除库内配置：{{ field.label }}</div>
-          <div class="dialog-sub mono">{{ field.field }} · 当前来源 {{ sourceText(field.source) }}</div>
+          <div class="dialog-title">移除库内配置：{{ field.label }}</div>
+          <div class="dialog-sub">当前来源 {{ sourceText(field.source) }}</div>
         </div>
         <button type="button" class="dialog-close" aria-label="关闭" :disabled="deleting" data-testid="platform-delete-close" @click="close">
           <Icon name="close" :size="12" />
@@ -78,8 +78,8 @@ async function submitDelete(): Promise<void> {
         <div class="danger-box" data-testid="platform-delete-warning">
           <Icon name="alert" :size="14" />
           <div>
-            <b>高危操作：</b>将删除数据库中该字段的加密配置（当前库内版本 v{{ field.version || 1 }}）。<br />
-            删除后若同名环境变量已配置，来源将回落为「环境变量（env）」；若环境变量也未配置，将变为「未配置」。同名环境变量本身不会被删除。
+            <b>高危操作：</b>将移除库内保存的该项配置。<br />
+            移除后若环境变量中已配置该项，将自动改用环境变量；若环境变量也未配置，该项将变为「未配置」。环境变量本身不会被删除。
           </div>
         </div>
 
@@ -97,7 +97,7 @@ async function submitDelete(): Promise<void> {
 
         <div class="field">
           <label for="platform-delete-confirm-input">
-            请输入确认词「<b>{{ DELETE_CONFIRM_WORD }}</b>」以确认删除
+            请输入确认词「<b>{{ DELETE_CONFIRM_WORD }}</b>」以确认移除
           </label>
           <input
             id="platform-delete-confirm-input"
@@ -116,7 +116,7 @@ async function submitDelete(): Promise<void> {
       <div class="dialog-foot">
         <button type="button" class="btn btn-secondary" :disabled="deleting" data-testid="platform-delete-cancel" @click="close">取消</button>
         <button type="button" class="btn btn-danger" :disabled="!canConfirm" data-testid="platform-delete-submit" @click="submitDelete">
-          {{ deleting ? '删除中…' : '确认删除库内配置' }}
+          {{ deleting ? '移除中…' : '确认移除库内配置' }}
         </button>
       </div>
     </div>

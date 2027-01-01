@@ -202,13 +202,13 @@ const checklist = computed<CheckItem[]>(() => {
       key: 'images',
       ok: mainOk,
       title: `主图 ${mainImage.value ? '1' : '0'} 张 · 轮播 ${images.value.length} 张`,
-      sub: '主图 1:1 ≥800×800 ≤5MB；轮播最多 9 张（上架允许 0 张，TECH §3.4.2）',
+      sub: '主图 1:1 ≥800×800 ≤5MB；轮播最多 9 张（上架前至少 1 张主图）',
     },
     {
       key: 'detail',
       ok: detailOk,
       title: detailOk ? '商品详情已填写' : '商品详情未填写',
-      sub: '富文本 HTML 保存，小程序 rich-text 渲染',
+      sub: '保存后在商品详情页展示',
     },
     {
       key: 'skus',
@@ -222,7 +222,7 @@ const checklist = computed<CheckItem[]>(() => {
       title: pricesOk ? `价格区间 ${localPriceRange.value}，均为有效正整数分` : '存在未填写或超出 ¥0.01–¥9,999,999.99 的 SKU 价格',
       sub: inventoryConnected.value
         ? `可用库存合计 ${detail.value?.stock_total ?? 0} 件`
-        : '保存商品后由 08 实时计算可用库存',
+        : '保存商品后自动计算可用库存',
     },
   ];
 });
@@ -412,7 +412,7 @@ function onAssetConfirm(picked: PickerSelected[]): void {
   }
   if (assetDialogMode.value === 'main') {
     mainImage.value = toImageInput(picked[0]);
-    showToast(`已选择主图（asset_id ${picked[0].asset_id}），保存商品后同步引用`);
+    showToast('已选择主图，保存商品后生效');
   } else if (assetDialogMode.value === 'carousel') {
     if (picked.length > 9) {
       showToast('轮播图最多 9 张');
@@ -479,8 +479,8 @@ function warnIfStockBlocked(nextGroups: SpecGroupDraft[]): boolean {
   const removed = skuRows.value.filter((r) => !nextKeys.has(r.key));
   const withStock = removed.find((r) => (r.availableStock ?? 0) > 0);
   if (withStock) {
-    showToast(`规格下有 ${withStock.availableStock} 件库存，禁止移除（BR-SKU-06）`);
-    serverBanner.value = `SKU「${withStock.specText}」可用库存 ${withStock.availableStock} 件，无法移除该规格值；请先处理库存（08）。`;
+    showToast(`规格下有 ${withStock.availableStock} 件库存，暂不能移除`);
+    serverBanner.value = `SKU「${withStock.specText}」可用库存 ${withStock.availableStock} 件，无法移除该规格值；请先处理库存后再移除。`;
     return false;
   }
   return true;
@@ -700,7 +700,7 @@ async function saveAndPublish(): Promise<void> {
       showToast('上架成功：状态已变更为已上架，小程序可实时读取');
     } catch (err) {
       if (err instanceof ApiClientError && err.code === 'PRODUCT_ALREADY_ON_SALE') {
-        showToast('商品已上架（服务端幂等拦截重复上架）');
+        showToast('商品已上架');
         const fresh = await api.productDetail(saved.id);
         hydrateFromDetail(fresh);
       } else if (err instanceof ApiClientError) {
@@ -795,7 +795,7 @@ const scheduleSummary = computed(() => {
         </div>
         <div class="edit-sub">
           <span class="num">{{ spuCode || 'SPU 待填写' }}</span>
-          <span v-if="detail">最后保存 {{ formatFullTime(detail.updated_at) }} · 操作人 ID {{ detail.updated_by }}</span>
+          <span v-if="detail">最后保存 {{ formatFullTime(detail.updated_at) }}</span>
           <span v-if="detail" class="num">版本 v{{ detail.version }}</span>
           <span v-else>新商品 · 尚未入库</span>
         </div>
@@ -803,12 +803,12 @@ const scheduleSummary = computed(() => {
 </div>
 
     <div class="notice" style="margin-bottom:16px">
-      <Icon name="info" :size="14" /><span>图片与库存已联通：图片保存后同步 05 素材引用；初始库存仅草稿首次填写并生成 08 初始入库单，可用库存取服务端实时值。</span>
+      <Icon name="info" :size="14" /><span>图片保存后会登记素材引用；初始库存仅草稿首次填写，提交后自动生成初始入库单，可用库存以实时数据为准。</span>
     </div>
 
     <div v-if="!session.canWrite" class="notice notice-amber" style="margin-bottom:16px">
       <Icon name="lock" :size="14" />
-      <div>当前为只读角色（缺少 product:write）。表单仍可浏览核对，点击保存 / 上架 / 删除等写操作将由服务端真实返回 <b>403 FORBIDDEN</b> 并跳转无权限页。</div>
+      <div>当前账号仅可查看商品，无法保存、上架或删除。如需操作请联系超级管理员开通商品编辑权限。</div>
     </div>
 
     <div v-if="pageLoading" class="card"><div class="card-body"><div class="skeleton" style="height:24px;width:40%;margin-bottom:20px"></div><div class="skeleton" style="height:220px;width:100%"></div></div></div>
@@ -831,7 +831,7 @@ const scheduleSummary = computed(() => {
       </div>
 
       <div v-if="detail?.deleted_at" class="notice notice-amber" style="margin-bottom:16px">
-        <Icon name="alert" :size="14" /><div>该商品已软删（{{ formatFullTime(detail.deleted_at) }}），列表默认不再展示，SPU 与 SKU 编码继续被占用。</div>
+        <Icon name="alert" :size="14" /><div>该商品已删除（{{ formatFullTime(detail.deleted_at) }}），列表不再展示，原 SPU 与 SKU 编码不可复用。</div>
       </div>
 
       <!-- 01 基本信息 -->
@@ -845,7 +845,7 @@ const scheduleSummary = computed(() => {
             <div class="field" data-field-anchor="name">
               <label>商品名称 <span class="req">*</span></label>
               <input v-model="name" class="input" :class="{ 'is-error': fieldErrors.name }" maxlength="60" placeholder="2–60 字" data-testid="product-name-input" />
-              <div class="field-hint" style="display:flex;justify-content:space-between"><span>2–60 字，前后端同时校验</span><span class="counter">{{ name.trim().length }} / 60</span></div>
+              <div class="field-hint" style="display:flex;justify-content:space-between"><span>2–60 字</span><span class="counter">{{ name.trim().length }} / 60</span></div>
               <div v-if="fieldErrors.name" class="field-error" data-testid="name-error">{{ fieldErrors.name }}</div>
             </div>
 
@@ -880,7 +880,7 @@ const scheduleSummary = computed(() => {
                 <span class="chip" :class="statusChipClass(statusValue)" style="height:20px">{{ statusText(statusValue) }}</span>
                 由保存 / 上架 / 下架 / 定时任务驱动，不可直接编辑
               </div>
-              <div class="field-hint">上架前强制校验主图、详情、SKU 价格与编码（BR-PRD-04）</div>
+              <div class="field-hint">上架前会校验主图、详情、SKU 价格与编码</div>
             </div>
 
             <div class="field">
@@ -889,7 +889,7 @@ const scheduleSummary = computed(() => {
                 <input v-model="excludeMemberDiscount" type="checkbox" class="checkbox" aria-label="不参与会员折扣" data-testid="exclude-discount" />
                 不参与会员折扣（默认参与）
               </label>
-              <div class="field-hint">勾选后 10 会员折扣计算跳过该商品；草稿与编辑页可改</div>
+              <div class="field-hint">勾选后该商品不参与会员折扣；草稿与编辑页可修改</div>
             </div>
 
             <div class="field" data-field-anchor="purchase_limit">
@@ -906,7 +906,7 @@ const scheduleSummary = computed(() => {
       <div class="card">
         <div class="card-head">
           <div class="card-title"><span class="sec-index">02</span>图片与详情</div>
-          <span class="hint">05 素材中心真实选择 · 回填 asset_id 与原图 URL · 保存后同步引用</span>
+          <span class="hint">从素材中心选择图片，保存后生效</span>
         </div>
         <div class="card-body">
           <div class="form-grid">
@@ -938,7 +938,7 @@ const scheduleSummary = computed(() => {
                   <Icon name="plus" :size="17" /><span>选择轮播 {{ images.length }}/9</span>
                 </button>
               </div>
-              <div class="field-hint">1–9 张设计规范；按 TECH §3.4.2 服务端上架允许 0 张，保存最多 9 张</div>
+              <div class="field-hint">最多 9 张；上架前需至少设置 1 张主图</div>
             </div>
 
             <div class="field span-2" data-field-anchor="detail">
@@ -964,7 +964,7 @@ const scheduleSummary = computed(() => {
                 ></div>
                 <textarea v-if="richSourceMode" v-model="detailHtml" class="rich-src" data-testid="rich-source"></textarea>
               </div>
-              <div class="field-hint">富文本 Q-08；点击「素材插图」从素材中心选择并按顺序插入原图 URL（详情图 asset_id 未单列落库，见 TECH §3.4.7）。</div>
+              <div class="field-hint">点击「素材插图」可从素材中心选择图片并按顺序插入详情。</div>
             </div>
           </div>
         </div>
@@ -984,7 +984,7 @@ const scheduleSummary = computed(() => {
         </div>
         <div class="card-body" style="padding-bottom:0" data-field-anchor="skus">
           <div v-if="specsReadonly" class="notice notice-amber" style="margin-bottom:14px">
-            <Icon name="lock" :size="14" /><div>当前商品已上架，规格项、规格值与 SKU 编码只读（BR-SKU-07）。如需修改规格请先下架商品。</div>
+            <Icon name="lock" :size="14" /><div>当前商品已上架，规格项、规格值与 SKU 编码只读。如需修改规格请先下架商品。</div>
           </div>
 
           <div v-if="specGroups.length" class="spec-groups">
@@ -1019,7 +1019,7 @@ const scheduleSummary = computed(() => {
           <button class="add-spec" :disabled="specsReadonly || specGroups.length >= MAX_SPEC_GROUPS" @click="addSpecGroup">
             <Icon name="plus" :size="12" />{{ specGroups.length >= MAX_SPEC_GROUPS ? '已达 3 个规格上限' : `添加规格（${specGroups.length}/3）` }}
           </button>
-          <div class="field-hint" style="margin:9px 0 14px">无规格商品对应 1 个默认 SKU（编码与价格上架必填，Q-03）；取消规格值会联动移除对应 SKU，库存 &gt;0 时阻止。</div>
+          <div class="field-hint" style="margin:9px 0 14px">无规格商品对应 1 个默认 SKU（编码与价格上架必填）；取消规格值会同时移除对应 SKU，仍有库存时不可移除。</div>
         </div>
 
         <div v-if="skuCodeBanner" class="alert-banner" data-testid="sku-code-banner">
@@ -1038,7 +1038,7 @@ const scheduleSummary = computed(() => {
                 <th style="width:268px">SKU 编码 <span class="hint">唯一 · 不复用</span></th>
                 <th style="width:168px">价格（元）</th>
                 <th style="width:160px">初始库存 <span class="hint">草稿可填</span></th>
-                <th style="width:180px">可用库存（08）/ 可售</th>
+                <th style="width:180px">可用库存 / 可售</th>
                 <th class="th-right">状态</th>
               </tr>
             </thead>
@@ -1075,7 +1075,7 @@ const scheduleSummary = computed(() => {
                 </td>
                 <td>
                   <span class="num" style="font-size:12px" data-testid="sku-available-stock" :data-sku-id="row.id || ''">{{ inventoryConnected ? row.availableStock ?? 0 : '—' }}</span>
-                  <div class="price-sub">{{ inventoryConnected ? '08 可用库存' : '保存后读取 08 可用库存' }}</div>
+                  <div class="price-sub">{{ inventoryConnected ? '可用库存' : '保存后读取可用库存' }}</div>
                 </td>
                 <td class="td-right">
                   <span v-if="!inventoryConnected" class="chip chip-gray">待保存</span>
@@ -1092,7 +1092,7 @@ const scheduleSummary = computed(() => {
             <span>本地价格区间 <b data-testid="local-price-range">{{ localPriceRange }}</b></span>
             <span>总可用库存 <b data-testid="total-available-stock">{{ inventoryConnected ? detail?.stock_total ?? 0 : '—（保存后读取）' }}</b></span>
           </div>
-          <span class="hint">初始库存仅草稿态首次填写；提交时服务端调用 08 initial-stock（幂等键 initial:{product_id}）</span>
+          <span class="hint">初始库存仅草稿态首次填写，提交后自动生成初始入库单</span>
         </div>
       </div>
 
@@ -1100,7 +1100,7 @@ const scheduleSummary = computed(() => {
       <div class="card">
         <div class="card-head">
           <div class="card-title"><span class="sec-index">04</span>上架校验与定时</div>
-          <span class="hint">实时预检与点击「上架」时一致；最终由服务端 BR-PRD-04 复核</span>
+          <span class="hint">实时预检与点击「上架」时一致，最终以上架时校验结果为准</span>
         </div>
         <div class="card-body" style="display:grid;grid-template-columns:1.25fr 0.75fr;gap:26px">
           <div class="check-list" data-testid="publish-checklist">
@@ -1120,10 +1120,10 @@ const scheduleSummary = computed(() => {
               </div>
               <button class="btn btn-secondary btn-sm" data-testid="edit-schedule-btn" @click="openScheduleModal"><Icon name="clock" :size="12" />设置</button>
             </div>
-            <div v-if="detail?.schedule_failed" class="cell-error" style="white-space:normal;margin-top:8px">上次定时失败原因：{{ detail.schedule_fail_reason || '未返回原因' }}</div>
+            <div v-if="detail?.schedule_failed" class="cell-error" style="white-space:normal;margin-top:8px">上次定时失败原因：{{ detail.schedule_fail_reason || '暂无原因' }}</div>
             <div class="field-hint" style="margin-top:10px">已上架仅可定时下架，草稿 / 已下架仅可定时上架；每商品最多 1 条待执行任务，重复设置覆盖旧值。</div>
             <div class="notice" style="margin-top:12px">
-              <Icon name="info" :size="14" /><div>库存为 0 不阻止上架；上架后若全部 SKU 可用库存为 0，小程序会标记「已售罄」。初始库存提交时生成 08 初始入库单。</div>
+              <Icon name="info" :size="14" /><div>库存为 0 不阻止上架；上架后若全部 SKU 可用库存为 0，小程序会标记「已售罄」。初始库存提交时生成初始入库单。</div>
             </div>
           </div>
         </div>
@@ -1132,7 +1132,7 @@ const scheduleSummary = computed(() => {
       <div class="edit-actions">
         <div class="hint" style="display:flex;align-items:center;gap:6px">
           <Icon name="lock" :size="12" />
-          <span>{{ dirty ? '有未保存修改' : detail ? `已同步服务端 v${detail.version}` : '新商品尚未保存' }} · 上架预检 {{ checklist.filter((c) => c.ok).length }}/{{ checklist.length }} 项通过</span>
+          <span>{{ dirty ? '有未保存修改' : detail ? `已是最新版本 v${detail.version}` : '新商品尚未保存' }} · 上架预检 {{ checklist.filter((c) => c.ok).length }}/{{ checklist.length }} 项通过</span>
         </div>
         <div class="ea-btns">
           <button class="btn btn-secondary" @click="goBackToList">取消</button>

@@ -78,7 +78,7 @@ const reconDiffText = computed(() => {
         <b>当前数据范围：{{ scopeLabel || freshness?.status_label || '指定范围' }}（角色固定）</b>
         <div class="an-banner-sub">
           {{ scopeCategoryText ? `仅展示授权分类：${scopeCategoryText}。` : '仅统计与当前操作人发货或操作记录归属的订单。' }}
-          非授权数据范围筛选已禁用，服务端逐接口校验；尝试越权范围将返回 403 且不返回部分数据。
+          非授权数据范围的筛选已禁用；越权范围不会返回任何数据。
         </div>
       </div>
     </div>
@@ -119,7 +119,7 @@ const reconDiffText = computed(() => {
       <Icon name="clock" :size="15" />
       <div style="flex:1">
         <b>查询已降级为简化结果</b>
-        <div class="an-banner-sub">{{ degradationTip || '查询耗时超过服务端阈值，已返回简化数据；建议收窄时间范围后重新查询。' }}</div>
+        <div class="an-banner-sub">{{ degradationTip || '查询耗时较长，已返回简化数据；建议收窄时间范围后重新查询。' }}</div>
       </div>
       <button type="button" class="btn btn-sm btn-secondary" data-testid="an-degraded-narrow" @click="emit('narrow')">收窄至近 7 天</button>
     </div>
@@ -127,7 +127,7 @@ const reconDiffText = computed(() => {
     <div v-if="reconAlerted" class="an-banner an-banner-danger" role="alert" data-testid="an-recon-banner">
       <Icon name="alert" :size="15" />
       <div>
-        <b>对账差异告警 · 汇总与明细差异超过 0.5%</b>
+        <b>数据核对提醒 · 汇总与明细差异超过 0.5%</b>
         <div class="an-banner-sub">{{ reconMessage }} <span v-if="reconDiffText" class="num">{{ reconDiffText }}。</span></div>
       </div>
     </div>

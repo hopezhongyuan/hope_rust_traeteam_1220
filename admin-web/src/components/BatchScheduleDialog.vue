@@ -75,11 +75,11 @@ async function submit(): Promise<void> {
 
 <template>
   <div v-if="open" class="modal-mask" @click.self="emit('close')">
-    <div class="dialog" role="dialog" aria-modal="true" aria-label="批量定时上下架" data-testid="batch-schedule-dialog">
+    <div v-focus-trap="() => { if (!saving) emit('close'); }" class="dialog" role="dialog" aria-modal="true" aria-label="批量定时上下架" data-testid="batch-schedule-dialog">
       <div class="dialog-head">
         <div>
           <div class="dialog-title">批量定时上下架</div>
-          <div class="dialog-sub">已选 {{ selectedCount }} 件商品 · 需要权限 product:schedule · 一次最多 {{ BATCH_PRODUCT_LIMIT }} 个</div>
+          <div class="dialog-sub">已选 {{ selectedCount }} 件商品 · 一次最多 {{ BATCH_PRODUCT_LIMIT }} 个</div>
         </div>
         <button class="dialog-close" aria-label="关闭" @click="emit('close')"><Icon name="close" :size="12" /></button>
       </div>
@@ -113,7 +113,7 @@ async function submit(): Promise<void> {
         <div class="field">
           <label>执行时间（北京时间）<span class="req">*</span></label>
           <input v-model="timeInput" class="input num" type="datetime-local" data-testid="batch-schedule-time-input" />
-          <div class="field-hint">必须晚于当前时间 5 分钟以上；提交时按 Asia/Shanghai (+08:00) 转为 UTC ISO</div>
+          <div class="field-hint">必须晚于当前时间 5 分钟以上，按北京时间执行</div>
         </div>
         <div class="quick">
           <button type="button" @click="timeInput = beijingInputAfterMinutes(15)">15 分钟后</button>

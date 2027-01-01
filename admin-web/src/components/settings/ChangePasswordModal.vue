@@ -83,14 +83,14 @@ async function abandonAndLogout(): Promise<void> {
 
 <template>
   <div v-if="passwordModalState.open" class="modal-mask" data-testid="change-password-modal">
-    <div class="dialog" role="dialog" aria-modal="true" :aria-label="passwordModalState.forced ? '首次登录请修改密码' : '修改密码'">
+    <div v-focus-trap="() => { if (!submitting) closeChangePassword(); }" class="dialog" role="dialog" aria-modal="true" :aria-label="passwordModalState.forced ? '首次登录请修改密码' : '修改密码'">
       <div class="dialog-head">
         <div>
           <div class="dialog-title">{{ passwordModalState.forced ? '首次登录请先修改密码' : '修改密码' }}</div>
           <div class="dialog-sub">
             {{ passwordModalState.forced
-              ? '为保障账号安全，未修改初始密码前无法访问后台业务接口。改密后当前会话继续有效。'
-              : '修改成功后，除当前会话外的其他登录会话将立即失效。' }}
+              ? '为保障账号安全，请先修改初始密码后再使用后台。修改后当前登录保持有效。'
+              : '修改成功后，其他设备上的登录会话将立即失效。' }}
           </div>
         </div>
         <button
@@ -163,7 +163,7 @@ async function abandonAndLogout(): Promise<void> {
 
         <div class="notice">
           <Icon name="lock" :size="14" />
-          <span>密码不得以明文写入日志；新密码不得与当前密码或最近 3 次历史密码重复。修改密码本身会记录操作日志。</span>
+          <span>新密码不能与当前密码或最近 3 次使用过的密码相同；修改操作会记录到操作日志。</span>
         </div>
       </form>
 

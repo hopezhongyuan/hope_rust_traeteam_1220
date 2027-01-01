@@ -129,7 +129,7 @@ onMounted(load);
   <section class="page an-page" data-testid="analytics-dist-page">
 <Teleport to="#admin-top-actions" defer>
       <button type="button" class="btn btn-secondary" :disabled="loading" data-testid="dist-refresh" @click="load"><Icon name="refresh" :size="14" />刷新</button>
-        <button type="button" class="btn btn-primary" :disabled="!session.canAnalyticsExport" :title="session.canAnalyticsExport ? '导出分销佣金数据' : '缺少 analytics:export 权限'" data-testid="dist-export-btn" @click="exportOpen = true">导出</button>
+        <button type="button" class="btn btn-primary" :disabled="!session.canAnalyticsExport" :title="session.canAnalyticsExport ? '导出分销佣金数据' : '当前账号无导出权限'" data-testid="dist-export-btn" @click="exportOpen = true">导出</button>
     </Teleport>
 
     <DateRangeFilter
@@ -181,12 +181,12 @@ onMounted(load);
           <div class="card an-metric-card an-static-card">
             <div class="an-metric-label">佣金支出（一级 + 二级）</div>
             <div class="an-metric-value num" data-testid="dist-commission-total">{{ formatYuan(data.summary.commission_total, data.empty) }}</div>
-            <div class="an-metric-foot">等于已入账 + 待结算，与 04 台账对账</div>
+            <div class="an-metric-foot">等于已入账 + 待结算</div>
           </div>
           <div class="card an-metric-card an-static-card">
             <div class="an-metric-label">已入账</div>
             <div class="an-metric-value num" data-testid="dist-settled">{{ formatYuan(data.summary.settled_amount, data.empty) }}</div>
-            <div class="an-metric-foot">对应 04 已入账佣金口径</div>
+            <div class="an-metric-foot">已结算入账的佣金合计</div>
           </div>
           <div class="card an-metric-card an-static-card">
             <div class="an-metric-label">待结算</div>
@@ -201,7 +201,7 @@ onMounted(load);
           <div class="card an-metric-card an-static-card">
             <div class="an-metric-label">分销订单数</div>
             <div class="an-metric-value num">{{ formatInt(data.summary.orders, data.empty) }}</div>
-            <div class="an-metric-foot">与佣金台账口径一致</div>
+            <div class="an-metric-foot">与佣金台账一致</div>
           </div>
         </div>
 

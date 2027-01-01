@@ -12,6 +12,7 @@ import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
 import { navigate, route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
+import { internalToolsVisible } from '../stores/internalAccess';
 import {
   assetThumbSrc,
   blockedGroupsFromError,
@@ -27,6 +28,7 @@ import {
 import { formatFullTime, formatBeijingDateTime } from '../utils/format';
 
 const groups = ref<AssetGroupItem[]>([]);
+const internalToolsOn = computed(() => internalToolsVisible());
 const totalActiveCount = ref(0);
 const ungroupedCount = ref(0);
 const items = ref<AssetItem[]>([]);
@@ -274,7 +276,7 @@ function showForbidden(required: string, err?: ApiClientError): void {
     open: true,
     required,
     code: err?.code || 'FORBIDDEN',
-    message: err?.message || `当前角色缺少 ${required} 权限，服务端已拒绝本次操作。`,
+    message: err?.message || '当前账号没有执行该操作的权限。',
   };
 }
 
@@ -644,8 +646,10 @@ onBeforeUnmount(() => {
 <template>
   <section class="page" data-testid="asset-center-page">
     <Teleport to="#admin-top-actions" defer>
-      <button type="button" class="btn btn-secondary" data-testid="open-picker-single" @click="openPickerDemo('single')">单选选择器</button>
-      <button type="button" class="btn btn-secondary" data-testid="open-picker-multi" @click="openPickerDemo('multiple')">多选选择器</button>
+      <template v-if="internalToolsOn">
+        <button type="button" class="btn btn-secondary" data-testid="open-picker-single" @click="openPickerDemo('single')">单选选择器</button>
+        <button type="button" class="btn btn-secondary" data-testid="open-picker-multi" @click="openPickerDemo('multiple')">多选选择器</button>
+      </template>
       <button v-if="canManage" type="button" class="btn btn-secondary" data-testid="group-create-btn" @click="openGroupCreate">
           <Icon name="folder-plus" :size="14" />新建分组
         </button>
@@ -719,8 +723,8 @@ onBeforeUnmount(() => {
             <button type="button" class="btn-link" @click="loadGroups">重试</button>
           </div>
           <div class="as-group-foot-hint">
-            <div>仅空分组可删除；非空分组删除返回 409 拦截。</div>
-            <div v-if="!canManage" style="margin-top:6px;color:var(--amber)">当前角色缺少 asset:manage，分组维护已隐藏。</div>
+            <div>仅空分组可删除；非空分组无法删除。</div>
+            <div v-if="!canManage" style="margin-top:6px;color:var(--amber)">当前账号无素材管理权限，分组维护已隐藏。</div>
             <div v-if="groupId !== 'all' && groupId !== 'ungrouped'" class="as-group-foot-tools">
               <button
                 v-if="canManage && groups.find((g) => String(g.id) === groupId)"
@@ -804,7 +808,7 @@ onBeforeUnmount(() => {
           <div class="empty-title">无权限查看素材</div>
           <div class="empty-desc">当前角色「{{ session.role.roleLabel }}」没有查看素材的权限，请联系管理员开通。</div>
           <div style="display:flex;gap:8px;align-items:center;justify-content:center;margin-bottom:14px">
-            <span class="chip chip-gray">当前权限：{{ session.role.permissions.join(' / ') || '无' }}</span>
+            <span class="chip chip-gray">当前角色：{{ session.role.roleLabel }}</span>
           </div>
           <div style="display:flex;gap:10px;justify-content:center">
             <button type="button" class="btn btn-sm btn-secondary" @click="loadList">重试</button>
@@ -825,7 +829,7 @@ onBeforeUnmount(() => {
             {{ status === 'deleted' ? '暂无已删除素材' : hasActiveFilters && groupId === 'all' ? '未找到匹配的素材' : '该分组还没有素材' }}
           </div>
           <div class="empty-desc">
-            {{ status === 'deleted' ? '软删素材保留 30 天，本期不提供恢复或清理入口。' : hasActiveFilters ? '换个关键词或清除筛选条件后重试。' : '上传图片后会出现在这里。' }}
+            {{ status === 'deleted' ? '已删除的素材保留 30 天后清理。' : hasActiveFilters ? '换个关键词或清除筛选条件后重试。' : '上传图片后会出现在这里。' }}
           </div>
           <div style="display:flex;gap:10px;justify-content:center">
             <button v-if="hasActiveFilters" type="button" class="btn btn-sm btn-secondary" data-testid="asset-clear-filters" @click="resetFilters">清除筛选</button>
@@ -1044,7 +1048,7 @@ onBeforeUnmount(() => {
 
     <!-- Rename dialog M2 -->
     <div v-if="renameTarget" class="modal-mask" @click.self="renameTarget = null">
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="重命名素材" data-testid="rename-dialog">
+      <div v-focus-trap="() => { if (!renameSaving) renameTarget = null; }" class="dialog" role="dialog" aria-modal="true" aria-label="重命名素材" data-testid="rename-dialog">
         <div class="as-dialog-head">
           <div><div class="dialog-title">重命名素材</div><div class="dialog-sub">仅修改展示名称，原图与引用关系不变</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="renameTarget = null"><Icon name="close" :size="13" /></button>
@@ -1067,7 +1071,7 @@ onBeforeUnmount(() => {
 
     <!-- Move dialog M3 -->
     <div v-if="moveTargets.length > 0" class="modal-mask" @click.self="moveTargets = []">
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="移动分组" data-testid="move-dialog">
+      <div v-focus-trap="() => { if (!moveSaving) moveTargets = []; }" class="dialog" role="dialog" aria-modal="true" aria-label="移动分组" data-testid="move-dialog">
         <div class="as-dialog-head">
           <div><div class="dialog-title">移动分组</div><div class="dialog-sub">将移动 {{ moveTargets.length }} 个素材，引用关系保持不变</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="moveTargets = []"><Icon name="close" :size="13" /></button>
@@ -1098,7 +1102,7 @@ onBeforeUnmount(() => {
 
     <!-- Group create/rename M5 -->
     <div v-if="groupFormOpen" class="modal-mask" @click.self="groupFormOpen = false">
-      <div class="dialog" role="dialog" aria-modal="true" aria-label="分组编辑" data-testid="group-form-dialog">
+      <div v-focus-trap="() => { if (!groupFormSaving) groupFormOpen = false; }" class="dialog" role="dialog" aria-modal="true" aria-label="分组编辑" data-testid="group-form-dialog">
         <div class="as-dialog-head">
           <div><div class="dialog-title">{{ groupFormMode === 'create' ? '新建分组' : '重命名分组' }}</div><div class="dialog-sub">分组为单层结构，仅用于浏览与筛选</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="groupFormOpen = false"><Icon name="close" :size="13" /></button>
@@ -1110,7 +1114,7 @@ onBeforeUnmount(() => {
             <div class="field-hint">≤20 字，不可与现有分组重名；「全部素材」「未分组」为筛选视图不可占用</div>
           </div>
           <div v-if="groupFormError" class="alert-banner" style="margin:0" data-testid="group-form-error"><Icon name="alert" :size="14" /><div>{{ groupFormError }}</div></div>
-          <div class="notice"><Icon name="info" :size="14" /><div>新建后为空分组，可直接删除；一旦放入有效素材，删除会返回 409 GROUP_NOT_EMPTY。</div></div>
+          <div class="notice"><Icon name="info" :size="14" /><div>新建后为空分组，可直接删除；放入素材后不可删除。</div></div>
         </div>
         <div class="dialog-foot">
           <button type="button" class="btn btn-secondary" @click="groupFormOpen = false">取消</button>
@@ -1121,7 +1125,7 @@ onBeforeUnmount(() => {
 
     <!-- Group delete confirm / non-empty 409 M6 -->
     <div v-if="groupDeleteDialog" class="modal-mask" @click.self="groupDeleteDialog = null">
-      <div class="dialog" role="dialog" aria-modal="true" data-testid="group-delete-dialog">
+      <div v-focus-trap="() => { if (!groupDeleteSaving) groupDeleteDialog = null; }" class="dialog" role="dialog" aria-modal="true" aria-label="删除分组" data-testid="group-delete-dialog">
         <div class="as-dialog-head">
           <div>
             <div class="dialog-title">{{ groupDeleteDialog.mode === 'blocked' ? '无法删除：分组非空' : '删除分组' }}</div>
@@ -1134,12 +1138,12 @@ onBeforeUnmount(() => {
             <Icon name="alert" :size="14" />
             <div>
               <template v-if="groupDeleteDialog.mode === 'blocked'">
-                <b>409 GROUP_NOT_EMPTY：</b>{{ groupDeleteDialog.message }}。请先移动或删除该分组内的素材，或先进入分组筛选。
+                <b>无法删除：</b>{{ groupDeleteDialog.message }}。请先移动或删除该分组内的素材，或先进入分组筛选。
               </template>
               <template v-else>{{ groupDeleteDialog.message }}</template>
             </div>
           </div>
-          <div v-if="groupDeleteDialog.mode === 'confirm'" class="field-hint">点击确认后由服务端校验分组是否为空，非空分组将返回 409 拦截。</div>
+          <div v-if="groupDeleteDialog.mode === 'confirm'" class="field-hint">点击确认后系统会校验分组是否为空，非空分组无法删除。</div>
         </div>
         <div class="dialog-foot">
           <button type="button" class="btn btn-secondary" @click="groupDeleteDialog = null">{{ groupDeleteDialog.mode === 'blocked' ? '关闭' : '取消' }}</button>
@@ -1159,7 +1163,7 @@ onBeforeUnmount(() => {
 
     <!-- Asset delete confirm M8 -->
     <div v-if="deleteConfirmTargets.length > 0" class="modal-mask" @click.self="deleteConfirmTargets = []">
-      <div class="dialog" role="dialog" aria-modal="true" data-testid="asset-delete-confirm-dialog">
+      <div v-focus-trap="() => { if (!deleteSaving) deleteConfirmTargets = []; }" class="dialog" role="dialog" aria-modal="true" aria-label="删除素材" data-testid="asset-delete-confirm-dialog">
         <div class="as-dialog-head">
           <div>
             <div class="dialog-title">删除素材</div>
@@ -1168,9 +1172,9 @@ onBeforeUnmount(() => {
           <button type="button" class="dialog-close" aria-label="关闭" @click="deleteConfirmTargets = []"><Icon name="close" :size="13" /></button>
         </div>
         <div class="as-dialog-body">
-          <div class="notice notice-amber"><Icon name="alert" :size="14" /><div>删除为软删：素材不再出现在默认列表与选择器，原图文件与记录保留 30 天；本期不提供恢复或清理入口。</div></div>
+          <div class="notice notice-amber"><Icon name="alert" :size="14" /><div>删除后素材不再出现在列表与选择器中，原图与记录保留 30 天后清理。</div></div>
           <div v-if="deleteConfirmTargets.some((i) => i.ref_count > 0)" class="danger-box">
-            <Icon name="alert" :size="14" /><div>所选素材中有 {{ deleteConfirmTargets.filter((i) => i.ref_count > 0).length }} 个引用数大于 0，服务端将返回 409 并取消整批删除。</div>
+            <Icon name="alert" :size="14" /><div>所选素材中有 {{ deleteConfirmTargets.filter((i) => i.ref_count > 0).length }} 个正在被引用，删除会整批取消。</div>
           </div>
           <label class="check-item clickable" style="cursor:pointer">
             <input v-model="deleteConfirmChecked" type="checkbox" class="checkbox" data-testid="delete-ack-checkbox" />
@@ -1189,14 +1193,14 @@ onBeforeUnmount(() => {
 
     <!-- Asset 409 ASSET_IN_USE dialog M4 -->
     <div v-if="inUseDialog" class="modal-mask" @click.self="inUseDialog = null">
-      <div class="dialog as-dialog-wide" role="dialog" aria-modal="true" data-testid="asset-in-use-dialog">
+      <div v-focus-trap="() => (inUseDialog = null)" class="dialog as-dialog-wide" role="dialog" aria-modal="true" :aria-label="inUseDialog.title" data-testid="asset-in-use-dialog">
         <div class="as-dialog-head">
           <div><div class="dialog-title">{{ inUseDialog.title }}</div><div class="dialog-sub">{{ inUseDialog.subtitle }}</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="inUseDialog = null"><Icon name="close" :size="13" /></button>
         </div>
         <div class="as-dialog-body">
-          <div class="danger-box"><Icon name="alert" :size="14" /><div>409 <b>{{ inUseDialog.code }}</b>：{{ inUseDialog.message }}。请先替换或解除以下引用，再删除该素材。</div></div>
-          <div v-if="inUseDialog.groups.length === 0" class="field-hint">服务端未返回来源明细，可稍后点击「引用来源」刷新。</div>
+          <div class="danger-box"><Icon name="alert" :size="14" /><div>{{ inUseDialog.message }}。请先替换或解除以下引用，再删除该素材。</div></div>
+          <div v-if="inUseDialog.groups.length === 0" class="field-hint">暂无来源明细，可稍后点击「引用来源」刷新。</div>
           <template v-for="(group, index) in inUseDialog.groups" :key="index">
             <div v-if="group.assetName" class="as-block-asset-name">素材：{{ group.assetName }}（#A-{{ group.assetId }}）</div>
             <AssetReferenceList v-if="group.refs.length" :items="group.refs" @jumped="inUseDialog = null" />
@@ -1211,18 +1215,18 @@ onBeforeUnmount(() => {
 
     <!-- 403 write permission M7 -->
     <div v-if="forbidDialog.open" class="modal-mask" @click.self="forbidDialog.open = false">
-      <div class="dialog" role="dialog" aria-modal="true" data-testid="asset-forbid-dialog">
+      <div v-focus-trap="() => (forbidDialog.open = false)" class="dialog" role="dialog" aria-modal="true" aria-label="无操作权限" data-testid="asset-forbid-dialog">
         <div class="as-dialog-head">
-          <div><div class="dialog-title">无操作权限</div><div class="dialog-sub">403 · 当前角色不可执行该操作</div></div>
+          <div><div class="dialog-title">无操作权限</div><div class="dialog-sub">当前账号不可执行该操作</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="forbidDialog.open = false"><Icon name="close" :size="13" /></button>
         </div>
         <div class="as-dialog-body">
           <div class="empty-state" style="padding:8px 6px 2px">
             <div class="empty-icon" style="color:var(--red);background:var(--red-soft)"><Icon name="lock" :size="28" /></div>
-            <div class="empty-title">缺少 {{ forbidDialog.required }} 权限</div>
+            <div class="empty-title">缺少操作权限</div>
             <div class="empty-desc" style="margin-bottom:0">{{ forbidDialog.message }}</div>
           </div>
-          <div class="notice"><Icon name="info" :size="14" /><div>请联系超管在角色权限中调整；本次操作已被服务端拒绝并记录失败日志（{{ forbidDialog.code }}）。</div></div>
+          <div class="notice"><Icon name="info" :size="14" /><div>请联系超级管理员在角色权限中调整；本次操作未执行并已记录失败日志。</div></div>
         </div>
         <div class="dialog-foot"><button type="button" class="btn btn-primary" @click="forbidDialog.open = false">知道了</button></div>
       </div>

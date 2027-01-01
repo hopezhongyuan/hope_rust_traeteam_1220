@@ -160,8 +160,8 @@ async function submitReject() {
     </template>
 
     <div v-if="rejectOpen" class="modal-mask" data-testid="detail-reject-modal" @click.self="rejectOpen = false">
-      <div class="dialog">
-        <div class="dialog-head"><div><div class="dialog-title">填写拒绝理由</div><div class="dialog-sub">作者可见该理由；修改后重提会生成新的待审记录。</div></div><button type="button" class="dialog-close" @click="rejectOpen = false">×</button></div>
+      <div v-focus-trap="() => { if (!busy) rejectOpen = false; }" class="dialog" role="dialog" aria-modal="true" aria-labelledby="detail-reject-title">
+        <div class="dialog-head"><div><div id="detail-reject-title" class="dialog-title">填写拒绝理由</div><div class="dialog-sub">作者可见该理由；修改后重提会生成新的待审记录。</div></div><button type="button" class="dialog-close" aria-label="关闭" @click="rejectOpen = false">×</button></div>
         <div class="dialog-body">
           <textarea v-model="rejectReason" class="textarea" rows="4" maxlength="200" data-testid="detail-reject-input" placeholder="请输入 1–200 字拒绝理由"></textarea>
           <div v-if="rejectError" class="mkt-error-box" data-testid="detail-reject-error">{{ rejectError }}</div>

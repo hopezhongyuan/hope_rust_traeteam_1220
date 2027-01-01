@@ -373,8 +373,8 @@ async function save() {
     </div>
 
     <div v-if="editOpen" class="modal-mask" data-testid="exchange-goods-modal" @click.self="editOpen = false">
-      <div class="dialog">
-        <div class="dialog-head"><div><div class="dialog-title">{{ editItem ? '编辑兑换商品' : '新建兑换商品' }}</div><div class="dialog-sub">绑定后库存取 SKU 实时可售库存；类型与关联券模板创建后不可变</div></div><button type="button" class="dialog-close" @click="editOpen = false">×</button></div>
+      <div v-focus-trap="() => { if (!saving) editOpen = false; }" class="dialog" role="dialog" aria-modal="true" aria-labelledby="exchange-goods-title">
+        <div class="dialog-head"><div><div id="exchange-goods-title" class="dialog-title">{{ editItem ? '编辑兑换商品' : '新建兑换商品' }}</div><div class="dialog-sub">绑定后库存取 SKU 实时可售库存；类型与关联券模板创建后不可变</div></div><button type="button" class="dialog-close" aria-label="关闭" @click="editOpen = false">×</button></div>
         <div class="dialog-body">
           <div v-if="editItem && !isLegacyItem(editItem)" class="mkt-note-bar" style="margin-top:0" data-testid="goods-bound-summary">
             <div>当前绑定：{{ editItem.product_name || '—' }} / {{ editItem.spec_text || '默认规格' }}（SKU 编码：{{ editItem.sku_code || editItem.sku_id }}）</div>
@@ -449,7 +449,7 @@ async function save() {
             <div class="field"><label>所需积分 *</label><input v-model="form.points" class="input num" data-testid="goods-points-input" /></div>
             <div v-if="isLegacyEditUnbound" class="field"><label>自管库存 *</label><input v-model="form.stock" class="input num" data-testid="goods-stock-input" /></div>
             <div v-else class="field">
-              <label>库存口径</label>
+              <label>库存来源</label>
               <div class="field-hint" data-testid="goods-stock-mode-hint">绑定项展示并扣减 SKU 实时可售库存，无需填写自管库存</div>
             </div>
           </div>

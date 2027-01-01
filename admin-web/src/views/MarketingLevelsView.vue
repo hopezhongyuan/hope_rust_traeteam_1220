@@ -142,18 +142,18 @@ async function save() {
       </div>
     </div>
 
-    <div class="mkt-note-bar">成长值与等级变动流水由支付/退款自动写入（含来源订单与前后等级），仅本人可在小程序会员中心查看；后台当前无成长值流水查询接口，本页不伪造流水数据。</div>
+    <div class="mkt-note-bar">成长值随支付与退款自动变动，会员可在小程序会员中心查看自己的成长值记录。</div>
 
     <div v-if="editOpen" class="modal-mask" data-testid="level-modal" @click.self="editOpen = false">
-      <div class="dialog">
+      <div v-focus-trap="() => { if (!saving) editOpen = false; }" class="dialog" role="dialog" aria-modal="true" aria-labelledby="level-dialog-title">
         <div class="dialog-head">
-          <div><div class="dialog-title">{{ editId ? '编辑会员等级' : '新增会员等级' }}</div><div class="dialog-sub">修改折扣只影响之后的订单，已支付订单使用下单快照。</div></div>
+          <div><div id="level-dialog-title" class="dialog-title">{{ editId ? '编辑会员等级' : '新增会员等级' }}</div><div class="dialog-sub">修改折扣只影响之后的订单，已支付订单按下单时折扣结算。</div></div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="editOpen = false">×</button>
         </div>
         <div class="dialog-body">
           <div class="field"><label for="level-name">等级名称 *</label><input id="level-name" v-model="form.name" class="input" maxlength="20" data-testid="level-name-input" /></div>
-          <div class="field"><label for="level-threshold">成长值阈值 *</label><input id="level-threshold" v-model="form.threshold" class="input num" inputmode="numeric" data-testid="level-threshold-input" /><div class="field-hint">非负整数，全等级唯一；重复时服务端返回 409。</div></div>
-          <div class="field"><label for="level-discount">折扣率（%）*</label><input id="level-discount" v-model="form.discountPercent" class="input num" data-testid="level-discount-input" /><div class="field-hint">0–100，最多两位小数；90 表示 9 折（9000 万分比）。</div></div>
+          <div class="field"><label for="level-threshold">成长值阈值 *</label><input id="level-threshold" v-model="form.threshold" class="input num" inputmode="numeric" data-testid="level-threshold-input" /><div class="field-hint">非负整数，各等级不可重复。</div></div>
+          <div class="field"><label for="level-discount">折扣率（%）*</label><input id="level-discount" v-model="form.discountPercent" class="input num" data-testid="level-discount-input" /><div class="field-hint">0–100，最多两位小数；例如 90 表示 9 折。</div></div>
           <div class="field"><label for="level-status">状态</label><select id="level-status" v-model="form.status" class="select"><option value="enabled">启用</option><option value="disabled">停用</option></select></div>
           <div v-if="saveError" class="mkt-error-box" data-testid="level-save-error">{{ saveError }}</div>
         </div>

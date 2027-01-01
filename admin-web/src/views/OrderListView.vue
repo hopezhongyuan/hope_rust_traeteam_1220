@@ -231,9 +231,7 @@ function onDialogCompleted(label: string): void {
       <div class="o-list-toolbar">
         <div class="o-list-count" data-testid="order-list-count">共 <b class="num">{{ total.toLocaleString('en-US') }}</b> 笔订单</div>
         <span class="hint">
-          手机号脱敏 · 全场包邮 · 金额按分换算为元展示 ·
-          {{ session.canOrderShip ? '可发货/备注' : '缺 order:ship' }} ·
-          {{ session.canOrderRefund ? '可退款/取消' : '缺 order:refund' }} · 无写权限点击将由服务端返回 403
+          手机号脱敏展示 · 全场包邮<template v-if="!session.canOrderShip || !session.canOrderRefund"> · 无权限的操作按钮不可点击</template>
         </span>
       </div>
 

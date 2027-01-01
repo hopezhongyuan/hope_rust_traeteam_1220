@@ -74,7 +74,7 @@ async function copyUrl(): Promise<void> {
 
 <template>
   <div v-if="open && asset" class="modal-mask" data-testid="asset-preview-modal" @click.self="emit('close')">
-    <div class="dialog as-dialog-wide" role="dialog" aria-modal="true" :aria-label="asset.name">
+    <div v-focus-trap="() => emit('close')" class="dialog as-dialog-wide" role="dialog" aria-modal="true" :aria-label="asset.name">
       <div class="as-dialog-head">
         <div>
           <div class="dialog-title">{{ detail?.name || asset.name }}</div>
@@ -90,7 +90,7 @@ async function copyUrl(): Promise<void> {
       <div class="as-dialog-body">
         <div v-if="asset.status === 'deleted'" class="notice notice-amber">
           <Icon name="clock" :size="14" />
-          <div>该素材已于 {{ formatFullTime(asset.deleted_at) }} 软删，软删记录保留 30 天；本期不提供恢复或清理入口。</div>
+          <div>该素材已于 {{ formatFullTime(asset.deleted_at) }} 删除，记录保留 30 天后清理。</div>
         </div>
 
         <div class="as-preview-frame" :class="`tone-${['a', 'b', 'c', 'd', 'e', 'f'][Math.abs(asset.id) % 6]}`">

@@ -52,12 +52,8 @@ function backSource(): void {
         <div class="forbidden-code">403</div>
         <div class="forbidden-title">无权限执行该操作</div>
         <p style="font-size:13px;color:var(--text-2);margin:0 0 18px;line-height:1.6">
-          {{ route.query.message || '当前角色缺少所需权限码，服务端已拒绝本次操作。' }}
+          {{ route.query.message || '当前账号没有执行该操作的权限。' }}
         </p>
-        <div class="readonly-line" style="justify-content:space-between;margin-bottom:8px">
-          <span>缺失权限码</span>
-          <b class="mono" style="color:var(--red)" data-testid="forbidden-perm">{{ missingPermission }}</b>
-        </div>
         <div class="readonly-line" style="justify-content:space-between;margin-bottom:8px">
           <span>当前角色</span>
           <b>{{ session.user?.role_name || '未登录' }} · {{ session.user?.name || '—' }}</b>
@@ -66,23 +62,32 @@ function backSource(): void {
           <span>脱敏手机号</span>
           <b class="mono">{{ session.user?.phone_masked || '—' }}</b>
         </div>
-        <div class="readonly-line" style="justify-content:space-between;margin-bottom:8px">
-          <span>已授予权限</span>
-          <b class="num" style="max-width:360px;overflow:hidden;text-overflow:ellipsis" :title="session.permissions.join(', ')">{{ session.permissions.length ? session.permissions.join(', ') : '无业务权限码' }}</b>
-        </div>
-        <div v-if="route.query.code" class="readonly-line" style="justify-content:space-between;margin-bottom:12px">
-          <span>服务端错误码</span>
-          <b class="num">{{ route.query.code }}</b>
-        </div>
-        <p v-if="route.query.api" class="hint" style="margin:0 0 6px">被拒绝接口：<span class="mono">{{ route.query.api }}</span></p>
+        <details v-if="session.isSuperAdmin" class="tech-details" style="text-align:left;margin-bottom:12px" data-testid="forbidden-tech-details">
+          <summary>技术详情</summary>
+          <div class="tech-details-body">
+            <div class="readonly-line" style="justify-content:space-between">
+              <span>缺失权限码</span>
+              <b class="mono" style="color:var(--red)" data-testid="forbidden-perm">{{ missingPermission }}</b>
+            </div>
+            <div class="readonly-line" style="justify-content:space-between">
+              <span>已授予权限</span>
+              <b class="num" style="max-width:360px;overflow:hidden;text-overflow:ellipsis" :title="session.permissions.join(', ')">{{ session.permissions.length ? session.permissions.join(', ') : '无业务权限码' }}</b>
+            </div>
+            <div v-if="route.query.code" class="readonly-line" style="justify-content:space-between">
+              <span>服务端错误码</span>
+              <b class="num">{{ route.query.code }}</b>
+            </div>
+            <p v-if="route.query.api" class="hint" style="margin:0">被拒绝接口：<span class="mono">{{ route.query.api }}</span></p>
+          </div>
+        </details>
         <div v-if="route.query.perm?.startsWith('analytics:')" class="an-banner an-banner-info" style="margin:0 0 12px;text-align:left" data-testid="forbidden-apply-hint">
           <Icon name="info" :size="15" />
           <div v-if="isExportDenied">
-            申请权限说明：导出中心的数据列表、创建任务与下载均要求 <b>analytics:export</b>。请向管理员申请在「09 设置 → 角色与权限」为当前角色授予 <b>analytics:export</b>；仅持 analytics:read 可查看数据分析看板，如需导出请申请开通导出权限后重新登录。
+            申请权限说明：导出中心的数据列表、创建任务与下载均需导出权限。请向超级管理员申请在「设置 → 角色与权限」为当前角色开通导出权限后重试。
           </div>
-          <div v-else>申请权限说明：请向管理员申请在「09 设置 → 角色与权限」为当前角色授予 <b>analytics:read</b> 权限后重新登录。</div>
+          <div v-else>申请权限说明：请向超级管理员申请在「设置 → 角色与权限」为当前角色开通数据分析查看权限后重试。</div>
         </div>
-        <p class="hint" style="margin:0 0 4px">权限说明：服务端按会话角色实时校验业务权限码（前端隐藏或禁用入口不替代服务端鉴权）；如需该权限，请联系超管调整角色权限后重试。</p>
+        <p class="hint" style="margin:0 0 4px">权限说明：如仍需访问该页面，请联系超级管理员调整角色权限后重试。</p>
         <div style="display:flex;gap:10px;justify-content:center;margin-top:22px;flex-wrap:wrap">
           <button v-if="backHomeTarget" type="button" class="btn btn-secondary" data-testid="forbidden-back-workbench" @click="backHome">{{ isAnalyticsContext ? '返回数据总览' : '返回工作台' }}</button>
           <button v-if="safeFrom" type="button" class="btn btn-secondary" data-testid="forbidden-back-source" @click="backSource">返回来源页</button>
@@ -105,7 +110,7 @@ function backSource(): void {
             切换账号登录
           </button>
         </div>
-        <p class="hint" style="margin-top:18px">已启用 09 真实会话鉴权：全部后台接口携带 Bearer 令牌，服务端逐接口校验权限码与角色实时变更。</p>
+        <p class="hint" style="margin-top:18px">账号权限由超级管理员在「设置 → 角色与权限」中配置，调整后下一次操作即生效。</p>
       </div>
     </div>
   </section>

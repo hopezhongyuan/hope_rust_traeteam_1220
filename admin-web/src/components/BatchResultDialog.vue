@@ -12,7 +12,7 @@ const summary = computed(() => (props.result ? batchResultSummary(props.result) 
 
 <template>
   <div v-if="open && result" class="modal-mask" @click.self="emit('close')">
-    <div class="dialog batch-result-dialog" role="dialog" aria-modal="true" aria-label="批量操作结果" data-testid="batch-result-dialog">
+    <div v-focus-trap="() => emit('close')" class="dialog batch-result-dialog" role="dialog" aria-modal="true" aria-label="批量操作结果" data-testid="batch-result-dialog">
       <div class="dialog-head">
         <div>
           <div class="dialog-title">{{ result.label }}结果</div>

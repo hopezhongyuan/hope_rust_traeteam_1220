@@ -70,15 +70,15 @@ async function submit(): Promise<void> {
         <label>退款金额（按申请明细行分摊快照）</label>
         <div class="readonly-line num" data-testid="review-refund-amount">{{ formatCents(detail.amount) }} · 原路退回微信支付</div>
         <div class="field-hint">
-          退款金额不得超过所选明细行可退金额，申请阶段已完成服务端校验（超限返回 409 REFUND_EXCEEDS_PAID）。审核接口按售后单快照金额执行，不支持审核时改额。
+          退款金额不得超过所选明细行可退金额；审核时按申请金额退款，不支持修改金额。
         </div>
       </div>
       <div class="notice">
-        <span v-if="isReturnConfirm">确认已收到退货后立即发起原路退款；并发确认只有一笔进入退款（另一笔返回 409 AFTER_SALE_ALREADY_PROCESSED）。</span>
-        <span v-else-if="isRefundOnly">同意后立即按 {{ formatCents(detail.amount) }} 发起微信原路退款；并发审核只有一笔成功，重复点击幂等不重复退款。</span>
+        <span v-if="isReturnConfirm">确认已收到退货后立即发起原路退款；重复确认不会重复退款。</span>
+        <span v-else-if="isRefundOnly">同意后立即按 {{ formatCents(detail.amount) }} 发起微信原路退款；重复点击不会重复退款。</span>
         <span v-else>同意后进入退货流程，等待买家寄回商品；需点击「确认收到退货」后才会发起原路退款。</span>
       </div>
-      <div class="field-hint num">幂等键：refund:{{ detail.after_sale_no }} · 退款 1–3 个工作日到账，失败转人工不自动重试</div>
+      <div class="field-hint">退款 1–3 个工作日到账，失败后转人工处理，不自动重试</div>
     </template>
   </OrderModalShell>
 </template>

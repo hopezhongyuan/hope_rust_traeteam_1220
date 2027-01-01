@@ -318,7 +318,7 @@ function goReassign(): void {
 
     <div v-if="!canRoleWrite" class="notice notice-amber" style="margin-bottom:16px" data-testid="role-readonly-notice">
       <Icon name="lock" :size="14" />
-      <span>当前角色缺少 <b class="mono">role:write</b> 权限：权限树可查看但不可勾选或保存，角色增删改按钮已禁用。服务端未授权写接口亦返回 403。</span>
+      <span>当前账号没有角色权限配置权限：权限可查看但不可勾选或保存，角色增删改按钮已禁用。如需调整请联系超级管理员开通。</span>
     </div>
 
     <div class="role-layout">
@@ -359,7 +359,7 @@ function goReassign(): void {
             </div>
             <div class="role-item-meta num">
               <span>成员 {{ r.member_count }} · 权限 {{ r.permission_count }}</span>
-              <span class="mono">{{ r.code }}</span>
+              <span v-if="session.isSuperAdmin" class="mono">{{ r.code }}</span>
             </div>
           </div>
         </div>
@@ -382,8 +382,8 @@ function goReassign(): void {
                 <span v-if="isDirty && !isTreeLocked" class="chip chip-amber">未保存变更</span>
               </div>
               <div class="card-sub" style="margin-top:5px">
-                编码 <b class="mono">{{ currentRole.code }}</b> · 成员 <b class="num">{{ currentRole.member_count }}</b> 人 ·
-                业务权限 <b class="num">{{ selectedCodes.length }}</b> 项 · 更新于 {{ formatFullTime(currentRole.updated_at) }}
+                成员 <b class="num">{{ currentRole.member_count }}</b> 人 · 已选权限 <b class="num">{{ selectedCodes.length }}</b> 项 · 更新于 {{ formatFullTime(currentRole.updated_at) }}
+                <template v-if="session.isSuperAdmin"> · 编码 <b class="mono">{{ currentRole.code }}</b></template>
               </div>
               <div v-if="currentRole.description" style="font-size:12px;color:var(--text-2);margin-top:6px">{{ currentRole.description }}</div>
             </div>
@@ -392,7 +392,7 @@ function goReassign(): void {
                 type="button"
                 class="btn btn-sm btn-secondary"
                 :disabled="!canRoleWrite || currentRole.is_system"
-                :title="currentRole.is_system ? '超管角色不可编辑' : ''"
+                :title="currentRole.is_system ? '超级管理员角色不可编辑' : ''"
                 data-testid="role-edit-btn"
                 @click="openEditRole"
               >
@@ -414,14 +414,14 @@ function goReassign(): void {
 
           <div class="notice" :class="{ 'notice-amber': !canRoleWrite || currentRole.is_system }" style="margin:14px 20px 0">
             <Icon :name="currentRole.is_system ? 'shield' : 'info'" :size="14" />
-            <span v-if="currentRole.is_system">超管角色拥有全部权限（全选），不可编辑权限、不可删除或改编码。</span>
-            <span v-else>勾选子项自动联动菜单父项；菜单结构码（{{ treeTotal - businessTotal }} 个）只展示不作鉴权，保存时仅提交 {{ businessTotal }} 个权威业务码。成员变更权限后下一次请求即生效。</span>
+            <span v-if="currentRole.is_system">超级管理员角色拥有全部权限，不可编辑权限、不可删除或修改编码。</span>
+            <span v-else>勾选子项会自动选中所属菜单；菜单项只控制页面是否可见，保存时只提交实际操作权限（共 {{ businessTotal }} 项）。成员权限变更后立即生效。</span>
           </div>
 
           <div class="perm-toolbar">
             <div style="display:flex;align-items:center;gap:10px">
-              <input v-model="permKeyword" class="input" style="width:230px;height:32px" placeholder="搜索权限名称或权限码" data-testid="perm-tree-search" />
-              <span class="hint num">已选 {{ selectedCodes.length }} / {{ businessTotal }} 个业务权限点</span>
+              <input v-model="permKeyword" class="input" style="width:230px;height:32px" placeholder="搜索权限名称" data-testid="perm-tree-search" />
+              <span class="hint num">已选 {{ selectedCodes.length }} / {{ businessTotal }} 项操作权限</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px">
               <button type="button" class="btn btn-sm btn-secondary" :disabled="isTreeLocked" data-testid="perm-select-all" @click="selectAll">全选</button>
@@ -464,11 +464,11 @@ function goReassign(): void {
                     <Icon v-if="nodeCheckState(group.menu, selectedSet) === 'checked'" name="check" :size="12" />
                   </button>
                   <span class="perm-menu-name">{{ group.menu.name }}</span>
-                  <span class="perm-code">{{ group.menu.code }}</span>
+                  <span v-if="session.isSuperAdmin" class="perm-code">{{ group.menu.code }}</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px">
-                  <span class="tag" title="结构码仅用于权限树层级组织与父子联动，不作为接口鉴权依据">结构码 · 不作鉴权</span>
-                  <span class="tag">{{ group.menu.type === 'menu' ? '菜单' : group.menu.type }}</span>
+                  <span class="tag">菜单可见项</span>
+                  <span class="tag">菜单</span>
                 </div>
               </div>
 
@@ -489,11 +489,10 @@ function goReassign(): void {
                     <Icon v-if="selectedSet.has(child.code)" name="check" :size="12" />
                   </button>
                   <span class="perm-name">{{ child.name }}</span>
-                  <span class="perm-code">{{ child.code }}</span>
+                  <span v-if="session.isSuperAdmin" class="perm-code">{{ child.code }}</span>
                 </div>
                 <div style="display:flex;align-items:center;gap:6px">
-                  <span class="tag" :class="child.code === 'user:phone:read' ? 'chip-amber' : ''">业务码 · 参与鉴权</span>
-                  <span class="hint">{{ child.type }}</span>
+                  <span class="tag" :class="child.code === 'user:phone:read' ? 'chip-amber' : ''">实际操作权限</span>
                 </div>
               </div>
             </div>
@@ -504,7 +503,7 @@ function goReassign(): void {
 
     <!-- 新建 / 编辑角色资料 -->
     <div v-if="roleFormModal.open" class="modal-mask" data-testid="role-form-modal">
-      <div class="dialog" role="dialog" aria-modal="true">
+      <div v-focus-trap="() => { if (!roleFormModal.submitting) roleFormModal.open = false; }" class="dialog" role="dialog" aria-modal="true" :aria-label="roleFormModal.mode === 'create' ? '新建自定义角色' : '编辑角色资料'">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">{{ roleFormModal.mode === 'create' ? '新建自定义角色' : '编辑角色资料' }}</div>
@@ -530,7 +529,7 @@ function goReassign(): void {
               data-testid="role-code-input"
             />
             <div v-if="roleFormErrors.code" class="field-error">{{ roleFormErrors.code }}</div>
-            <div v-else class="field-hint">角色编码不可修改；预置编码（如 super_admin、finance）不可占用。</div>
+            <div v-else class="field-hint">角色编码创建后不可修改，且不能与系统预置编码重复。</div>
           </div>
           <div class="field">
             <label>角色说明</label>
@@ -548,7 +547,7 @@ function goReassign(): void {
 
     <!-- 删除二次确认 -->
     <div v-if="deleteConfirm.open" class="modal-mask" data-testid="role-delete-confirm">
-      <div class="dialog" role="dialog" aria-modal="true">
+      <div v-focus-trap="() => { if (!deleteConfirm.submitting) deleteConfirm.open = false; }" class="dialog" role="dialog" aria-modal="true" aria-label="确认删除角色">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">确认删除角色</div>
@@ -569,11 +568,11 @@ function goReassign(): void {
 
     <!-- 角色引用拦截 -->
     <div v-if="blockModal.open" class="modal-mask" data-testid="role-block-modal">
-      <div class="dialog" role="dialog" aria-modal="true">
+      <div v-focus-trap="() => (blockModal.open = false)" class="dialog" role="dialog" aria-modal="true" aria-label="角色仍被引用，无法删除">
         <div class="dialog-head">
           <div>
             <div class="dialog-title">角色仍被引用，无法删除</div>
-            <div class="dialog-sub">服务端返回 409 {{ blockModal.errorCode }}；请先将成员改派到其他角色。</div>
+            <div class="dialog-sub">请先将以下成员改派到其他角色后再删除。</div>
           </div>
           <button type="button" class="dialog-close" aria-label="关闭" @click="blockModal.open = false"><Icon name="close" :size="12" /></button>
         </div>

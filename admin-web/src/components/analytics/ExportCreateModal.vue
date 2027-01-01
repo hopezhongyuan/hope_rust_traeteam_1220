@@ -163,7 +163,7 @@ function openForbiddenPage() {
 
 <template>
   <div v-if="open && errorBox?.status === 429" class="modal-mask" data-testid="export-limit-modal">
-    <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="export-limit-title">
+    <div v-focus-trap="() => emit('close')" class="dialog" role="dialog" aria-modal="true" aria-labelledby="export-limit-title">
       <div class="dialog-head">
         <div>
           <div id="export-limit-title" class="dialog-title">导出任务已达上限</div>
@@ -172,9 +172,8 @@ function openForbiddenPage() {
         <button type="button" class="dialog-close" aria-label="关闭" @click="emit('close')"><Icon name="close" :size="15" /></button>
       </div>
       <div class="dialog-body">
-        <div class="an-limit-badge">429</div>
         <div class="an-reason-box">
-          <b>EXPORT_CONCURRENCY_LIMIT</b>：{{ errorBox.message }}。请等待现有任务完成后再试。
+          {{ errorBox.message }}。请等待现有任务完成后再试。
         </div>
         <div class="an-kv-grid">
           <div><span class="an-k">当前进行中</span><b class="num">{{ detailNumber('active_count') }} / {{ detailNumber('limit') }} 个</b></div>
@@ -191,11 +190,11 @@ function openForbiddenPage() {
   </div>
 
   <div v-else-if="open" class="modal-mask" data-testid="export-create-modal">
-    <div class="dialog an-export-dialog" role="dialog" aria-modal="true" aria-labelledby="export-create-title">
+    <div v-focus-trap="() => { if (!submitting) emit('close'); }" class="dialog an-export-dialog" role="dialog" aria-modal="true" aria-labelledby="export-create-title">
       <div class="dialog-head">
         <div>
           <div id="export-create-title" class="dialog-title">新建导出</div>
-          <div class="dialog-sub">异步生成 CSV，文件 7 天有效；需 analytics:export，创建与下载均写日志</div>
+          <div class="dialog-sub">异步生成 CSV，文件 7 天有效；创建与下载都会记录操作日志</div>
         </div>
         <button type="button" class="dialog-close" aria-label="关闭" :disabled="submitting" @click="emit('close')"><Icon name="close" :size="15" /></button>
       </div>
@@ -250,23 +249,23 @@ function openForbiddenPage() {
 
         <div v-if="errorBox && errorBox.status !== 429" class="an-modal-error" role="alert" data-testid="export-create-error">
           <template v-if="errorBox.code === 'EXPORT_ROW_LIMIT'">
-            <div class="an-modal-error-title">导出结果超过 10 万行上限（400 EXPORT_ROW_LIMIT）</div>
+            <div class="an-modal-error-title">导出结果超过 10 万行上限</div>
             <p>本次预计约 <b class="num">{{ rowCountText }}</b> 行（上限 100,000 行）：{{ errorBox.message }}。请缩小日期跨度或限定分类后重试。</p>
             <button type="button" class="btn btn-sm btn-secondary" data-testid="export-shorten-7d" @click="shortenTo7d">改为近 7 天</button>
           </template>
           <template v-else-if="errorBox.code === 'RANGE_TOO_LONG' || errorBox.code === 'RANGE_INVALID'">
-            <div class="an-modal-error-title">时间区间不可用（400 {{ errorBox.code }}）</div>
+            <div class="an-modal-error-title">时间区间不可用</div>
             <p>{{ errorBox.message }}</p>
             <button type="button" class="btn btn-sm btn-secondary" @click="shortenTo30d">改为近 30 天</button>
           </template>
           <template v-else-if="errorBox.status === 403">
-            <div class="an-modal-error-title">403 · 无导出权限或数据范围越权</div>
-            <p>{{ errorBox.message }}（缺少或未通过 <b>analytics:export</b> 校验；服务端不创建任务并已写失败日志）。</p>
-            <button type="button" class="btn btn-sm btn-secondary" data-testid="export-open-403-page" @click="openForbiddenPage">查看 403 详情页</button>
+            <div class="an-modal-error-title">无导出权限或超出数据范围</div>
+            <p>{{ errorBox.message }}。请联系超级管理员为当前角色开通导出权限。</p>
+            <button type="button" class="btn btn-sm btn-secondary" data-testid="export-open-403-page" @click="openForbiddenPage">查看无权限说明</button>
           </template>
           <template v-else>
-            <div class="an-modal-error-title">创建导出失败{{ errorBox.status ? `（HTTP ${errorBox.status}）` : '' }}</div>
-            <p><b class="num">{{ errorBox.code }}</b> · {{ errorBox.message }}</p>
+            <div class="an-modal-error-title">创建导出失败</div>
+            <p>{{ errorBox.message }}</p>
           </template>
         </div>
       </div>
