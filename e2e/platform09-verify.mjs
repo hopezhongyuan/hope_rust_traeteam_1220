@@ -423,22 +423,24 @@ print(json.dumps(out))
 
     await page.click('[data-testid="platform-delete-wechat_app_id"]');
     await page.waitForSelector('[data-testid="platform-delete-modal"]');
-    assert(await page.isDisabled('[data-testid="platform-delete-submit"]'), '未输入确认词时删除按钮必须禁用');
+    assert(await page.isDisabled('[data-testid="platform-delete-submit"]'), '未输入确认词时移除按钮必须禁用');
     await page.fill('[data-testid="platform-delete-confirm-input"]', '删除');
-    assert(await page.isDisabled('[data-testid="platform-delete-submit"]'), '确认词错误时删除按钮必须禁用');
+    assert(await page.isDisabled('[data-testid="platform-delete-submit"]'), '确认词错误时移除按钮必须禁用');
     await page.fill('[data-testid="platform-delete-confirm-input"]', '确认删除');
-    assert(!(await page.isDisabled('[data-testid="platform-delete-submit"]')), '输入正确确认词后删除按钮可用');
+    assert(await page.isDisabled('[data-testid="platform-delete-submit"]'), '旧确认词「确认删除」不得再通过门控（S-03 口径改为确认移除）');
+    await page.fill('[data-testid="platform-delete-confirm-input"]', '确认移除');
+    assert(!(await page.isDisabled('[data-testid="platform-delete-submit"]')), '输入正确确认词「确认移除」后移除按钮可用');
     await page.click('[data-testid="platform-delete-submit"]');
     await page.waitForSelector('[data-testid="platform-delete-modal"]', { state: 'detached' });
     await page.waitForSelector('[data-testid="platform-row-wechat_app_id"][data-source="env"]');
     assert((await page.textContent('[data-testid="platform-value-wechat_app_id"]')).trim() === 'wx****1234', '删除库内 AppID 后应回落到环境变量值掩码 wx****1234');
 
     await page.click('[data-testid="platform-delete-share_link_base"]');
-    await page.fill('[data-testid="platform-delete-confirm-input"]', '确认删除');
+    await page.fill('[data-testid="platform-delete-confirm-input"]', '确认移除');
     await page.click('[data-testid="platform-delete-submit"]');
     await page.waitForSelector('[data-testid="platform-delete-modal"]', { state: 'detached' });
     await page.waitForSelector('[data-testid="platform-row-share_link_base"][data-source="missing"]');
-    pass('09 平台参数：删除需 confirm=true 与弹层确认词门控，删除后按字段分别回落环境变量 env 与未配置 missing');
+    pass('09 平台参数：移除库内覆盖值需 confirm=true 与弹层确认词「确认移除」门控，移除后按字段分别回落环境变量 env 与未配置 missing');
 
     // 8. 非超管只读与无 platform:read 403（角色 A 复用 UI 勾选的 platform:read 角色）
     const noPermRole = await createApiRole(`平台无权${runTag}`, []);
