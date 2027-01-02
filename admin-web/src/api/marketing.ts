@@ -174,6 +174,132 @@ export interface AdminCouponGrantItem {
   created_at: string;
 }
 
+export interface TagGrantPreviewSampleUser {
+  user_id: number;
+  user_no: string;
+  nickname: string;
+}
+
+export interface CouponTagGrantPreview {
+  template_id: number;
+  template_name: string;
+  template_status: string;
+  template_state: string;
+  remaining_qty: number;
+  tag_id: number;
+  tag_name: string;
+  tag_layer: string;
+  tag_status: string;
+  total_member_count: number;
+  disabled_user_count: number;
+  missing_user_count: number;
+  already_owned_count: number;
+  eligible_count: number;
+  batch_limit: number;
+  within_batch_limit: boolean;
+  budget_sufficient: boolean;
+  sample_users: TagGrantPreviewSampleUser[];
+  generated_at: string;
+}
+
+export interface CouponTagGrantBatchPreview {
+  member_count: number;
+  disabled_count: number;
+  missing_user_count: number;
+  already_owned_count: number;
+  eligible_count: number;
+  remaining_qty: number;
+  captured_at: string | null;
+}
+
+export interface CouponTagGrantBatchSnapshot extends CouponTagGrantBatchPreview {
+  budget_required: number;
+  budget_reserved: number;
+}
+
+export interface CouponTagGrantBatchDelta {
+  member_count: number;
+  disabled_count: number;
+  missing_user_count: number;
+  already_owned_count: number;
+  eligible_count: number;
+  remaining_qty: number;
+  explanation_codes: string[];
+  note: string | null;
+}
+
+export interface CouponTagGrantBatchCounters {
+  total: number;
+  processed: number;
+  pending: number;
+  granted: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface CouponTagGrantBatchView {
+  id: number;
+  template_id: number;
+  template_name: string;
+  tag_id: number;
+  tag_name: string;
+  status: 'pending' | 'running' | 'succeeded' | 'partial_failed' | 'blocked' | string;
+  idempotency_key: string;
+  remark: string | null;
+  preview: CouponTagGrantBatchPreview;
+  snapshot: CouponTagGrantBatchSnapshot;
+  delta: CouponTagGrantBatchDelta;
+  counters: CouponTagGrantBatchCounters;
+  block_reason_code: string | null;
+  block_reason_message: string | null;
+  last_error_code: string | null;
+  last_error_message: string | null;
+  retry_count: number;
+  created_by: number;
+  created_by_name: string;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  updated_at: string;
+  idempotent?: boolean;
+}
+
+export interface CouponTagGrantBatchItem {
+  id: number;
+  batch_id: number;
+  user_id: number;
+  user_no: string;
+  nickname: string;
+  status: string;
+  skip_reason: string | null;
+  error_code: string | null;
+  error_message: string | null;
+  attempts: number;
+  instance_id: number | null;
+  grant_id: number | null;
+  created_at: string;
+  processed_at: string | null;
+  updated_at: string;
+}
+
+export interface CouponTagGrantItemSummary {
+  total: number;
+  pending: number;
+  granted: number;
+  failed: number;
+  skipped: number;
+}
+
+export interface CouponTagGrantItemListResponse extends PageResult<CouponTagGrantBatchItem> {
+  summary: CouponTagGrantItemSummary;
+}
+
+export interface CouponTagGrantBatchCreatePayload {
+  tag_id: number;
+  idempotency_key: string;
+  remark?: string;
+}
+
 export interface AdItem {
   id: number;
   title: string;
@@ -307,6 +433,21 @@ export const marketingApi = {
     apiRequest<CouponGrantResult>(`/admin/marketing/coupons/${id}/grant`, { method: 'POST', body }),
   couponGrants: (query: Query) => apiRequest<PageResult<AdminCouponGrantItem>>('/admin/marketing/coupon-grants', { query }),
 
+  tagGrantPreview: (templateId: number, tagId: number) =>
+    apiRequest<CouponTagGrantPreview>(`/admin/marketing/coupons/${templateId}/tag-grant/preview`, { query: { tag_id: tagId } }),
+  createTagGrantBatch: (templateId: number, body: CouponTagGrantBatchCreatePayload) =>
+    apiRequest<CouponTagGrantBatchView>(`/admin/marketing/coupons/${templateId}/tag-grant-batches`, { method: 'POST', body }),
+  executeTagGrantBatch: (templateId: number, batchId: number) =>
+    apiRequest<CouponTagGrantBatchView>(`/admin/marketing/coupons/${templateId}/tag-grant-batches/${batchId}/execute`, { method: 'POST', body: {} }),
+  tagGrantBatch: (templateId: number, batchId: number) =>
+    apiRequest<CouponTagGrantBatchView>(`/admin/marketing/coupons/${templateId}/tag-grant-batches/${batchId}`),
+  tagGrantBatches: (templateId: number, query: Query) =>
+    apiRequest<PageResult<CouponTagGrantBatchView>>(`/admin/marketing/coupons/${templateId}/tag-grant-batches`, { query }),
+  retryTagGrantBatch: (templateId: number, batchId: number) =>
+    apiRequest<CouponTagGrantBatchView>(`/admin/marketing/coupons/${templateId}/tag-grant-batches/${batchId}/retry`, { method: 'POST', body: {} }),
+  tagGrantBatchItems: (templateId: number, batchId: number, query: Query) =>
+    apiRequest<CouponTagGrantItemListResponse>(`/admin/marketing/coupons/${templateId}/tag-grant-batches/${batchId}/items`, { query }),
+
   ads: (query: Query) => apiRequest<PageResult<AdItem>>('/admin/marketing/ads', { query }),
   createAd: (body: AdPayload) => apiRequest<AdItem>('/admin/marketing/ads', { method: 'POST', body }),
   updateAd: (id: number, body: AdPayload) => apiRequest<AdItem>(`/admin/marketing/ads/${id}`, { method: 'PATCH', body }),
@@ -321,3 +462,16 @@ export const marketingApi = {
       { method: 'POST', body: action === 'reject' ? { reason: reason ?? '' } : {} },
     ),
 };
+
+/** 按标签发券批次明细导出路径；下载复用 analytics 的鉴权 fetch + Blob 保存方式。 */
+export function tagGrantBatchExportPath(
+  templateId: number,
+  batchId: number,
+  query: { status?: string; skip_reason?: string } = {},
+): string {
+  const params = new URLSearchParams();
+  if (query.status) params.set('status', query.status);
+  if (query.skip_reason) params.set('skip_reason', query.skip_reason);
+  const qs = params.toString();
+  return `/admin/marketing/coupons/${templateId}/tag-grant-batches/${batchId}/items/export${qs ? `?${qs}` : ''}`;
+}

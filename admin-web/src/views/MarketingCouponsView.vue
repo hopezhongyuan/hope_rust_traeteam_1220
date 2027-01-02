@@ -217,6 +217,7 @@ async function toggleStatus(item: CouponTemplateItem) {
               <td class="td-right sticky-right sticky-right-edge">
                 <div style="display:flex;gap:8px;justify-content:flex-end">
                   <button v-if="session.canMarketingCoupon" type="button" class="btn-link" :data-testid="`coupon-grant-btn-${item.id}`" @click="grantTarget = item">发放</button>
+                  <button type="button" class="btn-link" :data-testid="`coupon-batches-${item.id}`" @click="navigate('/admin/marketing/coupon-grants', { template_id: String(item.id), tab: 'batches' })">发放批次</button>
                   <button v-if="session.canMarketingCoupon" type="button" class="btn-link" :data-testid="`coupon-edit-${item.id}`" @click="openEdit(item)">编辑</button>
                   <button v-if="session.canMarketingCoupon" type="button" class="btn-link" :disabled="busyId === item.id" :data-testid="`coupon-toggle-${item.id}`" @click="toggleStatus(item)">{{ item.status === 'enabled' ? '停用' : '启用' }}</button>
                   <span v-if="!session.canMarketingCoupon" class="hint">只读</span>
