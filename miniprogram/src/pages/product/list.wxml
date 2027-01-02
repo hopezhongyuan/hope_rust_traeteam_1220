@@ -21,19 +21,17 @@
       <button wx:if="{{keyword}}" class="msearch-clear" data-testid="search-clear" bindtap="onClearSearch">清除</button>
     </view>
 
-    <view class="msort">
-      <button class="msort-btn {{sort === 'comprehensive' ? 'is-active' : ''}}" data-sortby="comprehensive" bindtap="onSortTap">综合</button>
-      <button class="msort-btn {{sort === 'price_asc' || sort === 'price_desc' ? 'is-active' : ''}}" data-sortby="price" bindtap="onSortTap">
+    <view class="msort" data-testid="sort-bar">
+      <button class="msort-btn {{sort === 'comprehensive' ? 'is-active' : ''}}" data-sortby="comprehensive" data-testid="sort-comprehensive" bindtap="onSortTap" aria-label="{{sort === 'comprehensive' ? '综合，当前排序' : '综合'}}">综合</button>
+      <button class="msort-btn {{sort === 'price_asc' || sort === 'price_desc' ? 'is-active' : ''}} {{sort === 'price_asc' ? 'is-asc' : sort === 'price_desc' ? 'is-desc' : ''}}" data-sortby="price" data-testid="sort-price" bindtap="onSortTap" aria-label="价格，{{sort === 'price_asc' ? '已按从低到高排序' : sort === 'price_desc' ? '已按从高到低排序' : '点击按从低到高排序'}}">
         <text>价格</text>
-        <view wx:if="{{sort === 'price_desc'}}" class="sort-arrow desc"></view>
-        <view wx:else class="sort-arrow"></view>
+        <view class="sort-arrows"><view class="tri-up"></view><view class="tri-down"></view></view>
       </button>
-      <button class="msort-btn {{sort === 'sales' ? 'is-active' : ''}}" data-sortby="sales" bindtap="onSortTap">
-        <text>销量</text><text class="sort-tag">待接入</text>
+      <button class="msort-btn {{sort === 'sales_desc' || sort === 'sales_asc' ? 'is-active' : ''}} {{sort === 'sales_asc' ? 'is-asc' : sort === 'sales_desc' ? 'is-desc' : ''}}" data-sortby="sales" data-testid="sort-sales" bindtap="onSortTap" aria-label="销量，{{sort === 'sales_desc' ? '已按从高到低排序' : sort === 'sales_asc' ? '已按从低到高排序' : '点击按从高到低排序'}}">
+        <text>销量</text>
+        <view class="sort-arrows"><view class="tri-up"></view><view class="tri-down"></view></view>
       </button>
     </view>
-
-    <view wx:if="{{showSalesNote}}" class="msort-note">销量按近 30 天支付件数排序，本期数据待接入，统一按 0 处理，暂按综合顺序展示。</view>
 
     <scroll-view scroll-x class="mchips">
       <view class="mchips-inner">
@@ -89,48 +87,65 @@
     </view>
 
     <!-- 成功态列表 -->
-    <scroll-view wx:else scroll-y class="list-scroll" lower-threshold="80" bindscrolltolower="onLoadMore" data-state="success">
-      <view class="mcount">
-        <text>共 <text class="num">{{total}}</text> 件在售</text>
-        <text>仅展示已上架</text>
-      </view>
-      <view class="mlist">
-        <view
-          wx:for="{{items}}"
-          wx:key="id"
-          class="mcard"
-          data-id="{{item.id}}"
-          bindtap="onTapCard"
-        >
-          <image wx:if="{{item.main_image_url}}" class="mcard-img" src="{{item.main_image_url}}" mode="aspectFill" />
-          <view wx:else class="mcard-img mcard-img-ph">1:1</view>
+    <scroll-view wx:else scroll-y class="list-scroll" scroll-top="{{listScrollTop}}" lower-threshold="80" bindscroll="onListScroll" bindscrolltolower="onLoadMore" data-state="success">
+      <!-- 排序切换超过 150ms 才显示 3 行骨架，避免闪烁 -->
+      <view wx:if="{{sortSkeletonVisible}}" class="mlist" data-state="sort-loading" data-testid="sort-loading">
+        <view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="mcard mcard-skel">
+          <view class="skeleton skel-img"></view>
           <view class="mcard-body">
-            <view class="mcard-name">{{item.name}}</view>
-            <view class="mcard-tags">
-              <text class="mtag">{{item.skuTag}}</text>
-              <text wx:if="{{item.allSoldOutLabel}}" class="mtag warn">全部售罄</text>
-            </view>
-            <view class="mcard-foot">
-              <view class="mprice num">
-                <text wx:if="{{!item.pricePending}}" class="rmb">¥</text>{{item.priceValue}}<text wx:if="{{item.priceFrom}}" class="from">起</text>
+            <view class="skeleton skel-line-lg"></view>
+            <view class="skeleton skel-line-sm"></view>
+            <view class="skeleton skel-line-md"></view>
+          </view>
+        </view>
+      </view>
+      <block wx:else>
+        <view class="mcount">
+          <text>共 <text class="num">{{total}}</text> 件在售</text>
+          <text>仅展示已上架</text>
+        </view>
+        <view class="mlist">
+          <view
+            wx:for="{{items}}"
+            wx:key="id"
+            class="mcard"
+            data-id="{{item.id}}"
+            bindtap="onTapCard"
+          >
+            <image wx:if="{{item.main_image_url}}" class="mcard-img" src="{{item.main_image_url}}" mode="aspectFill" />
+            <view wx:else class="mcard-img mcard-img-ph">1:1</view>
+            <view class="mcard-body">
+              <view class="mcard-name">{{item.name}}</view>
+              <view class="mcard-tags">
+                <text class="mtag">{{item.skuTag}}</text>
+                <text wx:if="{{sort === 'sales_desc' || sort === 'sales_asc'}}" class="msales num" data-testid="card-sales-{{item.id}}">{{item.salesLabel}}</text>
+                <text wx:if="{{item.allSoldOutLabel}}" class="mtag warn">全部售罄</text>
               </view>
-              <view class="mcard-right">
-                <text class="mstock">{{item.stockLabel}}</text>
-                <button class="padd-btn {{item.addDisabled ? 'dis' : ''}}" data-id="{{item.id}}" catchtap="onAddToCartTap" data-testid="list-add-cart-{{item.id}}" aria-label="{{item.addDisabled ? '已售罄' : '加入购物车'}}">
-                  <image class="padd-img" src="/assets/icons/{{item.addDisabled ? 'bag-plus-gray' : 'bag-plus'}}.svg" mode="aspectFit" />
-                </button>
+              <view class="mcard-foot">
+                <view class="mprice num">
+                  <text wx:if="{{!item.pricePending}}" class="rmb">¥</text>{{item.priceValue}}<text wx:if="{{item.priceFrom}}" class="from">起</text>
+                </view>
+                <view class="mcard-right">
+                  <text class="mstock">{{item.stockLabel}}</text>
+                  <button class="padd-btn {{item.addDisabled ? 'dis' : ''}}" data-id="{{item.id}}" catchtap="onAddToCartTap" data-testid="list-add-cart-{{item.id}}" aria-label="{{item.addDisabled ? '已售罄' : '加入购物车'}}">
+                    <image class="padd-img" src="/assets/icons/{{item.addDisabled ? 'bag-plus-gray' : 'bag-plus'}}.svg" mode="aspectFit" />
+                  </button>
+                </view>
               </view>
             </view>
           </view>
         </view>
-      </view>
-      <view class="mmore">
-        <view wx:if="{{loadingMore}}" class="more-tip">加载中…</view>
-        <button wx:elif="{{moreError}}" class="more-btn retry" data-testid="load-more-retry" bindtap="onRetryMore">加载失败，点击重试</button>
-        <button wx:elif="{{hasMore}}" class="more-btn" data-testid="load-more-btn" bindtap="onLoadMore">上拉加载更多 · 第 {{page}} 页</button>
-        <view wx:else class="more-tip">没有更多了</view>
-      </view>
+        <view class="mmore">
+          <view wx:if="{{loadingMore}}" class="more-tip">加载中…</view>
+          <button wx:elif="{{moreError}}" class="more-btn retry" data-testid="load-more-retry" bindtap="onRetryMore">加载失败，点击重试</button>
+          <button wx:elif="{{hasMore}}" class="more-btn" data-testid="load-more-btn" bindtap="onLoadMore">上拉加载更多 · 第 {{page}} 页</button>
+          <view wx:else class="more-tip">没有更多了</view>
+        </view>
+      </block>
     </scroll-view>
+
+    <!-- 排序轻提示：屏幕居中，成功 1.2s / 失败 2.0s -->
+    <view wx:if="{{sortToast}}" class="sort-toast {{sortToastKind === 'error' ? 'is-error' : ''}}" data-testid="sort-toast" role="alert">{{sortToast}}</view>
   </view>
 
   <view class="mtab" data-testid="shared-tabbar">

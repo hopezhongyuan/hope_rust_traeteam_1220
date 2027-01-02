@@ -2,10 +2,10 @@
   <!-- 加载态 -->
   <block wx:if="{{loading}}">
     <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
-    <view class="mnav"><view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>商品详情</view>
+    <view class="mnav"><view class="mback" bindtap="onBack" aria-label="返回"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>商品详情</view>
     <view class="detail-skel" data-state="loading">
       <view class="skeleton skel-swiper"></view>
-      <view style="padding:16px">
+      <view style="padding:16px 20px">
         <view class="skeleton skel-price"></view>
         <view class="skeleton skel-name"></view>
         <view class="skeleton skel-row"></view>
@@ -16,19 +16,20 @@
   <!-- 已下架 / 不存在 / 失败态 -->
   <block wx:elif="{{errorKind}}">
     <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
-    <view class="mnav"><view class="mback" bindtap="onBack"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>商品详情</view>
-    <view class="state-block" data-state="{{errorKind}}">
+    <view class="mnav"><view class="mback" bindtap="onBack" aria-label="返回"><image class="mback-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>商品详情</view>
+    <view class="state-block detail-state" data-state="{{errorKind}}">
       <view class="state-icon"><image class="state-icon-img" src="/assets/icons/{{errorKind === 'network' ? 'alert' : 'lock'}}.svg" mode="aspectFit" /></view>
       <view class="state-title" data-testid="detail-state-title">{{errorKind === 'off_sale' ? '商品已下架' : errorKind === 'not_found' ? '商品不存在或已删除' : '加载失败'}}</view>
-      <view class="state-desc">{{errorMessage}}</view>
+      <view wx:if="{{errorKind === 'off_sale'}}" class="state-desc">这件商品已停止销售<text class="state-desc-line">去看看其他在售好物吧</text></view>
+      <view wx:else class="state-desc">{{errorMessage}}</view>
       <view class="state-actions">
-        <button wx:if="{{errorKind === 'network'}}" class="btn-pill" data-testid="detail-retry-btn" bindtap="onRetry">点击重试</button>
-        <button class="btn-pill {{errorKind === 'network' ? 'btn-pill-outline' : ''}}" data-testid="detail-back-cat" bindtap="onBackCategory">返回分类</button>
+        <button wx:if="{{errorKind === 'network'}}" class="btn-pill detail-pill-btn" data-testid="detail-retry-btn" bindtap="onRetry">重新加载</button>
+        <button class="btn-pill detail-pill-btn {{errorKind === 'network' ? 'btn-pill-outline' : ''}}" data-testid="detail-back-cat" bindtap="onBackCategory">{{errorKind === 'off_sale' ? '去逛逛' : '返回分类'}}</button>
       </view>
     </view>
   </block>
 
-  <!-- 正常详情 -->
+  <!-- 正常详情：主图轮播、价格与库存、规格行、图文详情、底部加购与立即购买 -->
   <block wx:else>
     <scroll-view scroll-y class="mbody">
       <view class="mswiper-wrap">
@@ -45,86 +46,53 @@
 
       <view class="mdetail-body">
         <view class="mprice-line">
-          <text class="mprice-lg num">{{summary.priceRangeText}}</text>
-          <text class="tag">{{summary.priceTag}}</text>
-        </view>
-        <view wx:if="{{distBanner}}" class="d04-banner {{distBannerKind === 'error' ? 'is-error' : distBannerKind === 'success' ? 'is-ok' : ''}}" style="margin:10px 0" data-testid="product-dist-banner">
-          <text style="flex:1">{{distBanner}}</text>
-          <text class="d04-banner-close" bindtap="onDismissDistBanner">关闭</text>
+          <view class="mprice-lg num" data-testid="detail-price"><text class="mprice-cur">¥</text>{{summary.priceValue}}</view>
+          <view class="mstock-line num {{summary.stockLow ? 'is-low' : ''}}" data-testid="detail-stock">{{summary.stockLabel}}</view>
         </view>
         <view class="mname">{{product.name}}</view>
-        <view class="mmeta">
-          <text class="num">{{summary.stockLabel}}</text>
-          <text>{{summary.catPathLabel}}</text>
-          <text class="num">{{summary.skuCountLabel}}</text>
-          <text>{{summary.discountLabel}}</text>
-        </view>
 
-        <view wx:if="{{!summary.inventoryConnected}}" class="stock-stub-note">08 库存服务未联通：可用库存返回 null，本页不伪造库存或售罄状态。</view>
-
-        <view class="mrow" data-testid="select-row" bindtap="onOpenSheet">
-          <view style="min-width:0">
-            <view class="mrow-label">已选</view>
-            <view class="mrow-value">{{hasChosenSpec ? chosenSummary : sheet.selectedText}}</view>
+        <view class="mspec-row" data-testid="select-row" bindtap="onOpenSheet">
+          <view class="mspec-main">
+            <view class="mspec-label">已选</view>
+            <view class="mspec-val">{{sheet.selectedText}}</view>
           </view>
-          <view class="mrow-right"><button class="mrow-pick-btn" data-testid="open-sheet-btn" catchtap="onOpenSheet">选规格</button><image class="chev-icon" src="/assets/icons/chev.svg" mode="aspectFit" /></view>
+          <view class="mspec-act" data-testid="open-sheet-btn">选择规格<image class="mspec-chev" src="/assets/icons/chev-blue.svg" mode="aspectFit" /></view>
         </view>
 
-        <view wx:if="{{cartSuccessTip}}" class="detail-cart-banner ok" data-testid="detail-add-success">
-          <text class="detail-banner-text">{{cartSuccessTip}}</text>
-          <text class="detail-banner-close" catchtap="onDismissCartTip">关闭</text>
-        </view>
-        <view wx:if="{{cartErrorTip}}" class="detail-cart-banner err" data-testid="detail-cart-error">
-          <text class="detail-banner-text">{{cartErrorTip}}</text>
-          <text class="detail-banner-close" catchtap="onDismissCartTip">关闭</text>
-        </view>
-
-        <view class="mdetail-title">商品详情</view>
+        <view class="mdetail-title">图文详情</view>
         <rich-text wx:if="{{summary.hasDetailHtml}}" class="md-rich" nodes="{{product.detail_html}}"></rich-text>
         <view wx:else class="md-empty">暂无图文详情</view>
       </view>
     </scroll-view>
 
-    <view class="mfloat-nav" style="top: {{statusBarHeight}}px">
-      <view class="mfbtn" bindtap="onBack" aria-label="返回"><image class="mfbtn-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view>
-      <view class="mfbtn" bindtap="onShareTap" aria-label="分享"><image class="mfbtn-icon" src="/assets/icons/more.svg" mode="aspectFit" /></view>
+    <view class="mfloat-nav" style="top: {{floatTop}}px">
+      <view class="mfbtn" bindtap="onBack" aria-label="返回"><view class="mfbtn-visual"><image class="mfbtn-icon" src="/assets/icons/back.svg" mode="aspectFit" /></view></view>
     </view>
 
     <view class="mbar mbar-m6">
-      <view class="mbar-icons">
-        <view class="mbar-ico" data-type="shop" data-testid="detail-shop-entry" bindtap="onGoShop"><image class="mbar-ico-img" src="/assets/icons/shop.svg" mode="aspectFit" /><text>店铺</text></view>
-        <view class="mbar-ico" data-type="cs" data-testid="detail-contact-service" bindtap="onContactService"><image class="mbar-ico-img" src="/assets/icons/user.svg" mode="aspectFit" /><text>客服</text></view>
-        <view class="mbar-ico" bindtap="onGoCart" data-testid="detail-cart-entry" aria-label="购物车">
-          <view class="mbar-bag-wrap">
-            <image class="mbar-ico-img" src="/assets/icons/bag.svg" mode="aspectFit" />
-            <text wx:if="{{cartBadgeText}}" class="mbar-badge num" data-testid="detail-cart-badge">{{cartBadgeText}}</text>
-          </view>
-          <text>购物车</text>
-        </view>
-      </view>
       <view class="mbar-btns">
         <button class="bar-addcart {{summary.bottomSoldOut ? 'soldout' : ''}}" aria-disabled="{{summary.bottomSoldOut}}" data-testid="add-cart-btn" bindtap="onAddCartEntry">加入购物车</button>
-        <button wx:if="{{!summary.bottomSoldOut}}" class="bar-buy" data-testid="buy-now-btn" bindtap="onBuyNow">立即购买</button>
+        <button class="bar-buy {{summary.bottomSoldOut ? 'soldout' : ''}}" aria-disabled="{{summary.bottomSoldOut}}" data-testid="buy-now-btn" bindtap="onBuyNow">立即购买</button>
       </view>
     </view>
 
-    <!-- 选规格弹层 M4（售罄态由 sheet 状态驱动） -->
-    <view wx:if="{{sheetVisible}}" class="msheet-mask" data-testid="sheet-mask" bindtap="onCloseSheet"></view>
-    <view wx:if="{{sheetVisible}}" class="msheet" data-testid="spec-sheet">
+    <!-- 规格弹层：遮罩 42%，上圆角 28，数量步进 44px 行，售罄 / 0 件禁用数量与按钮 -->
+    <view wx:if="{{sheetVisible}}" class="msheet-mask detail-sheet-mask" data-testid="sheet-mask" bindtap="onCloseSheet"></view>
+    <view wx:if="{{sheetVisible}}" class="msheet detail-sheet" data-testid="spec-sheet">
+      <view class="msheet-drag"></view>
       <view class="msheet-head">
         <image wx:if="{{product.main_image_url}}" class="msheet-img" src="{{product.main_image_url}}" mode="aspectFill" />
         <view wx:else class="msheet-img ms-ph">1:1</view>
-        <view style="min-width:0">
+        <view class="msheet-head-main">
           <view class="msheet-price num"><text class="cur">¥</text>{{sheet.priceText}}</view>
-          <view class="msheet-stock num">库存 <text class="stock-b">{{sheet.stockText}}</text></view>
+          <view class="msheet-stock num {{sheet.stockInsufficient ? 'is-low' : ''}}" data-testid="sheet-stock">{{sheet.stockLabel}}</view>
         </view>
-        <button class="msheet-close" aria-label="关闭" bindtap="onCloseSheet"><image class="msheet-close-img" src="/assets/icons/close.svg" mode="aspectFit" /></button>
+        <button class="msheet-close" aria-label="关闭" bindtap="onCloseSheet"><view class="msheet-close-visual"><image class="msheet-close-img" src="/assets/icons/close.svg" mode="aspectFit" /></view></button>
       </view>
 
       <scroll-view scroll-y class="msheet-body">
-        <view class="msheet-sel">已选 <text class="sel-b" data-testid="sheet-selected-text">{{sheet.selectedText}}</text></view>
         <view wx:for="{{groupViews}}" wx:key="id" wx:for-item="group" class="mgroup">
-          <view class="mgroup-name">{{group.name}} <text class="g-count">{{group.countText}}</text></view>
+          <view class="mgroup-name">{{group.name}}</view>
           <view class="mvals">
             <button
               wx:for="{{group.values}}"
@@ -133,35 +101,31 @@
               class="mval {{val.isActive ? 'is-active' : ''}} {{val.soldClass ? 'is-sold' : ''}}"
               data-group-id="{{group.id}}"
               data-value-id="{{val.id}}"
-              bindtap="onSelectValue"
+              catchtap="onSelectValue"
             ><text>{{val.value}}</text><text wx:if="{{val.showSoldBadge}}" class="sold">售罄</text></button>
           </view>
         </view>
-        <view wx:if="{{sheet.alertVisible}}" class="msheet-alert" data-testid="sheet-sold-alert">
-          <image class="alert-icon" src="/assets/icons/alert.svg" mode="aspectFit" />
-          <text>{{sheet.alertText}}</text>
-        </view>
       </scroll-view>
 
-      <view class="cart-qty-box" data-testid="sheet-qty-box">
-        <view>
-          <view class="cart-qty-title">购买数量</view>
-          <view class="cart-qty-sub num" data-testid="sheet-qty-sub">{{sheetQtySub}}</view>
-        </view>
-        <view class="cart-stepper">
-          <button class="cart-step-btn {{sheetQty <= 1 ? 'dis' : ''}}" catchtap="onSheetMinusQty" data-testid="sheet-qty-minus" aria-label="减少"><image class="cart-step-ico" src="/assets/icons/minus-dark.svg" mode="aspectFit" /></button>
-          <text class="cart-step-val num" data-testid="sheet-qty">{{sheetQty}}</text>
-          <button class="cart-step-btn {{sheetMaxDisabled ? 'dis' : ''}}" catchtap="onSheetPlusQty" data-testid="sheet-qty-plus" aria-label="增加"><image class="cart-step-ico" src="/assets/icons/plus-dark.svg" mode="aspectFit" /></button>
+      <view wx:if="{{sheet.alertVisible}}" class="msheet-alert" data-testid="sheet-sold-alert">
+        <image class="alert-icon" src="/assets/icons/alert.svg" mode="aspectFit" />
+        <text>{{sheet.alertText}}</text>
+      </view>
+
+      <view class="sheet-qty-row" data-testid="sheet-qty-box">
+        <view class="sheet-qty-label">购买数量</view>
+        <view class="sheet-stepper">
+          <button class="sheet-step-btn {{sheetQty <= 1 || sheet.stockInsufficient ? 'dis' : ''}}" catchtap="onSheetMinusQty" data-testid="sheet-qty-minus" aria-label="减少"><view class="sheet-step-visual"><image class="sheet-step-ico" src="/assets/icons/minus-dark.svg" mode="aspectFit" /></view></button>
+          <text class="sheet-step-val num {{sheet.stockInsufficient ? 'is-disabled' : ''}}" data-testid="sheet-qty">{{sheetQty}}</text>
+          <button class="sheet-step-btn {{sheetMaxDisabled || sheet.stockInsufficient ? 'dis' : ''}}" catchtap="onSheetPlusQty" data-testid="sheet-qty-plus" aria-label="增加"><view class="sheet-step-visual"><image class="sheet-step-ico" src="/assets/icons/plus-dark.svg" mode="aspectFit" /></view></button>
         </view>
       </view>
+
       <view wx:if="{{cartErrorTip}}" class="cart-add-error" data-testid="sheet-cart-error">{{cartErrorTip}}</view>
 
-      <view wx:if="{{sheetMode === 'cart'}}" class="cart-sheet-foot">
+      <view class="cart-sheet-foot msheet-foot">
         <button class="cart-sheet-btn-add" disabled="{{sheet.confirmDisabled || addCartBusy}}" data-testid="sheet-add-cart-btn" bindtap="onSheetAddCart">{{addCartBusy ? '加入中…' : '加入购物车'}}</button>
         <button class="cart-sheet-btn-buy" disabled="{{sheet.confirmDisabled}}" data-testid="sheet-buy-now-btn" bindtap="onSheetBuyNow">立即购买</button>
-      </view>
-      <view wx:else class="msheet-foot">
-        <button class="sheet-confirm {{sheet.confirmDisabled ? 'disabled' : ''}}" disabled="{{sheet.confirmDisabled}}" data-testid="sheet-confirm-btn" bindtap="onConfirmSpec">{{sheet.confirmText}}</button>
       </view>
     </view>
   </block>

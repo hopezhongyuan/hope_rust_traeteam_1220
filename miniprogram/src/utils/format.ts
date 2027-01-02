@@ -16,11 +16,19 @@ export function formatPriceRange(min: number | null | undefined, max: number | n
   return `${formatCents(min)}–${formatCents(max)}`;
 }
 
+/** 近 30 天支付件数（不扣退款）文案：千分位，0 显示 0 件。 */
+export function formatSales30dLabel(n: number | null | undefined): string {
+  const value = Number.isFinite(Number(n)) ? Math.max(0, Math.trunc(Number(n))) : 0;
+  const grouped = String(value).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  return `近 30 天售出 ${grouped} 件`;
+}
+
 export interface CardViewModel extends MpProductCard {
   priceValue: string;
   priceFrom: boolean;
   pricePending: boolean;
   skuTag: string;
+  salesLabel: string;
   stockLabel: string;
   allSoldOutLabel: boolean;
   addDisabled: boolean;
@@ -36,10 +44,11 @@ export function toCardViewModel(card: MpProductCard): CardViewModel {
     priceFrom: Boolean(multi),
     pricePending: !hasMin,
     skuTag: `${card.sku_count} 个 SKU`,
+    salesLabel: formatSales30dLabel(card.sales_30d),
     stockLabel:
       card.inventory_connected && card.stock_total !== null && card.stock_total !== undefined
         ? `可售 ${card.stock_total} 件`
-        : '库存未联通(08)',
+        : '库存待确认',
     allSoldOutLabel: card.sold_out === true,
     addDisabled:
       card.sold_out === true ||
@@ -62,11 +71,28 @@ export function mergeProductPages(existing: CardViewModel[], incoming: MpProduct
 
 import type { MpSort } from '../types';
 
+/**
+ * 排序栏点击规则：综合不参与升降切换；价格首次升序再降序循环；销量首次降序再升序循环；
+ * 从其他维度切回时重新从该维度首次方向开始。
+ */
 export function nextSort(current: MpSort, tapped: 'comprehensive' | 'price' | 'sales'): MpSort {
   if (tapped === 'comprehensive') return 'comprehensive';
-  if (tapped === 'sales') return 'sales';
-  if (current === 'price_asc') return 'price_desc';
-  return 'price_asc';
+  if (tapped === 'price') return current === 'price_asc' ? 'price_desc' : 'price_asc';
+  return current === 'sales_desc' ? 'sales_asc' : 'sales_desc';
+}
+
+/** 排序切换轻提示文案（综合：仅从其他排序切回时提示）。 */
+export function sortToastText(sort: MpSort): string {
+  if (sort === 'price_asc') return '已按价格从低到高排序';
+  if (sort === 'price_desc') return '已按价格从高到低排序';
+  if (sort === 'sales_desc') return '已按销量从高到低排序';
+  if (sort === 'sales_asc') return '已按销量从低到高排序';
+  return '已恢复综合排序';
+}
+
+/** 仅销量升 / 降序时在商品卡片展示「近 30 天售出 N 件」。 */
+export function isSalesSort(sort: MpSort | string): boolean {
+  return sort === 'sales_desc' || sort === 'sales_asc';
 }
 
 export function findCategoryPath(tree: MpCategoryNode[], categoryId: number): string {

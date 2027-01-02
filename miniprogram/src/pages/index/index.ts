@@ -1,7 +1,7 @@
 import { fetchMpDecoPage, fetchMpShop, fetchMpTheme } from '../../api/decoration';
 import { closePopupAd, fetchPopupAd, type AdItem } from '../../api/marketing';
 import { getCartBadgeText } from '../../api/cart';
-import { resolveAdJumpUrl } from '../../utils/marketing';
+import { POPUP_AD_UNAVAILABLE_TIP, hasValidPopupAdImage, resolveAdJumpUrl } from '../../utils/marketing';
 import { MpApiError } from '../../api/request';
 import { getStatusBarHeight } from '../../utils/userFormat';
 import {
@@ -54,10 +54,14 @@ Page({
     _couponBusy: false,
     popupAd: null as AdItem | null,
     popupVisible: false,
+    popupImageState: 'loading' as 'loading' | 'ok' | 'error',
+    popupImageSrc: '',
     ...initialTermsModalData(),
   },
     requestedPageKey: 'home',
     hasLoadedOnce: false,
+    popupRetryCount: 0,
+    popupJumpAt: 0,
 
     onLoad(query?: Record<string, string | undefined>) {
       const key = query?.id ? String(query.id) : 'home';
@@ -241,26 +245,61 @@ Page({
       if (!getAccessToken() || this.data.popupVisible) return;
       try {
         const res = await fetchPopupAd();
-        if (res.ad) this.setData({ popupAd: res.ad, popupVisible: true });
+        if (res.ad && hasValidPopupAdImage(res.ad)) {
+          this.setData({
+            popupAd: res.ad,
+            popupVisible: true,
+            popupImageState: 'loading',
+            popupImageSrc: String(res.ad.image_url || '').trim(),
+          });
+        }
       } catch { /* 弹窗为非阻断能力，请求失败不打扰首页浏览 */ }
     },
 
-    onClosePopupAd() {
+    onPopupImageLoad() {
+      if (!this.data.popupVisible) return;
+      this.setData({ popupImageState: 'ok' });
+    },
+
+    onPopupImageError() {
+      if (!this.data.popupVisible) return;
+      this.setData({ popupImageState: 'error' });
+    },
+
+    onPopupRetry() {
       const ad = this.data.popupAd;
-      this.setData({ popupVisible: false });
+      if (!ad || !this.data.popupVisible) return;
+      const base = String(ad.image_url || '').trim();
+      if (!base) return;
+      this.popupRetryCount += 1;
+      const sep = base.indexOf('?') >= 0 ? '&' : '?';
+      this.setData({
+        popupImageState: 'loading',
+        popupImageSrc: `${base}${sep}mp_retry=${this.popupRetryCount}`,
+      });
+    },
+
+    onClosePopupAd() {
+      if (!this.data.popupVisible) return;
+      const ad = this.data.popupAd;
+      this.setData({ popupVisible: false, popupImageState: 'loading', popupImageSrc: '' });
       if (ad) void closePopupAd(ad.id).catch(() => {});
     },
 
     onPopupImageTap() {
       const ad = this.data.popupAd;
-      if (!ad) return;
+      if (!ad || this.data.popupImageState !== 'ok') return;
+      const now = Date.now();
+      if (now - this.popupJumpAt < 500) return;
       const url = resolveAdJumpUrl(ad);
-      this.setData({ popupVisible: false });
-      void closePopupAd(ad.id).catch(() => {});
       if (!url) {
-        wx.showToast({ title: '广告跳转目标不可用', icon: 'none' } as Parameters<typeof wx.showToast>[0]);
+        this.popupJumpAt = now;
+        wx.showToast({ title: POPUP_AD_UNAVAILABLE_TIP, icon: 'none' } as Parameters<typeof wx.showToast>[0]);
         return;
       }
+      this.popupJumpAt = now;
+      this.setData({ popupVisible: false, popupImageState: 'loading', popupImageSrc: '' });
+      void closePopupAd(ad.id).catch(() => {});
       wx.navigateTo({ url, fail: () => wx.reLaunch({ url }) } as Parameters<typeof wx.navigateTo>[0]);
     },
 

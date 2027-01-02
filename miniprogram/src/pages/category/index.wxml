@@ -141,7 +141,9 @@
         <scroll-view
           scroll-y
           class="cat-feed"
+          scroll-top="{{listScrollTop}}"
           lower-threshold="80"
+          bindscroll="onListScroll"
           bindscrolltolower="onReachBottom"
           data-testid="cat-feed"
           data-state="{{feedLoading ? 'loading' : feedError && !items.length ? 'error' : noL2 ? 'empty-l2' : !items.length ? 'empty' : 'success'}}"
@@ -184,15 +186,14 @@
               <image wx:else class="bn-art" src="/assets/icons/grid.svg" mode="aspectFit" />
             </view>
 
-            <view class="cat-sort">
-              <view class="sort-btn {{sort === 'comprehensive' ? 'on' : ''}}" data-sortby="comprehensive" bindtap="onSortTap" data-testid="cat-sort-comprehensive">综合</view>
-              <view class="sort-btn {{sort === 'sales' ? 'on' : ''}}" data-sortby="sales" bindtap="onSortTap" data-testid="cat-sort-sales">
-                <text>销量</text>
-                <text class="sort-tag">待接入</text>
+            <view class="cat-sort" data-testid="cat-sort-bar">
+              <view class="sort-btn {{sort === 'comprehensive' ? 'on' : ''}}" data-sortby="comprehensive" bindtap="onSortTap" data-testid="cat-sort-comprehensive" aria-label="{{sort === 'comprehensive' ? '综合，当前排序' : '综合'}}">综合</view>
+              <view class="sort-btn {{sort === 'price_asc' || sort === 'price_desc' ? 'on' : ''}} {{sort === 'price_asc' ? 'asc' : ''}} {{sort === 'price_desc' ? 'desc' : ''}}" data-sortby="price" bindtap="onSortTap" data-testid="cat-sort-price" aria-label="价格，{{sort === 'price_asc' ? '已按从低到高排序' : sort === 'price_desc' ? '已按从高到低排序' : '点击按从低到高排序'}}">
+                <text>价格</text>
                 <view class="car"><view class="up"></view><view class="dn"></view></view>
               </view>
-              <view class="sort-btn {{sort === 'price_asc' || sort === 'price_desc' ? 'on' : ''}} {{sort === 'price_asc' ? 'asc' : ''}} {{sort === 'price_desc' ? 'desc' : ''}}" data-sortby="price" bindtap="onSortTap" data-testid="cat-sort-price">
-                <text>价格</text>
+              <view class="sort-btn {{sort === 'sales_desc' || sort === 'sales_asc' ? 'on' : ''}} {{sort === 'sales_asc' ? 'asc' : ''}} {{sort === 'sales_desc' ? 'desc' : ''}}" data-sortby="sales" bindtap="onSortTap" data-testid="cat-sort-sales" aria-label="销量，{{sort === 'sales_desc' ? '已按从高到低排序' : sort === 'sales_asc' ? '已按从低到高排序' : '点击按从高到低排序'}}">
+                <text>销量</text>
                 <view class="car"><view class="up"></view><view class="dn"></view></view>
               </view>
               <view class="sort-btn fn" bindtap="onOpenFilter" data-testid="cat-filter-btn">
@@ -201,14 +202,29 @@
               </view>
             </view>
 
-            <view wx:if="{{showSalesNote}}" class="cat-sales-note">销量按近 30 天支付件数排序，本期数据待接入，统一按 0 处理，暂按综合顺序展示。</view>
-
             <view class="cat-meta">
               <text wx:if="{{feedError && !items.length}}">共 0 件在售</text>
               <text wx:else>共 <text class="num">{{total}}</text> 件在售</text>
               <text>{{sortLabel}}</text>
             </view>
 
+            <!-- 排序切换超过 150ms 才显示 3 行骨架，保留排序栏可继续响应点击 -->
+            <view wx:if="{{sortSkeletonVisible}}" class="cat-cards" data-state="sort-loading" data-testid="cat-sort-loading">
+              <view wx:for="{{[1, 2, 3]}}" wx:key="*this" class="cat-card sk-card">
+                <view class="skeleton sk-thumb"></view>
+                <view class="cat-info">
+                  <view class="skeleton sk-line" style="width: 92%"></view>
+                  <view class="skeleton sk-line sk-line-sm" style="width: 64%; margin-top: 6px"></view>
+                  <view class="skeleton sk-line sk-line-sm" style="width: 46%; margin-top: 8px"></view>
+                  <view class="sk-foot">
+                    <view class="skeleton sk-price"></view>
+                    <view class="skeleton sk-btn"></view>
+                  </view>
+                </view>
+              </view>
+            </view>
+
+            <block wx:else>
             <!-- 右栏商品流失败 -->
             <view wx:if="{{feedError && !items.length}}" class="cat-empty" data-testid="cat-feed-error">
               <view class="ce-ico"><image class="ce-ico-img" src="/assets/icons/alert.svg" mode="aspectFit" /></view>
@@ -249,7 +265,7 @@
                 <view wx:else class="cat-thumb cat-thumb-ph">1:1</view>
                 <view class="cat-info">
                   <view class="cc-name">{{item.name}}</view>
-                  <view class="cc-spec">{{item.skuTag}}</view>
+                  <view class="cc-spec"><text>{{item.skuTag}}</text><text wx:if="{{sort === 'sales_desc' || sort === 'sales_asc'}}" class="cc-sales num" data-testid="cat-card-sales-{{item.id}}">{{item.salesLabel}}</text></view>
                   <view class="cc-tags">
                     <text wx:if="{{item.allSoldOutLabel}}" class="cc-tag warn">全部售罄</text>
                   </view>
@@ -275,6 +291,7 @@
                 <view wx:else class="more-tip">没有更多了</view>
               </view>
             </view>
+            </block>
           </block>
         </scroll-view>
       </view>
@@ -294,6 +311,9 @@
       <button class="btn-pill" bindtap="onCloseFilter">确定</button>
     </view>
   </view>
+
+  <!-- 排序轻提示：与商品列表同规则、同位置、同文案 -->
+  <view wx:if="{{sortToast}}" class="sort-toast {{sortToastKind === 'error' ? 'is-error' : ''}}" data-testid="cat-sort-toast" role="alert">{{sortToast}}</view>
 
   <view class="mtab" data-testid="shared-tabbar">
     <view wx:for="{{navItems}}" wx:for-item="n" wx:key="key" class="mtab-item {{n.active ? 'is-active' : ''}}" data-tab="{{n.navType}}" data-nav-type="{{n.navType}}" data-nav-target="{{n.navTarget}}" data-active="{{n.active}}" bindtap="onTabTap" data-testid="tabbar-item">

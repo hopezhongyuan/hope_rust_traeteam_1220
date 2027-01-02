@@ -91,7 +91,8 @@ describe('小程序金额与列表口径', () => {
     const vm = toCardViewModel(card);
     expect(vm.priceValue).toBe('89.00');
     expect(vm.priceFrom).toBe(true);
-    expect(vm.stockLabel).toBe('库存未联通(08)');
+    expect(vm.stockLabel).toBe('库存待确认');
+    expect(vm.salesLabel).toBe('近 30 天售出 0 件');
   });
 
   it('分页去重：第一页替换，上拉追加去重', () => {
@@ -107,12 +108,17 @@ describe('小程序金额与列表口径', () => {
     expect(reset.map((x) => x.id)).toEqual([9]);
   });
 
-  it('排序切换：价格升降切换、销量待接入口径', () => {
+  it('排序切换：价格首次升序循环、销量首次降序循环、综合不参与切换', () => {
     expect(nextSort('comprehensive', 'price')).toBe('price_asc');
     expect(nextSort('price_asc', 'price')).toBe('price_desc');
     expect(nextSort('price_desc', 'price')).toBe('price_asc');
-    expect(nextSort('price_asc', 'sales')).toBe('sales');
-    expect(nextSort('sales', 'comprehensive')).toBe('comprehensive');
+    expect(nextSort('comprehensive', 'sales')).toBe('sales_desc');
+    expect(nextSort('sales_desc', 'sales')).toBe('sales_asc');
+    expect(nextSort('sales_asc', 'sales')).toBe('sales_desc');
+    expect(nextSort('price_asc', 'sales')).toBe('sales_desc');
+    expect(nextSort('sales_asc', 'price')).toBe('price_asc');
+    expect(nextSort('comprehensive', 'comprehensive')).toBe('comprehensive');
+    expect(nextSort('sales_desc', 'comprehensive')).toBe('comprehensive');
   });
 });
 
@@ -122,24 +128,27 @@ describe('小程序规格与售罄判定（BR-MP-04 / AC-N-09 / AC-E-14）', () 
     const first = initialSelectedSku(detail)!;
     expect(first.spec_text).toBe('云白 / S');
     expect(first.available_stock).toBe(12);
-    const summary = buildDetailSummary(detail, '女装 / 针织衫');
+    const summary = buildDetailSummary(detail);
     expect(summary.stockLabel).toBe('库存 43 件');
     expect(summary.bottomSoldOut).toBe(false);
 
     const sheet = computeSheetState(detail, [101, 201]);
     expect(sheet.stockText).toBe('12 件');
+    expect(sheet.stockLabel).toBe('库存 12 件');
     expect(sheet.confirmDisabled).toBe(false);
   });
 
-  it('组合库存 0：确认禁用且提示该规格已售罄', () => {
+  it('组合库存 0：提示条、数量与按钮禁用且文案为库存不足', () => {
     const detail = makeDetail(true);
     const sheet = computeSheetState(detail, [101, 203]);
     expect(sheet.selectedText).toBe('云白 / L');
     expect(sheet.stockText).toBe('0 件');
     expect(sheet.selectedComboSoldOut).toBe(true);
+    expect(sheet.stockInsufficient).toBe(true);
     expect(sheet.alertVisible).toBe(true);
+    expect(sheet.alertText).toBe('该规格库存不足，请选择其他规格');
     expect(sheet.confirmDisabled).toBe(true);
-    expect(sheet.confirmText).toBe('该规格已售罄');
+    expect(sheet.confirmText).toBe('库存不足');
   });
 
   it('规格值级售罄不可点击（value.sold_out=true 拦截）', () => {
@@ -159,12 +168,14 @@ describe('小程序规格与售罄判定（BR-MP-04 / AC-N-09 / AC-E-14）', () 
     allZero.skus.forEach((s) => { s.available_stock = 0; s.sold_out = true; s.sellable = false; });
     allZero.all_sold_out = true;
     allZero.sold_out = true;
-    expect(buildDetailSummary(allZero, '').bottomSoldOut).toBe(true);
+    expect(buildDetailSummary(allZero).bottomSoldOut).toBe(true);
 
     const stub = makeDetail(false);
-    expect(buildDetailSummary(stub, '').bottomSoldOut).toBe(false);
+    expect(buildDetailSummary(stub).bottomSoldOut).toBe(false);
+    expect(buildDetailSummary(stub).stockLabel).toBe('库存待确认');
     const sheet = computeSheetState(stub, [101, 201]);
-    expect(sheet.stockText).toBe('待 08 联通');
+    expect(sheet.stockText).toBe('待确认');
+    expect(sheet.stockLabel).toBe('库存待确认');
     expect(sheet.confirmDisabled).toBe(false);
   });
 });

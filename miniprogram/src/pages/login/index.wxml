@@ -1,5 +1,5 @@
-<view class="page-root">
-  <view class="statusbar" style="height: {{statusBarHeight}}px"></view>
+<view class="page-root login-root">
+  <view class="statusbar login-statusbar" style="height: {{statusBarHeight}}px"></view>
 
   <view wx:if="{{disabledBlocked}}" class="state-block" data-state="disabled" data-testid="login-disabled-panel">
     <view class="state-icon"><image class="state-icon-img" src="/assets/icons/lock.svg" mode="aspectFit" /></view>
@@ -11,75 +11,78 @@
     </view>
   </view>
 
-  <view wx:else class="u-login" data-state="success">
-    <view class="u-login-glow"></view>
-    <view class="u-login-brand">H</view>
-    <view class="u-login-copy">
-      <view class="u-login-title">欢迎回来</view>
-      <view class="u-login-title">今天也逛点好的</view>
-      <view class="u-login-sub">登录后同步会员等级、积分与余额。一个手机号只对应一个账号，换微信需确认换绑。</view>
-      <view class="u-login-badge">
-        <image class="u-login-badge-ico" src="/assets/icons/lock.svg" mode="aspectFit" />
-        <text>手机号仅用于账号识别</text>
-      </view>
-      <view class="u-login-perks">
-        <view class="u-perk">
-          <view class="u-perk-ico"><image class="u-perk-ico-img" src="/assets/icons/star.svg" mode="aspectFit" /></view>
-          <view><view class="u-perk-t">会员等级</view><view class="u-perk-s">等级与升级规则由 10 营销维护</view></view>
+  <view wx:else class="login-v2 {{textureEnabled ? 'is-texture' : ''}}" data-state="success" data-testid="login-page">
+    <view wx:if="{{textureEnabled}}" class="login-texture"></view>
+
+    <view class="login-brand" style="padding-top: {{brandTop}}px">
+      <block wx:if="{{brandLoading}}">
+        <view class="login-logo-skel" data-testid="login-brand-skeleton"></view>
+        <view class="login-name-skel"></view>
+      </block>
+      <block wx:else>
+        <view class="login-logo-wrap">
+          <image
+            wx:if="{{brandShowLogo}}"
+            class="login-logo-img"
+            src="{{brandLogoUrl}}"
+            mode="aspectFill"
+            binderror="onBrandLogoError"
+            data-testid="login-brand-logo"
+          />
+          <view wx:elif="{{brandState === 'ready'}}" class="login-logo-fallback login-logo-initial" data-testid="login-brand-initial">{{brandInitial}}</view>
+          <view wx:else class="login-logo-fallback" data-testid="login-brand-fallback-icon">
+            <image class="login-logo-neutral" src="/assets/icons/shop-neutral.svg" mode="aspectFit" />
+          </view>
         </view>
-        <view class="u-perk">
-          <view class="u-perk-ico"><image class="u-perk-ico-img" src="/assets/icons/check.svg" mode="aspectFit" /></view>
-          <view><view class="u-perk-t">积分账户</view><view class="u-perk-s">获得与消耗统一记账，可查流水</view></view>
-        </view>
-        <view class="u-perk u-perk-last">
-          <view class="u-perk-ico"><image class="u-perk-ico-img" src="/assets/icons/wallet.svg" mode="aspectFit" /></view>
-          <view><view class="u-perk-t">佣金余额</view><view class="u-perk-s">仅接收 04 佣金入账，不充值</view></view>
-        </view>
-      </view>
+        <view class="login-shop-name" data-testid="login-brand-name">{{brandName}}</view>
+        <view wx:if="{{brandDesc}}" class="login-brand-desc" data-testid="login-brand-desc">{{brandDesc}}</view>
+      </block>
     </view>
 
-    <view class="u-login-actions">
+    <view class="login-bottom">
+      <view
+        class="login-agree {{agreeBlocked ? 'is-error' : ''}}"
+        data-testid="agree-terms"
+        bindtap="onToggleAgree"
+        role="checkbox"
+        aria-checked="{{bothAgreed}}"
+      >
+        <view class="login-agree-hit" data-testid="agree-hit">
+          <view class="login-checkbox {{bothAgreed ? 'is-on' : ''}}">
+            <image wx:if="{{bothAgreed}}" class="login-check-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
+          </view>
+        </view>
+        <view class="login-agree-text">我已阅读并同意<text class="login-agree-link" catchtap="onViewAgreement" data-testid="login-view-agreement">《用户协议》</text>和<text class="login-agree-link" catchtap="onViewPrivacy" data-testid="login-view-privacy">《隐私政策》</text></view>
+      </view>
+
+      <view class="login-tip-slot {{tipKind === 'warn' ? 'is-warn' : ''}}" role="alert">
+        <text wx:if="{{tipMessage}}" class="login-tip-text" data-testid="login-error">{{tipMessage}}</text>
+      </view>
+
       <button
-        class="u-wx-btn"
+        wx:if="{{bothAgreed}}"
+        class="login-submit"
         open-type="getPhoneNumber"
         bindgetphonenumber="onGetPhoneNumber"
-        disabled="{{loading || !bothAgreed}}"
-        loading="{{loading}}"
+        disabled="{{loading}}"
+        aria-disabled="{{loading}}"
         data-testid="login-phone-btn"
       >
-        <view class="u-wx-ico"><image class="u-wx-ico-img" src="/assets/icons/chat.svg" mode="aspectFit" /></view>
+        <view wx:if="{{loading}}" class="login-spinner"></view>
+        <image wx:else class="login-wx-ico" src="/assets/icons/chat-white.svg" mode="aspectFit" />
         <text>{{loading ? '登录中…' : '微信手机号快捷登录'}}</text>
       </button>
-      <button class="u-direct-btn" bindtap="onDirectLogin" disabled="{{loading || !bothAgreed}}" data-testid="login-direct-btn">已绑定微信一键登录（免手机号授权）</button>
-
-      <view wx:if="{{errorMessage}}" class="u-error-box" data-testid="login-error">{{errorMessage}}</view>
-      <view wx:elif="{{infoMessage}}" class="u-warn-box" data-testid="login-info">{{infoMessage}}</view>
-      <view wx:if="{{termsGuideVisible}}" class="u-warn-box" data-testid="login-terms-guide">
-        <view style="font-weight:600">403 TERMS_NOT_ACCEPTED · 请先同意条款</view>
-        <view data-testid="login-terms-guide-msg">{{termsGuideMessage}}</view>
-        <view style="font-size:11px;margin-top:4px">未勾选或版本已更新时不会建立登录态。请分别勾选下方协议后重新登录，点击文档名可阅读全文。</view>
-      </view>
-      <view wx:if="{{!bothAgreed}}" class="u-form-note" data-testid="agreement-hint" style="margin-top:6px">未勾选协议不可登录，请先分别勾选下方两份协议</view>
-
-      <view class="u-agree" bindtap="onToggleTerms" data-testid="agree-terms">
-        <view class="u-checkbox {{agreedTerms ? 'is-on' : ''}}">
-          <image wx:if="{{agreedTerms}}" class="u-checkbox-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
-        </view>
-        <view><text>我已阅读并同意</text><text class="u-agree-link">《用户协议》</text><text wx:if="{{agreementVersionText}}" data-testid="login-agreement-ver">（{{agreementVersionText}}）</text></view>
-      </view>
-      <view class="u-agree" bindtap="onTogglePrivacy" data-testid="agree-privacy">
-        <view class="u-checkbox {{agreedPrivacy ? 'is-on' : ''}}">
-          <image wx:if="{{agreedPrivacy}}" class="u-checkbox-tick" src="/assets/icons/check-white.svg" mode="aspectFit" />
-        </view>
-        <view><text>我已阅读并同意</text><text class="u-agree-link">《隐私政策》</text><text wx:if="{{privacyVersionText}}" data-testid="login-privacy-ver">（{{privacyVersionText}}）</text></view>
-      </view>
-      <view class="dec-login-doc-links">
-        <text bindtap="onViewAgreement" data-testid="login-view-agreement">阅读《用户协议》全文</text>
-        <text style="color:#d0d0d6"> · </text>
-        <text bindtap="onViewPrivacy" data-testid="login-view-privacy">阅读《隐私政策》全文</text>
-      </view>
-      <view class="u-agree-note">两份文档需分别勾选；版本与同意校验以 06 条款模块为准，授权手机号仅用于登录</view>
-      <view class="u-login-foot">微信手机号授权为系统弹层，不读取通讯录 · 登录态 7 天</view>
+      <button
+        wx:else
+        class="login-submit is-disabled"
+        bindtap="onBlockedLoginTap"
+        aria-disabled="true"
+        data-testid="login-phone-btn"
+        data-disabled="true"
+      >
+        <image class="login-wx-ico is-muted" src="/assets/icons/chat.svg" mode="aspectFit" />
+        <text>微信手机号快捷登录</text>
+      </button>
     </view>
   </view>
 
@@ -90,7 +93,7 @@
       <view class="u-warn-box" style="margin-top:14px">换绑后原微信将无法再直接登录该账号（再次登录需重新绑定手机号）；积分、余额、会员等级与历史记录仍归属同一主账号，不做多账号合并。</view>
       <view class="u-sheet-actions">
         <button
-          class="u-wx-btn"
+          class="login-rebind-confirm"
           open-type="getPhoneNumber"
           bindgetphonenumber="onConfirmRebind"
           disabled="{{rebindLoading}}"

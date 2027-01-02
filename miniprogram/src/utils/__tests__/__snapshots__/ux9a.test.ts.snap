@@ -1,0 +1,225 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`v2 商品详情：精简、规格行、库存提示与弹层禁用态 > 弹层库存口径：头图同步「库存 N 件」，0 件禁用按钮并显示库存不足提示条 1`] = `
+{
+  "okSheet": {
+    "alertText": "该规格库存不足，请选择其他规格",
+    "alertVisible": false,
+    "confirmDisabled": false,
+    "confirmText": "确定",
+    "priceText": "89.00",
+    "selectedComboSoldOut": false,
+    "selectedSkuId": 1,
+    "selectedText": "云白 / S",
+    "stockInsufficient": false,
+    "stockLabel": "库存 2 件",
+    "stockText": "2 件",
+  },
+  "zeroSheet": {
+    "alertText": "该规格库存不足，请选择其他规格",
+    "alertVisible": true,
+    "confirmDisabled": true,
+    "confirmText": "库存不足",
+    "priceText": "89.00",
+    "selectedComboSoldOut": true,
+    "selectedSkuId": 1,
+    "selectedText": "云白 / S",
+    "stockInsufficient": true,
+    "stockLabel": "库存 0 件",
+    "stockText": "0 件",
+  },
+}
+`;
+
+exports[`v2 商品详情：精简、规格行、库存提示与弹层禁用态 > 详情摘要：普通库存 / 1–5 件仅剩 N 件 / 0 件 / 未联通；无价格标签、长 meta、分销字段 1`] = `
+{
+  "low": {
+    "priceRangeText": "¥89.00–¥129.00",
+    "stockLabel": "仅剩 2 件",
+    "stockLow": true,
+  },
+  "normal": {
+    "bottomSoldOut": false,
+    "priceRangeText": "¥89.00–¥129.00",
+    "stockLabel": "库存 43 件",
+  },
+  "unknown": {
+    "stockLabel": "库存待确认",
+    "stockLow": false,
+  },
+  "zero": {
+    "stockLabel": "库存 0 件",
+    "stockLow": true,
+  },
+}
+`;
+
+exports[`v2 排序与销量：工具口径与 API 约定 > 排序三态与提示文案全表（快照） 1`] = `
+[
+  {
+    "changed": false,
+    "current": "comprehensive",
+    "next": "comprehensive",
+    "salesMode": false,
+    "tapped": "comprehensive",
+    "toast": "",
+  },
+  {
+    "changed": true,
+    "current": "comprehensive",
+    "next": "price_asc",
+    "salesMode": false,
+    "tapped": "price",
+    "toast": "已按价格从低到高排序",
+  },
+  {
+    "changed": true,
+    "current": "comprehensive",
+    "next": "sales_desc",
+    "salesMode": true,
+    "tapped": "sales",
+    "toast": "已按销量从高到低排序",
+  },
+  {
+    "changed": true,
+    "current": "price_asc",
+    "next": "comprehensive",
+    "salesMode": false,
+    "tapped": "comprehensive",
+    "toast": "已恢复综合排序",
+  },
+  {
+    "changed": true,
+    "current": "price_asc",
+    "next": "price_desc",
+    "salesMode": false,
+    "tapped": "price",
+    "toast": "已按价格从高到低排序",
+  },
+  {
+    "changed": true,
+    "current": "price_asc",
+    "next": "sales_desc",
+    "salesMode": true,
+    "tapped": "sales",
+    "toast": "已按销量从高到低排序",
+  },
+  {
+    "changed": true,
+    "current": "price_desc",
+    "next": "comprehensive",
+    "salesMode": false,
+    "tapped": "comprehensive",
+    "toast": "已恢复综合排序",
+  },
+  {
+    "changed": true,
+    "current": "price_desc",
+    "next": "price_asc",
+    "salesMode": false,
+    "tapped": "price",
+    "toast": "已按价格从低到高排序",
+  },
+  {
+    "changed": true,
+    "current": "price_desc",
+    "next": "sales_desc",
+    "salesMode": true,
+    "tapped": "sales",
+    "toast": "已按销量从高到低排序",
+  },
+  {
+    "changed": true,
+    "current": "sales_desc",
+    "next": "comprehensive",
+    "salesMode": false,
+    "tapped": "comprehensive",
+    "toast": "已恢复综合排序",
+  },
+  {
+    "changed": true,
+    "current": "sales_desc",
+    "next": "price_asc",
+    "salesMode": false,
+    "tapped": "price",
+    "toast": "已按价格从低到高排序",
+  },
+  {
+    "changed": true,
+    "current": "sales_desc",
+    "next": "sales_asc",
+    "salesMode": true,
+    "tapped": "sales",
+    "toast": "已按销量从低到高排序",
+  },
+  {
+    "changed": true,
+    "current": "sales_asc",
+    "next": "comprehensive",
+    "salesMode": false,
+    "tapped": "comprehensive",
+    "toast": "已恢复综合排序",
+  },
+  {
+    "changed": true,
+    "current": "sales_asc",
+    "next": "price_asc",
+    "salesMode": false,
+    "tapped": "price",
+    "toast": "已按价格从低到高排序",
+  },
+  {
+    "changed": true,
+    "current": "sales_asc",
+    "next": "sales_desc",
+    "salesMode": true,
+    "tapped": "sales",
+    "toast": "已按销量从高到低排序",
+  },
+]
+`;
+
+exports[`v2 排序与销量：工具口径与 API 约定 > 销量文案与卡片视图：千分位、仅销量态由页面按排序展示 1`] = `
+{
+  "salesLabel": "近 30 天售出 1,286 件",
+  "sales_30d": 1286,
+  "skuTag": "2 个 SKU",
+}
+`;
+
+exports[`v2 登录页：品牌三种态、协议拦截与纸纹开关 > 品牌视图纯函数三态与快照：已配置 Logo、无 Logo / Logo 失败用首字、未配置 / 失败中性回退 1`] = `
+[
+  {
+    "desc": "",
+    "initial": "H",
+    "logoUrl": "https://cdn.test/logo.png",
+    "name": "HOPE 严选",
+    "showLogo": true,
+    "state": "ready",
+  },
+  {
+    "desc": "",
+    "initial": "云",
+    "logoUrl": "",
+    "name": "云杉生活馆",
+    "showLogo": false,
+    "state": "ready",
+  },
+  {
+    "desc": "",
+    "initial": "云",
+    "logoUrl": "",
+    "name": "云杉生活馆",
+    "showLogo": false,
+    "state": "ready",
+  },
+  {
+    "desc": "店铺信息暂未配置",
+    "initial": "",
+    "logoUrl": "",
+    "name": "欢迎光临",
+    "showLogo": false,
+    "state": "fallback",
+  },
+]
+`;

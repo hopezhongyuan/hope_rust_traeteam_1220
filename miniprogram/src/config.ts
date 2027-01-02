@@ -11,3 +11,6 @@ const injectedApiBaseUrl =
 
 export const API_BASE_URL = injectedApiBaseUrl;
 export const REQUEST_TIMEOUT = 10000;
+
+/** 登录页可选纸纹开关：默认关闭，仅使用柔和渐变主背景；需要时改为 true 叠加极轻纸纹与柔光。 */
+export const LOGIN_PAPER_TEXTURE = false;

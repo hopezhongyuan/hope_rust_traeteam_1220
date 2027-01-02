@@ -112,6 +112,13 @@ export function resolveAdJumpUrl(ad: { jump_type: string; jump_target: string })
   return null;
 }
 
+/** 弹窗广告必须有有效图片地址才展示，避免出现只剩遮罩的空白弹窗。 */
+export function hasValidPopupAdImage(ad: { image_url?: string | null } | null | undefined): boolean {
+  return Boolean(ad && typeof ad.image_url === 'string' && ad.image_url.trim());
+}
+
+export const POPUP_AD_UNAVAILABLE_TIP = '活动暂不可用';
+
 /** 05 当前没有 C 端独立上传/全库选择接口；收集已公开页面与店铺返回中真实携带的 05 asset_id 供作者选图。 */
 export function collectPublic05Assets(roots: unknown[]): Array<{ asset_id: number; url: string }> {
   const found = new Map<number, { asset_id: number; url: string }>();

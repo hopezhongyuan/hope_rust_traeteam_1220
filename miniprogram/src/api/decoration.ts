@@ -99,6 +99,17 @@ export interface MpConsentResult {
   idempotent: boolean;
 }
 
+/** 公开品牌只读口径：GET /api/brand 匿名可读，仅返回 configured/name/logo_url，不自动初始化店铺。 */
+export interface MpBrandData {
+  configured: boolean;
+  name: string | null;
+  logo_url: string | null;
+}
+
+export function fetchMpBrand(): Promise<MpBrandData> {
+  return rawApiRequest<MpBrandData>('/api/brand', { method: 'GET' });
+}
+
 /** 公开读取已发布微页面（草稿/下线服务端返回 404，不带 C 端 token 也不受登录态影响）。 */
 export function fetchMpDecoPage(idOrHome: string | number = 'home'): Promise<MpPageData> {
   return rawApiRequest<MpPageData>(`/api/page/${encodeURIComponent(String(idOrHome || 'home'))}`, { method: 'GET' });
