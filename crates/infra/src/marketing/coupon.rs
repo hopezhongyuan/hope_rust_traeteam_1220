@@ -1086,7 +1086,7 @@ struct CouponCardRow {
     status: String,
 }
 
-async fn increment_claim_counter(
+pub(crate) async fn increment_claim_counter(
     conn: &mut PgConnection,
     template_id: i64,
     user_id: i64,

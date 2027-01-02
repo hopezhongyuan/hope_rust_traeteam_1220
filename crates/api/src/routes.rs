@@ -615,6 +615,34 @@ pub fn build_router(state: AppState) -> Router {
             post(mkt_admin::grant_coupon),
         )
         .route(
+            "/admin/marketing/coupons/{id}/tag-grant/preview",
+            get(mkt_admin::coupon_tag_preview),
+        )
+        .route(
+            "/admin/marketing/coupons/{id}/tag-grant-batches",
+            get(mkt_admin::list_coupon_tag_batches).post(mkt_admin::create_coupon_tag_batch),
+        )
+        .route(
+            "/admin/marketing/coupons/{id}/tag-grant-batches/{batch_id}",
+            get(mkt_admin::get_coupon_tag_batch),
+        )
+        .route(
+            "/admin/marketing/coupons/{id}/tag-grant-batches/{batch_id}/execute",
+            post(mkt_admin::execute_coupon_tag_batch),
+        )
+        .route(
+            "/admin/marketing/coupons/{id}/tag-grant-batches/{batch_id}/retry",
+            post(mkt_admin::retry_coupon_tag_batch),
+        )
+        .route(
+            "/admin/marketing/coupons/{id}/tag-grant-batches/{batch_id}/items",
+            get(mkt_admin::list_coupon_tag_items),
+        )
+        .route(
+            "/admin/marketing/coupons/{id}/tag-grant-batches/{batch_id}/items/export",
+            get(mkt_admin::export_coupon_tag_items),
+        )
+        .route(
             "/admin/marketing/coupon-grants",
             get(mkt_admin::list_coupon_grants),
         )
