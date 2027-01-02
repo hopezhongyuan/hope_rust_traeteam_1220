@@ -42,19 +42,22 @@
 .bn-art { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); width: 44px; height: 44px; opacity: 0.55; z-index: 1; }
 .bn-art-img { position: absolute; right: 12px; top: 50%; transform: translateY(-50%); width: 50px; height: 50px; border-radius: 16px; opacity: 0.86; z-index: 1; }
 
-.cat-sort { display: flex; align-items: center; height: 36px; margin: 8px 0; padding: 0 6px; background: #fff; border-radius: 14px; border: 1px solid rgba(0, 0, 0, 0.04); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.025); }
-.sort-btn { flex: 1; height: 100%; display: flex; align-items: center; justify-content: center; gap: 2px; font-size: 12px; color: #6e6e73; white-space: nowrap; }
+/* 排序栏与商品列表统一：高 44 热区，字 12/18，选中加粗；未选中灰双三角，升序上蓝、降序下蓝 */
+.cat-sort { display: flex; align-items: center; height: 44px; margin: 8px 0; padding: 0 6px; background: #fff; border-radius: 14px; border: 1px solid rgba(0, 0, 0, 0.04); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.025); box-sizing: border-box; }
+.sort-btn { flex: 1; height: 44px; display: flex; align-items: center; justify-content: center; gap: 5px; font-size: 12px; line-height: 18px; font-weight: 400; color: #6e6e73; white-space: nowrap; }
 .sort-btn.on { color: #1d1d1f; font-weight: 600; }
 .sort-btn.fn { font-weight: 400; color: #6e6e73; }
 .sort-filter-ico { width: 13px; height: 13px; flex: 0 0 13px; }
-.sort-tag { font-size: 9px; line-height: 1; padding: 2px 3px; border-radius: 4px; background: #fff5e6; color: #a05a00; font-weight: 400; }
-.car { display: flex; flex-direction: column; gap: 1.5px; margin-left: 1px; }
-.car .up { display: block; width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-bottom: 4px solid #c7c7cc; }
-.car .dn { display: block; width: 0; height: 0; border-left: 3px solid transparent; border-right: 3px solid transparent; border-top: 4px solid #c7c7cc; }
-.sort-btn.asc .car .up { border-bottom-color: #0071e3; }
-.sort-btn.desc .car .dn { border-top-color: #0071e3; }
+.car { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; width: 9px; height: 12px; }
+.car .up { display: block; width: 0; height: 0; border-left: 4.5px solid transparent; border-right: 4.5px solid transparent; border-bottom: 5px solid #b9bdc5; }
+.car .dn { display: block; width: 0; height: 0; border-left: 4.5px solid transparent; border-right: 4.5px solid transparent; border-top: 5px solid #b9bdc5; }
+.sort-btn.on.asc .car .up { border-bottom-color: #0071e3; }
+.sort-btn.on.asc .car .dn { border-top-color: #d3d6dc; }
+.sort-btn.on.desc .car .dn { border-top-color: #0071e3; }
+.sort-btn.on.desc .car .up { border-bottom-color: #d3d6dc; }
 
-.cat-sales-note { margin: 0 0 8px; padding: 8px 10px; border-radius: 8px; background: #fff9ef; color: #8a5a10; font-size: 11px; line-height: 1.5; }
+/* 排序轻提示：与商品列表一致，屏幕水平居中约 48% 高度，最大宽 280，13/18 白字 */
+.sort-toast { position: fixed; left: 50%; top: 48%; transform: translate(-50%, -50%); max-width: 280px; padding: 13px 16px; border-radius: 12px; background: rgba(17, 17, 17, 0.78); color: #ffffff; font-size: 13px; line-height: 18px; text-align: center; z-index: 90; box-sizing: border-box; }
 .cat-meta { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 0 2px 7px; font-size: 11px; color: #8e8e93; line-height: 1.3; }
 
 .cat-cards { display: flex; flex-direction: column; gap: 8px; }
@@ -63,7 +66,9 @@
 .cat-thumb-ph { display: flex; align-items: center; justify-content: center; font-size: 11px; color: #b3b3bc; }
 .cat-info { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .cc-name { font-size: 13px; font-weight: 600; line-height: 1.3; letter-spacing: -0.01em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.cc-spec { font-size: 11px; color: #8e8e93; line-height: 1.4; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cc-spec { display: flex; align-items: center; gap: 5px; font-size: 11px; color: #8e8e93; line-height: 1.4; margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 仅销量排序展示：11px 灰字、无底色，与「N 个 SKU」同一行 */
+.cc-sales { font-size: 11px; line-height: 18px; color: #8e8e93; white-space: nowrap; flex: 0 0 auto; }
 .cc-tags { display: flex; gap: 4px; min-height: 0; margin-top: 2px; }
 .cc-tag { height: 18px; padding: 0 6px; border-radius: 4px; font-size: 9.5px; display: inline-flex; align-items: center; white-space: nowrap; }
 .cc-tag.warn { background: #fff5e6; color: #a05a00; }

@@ -1,36 +1,59 @@
 import { mpLogin, requestWxLoginCode } from '../../api/user';
-import { fetchMpTermsCurrent } from '../../api/decoration';
+import { fetchMpBrand, fetchMpTermsCurrent } from '../../api/decoration';
 import { ensureGuestCartMerged } from '../../api/cart';
 import { MpApiError } from '../../api/request';
 import { saveSession } from '../../utils/session';
 import { callShopServicePhone } from '../../utils/customerService';
+import { LOGIN_PAPER_TEXTURE } from '../../config';
+import {
+  LOGIN_AGREEMENT_UPDATED_MESSAGE,
+  LOGIN_AGREE_BLOCK_MESSAGE,
+  LOGIN_FAILED_MESSAGE,
+  LOGIN_PHONE_CANCEL_MESSAGE,
+  resolveLoginBrandView,
+} from '../../utils/login';
 import {
   buildAgreementVersionParam,
   getStatusBarHeight,
-  mpUserErrorMessage,
 } from '../../utils/userFormat';
+
+function loginErrorText(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  if (code === 'PHONE_AUTH_FAILED') return LOGIN_PHONE_CANCEL_MESSAGE;
+  if (code === 'CODE_INVALID') return '登录凭证已失效，请重新点击登录';
+  if (code === 'NETWORK_ERROR') return '网络异常，请稍后重试';
+  return LOGIN_FAILED_MESSAGE;
+}
 
 Page({
   data: {
     statusBarHeight: 20,
+    brandTop: 156,
+    textureEnabled: LOGIN_PAPER_TEXTURE,
+    brandLoading: true,
+    brandState: 'loading' as 'loading' | 'ready' | 'fallback',
+    brandName: '',
+    brandLogoUrl: '',
+    brandShowLogo: false,
+    brandInitial: '',
+    brandDesc: '',
     agreedTerms: false,
     agreedPrivacy: false,
     bothAgreed: false,
+    agreeBlocked: false,
     loading: false,
-    errorMessage: '',
-    infoMessage: '',
+    tipMessage: '',
+    tipKind: '' as '' | 'error' | 'warn',
     disabledBlocked: false,
     rebindVisible: false,
     rebindPhoneMasked: '',
     rebindLoading: false,
-    agreementVersionText: '',
-    privacyVersionText: '',
-    termsGuideVisible: false,
-    termsGuideMessage: '',
   },
 
   termsVersionsLoaded: false,
   redirectUrl: '',
+  agreementVersionText: '',
+  privacyVersionText: '',
 
   onLoad(query: Record<string, string | undefined> = {}) {
     const rawRedirect = query.redirect || '';
@@ -39,7 +62,12 @@ Page({
       decoded = decodeURIComponent(rawRedirect);
     } catch { /* keep raw */ }
     this.redirectUrl = decoded.startsWith('/pages/') && !decoded.startsWith('/pages/login/index') ? decoded : '';
-    this.setData({ statusBarHeight: getStatusBarHeight() });
+    const statusBarHeight = getStatusBarHeight();
+    this.setData({
+      statusBarHeight,
+      brandTop: Math.max(120, 200 - statusBarHeight),
+    });
+    void this.loadBrand();
     void this.loadTermsVersions();
   },
 
@@ -47,14 +75,57 @@ Page({
     if (this.termsVersionsLoaded) void this.loadTermsVersions();
   },
 
+  async loadBrand() {
+    this.setData({ brandLoading: true, brandState: 'loading' });
+    try {
+      const brand = await fetchMpBrand();
+      const view = resolveLoginBrandView(brand, false);
+      this.setData({
+        brandLoading: false,
+        brandState: view.state,
+        brandName: view.name,
+        brandLogoUrl: view.logoUrl,
+        brandShowLogo: view.showLogo,
+        brandInitial: view.initial,
+        brandDesc: view.desc,
+      });
+    } catch {
+      // 品牌请求失败 / 限流 / 超时走中性回退，不阻塞勾选与登录
+      const view = resolveLoginBrandView(null, true);
+      this.setData({
+        brandLoading: false,
+        brandState: view.state,
+        brandName: view.name,
+        brandLogoUrl: view.logoUrl,
+        brandShowLogo: view.showLogo,
+        brandInitial: view.initial,
+        brandDesc: view.desc,
+      });
+    }
+  },
+
+  onBrandLogoError() {
+    const view = resolveLoginBrandView(
+      { configured: this.data.brandState === 'ready', name: this.data.brandName, logo_url: this.data.brandLogoUrl },
+      true,
+    );
+    this.setData({
+      brandLoading: false,
+      brandState: view.state,
+      brandName: view.name,
+      brandLogoUrl: view.logoUrl,
+      brandShowLogo: view.showLogo,
+      brandInitial: view.initial,
+      brandDesc: view.desc,
+    });
+  },
+
   async loadTermsVersions() {
     try {
       const res = await fetchMpTermsCurrent();
       this.termsVersionsLoaded = true;
-      this.setData({
-        agreementVersionText: res.agreement?.version_no || '',
-        privacyVersionText: res.privacy?.version_no || '',
-      });
+      this.agreementVersionText = res.agreement?.version_no || '';
+      this.privacyVersionText = res.privacy?.version_no || '';
     } catch { /* 条款查询失败不阻塞登录交互，提交时由服务端门禁裁决 */ }
   },
 
@@ -66,48 +137,40 @@ Page({
     wx.navigateTo({ url: '/pages/terms/index?doc_type=privacy' });
   },
 
-  onToggleTerms() {
-    const agreedTerms = !this.data.agreedTerms;
+  onToggleAgree() {
+    const next = !this.data.bothAgreed;
     this.setData({
-      agreedTerms,
-      bothAgreed: agreedTerms && this.data.agreedPrivacy,
-      termsGuideVisible: agreedTerms && this.data.agreedPrivacy ? false : this.data.termsGuideVisible,
+      agreedTerms: next,
+      agreedPrivacy: next,
+      bothAgreed: next,
+      agreeBlocked: false,
+      tipMessage: '',
+      tipKind: '',
     });
   },
 
-  onTogglePrivacy() {
-    const agreedPrivacy = !this.data.agreedPrivacy;
+  onBlockedLoginTap() {
+    if (this.data.loading) return;
+    // 未勾选：只高亮协议行并提示，不调用 wx.login / 不拉起手机号授权
     this.setData({
-      agreedPrivacy,
-      bothAgreed: this.data.agreedTerms && agreedPrivacy,
-      termsGuideVisible: this.data.agreedTerms && agreedPrivacy ? false : this.data.termsGuideVisible,
+      agreeBlocked: true,
+      tipMessage: LOGIN_AGREE_BLOCK_MESSAGE,
+      tipKind: 'error',
     });
   },
 
   onGetPhoneNumber(e: { detail?: { code?: string } }) {
     if (this.data.loading) return;
     if (!this.data.bothAgreed) {
-      this.setData({ errorMessage: '请先勾选并同意《用户协议》和《隐私政策》' });
+      this.onBlockedLoginTap();
       return;
     }
     const phoneCode = e && e.detail ? e.detail.code : '';
     if (!phoneCode) {
-      this.setData({
-        errorMessage: '手机号授权已取消或失败，请点击上方按钮重新授权',
-        infoMessage: '',
-      });
+      this.setData({ tipMessage: LOGIN_PHONE_CANCEL_MESSAGE, tipKind: 'error' });
       return;
     }
     void this.runLogin({ phone_code: phoneCode, confirm_rebind: false });
-  },
-
-  onDirectLogin() {
-    if (this.data.loading) return;
-    if (!this.data.bothAgreed) {
-      this.setData({ errorMessage: '请先勾选并同意《用户协议》和《隐私政策》' });
-      return;
-    }
-    void this.runLogin({});
   },
 
   onCancelRebind() {
@@ -118,19 +181,19 @@ Page({
   onConfirmRebind(e: { detail?: { code?: string } }) {
     if (this.data.rebindLoading || this.data.loading) return;
     if (!this.data.bothAgreed) {
-      this.setData({ rebindVisible: false, errorMessage: '请先勾选并同意《用户协议》和《隐私政策》' });
+      this.setData({ rebindVisible: false, agreeBlocked: true, tipMessage: LOGIN_AGREE_BLOCK_MESSAGE, tipKind: 'error' });
       return;
     }
     const phoneCode = e && e.detail ? e.detail.code : '';
     if (!phoneCode) {
-      this.setData({ rebindVisible: false, errorMessage: '手机号授权已取消或失败，请重新授权后再确认换绑' });
+      this.setData({ rebindVisible: false, tipMessage: LOGIN_PHONE_CANCEL_MESSAGE, tipKind: 'error' });
       return;
     }
     void this.runLogin({ phone_code: phoneCode, confirm_rebind: true });
   },
 
   onDisabledRetry() {
-    this.setData({ disabledBlocked: false, errorMessage: '' });
+    this.setData({ disabledBlocked: false, tipMessage: '', tipKind: '' });
   },
 
   onContactService() {
@@ -141,8 +204,8 @@ Page({
     if (this.data.loading) return;
     this.setData({
       loading: true,
-      errorMessage: '',
-      infoMessage: '',
+      tipMessage: '',
+      tipKind: '',
       rebindLoading: Boolean(extra.confirm_rebind),
     });
     try {
@@ -154,11 +217,11 @@ Page({
         confirm_rebind: extra.confirm_rebind || false,
         agreed_terms: this.data.agreedTerms,
         agreed_privacy: this.data.agreedPrivacy,
-        agreement_version: buildAgreementVersionParam(this.data.agreementVersionText, this.data.privacyVersionText),
+        agreement_version: buildAgreementVersionParam(this.agreementVersionText, this.privacyVersionText),
       });
       if (res.status === 'authenticated' && res.token && res.user) {
         saveSession(res.token, res.expires_at || '', res.user);
-        this.setData({ rebindVisible: false, termsGuideVisible: false });
+        this.setData({ rebindVisible: false });
         // 登录成功后合并本机暂存购物车（失败保留本机暂存，由购物车页顶部条重试，不阻塞登录）
         let mergeToast = '';
         try {
@@ -174,9 +237,7 @@ Page({
           wx.reLaunch({ url: this.redirectUrl || fallback });
         }
       } else {
-        this.setData({
-          infoMessage: '当前微信尚未绑定手机号，请点击上方「微信手机号快捷登录」完成绑定。',
-        });
+        this.setData({ tipMessage: '请点击「微信手机号快捷登录」完成手机号绑定', tipKind: 'error' });
       }
     } catch (err) {
       if (err instanceof MpApiError && err.code === 'PHONE_BOUND_OTHER') {
@@ -184,28 +245,25 @@ Page({
         this.setData({
           rebindVisible: true,
           rebindPhoneMasked: details.phone_masked || '',
-          errorMessage: '',
+          tipMessage: '',
+          tipKind: '',
         });
       } else if (err instanceof MpApiError && err.code === 'TERMS_NOT_ACCEPTED') {
-        // 403 条款未同意：不建立登录态，展示条款引导而不是「账号已被禁用」（DEC-E-09）
-        const details = (err.details || {}) as { missing?: string[] };
-        const missing = Array.isArray(details.missing) ? details.missing : [];
-        const agreedTerms = missing.includes('agreement') ? false : this.data.agreedTerms;
-        const agreedPrivacy = missing.includes('privacy') ? false : this.data.agreedPrivacy;
+        // 403 条款未同意：不建立登录态，自动取消勾选并提示重新同意，不暴露技术字段
         this.setData({
-          agreedTerms,
-          agreedPrivacy,
-          bothAgreed: agreedTerms && agreedPrivacy,
-          termsGuideVisible: true,
-          termsGuideMessage: err.message || '请先阅读并同意当前版本的用户协议与隐私政策',
+          agreedTerms: false,
+          agreedPrivacy: false,
+          bothAgreed: false,
+          agreeBlocked: false,
+          tipMessage: LOGIN_AGREEMENT_UPDATED_MESSAGE,
+          tipKind: 'warn',
           disabledBlocked: false,
           rebindVisible: false,
-          infoMessage: '',
         });
       } else if (err instanceof MpApiError && err.code === 'ACCOUNT_DISABLED') {
-        this.setData({ disabledBlocked: true, rebindVisible: false, errorMessage: '', termsGuideVisible: false });
+        this.setData({ disabledBlocked: true, rebindVisible: false, tipMessage: '', tipKind: '' });
       } else {
-        this.setData({ errorMessage: mpUserErrorMessage(err) });
+        this.setData({ tipMessage: loginErrorText(err), tipKind: 'error' });
       }
     } finally {
       this.setData({ loading: false, rebindLoading: false });

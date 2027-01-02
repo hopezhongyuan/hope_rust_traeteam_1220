@@ -1,7 +1,7 @@
 import { fetchMpCategories, fetchMpProductDetail, fetchMpProducts } from '../../api/request';
 import { addProductSkuToCart, getCartBadgeText } from '../../api/cart';
 import type { MpProductDetail, MpSkuDto, MpSort } from '../../types';
-import { mergeProductPages, nextSort, type CardViewModel } from '../../utils/format';
+import { mergeProductPages, nextSort, sortToastText, type CardViewModel } from '../../utils/format';
 import { cartMaxQtyReason, cartRowMaxQty } from '../../utils/cart';
 import { buildSharedTabBar, handleSharedTabBarTap, loadSharedTabBar } from '../../utils/tabBar';
 import {
@@ -46,7 +46,11 @@ Page({
     moreErrorDetail: '',
     retryTargetPage: 1,
     retryTargetMode: 'more' as 'more' | 'refresh',
-    showSalesNote: false,
+    sortSwitching: false,
+    sortSkeletonVisible: false,
+    sortToast: '',
+    sortToastKind: '' as '' | 'error',
+    listScrollTop: 0,
     cartBadgeText: '',
     navItems: buildSharedTabBar(null, { page: 'product-list' }),
     addSheetVisible: false,
@@ -65,6 +69,33 @@ Page({
 
   searchTimer: null as number | null,
   requestSeq: 0,
+  sortSeq: 0,
+  lastScrollTop: 0,
+  sortToastTimer: null as number | null,
+  sortSkeletonTimer: null as number | null,
+  sortBase: null as null | {
+    sort: MpSort;
+    items: CardViewModel[];
+    page: number;
+    total: number;
+    hasMore: boolean;
+    scrollTop: number;
+  },
+
+  clearSortTimers() {
+    if (this.sortToastTimer !== null) {
+      clearTimeout(this.sortToastTimer);
+      this.sortToastTimer = null;
+    }
+    if (this.sortSkeletonTimer !== null) {
+      clearTimeout(this.sortSkeletonTimer);
+      this.sortSkeletonTimer = null;
+    }
+  },
+
+  onListScroll(e: WechatMiniprogram.CustomEvent<{ scrollTop: number }>) {
+    this.lastScrollTop = e.detail.scrollTop || 0;
+  },
 
   onLoad(query: Record<string, string | undefined>) {
     const initialCat = query.category_id ? String(query.category_id) : '';
@@ -100,6 +131,9 @@ Page({
 
   onUnload() {
     if (this.searchTimer !== null) clearTimeout(this.searchTimer);
+    this.clearSortTimers();
+    this.requestSeq += 1;
+    this.sortSeq += 1;
   },
 
   onPullDownRefresh() {
@@ -164,7 +198,15 @@ Page({
         loadError: '',
         moreError: '',
         moreErrorDetail: '',
+        ...(mode !== 'more' ? { sortSwitching: false, sortSkeletonVisible: false } : {}),
       });
+      if (mode !== 'more') {
+        this.sortBase = null;
+        if (this.sortSkeletonTimer !== null) {
+          clearTimeout(this.sortSkeletonTimer);
+          this.sortSkeletonTimer = null;
+        }
+      }
     } catch (err) {
       if (seq !== this.requestSeq) return;
       const msg = err instanceof Error ? err.message : '网络异常';
@@ -225,13 +267,125 @@ Page({
   },
 
   onSortTap(e: WechatMiniprogram.CustomEvent<{ sortby: 'comprehensive' | 'price' | 'sales' }>) {
-    const next = nextSort(this.data.sort, e.currentTarget.dataset.sortby);
-    if (next === this.data.sort) return;
+    const current = this.data.sort;
+    const next = nextSort(current, e.currentTarget.dataset.sortby);
+    // 综合已选中再点不重载；无变化时不请求也不提示
+    if (next === current) return;
+    void this.switchSort(next);
+  },
+
+  /**
+   * 排序切换：按最后一次点击为准；成功替换列表，失败原子回退切换前排序、列表、计数与滚动位置。
+   * 超过 150ms 才显示 3 行骨架，成功/失败轻提示分别 1.2s / 2.0s。
+   */
+  async switchSort(next: MpSort) {
+    const base =
+      this.sortBase ||
+      ({
+        sort: this.data.sort,
+        items: this.data.items,
+        page: this.data.page,
+        total: this.data.total,
+        hasMore: this.data.hasMore,
+        scrollTop: this.lastScrollTop || 0,
+      } as {
+        sort: MpSort;
+        items: CardViewModel[];
+        page: number;
+        total: number;
+        hasMore: boolean;
+        scrollTop: number;
+      });
+    this.sortBase = base;
+    const sortSeq = ++this.sortSeq;
+    const seq = ++this.requestSeq;
+    let failed = false;
+    this.clearSortTimers();
     this.setData({
       sort: next,
-      showSalesNote: next === 'sales',
+      loadingMore: false,
+      moreError: '',
+      moreErrorDetail: '',
+      loadError: '',
+      sortSwitching: true,
+      sortSkeletonVisible: false,
+      listScrollTop: base.scrollTop,
+      sortToast: sortToastText(next),
+      sortToastKind: '',
     });
-    void this.loadPage(1, this.data.items.length ? 'refresh' : 'initial');
+    if (base.scrollTop > 0) {
+      // 切换即将生效前滚回顶部；先写入原位置再置 0，确保 scroll-top 属性变化触发滚动
+      setTimeout(() => {
+        if (sortSeq === this.sortSeq && !failed) this.setData({ listScrollTop: 0 });
+      }, 0);
+    }
+    this.lastScrollTop = 0;
+    this.sortToastTimer = setTimeout(() => {
+      this.sortToastTimer = null;
+      if (sortSeq === this.sortSeq) this.setData({ sortToast: '', sortToastKind: '' });
+    }, 1200) as unknown as number;
+    this.sortSkeletonTimer = setTimeout(() => {
+      this.sortSkeletonTimer = null;
+      if (sortSeq === this.sortSeq) this.setData({ sortSkeletonVisible: true });
+    }, 150) as unknown as number;
+
+    try {
+      const res = await fetchMpProducts({
+        category_id: this.data.categoryId ? Number(this.data.categoryId) : undefined,
+        keyword: this.data.keyword,
+        sort: next,
+        page: 1,
+        page_size: 20,
+      });
+      if (seq !== this.requestSeq || sortSeq !== this.sortSeq) return;
+      if (this.sortSkeletonTimer !== null) {
+        clearTimeout(this.sortSkeletonTimer);
+        this.sortSkeletonTimer = null;
+      }
+      const merged = mergeProductPages([], res.items || [], 1);
+      this.sortBase = null;
+      this.setData({
+        items: merged,
+        page: res.page || 1,
+        total: res.total || 0,
+        hasMore: Boolean(res.has_more),
+        salesPending: Boolean(res.sales_pending),
+        inventoryConnected: Boolean(res.inventory_connected),
+        loading: false,
+        sortSwitching: false,
+        sortSkeletonVisible: false,
+        loadError: '',
+        moreError: '',
+        moreErrorDetail: '',
+      });
+    } catch {
+      if (seq !== this.requestSeq || sortSeq !== this.sortSeq) return;
+      failed = true;
+      this.clearSortTimers();
+      this.sortBase = null;
+      this.lastScrollTop = base.scrollTop;
+      this.setData({
+        sort: base.sort,
+        items: base.items,
+        page: base.page,
+        total: base.total,
+        hasMore: base.hasMore,
+        listScrollTop: base.scrollTop,
+        loading: false,
+        loadingMore: false,
+        sortSwitching: false,
+        sortSkeletonVisible: false,
+        loadError: '',
+        moreError: '',
+        moreErrorDetail: '',
+        sortToast: '切换排序失败，请重试',
+        sortToastKind: 'error',
+      });
+      this.sortToastTimer = setTimeout(() => {
+        this.sortToastTimer = null;
+        if (sortSeq === this.sortSeq) this.setData({ sortToast: '', sortToastKind: '' });
+      }, 2000) as unknown as number;
+    }
   },
 
   onChipTap(e: WechatMiniprogram.CustomEvent<{ catId: string }>) {

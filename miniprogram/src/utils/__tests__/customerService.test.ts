@@ -90,13 +90,13 @@ describe('小程序统一客服拨号：读取店铺电话、降级提示与多�
   });
 
   it('商品详情、店铺页（拨号与联系客服）、个人中心与登录页客服入口统一复用同一拨号逻辑', async () => {
-    const detail = await loadPageBlueprint(() => import('../../pages/product/detail'));
     const shop = await loadPageBlueprint(() => import('../../pages/shop/index'));
     const mine = await loadPageBlueprint(() => import('../../pages/mine/index'));
     const login = await loadPageBlueprint(() => import('../../pages/login/index'));
+    const detail = await loadPageBlueprint(() => import('../../pages/product/detail'));
+    expect(detail.onContactService).toBeUndefined();
 
     const handlers = [
-      () => detail.onContactService.call({}),
       () => shop.onCall.call({}),
       () => mine.onContactService.call({}),
       () => login.onContactService.call({}),
@@ -106,7 +106,7 @@ describe('小程序统一客服拨号：读取店铺电话、降级提示与多�
       vi.mocked(fetchMpShop).mockResolvedValueOnce(shopFixture('400-820-1188'));
       await trigger();
     }
-    expect(makePhoneCall).toHaveBeenCalledTimes(4);
+    expect(makePhoneCall).toHaveBeenCalledTimes(3);
     for (const call of makePhoneCall.mock.calls) expect(call[0]).toEqual({ phoneNumber: '400-820-1188' });
 
     makePhoneCall.mockClear();
@@ -116,15 +116,16 @@ describe('小程序统一客服拨号：读取店铺电话、降级提示与多�
       await trigger();
     }
     expect(makePhoneCall).not.toHaveBeenCalled();
-    expect(showToast).toHaveBeenCalledTimes(4);
+    expect(showToast).toHaveBeenCalledTimes(3);
     for (const call of showToast.mock.calls) expect(call[0].title).toContain('装修 → 店铺信息');
   });
 
   it('各入口 WXML 绑定统一客服方法且无残留 open-type=contact 或「未开发」桩', () => {
     const detailWxml = fs.readFileSync(path.join(MP_SRC, 'pages/product/detail.wxml'), 'utf8');
     const detailTs = fs.readFileSync(path.join(MP_SRC, 'pages/product/detail.ts'), 'utf8');
-    expect(detailWxml).toContain('data-testid="detail-contact-service"');
-    expect(detailWxml).toContain('bindtap="onContactService"');
+    // v2 详情页精简：底部三图标（含客服入口）已移除，客服仍由店铺页 / 个人中心 / 登录禁用面板可达
+    expect(detailWxml).not.toContain('detail-contact-service');
+    expect(detailTs).not.toContain('onContactService');
     expect(detailTs).not.toContain('onStubService');
     expect(detailTs).not.toContain('在线客服模块未开发');
 

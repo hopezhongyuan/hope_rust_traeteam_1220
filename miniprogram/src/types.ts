@@ -60,7 +60,7 @@ export interface MpProductListResponse {
   inventory_connected: boolean;
 }
 
-export type MpSort = 'comprehensive' | 'price_asc' | 'price_desc' | 'sales';
+export type MpSort = 'comprehensive' | 'price_asc' | 'price_desc' | 'sales_desc' | 'sales_asc';
 
 export interface MpSkuDto {
   id: number;
