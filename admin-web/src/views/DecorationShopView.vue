@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import Icon from '../components/Icon.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
+import DraftRecoveryBar from '../components/DraftRecoveryBar.vue';
 import MiniProgramLink from '../components/decoration/MiniProgramLink.vue';
 import type { PickerSelected } from '../api/types';
 import { decorationApi, type ShopView } from '../api/decoration';
@@ -9,6 +10,22 @@ import { session } from '../stores/session';
 import { applySavedShopBrand } from '../stores/brand';
 import { showToast } from '../stores/toast';
 import { describeDecorationError, validateShopClient } from '../utils/decoration';
+import { clearSessionDraft, loadSessionDraft, saveSessionDraft, type SessionDraft } from '../utils/sessionDraft';
+
+const SHOP_DRAFT_ROUTE_KEY = 'shop';
+
+interface ShopDraftPayload {
+  name: string;
+  logo_asset_id: number | null;
+  logo_url: string | null;
+  intro: string;
+  service_phone: string;
+  business_hours: string;
+}
+
+const draftAvailable = ref<SessionDraft<ShopDraftPayload> | null>(null);
+let draftTimer: ReturnType<typeof setTimeout> | null = null;
+let restoringDraft = false;
 
 const savedShop = ref<ShopView | null>(null);
 const form = reactive({
@@ -45,6 +62,7 @@ async function load(): Promise<void> {
     form.intro = res.intro;
     form.service_phone = res.service_phone;
     form.business_hours = res.business_hours;
+    draftAvailable.value = canManage.value ? loadSessionDraft<ShopDraftPayload>(session.user?.id, SHOP_DRAFT_ROUTE_KEY) : null;
   } catch (err) {
     const info = describeDecorationError(err, '店铺信息加载失败');
     loadError.value = info.banner;
@@ -53,6 +71,48 @@ async function load(): Promise<void> {
     loading.value = false;
   }
 }
+
+function draftPayload(): ShopDraftPayload {
+  return {
+    name: form.name,
+    logo_asset_id: form.logo_asset_id,
+    logo_url: form.logo_url,
+    intro: form.intro,
+    service_phone: form.service_phone,
+    business_hours: form.business_hours,
+  };
+}
+
+function clearCurrentDraft(): void {
+  clearSessionDraft(session.user?.id, SHOP_DRAFT_ROUTE_KEY);
+  draftAvailable.value = null;
+}
+
+function restoreDraft(): void {
+  const draft = draftAvailable.value;
+  if (!draft) return;
+  restoringDraft = true;
+  Object.assign(form, draft.payload);
+  draftAvailable.value = null;
+  setTimeout(() => { restoringDraft = false; }, 0);
+}
+
+function discardDraft(): void {
+  clearCurrentDraft();
+}
+
+watch(
+  () => [form.name, form.logo_asset_id, form.logo_url, form.intro, form.service_phone, form.business_hours],
+  () => {
+    if (loading.value || loadError.value || !canManage.value || restoringDraft || !session.user?.id) return;
+    if (draftTimer) clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      draftTimer = null;
+      if (loading.value || loadError.value || !canManage.value) return;
+      saveSessionDraft(session.user?.id, SHOP_DRAFT_ROUTE_KEY, draftPayload());
+    }, 800);
+  },
+);
 
 function onLogoPicked(items: PickerSelected[]): void {
   const a = items[0];
@@ -93,6 +153,7 @@ async function save(): Promise<void> {
     form.service_phone = res.service_phone;
     form.business_hours = res.business_hours;
     applySavedShopBrand(res.name, res.logo_url);
+    clearCurrentDraft();
     successMsg.value = '店铺信息已保存，小程序「店铺信息」页与首页头部即时读取最新内容（无需重新发布微页面）。';
     showToast('店铺信息已保存并即时生效');
   } catch (err) {
@@ -131,6 +192,7 @@ onMounted(() => { void load(); });
     </div>
 
     <div v-else class="dec-shop-grid">
+      <DraftRecoveryBar v-if="draftAvailable" style="grid-column:1 / -1" :saved-at="draftAvailable.savedAt" @restore="restoreDraft" @discard="discardDraft" />
       <div class="card">
         <div class="card-body" style="display:flex;flex-direction:column;gap:16px;padding:22px">
           <div class="field">

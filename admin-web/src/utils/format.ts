@@ -1,4 +1,4 @@
-import { formatBeijingDateTime } from './time';
+import { formatBeijingDateTime, parseTimeMs } from './time';
 
 const CODE_RE = /^[A-Za-z0-9_-]{4,32}$/;
 
@@ -55,6 +55,15 @@ export {
 /** 统一展示格式：北京时间 YYYY-MM-DD HH:mm:ss。 */
 export function formatFullTime(iso: string | null | undefined): string {
   return formatBeijingDateTime(iso);
+}
+
+/** 列表单行展示：北京时间 `YYYY-MM-DD HH:mm`（分钟精度，无效/空时间返回 `—`）。 */
+export function formatBeijingMinute(input: string | number | Date | null | undefined, placeholder = '—'): string {
+  const ms = parseTimeMs(input);
+  if (ms === null) return placeholder;
+  const d = new Date(ms + 8 * 3600 * 1000);
+  const pad = (n: number) => (n < 10 ? `0${n}` : String(n));
+  return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}`;
 }
 
 export function plainTextFromHtml(html: string): string {

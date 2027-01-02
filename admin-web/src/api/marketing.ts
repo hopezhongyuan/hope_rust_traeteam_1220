@@ -310,12 +310,22 @@ export interface AdItem {
   asset_id: number;
   jump_type: string;
   jump_target: string;
+  /** TECH §43.4.3：product 跳转的展示摘要（名称/价格/规格）；未返回时列表按「已失效」兜底。 */
+  jump_target_product?: AdJumpTargetProduct | null;
   start_at: string | null;
   end_at: string | null;
   priority: number;
   status: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface AdJumpTargetProduct {
+  available: boolean;
+  name: string | null;
+  price_min_cents: number | null;
+  price_max_cents: number | null;
+  spec_summary: string | null;
 }
 
 export interface AdPayload {

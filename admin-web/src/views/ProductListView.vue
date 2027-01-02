@@ -14,7 +14,7 @@ import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
 import { dayEndIso, dayStartIso, formatFullTime, formatPriceRange, formatBeijingDateTime } from '../utils/format';
 import { sanitizeMerchantMessage } from '../utils/merchantError';
-import { copyText } from '../utils/clipboard';
+import { PRODUCT_TABLE_COLUMNS, PRODUCT_TABLE_FREEZE_FIRST_COL_WIDTH, PRODUCT_TABLE_MIN_WIDTH } from '../utils/productList';
 import {
   buildBatchResultView,
   checkBatchSelection,
@@ -146,11 +146,6 @@ async function applyFilters(pushUrl = true): Promise<void> {
   }
   await load();
   lastAppliedKey = JSON.stringify(route.query);
-}
-
-async function copyProductId(id: number): Promise<void> {
-  const ok = await copyText(String(id));
-  showToast(ok ? `已复制商品编号：${id}` : '复制失败，请手动复制');
 }
 
 function resetFilters(): void {
@@ -610,25 +605,24 @@ watch(
       </div>
 
       <div class="tbl-wrap">
-        <table class="tbl product-table tbl-wide" :class="{ 'is-compact': compact }" style="min-width:1140px;--freeze-col1-w:80px" data-testid="product-table">
+        <table class="tbl product-table tbl-wide" :class="{ 'is-compact': compact }" :style="{ minWidth: `${PRODUCT_TABLE_MIN_WIDTH}px`, '--freeze-col1-w': `${PRODUCT_TABLE_FREEZE_FIRST_COL_WIDTH}px` }" data-testid="product-table">
           <thead>
             <tr>
-              <th style="width:80px" class="sticky-col">
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[0].width}px` }" class="sticky-col" :title="PRODUCT_TABLE_COLUMNS[0].title">
                 <label class="select-all-label">
-                  <input type="checkbox" class="checkbox" :checked="allPageSelected()" :disabled="!items.length" aria-label="全选本页" data-testid="select-all-page" @change="toggleSelectAll" />
-                  <span>全选本页</span>
+                  <input type="checkbox" class="checkbox" :checked="allPageSelected()" :disabled="!items.length" :title="PRODUCT_TABLE_COLUMNS[0].title" :aria-label="PRODUCT_TABLE_COLUMNS[0].title" data-testid="select-all-page" @change="toggleSelectAll" />
                 </label>
               </th>
-              <th style="width:198px" class="sticky-col-2 sticky-edge">商品</th>
-              <th style="width:92px">分类</th>
-              <th style="width:100px">价格</th>
-              <th style="width:62px">SKU 数</th>
-              <th style="width:76px">库存</th>
-              <th style="width:76px">每人限购</th>
-              <th style="width:88px">状态</th>
-              <th style="width:104px">定时状态</th>
-              <th style="width:118px">更新时间</th>
-              <th style="width:146px" class="th-right sticky-right sticky-right-edge">操作</th>
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[1].width}px` }" class="sticky-col-2 sticky-edge">{{ PRODUCT_TABLE_COLUMNS[1].label }}</th>
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[2].width}px` }">{{ PRODUCT_TABLE_COLUMNS[2].label }}</th>
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[3].width}px` }">{{ PRODUCT_TABLE_COLUMNS[3].label }}</th>
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[4].width}px` }">{{ PRODUCT_TABLE_COLUMNS[4].label }}</th>
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[5].width}px` }">{{ PRODUCT_TABLE_COLUMNS[5].label }}</th>
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[6].width}px` }">{{ PRODUCT_TABLE_COLUMNS[6].label }}</th>
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[7].width}px` }">{{ PRODUCT_TABLE_COLUMNS[7].label }}</th>
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[8].width}px` }">{{ PRODUCT_TABLE_COLUMNS[8].label }}</th>
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[9].width}px` }">{{ PRODUCT_TABLE_COLUMNS[9].label }}</th>
+              <th :style="{ width: `${PRODUCT_TABLE_COLUMNS[10].width}px` }" class="th-right sticky-right sticky-right-edge">{{ PRODUCT_TABLE_COLUMNS[10].label }}</th>
             </tr>
           </thead>
           <tbody v-if="loading">
@@ -658,7 +652,6 @@ watch(
                   <div class="prod-meta">
                     <div class="cell-name" :title="item.name">{{ item.name }}</div>
                     <div class="cell-sub num cell-ellipsis" :title="`${item.spu_code || '未生成 SPU'} · ${item.sku_count} 个 SKU`">{{ item.spu_code || '未生成 SPU' }} · {{ item.sku_count }} 个 SKU</div>
-                    <div class="cell-sub num">商品编号 #{{ item.id }} <button type="button" class="btn-link" :data-testid="`product-copy-id-${item.id}`" @click="copyProductId(item.id)">复制编号</button></div>
                   </div>
                 </div>
               </td>
@@ -787,7 +780,9 @@ watch(
 .product-table .cell-name { max-width: 100%; }
 .product-table .row-actions { gap: 8px; }
 .product-table .update-cell { white-space: nowrap; }
-.select-all-label { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
+.product-table th,
+.product-table td { padding-left: 10px; padding-right: 10px; }
+.select-all-label { display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .batch-bar {
   display: flex;
   align-items: center;

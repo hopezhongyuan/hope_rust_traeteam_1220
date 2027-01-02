@@ -126,6 +126,8 @@ export interface ProductAdminListItem {
   price_max_cents: number | null;
   price_display: string | null;
   sku_count: number;
+  /** TECH §43.4.2：服务端统一计算的规格摘要（如「3 个规格：S / M / L」），旧后端缺失时按「—」兜底。 */
+  spec_summary?: string;
   stock_total: number | null;
   inventory_connected: boolean;
   sold_out: boolean | null;
@@ -262,6 +264,8 @@ export interface LoginResponse {
 export interface MeResponse {
   user: AdminProfile;
   permissions: string[];
+  /** TECH §43.2.2：当前会话绝对到期时间（ISO8601 +08:00）。 */
+  expires_at?: string;
 }
 
 export interface ChangePasswordResponse {
