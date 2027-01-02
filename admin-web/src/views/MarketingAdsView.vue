@@ -111,6 +111,7 @@ const selectedProductOptions = computed<ProductSelectorOption[]>(() => {
     spu_code: preview.spu_code ?? null,
   }];
 });
+const productPreviewImageUrl = computed(() => selectedProductOptions.value[0]?.main_image_url || '');
 const techDetails = computed(() => adProductTechDetails(productPreview.value));
 
 async function copyJumpTarget(): Promise<void> {
@@ -433,9 +434,8 @@ watch(
                   <span v-if="productResolving" class="hint">商品信息加载中…</span>
                 </div>
                 <div v-if="productPreview" class="ad-product-summary" data-testid="ad-product-summary">
-                  <div class="ad-product-thumb">
-                    <img v-if="selectedProductOptions[0]?.main_image_url" :src="selectedProductOptions[0].main_image_url" alt="" />
-                    <span v-else>暂无图片</span>
+                  <div v-if="productPreviewImageUrl" class="ad-product-thumb">
+                    <img :src="productPreviewImageUrl" alt="" />
                   </div>
                   <div class="ad-product-info">
                     <div class="ad-product-name" :title="productPreview.name">{{ productPreview.name }}</div>
