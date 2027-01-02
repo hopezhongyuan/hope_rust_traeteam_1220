@@ -366,17 +366,33 @@ async fn exchange_sku_search_and_binding_validation() {
     .await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
 
-    // 新建必须绑定 SKU；禁止伪造 legacy 新建未绑定项。
+    // 实物类新建必须绑定 SKU；禁止伪造 legacy 新建未绑定实物。
     for body in [
         json!({ "name": "未绑定", "type": "goods", "points": 10, "stock": 5 }),
         json!({ "name": "伪造存量", "type": "goods", "points": 10, "stock": 5, "legacy": true }),
-        json!({ "name": "券类也未绑定", "type": "coupon", "points": 10, "stock": 5, "coupon_template_id": 1 }),
     ] {
         let (status, body) = create_goods(&env, body).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
         assert_eq!(body["code"], "VALIDATION_ERROR", "{body}");
         assert_eq!(body["field"], "sku_id", "{body}");
     }
+
+    // 券类不强制 sku_id，但仍强制 coupon_template_id（缺失报 coupon_template_id 而非 sku_id）。
+    let (status, body) = create_goods(
+        &env,
+        json!({ "name": "券类缺模板", "type": "coupon", "points": 10 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["code"], "VALIDATION_ERROR", "{body}");
+    assert_eq!(body["field"], "coupon_template_id", "{body}");
+    let (status, body) = create_goods(
+        &env,
+        json!({ "name": "券类模板不存在", "type": "coupon", "points": 10, "coupon_template_id": 999_999_999 }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
+    assert_eq!(body["code"], "COUPON_TEMPLATE_NOT_FOUND", "{body}");
 
     let (status, bad_points) = create_goods(
         &env,
@@ -1017,14 +1033,27 @@ async fn exchange_legacy_coupon_still_issues_coupon_without_sku() {
     let (status, body) = exchange(&env, &token, legacy_coupon_id, &uniq("LEGACY-CPN-")).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["order"]["legacy"], true);
+    assert_eq!(body["order"]["sku_id"], Value::Null);
     assert_eq!(body["order"]["coupon"]["template_id"], template_id);
     assert_eq!(body["points_balance"], 40);
-    let stock: i32 = sqlx::query_scalar("SELECT stock FROM exchange_goods WHERE id = $1")
-        .bind(legacy_coupon_id)
-        .fetch_one(&env.pool)
-        .await
-        .unwrap();
-    assert_eq!(stock, 2);
+
+    // 未绑定券类库存占用改为按券模板计算：issued_qty +1，券模板可发余量 10→9，
+    // exchange_goods.stock 自管列不再作为券类库存计数器（保留原列值便于回退）。
+    let (issued, compat_stock): (i32, i32) = sqlx::query_as(
+        "SELECT (SELECT issued_qty FROM coupon_template WHERE id = $2), g.stock \
+         FROM exchange_goods g WHERE g.id = $1",
+    )
+    .bind(legacy_coupon_id)
+    .bind(template_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!((issued, compat_stock), (1, 3));
+
+    let listed = find_admin_goods(&env, legacy_coupon_id).await;
+    assert_eq!(listed["stock"], 9, "库存展示券模板剩余可发量：{listed}");
+    assert_eq!(listed["exchangeable"], true, "{listed}");
+    assert_eq!(listed["sku_available_stock"], Value::Null);
 
     env.cleanup().await;
 }
@@ -1297,6 +1326,621 @@ async fn exchange_sku_update_disable_unavailable_and_legacy_rebind() {
     assert_eq!(rebound["legacy"], false);
     assert_eq!(rebound["product_id"], fixture.product_id);
     assert_eq!(rebound["sku_id"], fixture.sku_id);
+
+    env.cleanup().await;
+}
+
+async fn seed_coupon_template(
+    env: &TestEnv,
+    name: &str,
+    total_qty: i32,
+    per_user_limit: i32,
+    valid_type: &str,
+) -> i64 {
+    let (valid_from, valid_to, valid_days) = if valid_type == "fixed" {
+        (
+            Some(
+                chrono::DateTime::parse_from_rfc3339("2026-12-01T00:00:00Z")
+                    .unwrap()
+                    .with_timezone(&chrono::Utc),
+            ),
+            Some(
+                chrono::DateTime::parse_from_rfc3339("2026-12-31T15:59:59Z")
+                    .unwrap()
+                    .with_timezone(&chrono::Utc),
+            ),
+            None,
+        )
+    } else {
+        (None, None, Some(7))
+    };
+    sqlx::query_scalar(
+        "INSERT INTO coupon_template \
+         (name, \"type\", amount, threshold, valid_type, valid_from, valid_to, valid_days, \
+          total_qty, per_user_limit, status) \
+         VALUES ($1, 'no_threshold', 500, 0, $2, $3, $4, $5, $6, $7, 'enabled') RETURNING id",
+    )
+    .bind(name)
+    .bind(valid_type)
+    .bind(valid_from)
+    .bind(valid_to)
+    .bind(valid_days)
+    .bind(total_qty)
+    .bind(per_user_limit)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap()
+}
+
+async fn template_issued(env: &TestEnv, template_id: i64) -> i32 {
+    sqlx::query_scalar("SELECT issued_qty FROM coupon_template WHERE id = $1")
+        .bind(template_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap()
+}
+
+async fn find_admin_goods(env: &TestEnv, id: i64) -> Value {
+    let (status, list) = mkt_req(
+        env,
+        Method::GET,
+        "/admin/marketing/exchange-goods?page=1&page_size=100",
+        MKT_READ,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["id"] == id)
+        .unwrap_or_else(|| panic!("goods {id} not found in {list}"))
+        .clone()
+}
+
+#[tokio::test]
+async fn exchange_coupon_without_sku_create_and_edit_by_template() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let tpl = seed_coupon_template(&env, "无门槛5元券模板", 20, 5, "relative").await;
+    // 预置已发 4 张：可兑换量应直接取模板余量 20-4=16，而非入参 stock。
+    sqlx::query("UPDATE coupon_template SET issued_qty = 4 WHERE id = $1")
+        .bind(tpl)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
+    let (status, created) = create_goods(
+        &env,
+        json!({
+            "type": "coupon",
+            "points": 30,
+            "stock": 999,
+            "coupon_template_id": tpl,
+            "sku_id": null
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let goods_id = created["id"].as_i64().unwrap();
+    assert_eq!(created["type"], "coupon", "{created}");
+    assert_eq!(
+        created["name"], "无门槛5元券模板",
+        "券类名留空默认取券模板名：{created}"
+    );
+    assert_eq!(created["points"], 30);
+    assert_eq!(created["stock"], 16, "券类可兑换量取模板剩余：{created}");
+    assert_eq!(created["sku_id"], Value::Null);
+    assert_eq!(created["product_id"], Value::Null);
+    assert_eq!(created["sku_available_stock"], Value::Null);
+    assert_eq!(created["coupon_template_id"], tpl);
+    assert_eq!(created["exchangeable"], true);
+
+    // 列表与 C 端积分商城均展示模板余量 16。
+    let listed = find_admin_goods(&env, goods_id).await;
+    assert_eq!(listed["stock"], 16, "{listed}");
+    assert_eq!(listed["exchangeable"], true);
+    let (token, _user_id) = mp_login_user(&env, "cpn-nosku-create", "13900008601").await;
+    let (status, mall) = mp_authed(
+        &env,
+        Method::GET,
+        "/api/points/goods?type=coupon",
+        &token,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{mall}");
+    let mall_item = mall["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["id"] == goods_id)
+        .unwrap();
+    assert_eq!(mall_item["stock"], 16, "{mall_item}");
+    assert_eq!(mall_item["exchangeable"], true);
+
+    // 编辑（改名、积分、启停、带完整表单不传 sku_id）均正常。
+    let (status, disabled) = mkt_req(
+        &env,
+        Method::PATCH,
+        &format!("/admin/marketing/exchange-goods/{goods_id}"),
+        MKT_CONFIG,
+        Some(json!({ "name": "改名券", "points": 40, "status": "disabled" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{disabled}");
+    assert_eq!(disabled["status"], "disabled");
+    assert_eq!(disabled["exchangeable"], false);
+    assert_eq!(disabled["stock"], 16);
+
+    let (status, full_edit) = mkt_req(
+        &env,
+        Method::PATCH,
+        &format!("/admin/marketing/exchange-goods/{goods_id}"),
+        MKT_CONFIG,
+        Some(json!({ "name": "改名券", "points": 45, "stock": 777, "status": "enabled" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{full_edit}");
+    assert_eq!(full_edit["status"], "enabled");
+    assert_eq!(
+        full_edit["stock"], 16,
+        "未绑 SKU 券类库存始终以模板余量展示"
+    );
+    assert_eq!(full_edit["sku_id"], Value::Null);
+    assert_eq!(full_edit["exchangeable"], true);
+
+    // 仅传 product_id 而不传 sku_id 拒绝，不产生违反 ck_exchange_goods_sku_binding 的半绑定数据。
+    let (status, orphan_product) = mkt_req(
+        &env,
+        Method::PATCH,
+        &format!("/admin/marketing/exchange-goods/{goods_id}"),
+        MKT_CONFIG,
+        Some(json!({ "product_id": 12345 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{orphan_product}");
+    assert_eq!(
+        orphan_product["code"], "VALIDATION_ERROR",
+        "{orphan_product}"
+    );
+    assert_eq!(orphan_product["field"], "sku_id", "{orphan_product}");
+
+    // 券类无 sku_id 也可补绑到合法 SKU（升级为 SKU 绑定项）。
+    let bind_sku = seed_sku(&env, "券类补绑专用实物", "均码", "on_sale", 5, 0, false).await;
+    let (status, rebound) = mkt_req(
+        &env,
+        Method::PATCH,
+        &format!("/admin/marketing/exchange-goods/{goods_id}"),
+        MKT_CONFIG,
+        Some(json!({ "sku_id": bind_sku.sku_id })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{rebound}");
+    assert_eq!(rebound["sku_id"], bind_sku.sku_id);
+    assert_eq!(rebound["product_id"], bind_sku.product_id);
+    assert_eq!(rebound["legacy"], false);
+
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn exchange_coupon_without_sku_exchange_and_occupancy_traceability() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let unrelated_sku = seed_sku(&env, "无关实物库存", "S", "on_sale", 50, 0, false).await;
+    let tpl = seed_coupon_template(&env, "积分专用10元券", 3, 10, "relative").await;
+
+    let (status, created) = create_goods(
+        &env,
+        json!({
+            "name": "积分换10元券",
+            "type": "coupon",
+            "points": 30,
+            "stock": 999,
+            "coupon_template_id": tpl
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let goods_id = created["id"].as_i64().unwrap();
+    assert_eq!(created["stock"], 3);
+
+    let (token, user_id) = mp_login_user(&env, "cpn-nosku-ex", "13900008611").await;
+    set_points(&env, user_id, 100).await;
+    let key = uniq("CPN-NOSKU-IDEM-");
+    let (status, result) = exchange(&env, &token, goods_id, &key).await;
+    assert_eq!(status, StatusCode::OK, "{result}");
+    assert_eq!(result["points_spent"], 30);
+    assert_eq!(result["points_balance"], 70);
+    assert_eq!(result["order"]["goods_type"], "coupon");
+    assert_eq!(result["order"]["sku_id"], Value::Null);
+    assert_eq!(result["order"]["product_id"], Value::Null);
+    assert_eq!(result["order"]["legacy"], true);
+    assert_eq!(result["order"]["status"], "completed");
+    assert_eq!(result["order"]["coupon"]["template_id"], tpl);
+    let instance_id = result["order"]["coupon"]["instance_id"].as_i64().unwrap();
+    assert!(instance_id > 0);
+    let exchange_no = result["order"]["exchange_no"].as_str().unwrap().to_string();
+    let order_id = result["order"]["id"].as_i64().unwrap();
+
+    assert_eq!(template_issued(&env, tpl).await, 1, "占用券模板 issued_qty");
+    assert_eq!(balance_row(&env, unrelated_sku.sku_id).await, (50, 0));
+    let stock_ledgers: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM inventory_ledger WHERE doc_no = $1")
+            .bind(&exchange_no)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(stock_ledgers, 0, "券类无 SKU 兑换不得写 SKU 出入库台账");
+    let point_ledgers: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM point_ledger WHERE user_id = $1 AND biz_type = 'exchange' AND biz_id = $2",
+    )
+    .bind(user_id)
+    .bind(&exchange_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(point_ledgers, 1);
+    let grants: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM coupon_grant WHERE instance_id = $1 AND template_id = $2 AND channel = 'exchange'",
+    )
+    .bind(instance_id)
+    .bind(tpl)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(grants, 1);
+
+    // exchange_goods.stock 兼容列不被扣减，展示 stock 取模板余量 3-1=2。
+    let compat_stock: i32 = sqlx::query_scalar("SELECT stock FROM exchange_goods WHERE id = $1")
+        .bind(goods_id)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(compat_stock, 999);
+    let listed = find_admin_goods(&env, goods_id).await;
+    assert_eq!(listed["stock"], 2);
+    assert_eq!(listed["exchangeable"], true);
+
+    // 同幂等键重放不重复发券、不占模板额度、不扣积分。
+    for _ in 0..3 {
+        let (replay_status, replay) = exchange(&env, &token, goods_id, &key).await;
+        assert_eq!(replay_status, StatusCode::OK, "{replay}");
+        assert_eq!(replay["order"]["id"], order_id);
+        assert_eq!(replay["points_balance"], 70);
+    }
+    assert_eq!(template_issued(&env, tpl).await, 1);
+    assert_eq!(point_balance(&env, user_id).await, 70);
+    let user_instances: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM coupon_instance WHERE template_id = $1 AND user_id = $2",
+    )
+    .bind(tpl)
+    .bind(user_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(user_instances, 1);
+
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn exchange_coupon_without_sku_stock_limits_and_rollback() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+
+    // 1) 积分不足：券发放量、限领计数、券实例、兑换单全部回滚，展示库存不变。
+    let tpl_low = seed_coupon_template(&env, "积分不足回滚券", 5, 5, "relative").await;
+    let low_item = create_goods(
+        &env,
+        json!({ "type": "coupon", "name": "高分券", "points": 100, "coupon_template_id": tpl_low }),
+    )
+    .await;
+    assert_eq!(low_item.0, StatusCode::OK, "{}", low_item.1);
+    let low_goods_id = low_item.1["id"].as_i64().unwrap();
+    let (token_c, user_c) = mp_login_user(&env, "cpn-low-pts", "13900008621").await;
+    set_points(&env, user_c, 20).await;
+    let (status, err) = exchange(&env, &token_c, low_goods_id, &uniq("CPN-LOW-")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{err}");
+    assert_eq!(err["code"], "POINTS_INSUFFICIENT", "{err}");
+    assert_eq!(
+        template_issued(&env, tpl_low).await,
+        0,
+        "积分不足必须回滚 issued_qty"
+    );
+    assert_eq!(point_balance(&env, user_c).await, 20);
+    let (instances_c, orders_c, claims_c): (i64, i64, i64) = sqlx::query_as(
+        "SELECT \
+            (SELECT COUNT(*) FROM coupon_instance WHERE template_id = $1 AND user_id = $2), \
+            (SELECT COUNT(*) FROM exchange_order WHERE goods_id = $3), \
+            (SELECT COUNT(*) FROM coupon_claim_counter WHERE template_id = $1 AND user_id = $2)",
+    )
+    .bind(tpl_low)
+    .bind(user_c)
+    .bind(low_goods_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!((instances_c, orders_c, claims_c), (0, 0, 0));
+    assert_eq!(find_admin_goods(&env, low_goods_id).await["stock"], 5);
+
+    // 2) 每人限领：第二次兑换触发 COUPON_LIMIT_EXCEEDED 且不回增已占用额度或重复扣分。
+    let tpl_limit = seed_coupon_template(&env, "每人限领1张券", 10, 1, "relative").await;
+    let limit_item = create_goods(
+        &env,
+        json!({ "type": "coupon", "name": "限领券", "points": 10, "coupon_template_id": tpl_limit }),
+    )
+    .await;
+    assert_eq!(limit_item.0, StatusCode::OK);
+    let limit_goods_id = limit_item.1["id"].as_i64().unwrap();
+    let (token_d, user_d) = mp_login_user(&env, "cpn-limit-user", "13900008622").await;
+    set_points(&env, user_d, 100).await;
+    let (status, first) = exchange(&env, &token_d, limit_goods_id, &uniq("CPN-L1-")).await;
+    assert_eq!(status, StatusCode::OK, "{first}");
+    assert_eq!(find_admin_goods(&env, limit_goods_id).await["stock"], 9);
+    let (status, second) = exchange(&env, &token_d, limit_goods_id, &uniq("CPN-L2-")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{second}");
+    assert_eq!(second["code"], "COUPON_LIMIT_EXCEEDED", "{second}");
+    assert_eq!(template_issued(&env, tpl_limit).await, 1);
+    assert_eq!(point_balance(&env, user_d).await, 90);
+
+    // 3) 多兑换项共享同一模板发放额度 + 模板发完报 COUPON_SOLD_OUT。
+    let tpl_shared = seed_coupon_template(&env, "共享额度券", 1, 10, "relative").await;
+    let item_a = create_goods(
+        &env,
+        json!({ "type": "coupon", "points": 10, "coupon_template_id": tpl_shared }),
+    )
+    .await;
+    let item_b = create_goods(
+        &env,
+        json!({ "type": "coupon", "points": 10, "coupon_template_id": tpl_shared }),
+    )
+    .await;
+    assert_eq!(item_a.0, StatusCode::OK, "{}", item_a.1);
+    assert_eq!(item_b.0, StatusCode::OK, "{}", item_b.1);
+    let id_a = item_a.1["id"].as_i64().unwrap();
+    let id_b = item_b.1["id"].as_i64().unwrap();
+    assert_eq!(find_admin_goods(&env, id_b).await["stock"], 1);
+    let (token_e, user_e) = mp_login_user(&env, "cpn-share-e", "13900008623").await;
+    set_points(&env, user_e, 100).await;
+    let (status, ex_a) = exchange(&env, &token_e, id_a, &uniq("CPN-A-")).await;
+    assert_eq!(status, StatusCode::OK, "{ex_a}");
+    let after_a = find_admin_goods(&env, id_b).await;
+    assert_eq!(
+        after_a["stock"], 0,
+        "同模板其他兑换项库存同步归零：{after_a}"
+    );
+    assert_eq!(after_a["exchangeable"], false);
+    let (token_f, user_f) = mp_login_user(&env, "cpn-share-f", "13900008624").await;
+    set_points(&env, user_f, 100).await;
+    let (status, sold_out) = exchange(&env, &token_f, id_b, &uniq("CPN-B-")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{sold_out}");
+    assert_eq!(sold_out["code"], "COUPON_SOLD_OUT", "{sold_out}");
+    assert_eq!(point_balance(&env, user_f).await, 100);
+    assert_eq!(template_issued(&env, tpl_shared).await, 1);
+
+    // 4) 模板停用 / 模板过期 / 兑换商品停用均使 exchangeable=false 并在下单端拒绝且不扣分不占券额。
+    let tpl_off = seed_coupon_template(&env, "可停用模板券", 10, 10, "relative").await;
+    let off_item = create_goods(
+        &env,
+        json!({ "type": "coupon", "points": 10, "coupon_template_id": tpl_off }),
+    )
+    .await;
+    let off_goods_id = off_item.1["id"].as_i64().unwrap();
+    assert_eq!(
+        find_admin_goods(&env, off_goods_id).await["exchangeable"],
+        true
+    );
+    sqlx::query("UPDATE coupon_template SET status = 'disabled' WHERE id = $1")
+        .bind(tpl_off)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let off_view = find_admin_goods(&env, off_goods_id).await;
+    assert_eq!(
+        off_view["exchangeable"], false,
+        "模板停用则不可兑换：{off_view}"
+    );
+    assert_eq!(off_view["stock"], 10);
+    let (status, off_res) = exchange(&env, &token_f, off_goods_id, &uniq("CPN-OFF-")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{off_res}");
+    assert_eq!(off_res["code"], "COUPON_TEMPLATE_UNAVAILABLE", "{off_res}");
+    assert_eq!(template_issued(&env, tpl_off).await, 0);
+    assert_eq!(point_balance(&env, user_f).await, 100);
+
+    let tpl_exp = seed_coupon_template(&env, "已过期固定券", 10, 10, "fixed").await;
+    sqlx::query(
+        "UPDATE coupon_template SET valid_from = '2026-12-01T00:00:00Z', valid_to = '2026-12-18T00:00:00Z' WHERE id = $1",
+    )
+    .bind(tpl_exp)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let exp_item = create_goods(
+        &env,
+        json!({ "type": "coupon", "points": 10, "coupon_template_id": tpl_exp }),
+    )
+    .await;
+    assert_eq!(exp_item.0, StatusCode::OK, "{}", exp_item.1);
+    let exp_goods_id = exp_item.1["id"].as_i64().unwrap();
+    assert_eq!(
+        find_admin_goods(&env, exp_goods_id).await["exchangeable"],
+        false
+    );
+    let (status, exp_res) = exchange(&env, &token_f, exp_goods_id, &uniq("CPN-EXP-")).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{exp_res}");
+    assert_eq!(exp_res["code"], "COUPON_EXPIRED", "{exp_res}");
+    assert_eq!(template_issued(&env, tpl_exp).await, 0);
+    assert_eq!(point_balance(&env, user_f).await, 100);
+
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn exchange_coupon_without_sku_concurrent_quota_no_oversell() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let tpl = seed_coupon_template(&env, "并发限量3张券", 3, 10, "relative").await;
+    let item = create_goods(
+        &env,
+        json!({ "type": "coupon", "points": 20, "coupon_template_id": tpl }),
+    )
+    .await;
+    assert_eq!(item.0, StatusCode::OK, "{}", item.1);
+    let goods_id = item.1["id"].as_i64().unwrap();
+
+    let mut users = Vec::new();
+    for idx in 0..12 {
+        let phone = format!("1380002{:04}", idx);
+        let (token, user_id) = mp_login_user(&env, &uniq("conc-cpn-nosku"), &phone).await;
+        set_points(&env, user_id, 100).await;
+        users.push((token, user_id));
+    }
+    let mut handles = Vec::new();
+    for (idx, (token, _)) in users.iter().enumerate() {
+        handles.push(spawn_exchange(
+            env.router.clone(),
+            token.clone(),
+            goods_id,
+            format!("conc-cpn-nosku-{goods_id}-{idx}"),
+        ));
+    }
+    let mut ok_count = 0;
+    let mut sold_out_count = 0;
+    for handle in handles {
+        let (status, body) = handle.await.unwrap();
+        if status == StatusCode::OK {
+            ok_count += 1;
+        } else {
+            assert_eq!(status, StatusCode::CONFLICT, "{body}");
+            assert_eq!(body["code"], "COUPON_SOLD_OUT", "{body}");
+            sold_out_count += 1;
+        }
+    }
+    assert_eq!((ok_count, sold_out_count), (3, 9));
+    assert_eq!(template_issued(&env, tpl).await, 3);
+    let instances: i64 =
+        sqlx::query_scalar("SELECT COUNT(*) FROM coupon_instance WHERE template_id = $1")
+            .bind(tpl)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert_eq!(instances, 3);
+    let completed_orders: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM exchange_order WHERE goods_id = $1 AND status = 'completed'",
+    )
+    .bind(goods_id)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(completed_orders, 3);
+    let mut total_balance = 0;
+    for (_, user_id) in &users {
+        total_balance += point_balance(&env, *user_id).await;
+    }
+    assert_eq!(total_balance, 12 * 100 - 3 * 20);
+    let listed = find_admin_goods(&env, goods_id).await;
+    assert_eq!(listed["stock"], 0);
+    assert_eq!(listed["exchangeable"], false);
+
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn exchange_goods_and_sku_bound_coupon_keep_sku_inventory_rules() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+
+    // 实物商品仍强制绑定 SKU；绑定后仍按 SKU 可售库存扣减并写库存台账。
+    let (status, no_sku) =
+        create_goods(&env, json!({ "type": "goods", "points": 10, "stock": 5 })).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{no_sku}");
+    assert_eq!(no_sku["field"], "sku_id");
+
+    let goods_sku = seed_sku(&env, "实物未受影响商品", "M", "on_sale", 5, 2, false).await;
+    let goods_item = create_goods(
+        &env,
+        json!({ "type": "goods", "sku_id": goods_sku.sku_id, "points": 40, "stock": 999 }),
+    )
+    .await;
+    assert_eq!(goods_item.0, StatusCode::OK, "{}", goods_item.1);
+    assert_eq!(goods_item.1["stock"], 3);
+    assert_eq!(goods_item.1["sku_available_stock"], 3);
+    assert_eq!(goods_item.1["legacy"], false);
+    let goods_id = goods_item.1["id"].as_i64().unwrap();
+
+    let (token, user_id) = mp_login_user(&env, "goods-reg-user", "13900008631").await;
+    set_points(&env, user_id, 200).await;
+    let (status, res) = exchange(&env, &token, goods_id, &uniq("GOODS-REG-")).await;
+    assert_eq!(status, StatusCode::OK, "{res}");
+    assert_eq!(
+        balance_row(&env, goods_sku.sku_id).await,
+        (4, 2),
+        "实物仍扣 on_hand、不动 locked"
+    );
+    assert_eq!(find_admin_goods(&env, goods_id).await["stock"], 2);
+    let goods_order_no = res["order"]["exchange_no"].as_str().unwrap();
+    let ledgers: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory_ledger WHERE sku_id = $1 AND doc_no = $2 AND change_qty = -1",
+    )
+    .bind(goods_sku.sku_id)
+    .bind(goods_order_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(ledgers, 1);
+
+    // 券类显式传 sku_id 时保持原绑定语义：同时扣 SKU 可售库存并发券。
+    let cpn_sku = seed_sku(&env, "券类仍绑SKU专用实物", "L", "on_sale", 6, 0, false).await;
+    let tpl = seed_coupon_template(&env, "绑SKU券模板", 10, 5, "relative").await;
+    let bound_cpn = create_goods(
+        &env,
+        json!({
+            "type": "coupon",
+            "sku_id": cpn_sku.sku_id,
+            "coupon_template_id": tpl,
+            "points": 25
+        }),
+    )
+    .await;
+    assert_eq!(bound_cpn.0, StatusCode::OK, "{}", bound_cpn.1);
+    assert_eq!(bound_cpn.1["sku_id"], cpn_sku.sku_id);
+    assert_eq!(bound_cpn.1["legacy"], false);
+    assert_eq!(bound_cpn.1["stock"], 6);
+    let bound_goods_id = bound_cpn.1["id"].as_i64().unwrap();
+
+    let (status, b_res) = exchange(&env, &token, bound_goods_id, &uniq("CPN-SKU-")).await;
+    assert_eq!(status, StatusCode::OK, "{b_res}");
+    assert_eq!(b_res["order"]["sku_id"], cpn_sku.sku_id);
+    assert_eq!(b_res["order"]["coupon"]["template_id"], tpl);
+    assert_eq!(
+        balance_row(&env, cpn_sku.sku_id).await,
+        (5, 0),
+        "显式绑 SKU 券类仍扣 SKU 库存"
+    );
+    assert_eq!(template_issued(&env, tpl).await, 1);
+    let b_no = b_res["order"]["exchange_no"].as_str().unwrap();
+    let b_ledgers: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM inventory_ledger WHERE sku_id = $1 AND doc_no = $2 AND change_qty = -1",
+    )
+    .bind(cpn_sku.sku_id)
+    .bind(b_no)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(b_ledgers, 1);
 
     env.cleanup().await;
 }

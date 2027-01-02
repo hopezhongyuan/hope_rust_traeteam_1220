@@ -1677,15 +1677,20 @@ async fn mkt_exchange_n03_n04_n14_e04_e23() {
     assert_eq!(mine["counts"]["unused"], 1, "N-03 券发放到我的券");
     assert_eq!(mine["items"][0]["template_name"], "10元券");
     assert_eq!(mine["items"][0]["channel"], "exchange");
-    let (issued, template_stock_goods): (i32, i32) = sqlx::query_as(
-        "SELECT issued_qty, (SELECT stock FROM exchange_goods WHERE id = $2) FROM coupon_template WHERE id = $1",
+    let (issued, template_remaining, compat_stock): (i32, i32, i32) = sqlx::query_as(
+        "SELECT t.issued_qty, t.total_qty - t.issued_qty, g.stock \
+         FROM coupon_template t, exchange_goods g WHERE t.id = $1 AND g.id = $2",
     )
     .bind(template_id)
     .bind(coupon_goods["id"].as_i64().unwrap())
     .fetch_one(&env.pool)
     .await
     .unwrap();
-    assert_eq!((issued, template_stock_goods), (1, 4));
+    assert_eq!(
+        (issued, template_remaining, compat_stock),
+        (1, 99, 5),
+        "未绑 SKU 券类占用券模板发放量（余量 100→99），不扣 exchange_goods.stock 兼容列"
+    );
 
     // 幂等：同幂等键重复提交返回同一兑换单，不重复扣积分/库存/发券
     let (status, replay) = exchange(
@@ -1762,7 +1767,7 @@ async fn mkt_exchange_n03_n04_n14_e04_e23() {
     .fetch_one(&env.pool)
     .await
     .unwrap();
-    assert_eq!((issued_after, coupon_goods_stock), (1, 4));
+    assert_eq!((issued_after, coupon_goods_stock), (1, 5));
     let exchange_ledgers: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM point_ledger WHERE user_id = $1 AND biz_type = 'exchange'",
     )
