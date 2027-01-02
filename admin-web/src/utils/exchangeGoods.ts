@@ -105,31 +105,93 @@ export function validateExchangeForm(input: ExchangeSaveInput): string {
 export function buildExchangePayload(input: ExchangeSaveInput): ExchangeGoodsPayload {
   const nameText = input.name.trim();
   const points = parsePositiveInt(input.points) ?? 0;
-  if (!input.editing) {
-    if (input.type === 'goods') {
-      return {
-        ...(nameText ? { name: nameText } : {}),
-        type: 'goods',
-        points,
-        product_id: input.productId,
-        sku_id: input.skuId,
-        status: input.status,
-      };
-    }
+  if (input.type === 'coupon') {
+    // 券类新建/编辑只提交券模板口径字段，不补 SKU、商品或库存兜底。
     return {
       ...(nameText ? { name: nameText } : {}),
       type: 'coupon',
       points,
-      coupon_template_id: input.couponTemplateId,
+      ...(input.couponTemplateId !== null ? { coupon_template_id: input.couponTemplateId } : {}),
+      status: input.status,
+    };
+  }
+  if (!input.editing) {
+    return {
+      ...(nameText ? { name: nameText } : {}),
+      type: 'goods',
+      points,
+      product_id: input.productId,
+      sku_id: input.skuId,
       status: input.status,
     };
   }
   const payload: ExchangeGoodsPayload = { name: nameText, points, status: input.status };
-  if (input.type === 'goods' && input.skuId && input.skuId !== (input.initialBoundSkuId ?? null)) {
+  if (input.skuId && input.skuId !== (input.initialBoundSkuId ?? null)) {
     payload.product_id = input.productId;
     payload.sku_id = input.skuId;
   }
   return payload;
+}
+
+export type ExchangeStockMode = 'sku' | 'coupon_template' | 'legacy_goods';
+
+export interface ExchangeGoodsDisplayItem {
+  type: string;
+  sku_id: number | null;
+  stock: number;
+  sku_available_stock: number | null;
+}
+
+/**
+ * 库存与绑定展示口径：绑定 SKU（含显式绑 SKU 的券类）取 SKU 可售；
+ * 未绑 SKU 的券类按券模板余量展示与发放；未绑 SKU 的实物为早期兑换商品（自管库存）。
+ * 券类不得凭 legacy 判断为实物自管库存。
+ */
+export function exchangeStockMode(item: Pick<ExchangeGoodsDisplayItem, 'type' | 'sku_id'>): ExchangeStockMode {
+  if (item.sku_id !== null && item.sku_id !== undefined) return 'sku';
+  if (item.type === 'coupon') return 'coupon_template';
+  return 'legacy_goods';
+}
+
+export function exchangeGoodsStockValue(item: ExchangeGoodsDisplayItem): number {
+  return exchangeStockMode(item) === 'sku' ? (item.sku_available_stock ?? item.stock) : item.stock;
+}
+
+export function exchangeGoodsStockHint(item: Pick<ExchangeGoodsDisplayItem, 'type' | 'sku_id'>): string {
+  const mode = exchangeStockMode(item);
+  if (mode === 'coupon_template') return '券模板余量';
+  if (mode === 'sku') return 'SKU 可售';
+  return '自管库存';
+}
+
+/** 列表绑定列：未绑 SKU 券类显示券模板发放，未绑 SKU 实物显示早期兑换商品；绑定 SKU 项展示商品与规格。 */
+export function exchangeGoodsBindingChip(item: Pick<ExchangeGoodsDisplayItem, 'type' | 'sku_id'>): string {
+  const mode = exchangeStockMode(item);
+  if (mode === 'coupon_template') return '券模板发放';
+  if (mode === 'legacy_goods') return '早期兑换商品';
+  return '';
+}
+
+export interface ExchangeRecordDisplayItem {
+  goods_type: string;
+  goods_name: string;
+  sku_id?: number | null;
+  legacy?: boolean;
+  coupon?: { name: string; instance_id: number } | null;
+}
+
+export function isCouponExchangeRecord(item: Pick<ExchangeRecordDisplayItem, 'goods_type'>): boolean {
+  return item.goods_type === 'coupon';
+}
+
+/** 兑换记录库存口径：券类按券模板余量发放；未绑 SKU 实物为自管库存；绑定 SKU 实物为 SKU 可售库存。 */
+export function exchangeRecordStockSource(item: Pick<ExchangeRecordDisplayItem, 'goods_type' | 'sku_id'>): string {
+  if (isCouponExchangeRecord(item)) return '按券模板余量发放';
+  return item.sku_id === null || item.sku_id === undefined ? '自管库存' : 'SKU 可售库存';
+}
+
+export function exchangeRecordCouponName(item: Pick<ExchangeRecordDisplayItem, 'goods_name' | 'coupon'>): string {
+  return item.coupon?.name || item.goods_name || '—';
 }
 
 /** 新建弹窗自动命名提示（按类型显示）。 */

@@ -39,10 +39,17 @@ import {
   EXCHANGE_TYPE_OPTIONS,
   applyExchangeTypeSwitch,
   buildExchangePayload,
+  exchangeGoodsBindingChip,
+  exchangeGoodsStockHint,
+  exchangeGoodsStockValue,
   exchangeHasContent,
+  exchangeRecordCouponName,
+  exchangeRecordStockSource,
+  exchangeStockMode,
   exchangeSwitchConfirmBody,
   exchangeSwitchHint,
   exchangeTypeLabel,
+  isCouponExchangeRecord,
   validateExchangeForm,
   type ExchangeFormState,
 } from '../exchangeGoods';
@@ -488,6 +495,84 @@ describe('UX8-6 兑换弹窗类型切换与校验', () => {
     expect(buildExchangePayload({ ...base, editing: true, name: '改名', skuId: 92, initialBoundSkuId: 91 })).toEqual({
       name: '改名', points: 100, status: 'enabled', product_id: 9, sku_id: 92,
     });
+  });
+});
+
+describe('UX8-P0 券类兑换商品与兑换记录展示口径', () => {
+  const couponUnbound = { type: 'coupon', sku_id: null, legacy: true, stock: 7, sku_available_stock: null };
+  const couponBound = { type: 'coupon', sku_id: 91, legacy: false, stock: 4, sku_available_stock: 4 };
+  const goodsBound = { type: 'goods', sku_id: 91, legacy: false, stock: 4, sku_available_stock: 4 };
+  const goodsLegacy = { type: 'goods', sku_id: null, legacy: true, stock: 6, sku_available_stock: null };
+
+  it('未绑 SKU 券类按券模板发放与余量展示，商品类口径不变', () => {
+    expect(exchangeStockMode(couponUnbound)).toBe('coupon_template');
+    expect(exchangeStockMode(couponBound)).toBe('sku');
+    expect(exchangeStockMode(goodsBound)).toBe('sku');
+    expect(exchangeStockMode(goodsLegacy)).toBe('legacy_goods');
+
+    expect(exchangeGoodsStockValue(couponUnbound)).toBe(7);
+    expect(exchangeGoodsStockHint(couponUnbound)).toBe('券模板余量');
+    expect(exchangeGoodsBindingChip(couponUnbound)).toBe('券模板发放');
+
+    expect(exchangeGoodsStockValue(couponBound)).toBe(4);
+    expect(exchangeGoodsStockHint(couponBound)).toBe('SKU 可售');
+    expect(exchangeGoodsBindingChip(couponBound)).toBe('');
+
+    expect(exchangeGoodsStockValue(goodsBound)).toBe(4);
+    expect(exchangeGoodsStockHint(goodsBound)).toBe('SKU 可售');
+    expect(exchangeGoodsBindingChip(goodsBound)).toBe('');
+    expect(exchangeGoodsStockValue({ ...goodsBound, sku_available_stock: 0, stock: 9 })).toBe(0);
+
+    expect(exchangeGoodsStockValue(goodsLegacy)).toBe(6);
+    expect(exchangeGoodsStockHint(goodsLegacy)).toBe('自管库存');
+    expect(exchangeGoodsBindingChip(goodsLegacy)).toBe('早期兑换商品');
+
+    const view = src('views/MarketingExchangeGoodsView.vue');
+    expect(view).toContain('exchangeStockMode');
+    expect(view).toContain('exchangeGoodsBindingChip');
+    expect(view).toContain('exchangeGoodsStockHint');
+    expect(view).toContain('券模板余量');
+    expect(view).not.toContain('isLegacyItem');
+    expect(view).not.toContain('item.legacy');
+  });
+
+  it('兑换记录按 goods_type 区分券类，券类展示券名与券模板余量口径', () => {
+    const couponRecord = { goods_type: 'coupon', goods_name: '积分兑换券', sku_id: null, legacy: true, coupon: { name: '满减券', instance_id: 12 } };
+    const goodsLegacyRecord = { goods_type: 'goods', goods_name: '草莓', sku_id: null, legacy: true };
+    const goodsBoundRecord = { goods_type: 'goods', goods_name: '草莓', sku_id: 9, legacy: false };
+    expect(isCouponExchangeRecord(couponRecord)).toBe(true);
+    expect(isCouponExchangeRecord(goodsBoundRecord)).toBe(false);
+    expect(exchangeRecordCouponName(couponRecord)).toBe('满减券');
+    expect(exchangeRecordCouponName({ ...couponRecord, coupon: null })).toBe('积分兑换券');
+    expect(exchangeRecordStockSource(couponRecord)).toBe('按券模板余量发放');
+    expect(exchangeRecordStockSource(goodsLegacyRecord)).toBe('自管库存');
+    expect(exchangeRecordStockSource(goodsBoundRecord)).toBe('SKU 可售库存');
+
+    const view = src('views/MarketingExchangesView.vue');
+    expect(view).toContain('isCouponExchangeRecord');
+    expect(view).toContain('exchangeRecordCouponName');
+    expect(view).toContain('exchangeRecordStockSource');
+    expect(view).not.toContain('早期兑换商品');
+    expect(view).not.toContain('扣减 SKU 库存');
+  });
+
+  it('券类新建与编辑仅提交券模板口径字段，不补 SKU 兜底', () => {
+    const base = { editing: false, type: 'coupon' as const, name: ' 积分兑换券 ', points: '300', status: 'enabled', productId: 9, skuId: 91, couponTemplateId: 5 };
+    const created = buildExchangePayload(base);
+    expect(created).toEqual({ name: '积分兑换券', type: 'coupon', points: 300, coupon_template_id: 5, status: 'enabled' });
+    expect(created).not.toHaveProperty('sku_id');
+    expect(created).not.toHaveProperty('product_id');
+    expect(created).not.toHaveProperty('stock');
+
+    const edited = buildExchangePayload({ ...base, editing: true, name: '改名', initialBoundSkuId: 91 });
+    expect(edited).toEqual({ name: '改名', type: 'coupon', points: 300, coupon_template_id: 5, status: 'enabled' });
+    expect(edited).not.toHaveProperty('sku_id');
+    expect(edited).not.toHaveProperty('product_id');
+    expect(edited).not.toHaveProperty('stock');
+
+    const unnamed = buildExchangePayload({ ...base, name: '' });
+    expect(unnamed).toEqual({ type: 'coupon', points: 300, coupon_template_id: 5, status: 'enabled' });
+    expect(unnamed).not.toHaveProperty('name');
   });
 });
 

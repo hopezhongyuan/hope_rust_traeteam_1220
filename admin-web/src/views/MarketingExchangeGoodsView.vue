@@ -23,7 +23,11 @@ import {
   EXCHANGE_TYPE_PLACEHOLDER_TITLE,
   applyExchangeTypeSwitch,
   buildExchangePayload,
+  exchangeGoodsBindingChip,
+  exchangeGoodsStockHint,
+  exchangeGoodsStockValue,
   exchangeHasContent,
+  exchangeStockMode,
   exchangeSwitchConfirmBody,
   exchangeSwitchHint,
   exchangeTypeLabel,
@@ -102,7 +106,7 @@ const skuSelectOptions = computed(() => {
     label: `${s.spec_text || '默认规格'}（SKU：${s.sku_code || s.sku_id}，可售 ${s.available_stock}）`,
   }));
   const current = editItem.value;
-  if (current && !isLegacyItem(current) && current.sku_id !== null && !opts.some((o) => o.sku_id === current.sku_id)) {
+  if (current && current.sku_id !== null && !opts.some((o) => o.sku_id === current.sku_id)) {
     const stockLabel = editStockLoading.value || editSkuStock.value === null ? '库存查询中' : `当前可售 ${editSkuStock.value}`;
     opts.unshift({
       sku_id: current.sku_id,
@@ -179,14 +183,6 @@ async function loadCoupons() {
   try {
     couponOptions.value = (await marketingApi.coupons({ page: 1, page_size: 100 })).items;
   } catch { couponOptions.value = []; }
-}
-
-function isLegacyItem(item: ExchangeGoodsItem): boolean {
-  return item.legacy ?? item.sku_id === null;
-}
-
-function itemStockValue(item: ExchangeGoodsItem): number {
-  return isLegacyItem(item) ? item.stock : (item.sku_available_stock ?? item.stock);
 }
 
 function syncQuery() {
@@ -495,19 +491,20 @@ watch(
             <tr v-for="item in items" :key="item.id" :data-goods-id="item.id" :data-testid="`exchange-goods-row-${item.id}`">
               <td class="sticky-col sticky-edge"><b class="cell-ellipsis" :title="item.name">{{ item.name }}</b><div class="hint">{{ item.type === 'coupon' ? '优惠券（即时发券）' : '实物兑换商品' }}</div></td>
               <td :data-testid="`exchange-goods-binding-${item.id}`">
-                <template v-if="!isLegacyItem(item)">
+                <template v-if="exchangeStockMode(item) === 'sku'">
                   <div class="cell-ellipsis" :title="`${item.product_name || '—'} / ${item.spec_text || '默认规格'}`">{{ item.product_name || '—' }} / {{ item.spec_text || '默认规格' }}</div>
                   <div class="hint cell-ellipsis" :title="`SKU 编码：${item.sku_code || item.sku_id}`">SKU 编码：{{ item.sku_code || item.sku_id }}</div>
                 </template>
-                <span v-else class="chip chip-amber">早期兑换商品</span>
+                <span v-else-if="exchangeStockMode(item) === 'coupon_template'" class="chip chip-blue">{{ exchangeGoodsBindingChip(item) }}</span>
+                <span v-else class="chip chip-amber">{{ exchangeGoodsBindingChip(item) }}</span>
               </td>
               <td><div class="cell-ellipsis" :title="item.coupon_template_name || (item.coupon_template_id ? `#${item.coupon_template_id}` : '—')">{{ item.coupon_template_name || (item.coupon_template_id ? `#${item.coupon_template_id}` : '—') }}</div></td>
               <td class="num">{{ formatPoints(item.points) }} 分</td>
               <td class="num" :data-testid="`exchange-goods-stock-${item.id}`">
-                {{ formatPoints(itemStockValue(item)) }}
-                <div class="hint">{{ isLegacyItem(item) ? '自管库存' : 'SKU 可售' }}</div>
+                {{ formatPoints(exchangeGoodsStockValue(item)) }}
+                <div class="hint">{{ exchangeGoodsStockHint(item) }}</div>
               </td>
-              <td>{{ item.exchangeable ? '可兑换' : itemStockValue(item) <= 0 ? '库存不足' : '不可兑换' }}</td>
+              <td>{{ item.exchangeable ? '可兑换' : exchangeGoodsStockValue(item) <= 0 ? '库存不足' : '不可兑换' }}</td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
               <td class="num muted">{{ formatBeijingDateTime(item.updated_at) }}</td>
               <td class="td-right sticky-right sticky-right-edge"><button v-if="session.canMarketingConfig" class="btn-link" type="button" :data-testid="`exchange-goods-edit-${item.id}`" @click="openEdit(item)">编辑 / 上下架</button><span v-else class="hint">只读</span></td>
@@ -565,7 +562,7 @@ watch(
           </div>
 
           <template v-else-if="form.type === 'goods'">
-            <div v-if="editItem && !isLegacyItem(editItem)" class="mkt-note-bar" style="margin-top:0" data-testid="goods-bound-summary">
+            <div v-if="editItem && editItem.sku_id !== null" class="mkt-note-bar" style="margin-top:0" data-testid="goods-bound-summary">
               <div>当前绑定：{{ editItem.product_name || '—' }} / {{ editItem.spec_text || '默认规格' }}（SKU 编码：{{ editItem.sku_code || editItem.sku_id }}）</div>
               <div>SKU 实时可售库存：{{ boundStockText }}</div>
             </div>
@@ -604,7 +601,8 @@ watch(
 
           <template v-else>
             <div v-if="editItem" class="mkt-note-bar" style="margin-top:0" data-testid="goods-coupon-bound">
-              关联券模板：{{ editItem.coupon_template_name || '—' }}
+              <div>关联券模板：{{ editItem.coupon_template_name || '—' }}</div>
+              <div class="hint">{{ exchangeStockMode(editItem) === 'coupon_template' ? '按券模板余量发放，无需绑定商品与规格' : '已绑定规格，兑换时同时占用 SKU 库存与券模板发放量' }}</div>
             </div>
             <div v-else class="field">
               <label>关联券模板 <span class="req">*</span></label>
@@ -625,7 +623,7 @@ watch(
             <div class="field"><label>所需积分 *</label><input v-model="form.points" class="input num" data-testid="goods-points-input" /></div>
             <div class="field">
               <label>库存来源</label>
-              <div class="field-hint" data-testid="goods-stock-mode-hint">绑定项展示并扣减 SKU 实时可售库存，无需填写自管库存</div>
+              <div class="field-hint" data-testid="goods-stock-mode-hint">{{ form.type === 'coupon' ? '优惠券按券模板余量发放，无需维护库存' : '绑定项展示并扣减 SKU 实时可售库存，无需填写自管库存' }}</div>
             </div>
           </div>
           <div class="field"><label>状态</label><select v-model="form.status" class="select" data-testid="goods-status-select"><option value="enabled">上架（启用）</option><option value="disabled">下架（停用）</option></select></div>
