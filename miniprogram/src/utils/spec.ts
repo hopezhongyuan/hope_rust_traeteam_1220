@@ -79,6 +79,8 @@ export interface SheetViewState {
   selectedText: string;
   priceText: string;
   stockText: string;
+  stockLabel: string;
+  stockInsufficient: boolean;
   selectedSkuId: number | null;
   selectedComboSoldOut: boolean;
   alertVisible: boolean;
@@ -87,20 +89,26 @@ export interface SheetViewState {
   confirmText: string;
 }
 
+export const SPEC_STOCK_INSUFFICIENT_TEXT = '该规格库存不足，请选择其他规格';
+
 export function computeSheetState(detail: MpProductDetail, selectedIds: number[]): SheetViewState {
   const sku = findSkuBySelection(detail, selectedIds);
   const selText = selectedLabel(detail, selectedIds);
-  const stockKnown = detail.inventory_connected && sku !== null && sku.available_stock !== null;
-  const stockText = stockKnown ? `${sku!.available_stock} 件` : '待 08 联通';
+  const stockKnown =
+    detail.inventory_connected && sku !== null && sku.available_stock !== null && sku.available_stock !== undefined;
+  const stockNum = stockKnown ? Math.max(0, Number(sku!.available_stock)) : null;
+  const stockText = stockKnown ? `${stockNum} 件` : '待确认';
   const comboSoldOut = sku?.sold_out === true;
+  const stockZero = stockNum !== null && stockNum <= 0;
+  const insufficient = comboSoldOut || stockZero;
   const priceText = sku ? sku.price_display || formatCents(sku.price_cents) : formatPriceRange(detail.price_min_cents, detail.price_max_cents);
 
-  let confirmDisabled = comboSoldOut || !sku;
-  let confirmText = comboSoldOut ? '该规格已售罄' : '确定';
-  let alertVisible = comboSoldOut;
-  const alertText = '该规格组合已售罄，请选择其他规格；库存与可售状态以 SKU 为准。';
+  let confirmDisabled = insufficient || !sku;
+  let confirmText = insufficient ? '库存不足' : '确定';
+  let alertVisible = insufficient;
+  const alertText = SPEC_STOCK_INSUFFICIENT_TEXT;
   if (!detail.spec_groups.length && sku) {
-    confirmText = comboSoldOut ? '该规格已售罄' : '确定';
+    confirmText = insufficient ? '库存不足' : '确定';
   }
   if (!sku) {
     confirmDisabled = true;
@@ -110,8 +118,10 @@ export function computeSheetState(detail: MpProductDetail, selectedIds: number[]
 
   return {
     selectedText: selText,
-    priceText: priceText.replace(/^¥/, ''),
+    priceText: priceText.replace(/¥/g, ''),
     stockText,
+    stockLabel: stockKnown ? `库存 ${stockNum} 件` : '库存待确认',
+    stockInsufficient: insufficient,
     selectedSkuId: sku ? sku.id : null,
     selectedComboSoldOut: comboSoldOut,
     alertVisible,
@@ -141,28 +151,34 @@ export function selectSpecValue(
   return { nextIds: next, blockedMessage: '' };
 }
 
-export function buildDetailSummary(detail: MpProductDetail, categoryPath: string) {
+/** 详情页精简口径：仅保留主图轮播、价格、库存、标题、规格行与图文详情所需字段。 */
+export function buildDetailSummary(detail: MpProductDetail) {
   const allSoldOut = detail.all_sold_out === true || detail.sold_out === true;
-  const singlePrice = detail.price_min_cents !== null && detail.price_min_cents === detail.price_max_cents;
   const slides = detail.image_urls.length
     ? detail.image_urls
     : detail.main_image_url
       ? [detail.main_image_url]
       : [];
+  const priceRangeText = detail.price_display || formatPriceRange(detail.price_min_cents, detail.price_max_cents);
+  const stockKnown =
+    detail.inventory_connected === true && detail.stock_total !== null && detail.stock_total !== undefined;
+  const stockCount = stockKnown ? Math.max(0, Math.trunc(Number(detail.stock_total))) : null;
+  const stockLabel =
+    stockCount === null
+      ? '库存待确认'
+      : stockCount <= 0
+        ? '库存 0 件'
+        : stockCount <= 5
+          ? `仅剩 ${stockCount} 件`
+          : `库存 ${stockCount} 件`;
   return {
     slides,
     slideCount: slides.length,
-    priceRangeText: detail.price_display || formatPriceRange(detail.price_min_cents, detail.price_max_cents),
-    priceTag: allSoldOut ? '全部售罄' : singlePrice ? '单价格' : '多规格',
-    stockLabel:
-      detail.inventory_connected && detail.stock_total !== null
-        ? `库存 ${detail.stock_total} 件`
-        : '可用库存待 08 联通',
-    catPathLabel: categoryPath,
-    discountLabel: detail.exclude_member_discount ? '不参与会员折扣' : '可参与会员折扣',
-    skuCountLabel: `${detail.sku_count} 个 SKU`,
+    priceRangeText,
+    priceValue: priceRangeText.replace(/¥/g, ''),
+    stockLabel,
+    stockLow: stockCount !== null && stockCount <= 5,
     bottomSoldOut: allSoldOut,
-    inventoryConnected: detail.inventory_connected,
     hasDetailHtml: Boolean(detail.detail_html && detail.detail_html.trim()),
   };
 }

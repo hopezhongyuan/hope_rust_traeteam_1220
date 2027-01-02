@@ -147,14 +147,32 @@
     </view>
   </view>
 
-  <!-- 10 弹窗广告：服务端按自然日占用名额，关闭保底计次 -->
-  <view wx:if="{{popupVisible && popupAd}}" class="mk-ad-mask" data-testid="popup-ad-modal" data-ad-id="{{popupAd.id}}">
-    <view class="mk-ad-box">
-      <view style="display:flex;justify-content:space-between;align-items:center"><text class="mk-muted">限时礼遇</text><text class="mk-sheet-close" bindtap="onClosePopupAd" data-testid="popup-ad-top-close">关闭</text></view>
-      <image wx:if="{{popupAd.image_url}}" class="mk-ad-img" src="{{popupAd.image_url}}" mode="aspectFill" bindtap="onPopupImageTap" data-testid="popup-ad-image" />
-      <view class="mk-ad-title" data-testid="popup-ad-title">{{popupAd.title}}</view>
-      <button class="mk-btn mk-btn-sm mk-btn-blue" style="margin-top:12px" bindtap="onPopupImageTap" data-testid="popup-ad-jump-btn">查看详情</button>
-      <view><button class="mk-ad-close" bindtap="onClosePopupAd" aria-label="关闭弹窗" data-testid="popup-ad-close">×</button></view>
+  <!-- 10 弹窗广告：只保留 3:4 竖屏图片与右上 44×44 关闭；遮罩点击不关闭，加载失败原地重试不跳转 -->
+  <view wx:if="{{popupVisible && popupAd}}" class="mk-ad-mask" data-testid="popup-ad-modal" data-ad-id="{{popupAd.id}}" catchtouchmove="onNoop">
+    <view class="mk-ad-stage">
+      <view class="mk-ad-frame">
+        <image
+          wx:if="{{popupImageSrc}}"
+          class="mk-ad-img"
+          src="{{popupImageSrc}}"
+          mode="aspectFill"
+          bindload="onPopupImageLoad"
+          binderror="onPopupImageError"
+          bindtap="onPopupImageTap"
+          data-testid="popup-ad-image"
+        />
+        <view wx:if="{{popupImageState === 'loading'}}" class="mk-ad-ph" data-testid="popup-ad-loading">
+          <view class="mk-ad-spinner"></view>
+        </view>
+        <view wx:elif="{{popupImageState === 'error'}}" class="mk-ad-ph mk-ad-fail" bindtap="onPopupRetry" data-testid="popup-ad-retry">
+          <view class="mk-ad-fail-ico"><image class="mk-ad-fail-img" src="/assets/icons/image-off.svg" mode="aspectFit" /></view>
+          <view class="mk-ad-fail-title">图片加载失败</view>
+          <view class="mk-ad-fail-sub">轻触重试</view>
+        </view>
+      </view>
+      <view class="mk-ad-close" bindtap="onClosePopupAd" aria-label="关闭弹窗" data-testid="popup-ad-close">
+        <view class="mk-ad-close-visual"><image class="mk-ad-close-ico" src="/assets/icons/close-dark.svg" mode="aspectFit" /></view>
+      </view>
     </view>
   </view>
 

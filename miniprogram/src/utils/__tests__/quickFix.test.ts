@@ -50,14 +50,17 @@ describe('六项快修：小程序轮播圆点、社区图标、店铺跳转、�
     expect(svg).not.toContain('#ffffff');
   });
 
-  it('详情底栏店铺入口跳转 pages/shop/index 且不再弹装修未开发提示', async () => {
+  it('详情页按 v2 精简：移除底栏三图标入口且不再有装修未开发提示', async () => {
     const detail = await loadPageBlueprint(() => import('../../pages/product/detail'));
-    const urls: string[] = [];
-    vi.stubGlobal('wx', { navigateTo: (opts: { url: string }) => urls.push(opts.url), showToast: vi.fn() });
-    detail.onGoShop.call({});
-    expect(urls).toEqual(['/pages/shop/index']);
-    expect(fs.readFileSync(path.join(MP_SRC, 'pages/product/detail.ts'), 'utf8')).not.toContain('店铺装修模块未开发');
-    expect(fs.readFileSync(path.join(MP_SRC, 'pages/product/detail.wxml'), 'utf8')).toContain('bindtap="onGoShop"');
+    const wxml = fs.readFileSync(path.join(MP_SRC, 'pages/product/detail.wxml'), 'utf8');
+    const ts = fs.readFileSync(path.join(MP_SRC, 'pages/product/detail.ts'), 'utf8');
+    expect(typeof detail.onLoad).toBe('function');
+    for (const removed of ['detail-shop-entry', 'detail-cart-entry', 'detail-contact-service', 'onGoShop', 'onGoCart']) {
+      expect(wxml).not.toContain(removed);
+    }
+    expect(ts).not.toContain('店铺装修模块未开发');
+    expect(ts).not.toContain('onGoShop');
+    expect(wxml).not.toContain('bindtap="onGoShop"');
   });
 
   it('店铺未配置或接口明确未配置时走空态判定，普通网络异常仍走加载失败', () => {
