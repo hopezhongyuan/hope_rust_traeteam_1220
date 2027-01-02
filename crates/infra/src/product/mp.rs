@@ -1,5 +1,6 @@
 use std::collections::HashMap;
 
+use chrono::{DateTime, Duration, Utc};
 use shop_domain::product::*;
 use sqlx::{Postgres, QueryBuilder};
 
@@ -129,6 +130,70 @@ impl ProductService {
         Ok(qb)
     }
 
+    /// 构造 sales_desc / sales_asc 的「近 30 天支付件数 CTE 窄列分页 + 本页回表」单条 SQL。
+    ///
+    /// 口径与 analytics paid_qty 对齐：orders.paid_at 非空且落在闭区间
+    /// [window_start, window_end]（由调用方用 Clock 计算后绑定，不用数据库 now()），
+    /// 按 oi.spu_id 聚合 SUM(oi.qty)，不扣售后退款。
+    ///
+    /// 排序规则（0 销量在升序与降序均置后）：
+    /// `(sort_sales = 0) ASC, sort_sales ASC|DESC, sort_published_at DESC NULLS LAST, id DESC`
+    /// —— PostgreSQL 中 false < true，因此非 0 销量排前，0 销量（含无支付记录 COALESCE 为 0）
+    /// 在两个方向都排最后；tie-breaker 与价格排序完全一致。所有值参数化绑定，direction 仅内部常量。
+    ///
+    /// `candidates` 用 NOT MATERIALIZED：消除多引用 CTE 的物化/并行屏障，使优化器可按筛选基数
+    /// 自适应选择「候选商品 → idx_order_item_spu 索引 Nested Loop」（小分类/关键词）或
+    /// 「近 30 天订单窗口并行 Hash 聚合 + LEFT JOIN 候选」（全量目录），两种形态均复用既有索引，
+    /// 由 PostgreSQL top-N heapsort 在 SQL 内完成排序分页（25 字节窄行，几十 KB ~ 1MB 内存）。
+    fn mp_sales_sort_builder(
+        query: &MpProductQuery,
+        ascending: bool,
+        page_size: u32,
+        offset: i64,
+        window_start: DateTime<Utc>,
+        window_end: DateTime<Utc>,
+    ) -> Result<QueryBuilder<'static, Postgres>, AppError> {
+        let direction = if ascending { "ASC" } else { "DESC" };
+        let mut qb = QueryBuilder::<Postgres>::new(
+            "WITH candidates AS NOT MATERIALIZED ( \
+               SELECT p.id AS product_id, p.published_at \
+               FROM product p",
+        );
+        Self::push_mp_filters(&mut qb, query)?;
+        qb.push(
+            "), sales AS ( \
+               SELECT oi.spu_id AS product_id, SUM(oi.qty)::bigint AS sales_30d \
+               FROM candidates c \
+               JOIN order_item oi ON oi.spu_id = c.product_id \
+               JOIN orders o ON o.id = oi.order_id \
+               WHERE o.paid_at IS NOT NULL AND o.paid_at >= ",
+        )
+        .push_bind(window_start)
+        .push(" AND o.paid_at <= ")
+        .push_bind(window_end)
+        .push(
+            " GROUP BY oi.spu_id \
+             ), page_ids AS ( \
+               SELECT c.product_id AS page_id, COALESCE(sales.sales_30d, 0) AS sort_sales, \
+               c.published_at AS sort_published_at \
+               FROM candidates c \
+               LEFT JOIN sales ON sales.product_id = c.product_id \
+               ORDER BY (COALESCE(sales.sales_30d, 0) = 0) ASC, \
+               COALESCE(sales.sales_30d, 0) ",
+        )
+        .push(direction)
+        .push(" NULLS LAST, c.published_at DESC NULLS LAST, c.product_id DESC LIMIT ")
+        .push_bind(page_size as i64)
+        .push(" OFFSET ")
+        .push_bind(offset)
+        .push(format!(
+            ") SELECT {PRODUCT_COLUMNS} FROM page_ids JOIN product p ON p.id = page_ids.page_id \
+             ORDER BY (page_ids.sort_sales = 0) ASC, page_ids.sort_sales {direction}, \
+             page_ids.sort_published_at DESC NULLS LAST, page_ids.page_id DESC"
+        ));
+        Ok(qb)
+    }
+
     pub async fn list_products_mp(
         &self,
         query: MpProductQuery,
@@ -139,10 +204,13 @@ impl ProductService {
             .map(str::trim)
             .filter(|value| !value.is_empty())
             .unwrap_or("comprehensive");
-        if !matches!(sort, "comprehensive" | "price_asc" | "price_desc" | "sales") {
+        if !matches!(
+            sort,
+            "comprehensive" | "price_asc" | "price_desc" | "sales_desc" | "sales_asc" | "sales"
+        ) {
             return Err(AppError::validation(
                 "sort",
-                "sort 只能为 comprehensive / price_asc / price_desc / sales",
+                "sort 只能为 comprehensive / price_asc / price_desc / sales_desc / sales_asc / sales",
             ));
         }
         let (page, page_size) = Self::normalize_pagination(query.page, query.page_size, 20)?;
@@ -157,6 +225,9 @@ impl ProductService {
             .map_err(Self::db_error)?;
 
         let offset = ((page - 1) as i64) * (page_size as i64);
+        let window_end = self.now();
+        let window_start = window_end - Duration::days(30);
+        let is_sales_sort = matches!(sort, "sales_desc" | "sales_asc");
         let is_price_sort = matches!(sort, "price_asc" | "price_desc");
         let inventory_connected = self.inventory.is_connected();
         // 同库注入实时库存时，价格排序下沉为单条 SQL（CTE 分页 + 回表）；
@@ -164,7 +235,24 @@ impl ProductService {
         let use_sql_price_sort =
             is_price_sort && inventory_connected && self.realtime_inventory.is_some();
         let use_sellable_price_sort = is_price_sort && inventory_connected && !use_sql_price_sort;
-        let (products, preloaded_stock) = if use_sql_price_sort {
+        let (products, preloaded_stock) = if is_sales_sort {
+            // 销量排序始终下推 SQL 分页，不依赖库存网关是否注入实时库存。
+            let ascending = sort == "sales_asc";
+            let mut qb = Self::mp_sales_sort_builder(
+                &query,
+                ascending,
+                page_size,
+                offset,
+                window_start,
+                window_end,
+            )?;
+            let products = qb
+                .build_query_as::<ProductRow>()
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(Self::db_error)?;
+            (products, None)
+        } else if use_sql_price_sort {
             let ascending = sort == "price_asc";
             let mut qb = Self::mp_price_sort_builder(&query, ascending, page_size, offset)?;
             let products = qb
@@ -259,7 +347,7 @@ impl ProductService {
                         " ORDER BY p.price_min_cents DESC NULLS LAST, p.published_at DESC NULLS LAST, p.id DESC",
                     );
                 }
-                // sales 本期无数据，按 0 处理，顺序与综合一致。
+                // 旧参数 sales 兼容占位：顺序与综合一致并返回 sales_pending=true；新前端请用 sales_desc/sales_asc。
                 _ => {
                     select_qb.push(" ORDER BY p.published_at DESC NULLS LAST, p.id DESC");
                 }
@@ -298,6 +386,32 @@ impl ProductService {
             None => self.fetch_stock_on(&mut conn, &all_sku_ids).await,
         };
 
+        // 本页商品近 30 天支付件数一次性批量聚合回填（无 N+1）；仅旧参数 sales 保留占位 0 + pending。
+        let legacy_sales_pending = sort == "sales";
+        let sales_by_product: HashMap<i64, i64> = if legacy_sales_pending || product_ids.is_empty()
+        {
+            HashMap::new()
+        } else {
+            let rows: Vec<(i64, i64)> = sqlx::query_as(
+                "SELECT u.spu_id, COALESCE(SUM(oi.qty), 0)::bigint \
+                     FROM unnest($1::bigint[]) AS u(spu_id) \
+                     CROSS JOIN LATERAL ( \
+                         SELECT oi.qty FROM order_item oi \
+                         JOIN orders o ON o.id = oi.order_id \
+                         WHERE oi.spu_id = u.spu_id AND o.paid_at IS NOT NULL \
+                         AND o.paid_at >= $2 AND o.paid_at <= $3 \
+                     ) oi \
+                     GROUP BY u.spu_id",
+            )
+            .bind(&product_ids)
+            .bind(window_start)
+            .bind(window_end)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(Self::db_error)?;
+            rows.into_iter().collect()
+        };
+
         let items = products
             .into_iter()
             .map(|product| {
@@ -322,8 +436,12 @@ impl ProductService {
                     inventory_connected: stock.connected,
                     sold_out,
                     published_at: product.published_at,
-                    sales_30d: 0,
-                    sales_pending: true,
+                    sales_30d: if legacy_sales_pending {
+                        0
+                    } else {
+                        sales_by_product.get(&product.id).copied().unwrap_or(0)
+                    },
+                    sales_pending: legacy_sales_pending,
                 }
             })
             .collect::<Vec<_>>();
@@ -334,7 +452,7 @@ impl ProductService {
             page_size,
             total,
             has_more,
-            sales_pending: true,
+            sales_pending: legacy_sales_pending,
             inventory_connected: stock.connected,
         })
     }
@@ -439,6 +557,7 @@ impl ProductService {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use chrono::TimeZone;
 
     fn mp_query(category_id: Option<i64>, keyword: Option<&str>, sort: &str) -> MpProductQuery {
         MpProductQuery {
@@ -599,5 +718,103 @@ mod tests {
             "{sql}"
         );
         assert_placeholders_continuous(&sql, 3);
+    }
+
+    #[test]
+    fn mp_sales_sort_builder_desc_with_filters_structure_and_placeholders() {
+        let query = mp_query(Some(7), Some("针!%_织"), "sales_desc");
+        let start = Utc.with_ymd_and_hms(2026, 11, 19, 2, 0, 0).unwrap();
+        let end = Utc.with_ymd_and_hms(2026, 12, 19, 2, 0, 0).unwrap();
+        let qb = ProductService::mp_sales_sort_builder(&query, false, 20, 40, start, end).unwrap();
+        let sql = qb.sql().to_string();
+
+        // 1) 三段 CTE：candidates → sales → page_ids → 外层按 page_ids 排序键回表。
+        assert!(
+            sql.starts_with("WITH candidates AS NOT MATERIALIZED ("),
+            "{sql}"
+        );
+        assert!(
+            sql.contains("SELECT p.id AS product_id, p.published_at FROM product p"),
+            "{sql}"
+        );
+        let filter_where = sql
+            .find("WHERE p.deleted_at IS NULL AND p.status = 'on_sale'")
+            .expect("push_mp_filters WHERE");
+        let candidate_close = sql.find("), sales AS (").expect("candidate close");
+        let sales_close = sql.find("), page_ids AS (").expect("sales close");
+        let page_ids_close = sql.find(") SELECT ").expect("page_ids close");
+        assert!(filter_where < candidate_close, "{sql}");
+        assert!(candidate_close < sales_close, "{sql}");
+        assert!(sales_close < page_ids_close, "{sql}");
+        assert!(sql.contains("AND p.category_id = $1"), "{sql}");
+        assert!(sql.contains("AND p.name ILIKE $2 ESCAPE '!'"), "{sql}");
+
+        // 2) 窗口绑定与 paid_at 口径：不用 SQL now()，按 spu_id 求 SUM(qty)。
+        let sales_sql = &sql[candidate_close..sales_close];
+        assert!(
+            sales_sql.contains(
+                "WHERE o.paid_at IS NOT NULL AND o.paid_at >= $3 AND o.paid_at <= $4 GROUP BY oi.spu_id"
+            ),
+            "{sales_sql}"
+        );
+        assert!(
+            sales_sql.contains("SUM(oi.qty)::bigint AS sales_30d"),
+            "{sales_sql}"
+        );
+        assert!(
+            !sql.contains("now()"),
+            "窗口必须参数绑定而非 SQL now(): {sql}"
+        );
+
+        // 3) 排序与分页全部下推 SQL：0 销量置后 ASC，非 0 按方向 DESC，tie-breaker 固定，LIMIT/OFFSET 绑定。
+        let page_ids_sql = &sql[sales_close..page_ids_close];
+        assert!(
+            page_ids_sql.contains(
+                "ORDER BY (COALESCE(sales.sales_30d, 0) = 0) ASC, COALESCE(sales.sales_30d, 0) DESC NULLS LAST, c.published_at DESC NULLS LAST, c.product_id DESC LIMIT $5 OFFSET $6"
+            ),
+            "{page_ids_sql}"
+        );
+        assert_placeholders_continuous(&sql, 6);
+
+        let outer_sql = &sql[page_ids_close..];
+        assert!(
+            outer_sql.contains(
+                "ORDER BY (page_ids.sort_sales = 0) ASC, page_ids.sort_sales DESC, page_ids.sort_published_at DESC NULLS LAST, page_ids.page_id DESC"
+            ),
+            "{outer_sql}"
+        );
+        assert!(!outer_sql.contains('$'), "{outer_sql}");
+    }
+
+    #[test]
+    fn mp_sales_sort_builder_asc_without_filters_uses_asc_and_four_binds() {
+        let query = mp_query(None, None, "sales_asc");
+        let start = Utc.with_ymd_and_hms(2026, 11, 19, 2, 0, 0).unwrap();
+        let end = Utc.with_ymd_and_hms(2026, 12, 19, 2, 0, 0).unwrap();
+        let qb = ProductService::mp_sales_sort_builder(&query, true, 10, 0, start, end).unwrap();
+        let sql = qb.sql().to_string();
+        assert!(
+            sql.contains("WHERE p.deleted_at IS NULL AND p.status = 'on_sale'), sales AS ("),
+            "{sql}"
+        );
+        assert!(
+            sql.contains("WHERE o.paid_at IS NOT NULL AND o.paid_at >= $1 AND o.paid_at <= $2"),
+            "{sql}"
+        );
+        assert!(
+            sql.contains(
+                "ORDER BY (COALESCE(sales.sales_30d, 0) = 0) ASC, COALESCE(sales.sales_30d, 0) ASC NULLS LAST, c.published_at DESC NULLS LAST, c.product_id DESC LIMIT $3 OFFSET $4)"
+            ),
+            "{sql}"
+        );
+        assert!(
+            sql.contains(
+                "ORDER BY (page_ids.sort_sales = 0) ASC, page_ids.sort_sales ASC, page_ids.sort_published_at DESC NULLS LAST, page_ids.page_id DESC"
+            ),
+            "{sql}"
+        );
+        assert!(!sql.contains("p.category_id"), "{sql}");
+        assert!(!sql.contains("ILIKE"), "{sql}");
+        assert_placeholders_continuous(&sql, 4);
     }
 }
