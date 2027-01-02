@@ -5,9 +5,11 @@ import type {
   CouponTagGrantPreview,
 } from '../../api/marketing';
 import {
+  beginTagGrantAttempt,
   buildTagGrantIdempotencyKey,
   canRetryTagGrantBatch,
   canSubmitTagGrant,
+  completeTagGrantAttempt,
   initialTagGrantState,
   isTagGrantTerminal,
   resolveTagGrantIdempotency,
@@ -34,6 +36,7 @@ import {
   TAG_GRANT_HISTORY_RETRY_HINT,
   TAG_GRANT_HISTORY_TAB_HINT,
   type TagGrantBatchApi,
+  type TagGrantSelectionState,
 } from '../couponTagGrant';
 
 const FORBIDDEN_MERCHANT_PATTERN = /(?:[A-Z]{2,}_[A-Z0-9_]+|\b[45]\d{2}\b|[a-z]+:[a-z]+|幂等键|idempotency|block_reason|error_code|skip_reason|user_id|tag_id)/i;
@@ -625,5 +628,94 @@ describe('按标签发券：串行流程、终态与重试', () => {
 
   it('批次详情跳转参数包含模板、批次与批次页签', () => {
     expect(tagGrantBatchRouteQuery(12, 31)).toEqual({ template_id: '12', tab: 'batches', batch_id: '31' });
+  });
+
+  it('在途重复提交仍复用同一幂等键；终态后再次提交生成新键并创建新批次', async () => {
+    const input = { templateId: 12, tagId: 8, remark: '元旦回馈' };
+    const baseState: TagGrantSelectionState = { target: 'tag', tagId: 8, idempotency: null };
+
+    // 在途第一次提交生成键
+    const first = beginTagGrantAttempt(baseState, input, 'uuidA');
+    expect(first.reused).toBe(false);
+    expect(first.key).toBe('coupon-tag:12:8:uuidA');
+
+    // 未进入终态（在途/失败重试）再次提交复用同一键
+    const duplicate = beginTagGrantAttempt(first.state, input, 'uuidB');
+    expect(duplicate.reused).toBe(true);
+    expect(duplicate.key).toBe(first.key);
+
+    // 非终态不重置幂等状态
+    expect(completeTagGrantAttempt(first.state, 'pending')).toBe(first.state);
+    expect(completeTagGrantAttempt(first.state, 'running')).toBe(first.state);
+
+    // 模拟完整两次提交：第一次终态后重置，第二次生成新键并创建新批次
+    const createCalls: Array<{ tag_id: number; idempotency_key: string }> = [];
+    let seq = 0;
+    const api: TagGrantBatchApi = {
+      createBatch: vi.fn(async (_templateId, body) => {
+        createCalls.push({ tag_id: body.tag_id, idempotency_key: body.idempotency_key });
+        seq += 1;
+        return makeBatch({ id: seq, status: 'pending' });
+      }),
+      executeBatch: vi.fn(async (_templateId, batchId) => makeBatch({
+        id: batchId,
+        status: 'succeeded',
+        counters: { total: 1, processed: 1, pending: 0, granted: 1, failed: 0, skipped: 0 },
+      })),
+      getBatch: vi.fn(async () => { throw new Error('unexpected poll'); }),
+      retryBatch: vi.fn(async () => { throw new Error('unexpected retry'); }),
+    };
+
+    const runOnce = async (state: TagGrantSelectionState, uuid: string) => {
+      const attempt = beginTagGrantAttempt(state, input, uuid);
+      const result = await runTagGrantSubmission(
+        api,
+        { ...input, idempotencyKey: attempt.key },
+        { pollIntervalMs: 0, sleep: async () => {} },
+      );
+      const nextState = completeTagGrantAttempt(attempt.state, result.status);
+      return { result, nextState, key: attempt.key };
+    };
+
+    const run1 = await runOnce(baseState, 'uuidA');
+    expect(run1.result.status).toBe('succeeded');
+    expect(run1.nextState.idempotency).toBeNull();
+
+    const run2 = await runOnce(run1.nextState, 'uuidC');
+    expect(run2.key).not.toBe(run1.key);
+    expect(run2.key).toBe('coupon-tag:12:8:uuidC');
+    expect(run2.result.id).toBe(2);
+    expect(createCalls).toEqual([
+      { tag_id: 8, idempotency_key: 'coupon-tag:12:8:uuidA' },
+      { tag_id: 8, idempotency_key: 'coupon-tag:12:8:uuidC' },
+    ]);
+    expect(api.executeBatch).toHaveBeenCalledTimes(2);
+
+    // partial_failed / blocked 同样视为终态并重置幂等状态
+    for (const status of ['partial_failed', 'blocked'] as const) {
+      const attempt = beginTagGrantAttempt(baseState, input, `uuid-${status}`);
+      const reset = completeTagGrantAttempt(attempt.state, status);
+      expect(reset.idempotency).toBeNull();
+      const next = beginTagGrantAttempt(reset, input, `uuid-next-${status}`);
+      expect(next.reused).toBe(false);
+      expect(next.key).not.toBe(attempt.key);
+    }
+
+    // 创建阶段网络失败（未终态）保留幂等状态，重试仍复用同键
+    const failingApi: TagGrantBatchApi = {
+      createBatch: vi.fn(async () => { throw new Error('network down'); }),
+      executeBatch: vi.fn(async () => makeBatch()),
+      getBatch: vi.fn(async () => makeBatch()),
+      retryBatch: vi.fn(async () => makeBatch()),
+    };
+    const attempt = beginTagGrantAttempt(baseState, input, 'uuidFail');
+    await expect(runTagGrantSubmission(
+      failingApi,
+      { ...input, idempotencyKey: attempt.key },
+      { pollIntervalMs: 0, sleep: async () => {} },
+    )).rejects.toThrow('network down');
+    const retryAttempt = beginTagGrantAttempt(attempt.state, input, 'uuidOther');
+    expect(retryAttempt.reused).toBe(true);
+    expect(retryAttempt.key).toBe('coupon-tag:12:8:uuidFail');
   });
 });

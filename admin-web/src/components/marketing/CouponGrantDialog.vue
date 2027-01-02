@@ -15,8 +15,10 @@ import { sanitizeMerchantMessage } from '../../utils/merchantError';
 import {
   canRetryTagGrantBatch,
   canSubmitTagGrant,
+  beginTagGrantAttempt,
+  completeTagGrantAttempt,
   initialTagGrantState,
-  resolveTagGrantIdempotency,
+  isTagGrantTerminal,
   runTagGrantRetry,
   runTagGrantSubmission,
   selectGrantTag,
@@ -277,12 +279,12 @@ async function submitTagGrant(): Promise<void> {
   const couponId = props.coupon.id;
   const selectedTagId = tagId.value;
   const remarkValue = remark.value.trim();
-  const idem = resolveTagGrantIdempotency(selection.idempotency, {
+  const attempt = beginTagGrantAttempt(selection, {
     templateId: couponId,
     tagId: selectedTagId,
     remark: remarkValue,
   });
-  selection.idempotency = { key: idem.key, signature: idem.signature };
+  selection.idempotency = attempt.state.idempotency;
   const token = ++runToken;
   saving.value = true;
   error.value = '';
@@ -292,7 +294,7 @@ async function submitTagGrant(): Promise<void> {
   try {
     const result = await runTagGrantSubmission(
       tagGrantApi(),
-      { templateId: couponId, tagId: selectedTagId, idempotencyKey: idem.key, remark: remarkValue || undefined },
+      { templateId: couponId, tagId: selectedTagId, idempotencyKey: attempt.key, remark: remarkValue || undefined },
       {
         pollIntervalMs: 1500,
         isCancelled: () => token !== runToken,
@@ -304,6 +306,10 @@ async function submitTagGrant(): Promise<void> {
     );
     if (token !== runToken) return;
     batch.value = result;
+    if (isTagGrantTerminal(result.status)) {
+      Object.assign(selection, completeTagGrantAttempt(selection, result.status));
+      void loadPreview();
+    }
     if (result.status === 'succeeded' || result.status === 'partial_failed') {
       successText.value = tagGrantBatchSummary(result);
       emit('granted');
@@ -341,6 +347,10 @@ async function retryTagGrant(): Promise<void> {
     );
     if (token !== runToken) return;
     batch.value = result;
+    if (isTagGrantTerminal(result.status)) {
+      Object.assign(selection, completeTagGrantAttempt(selection, result.status));
+      void loadPreview();
+    }
     if (result.status === 'succeeded' || result.status === 'partial_failed') {
       successText.value = tagGrantBatchSummary(result);
       emit('granted');

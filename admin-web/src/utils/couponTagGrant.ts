@@ -69,6 +69,29 @@ export function resolveTagGrantIdempotency(
   return { key: buildTagGrantIdempotencyKey(input.templateId, input.tagId, uuid), signature, reused: false };
 }
 
+/** 发起一次提交：同一提交（模板 + 标签 + 备注一致）在途重试复用原幂等键。 */
+export function beginTagGrantAttempt(
+  state: TagGrantSelectionState,
+  input: { templateId: number; tagId: number; remark: string },
+  uuid: string = generateUuid(),
+): { state: TagGrantSelectionState; key: string; reused: boolean } {
+  const idem = resolveTagGrantIdempotency(state.idempotency, input, uuid);
+  return {
+    state: { ...state, idempotency: { key: idem.key, signature: idem.signature } },
+    key: idem.key,
+    reused: idem.reused,
+  };
+}
+
+/** 进入终态（成功/部分失败/整批拦截）后重置幂等状态，下一次确认生成新键并创建新批次。 */
+export function completeTagGrantAttempt(
+  state: TagGrantSelectionState,
+  status: string | null | undefined,
+): TagGrantSelectionState {
+  if (!isTagGrantTerminal(status)) return state;
+  return state.idempotency ? { ...state, idempotency: null } : state;
+}
+
 export const TAG_GRANT_BATCH_STATUS_LABEL: Record<string, string> = {
   pending: '待执行',
   running: '执行中',
