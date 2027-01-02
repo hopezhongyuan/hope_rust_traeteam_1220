@@ -461,6 +461,7 @@ async fn preview_counts_exclusions_and_error_codes() {
     assert_eq!(p["disabled_user_count"], 2);
     assert_eq!(p["missing_user_count"], 1);
     assert_eq!(p["already_owned_count"], 1);
+    assert_eq!(p["history_item_count"], 0);
     assert_eq!(p["eligible_count"], 2);
     assert_eq!(p["batch_limit"], 50000);
     assert_eq!(p["within_batch_limit"], true);
@@ -1190,6 +1191,7 @@ async fn snapshot_frozen_after_create_and_delta_explanation_codes() {
     assert_eq!(exec["delta"]["disabled_count"], 1);
     assert_eq!(exec["delta"]["missing_user_count"], 1);
     assert_eq!(exec["delta"]["already_owned_count"], 1);
+    assert_eq!(exec["delta"]["history_item_count"], 0);
     assert_eq!(exec["delta"]["eligible_count"], 1 - 3);
     assert_eq!(exec["delta"]["remaining_qty"], 99 - 100);
 
@@ -1875,6 +1877,7 @@ async fn cross_batch_and_other_channels_uniqueness_and_no_oversell() {
     let (st, p2) = req(&env, &token, Method::GET, &preview_uri(tpl, t2), None).await;
     assert_eq!(st, StatusCode::OK);
     assert_eq!(p2["already_owned_count"], 3);
+    assert_eq!(p2["history_item_count"], 0);
     assert_eq!(p2["eligible_count"], 3);
 
     let b2 = create_batch(&env, &token, tpl, t2, "k-xb-2", None).await;
@@ -2252,8 +2255,26 @@ async fn items_pagination_filters_csv_export_and_cross_template_scoping() {
     .await;
     assert_eq!(st, StatusCode::BAD_REQUEST);
     assert_eq!(le["field"], "status");
+    // 参数非法 400 的导出请求不写读审计日志
+    let export_logs_before: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM operation_log WHERE action = 'coupon.tag_grant_export' AND result = 1",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        export_logs_before, 0,
+        "非法参数导出被拒绝时不写成功审计日志"
+    );
 
-    // CSV 导出：响应头、固定列、行数、转义、时间格式、无手机号、不写导出操作日志
+    // 放入一个专属昵称哨兵，用于断言审计日志不记录用户名单明文
+    sqlx::query("UPDATE \"user\" SET nickname = '日志禁入敏感昵称哨兵' WHERE id = $1")
+        .bind(users[3])
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
+    // CSV 导出：响应头、固定列、行数、转义、时间格式、无手机号、写一条读审计日志
     let (st, headers, bytes) = raw_request(
         &env.router,
         Method::GET,
@@ -2304,12 +2325,68 @@ async fn items_pagination_filters_csv_export_and_cross_template_scoping() {
         assert_eq!(&ts[16..17], ":");
     }
     let export_logs: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM operation_log WHERE action = 'coupon.tag_grant_export'",
+        "SELECT COUNT(*) FROM operation_log WHERE action = 'coupon.tag_grant_export' AND result = 1",
     )
     .fetch_one(&env.pool)
     .await
     .unwrap();
-    assert_eq!(export_logs, 0);
+    assert_eq!(export_logs, 1, "导出成功后产生 1 条读审计日志");
+    let (log_obj_type, log_obj_id, log_label, log_after): (
+        String,
+        Option<String>,
+        Option<String>,
+        Option<Value>,
+    ) = sqlx::query_as(
+        "SELECT object_type, object_id, object_label, after_json FROM operation_log \
+         WHERE action = 'coupon.tag_grant_export' AND result = 1 ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(log_obj_type, "coupon_tag_grant_batch");
+    assert_eq!(log_obj_id.as_deref(), Some(batch_id.to_string().as_str()));
+    let log_label_text = log_label.unwrap_or_default();
+    assert!(!log_label_text.contains("日志禁入敏感昵称哨兵"));
+    let log_after = log_after.expect("导出审计日志 after_json 非空");
+    assert_eq!(log_after["template_id"], tpl);
+    assert_eq!(log_after["batch_id"], batch_id);
+    assert_eq!(log_after["tag_id"], tag);
+    assert_eq!(log_after["export_count"], 6);
+    assert!(!log_after["tag_name"].as_str().unwrap_or("").is_empty());
+    let log_after_text = log_after.to_string();
+    for forbidden in ["日志禁入敏感昵称哨兵", "user_id", "user_no", "nickname"] {
+        assert!(
+            !log_after_text.contains(forbidden),
+            "导出审计日志不得包含用户名单字段/明文 {forbidden}: {log_after_text}"
+        );
+    }
+
+    // 带筛选条件的导出同样记录一条读审计，export_count 为筛选后实际导出条数（此处 status=skipped 为 0 条）
+    let (st, headers_f, _) = raw_request(
+        &env.router,
+        Method::GET,
+        &format!("{}/items/export?status=skipped", batch_uri(tpl, batch_id)),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(
+        headers_f.get("content-type").unwrap(),
+        "text/csv; charset=utf-8"
+    );
+    let filtered_log_after: Option<Value> = sqlx::query_scalar(
+        "SELECT after_json FROM operation_log WHERE action = 'coupon.tag_grant_export' AND result = 1 ORDER BY id DESC LIMIT 1",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let filtered_log_after = filtered_log_after.unwrap();
+    assert_eq!(filtered_log_after["export_count"], 0);
+    assert_eq!(filtered_log_after["status"], "skipped");
+    assert_eq!(filtered_log_after["template_id"], tpl);
+    assert_eq!(filtered_log_after["batch_id"], batch_id);
+    assert_eq!(filtered_log_after["tag_id"], tag);
 
     // 批次列表：状态过滤、id DESC、分页、非法 status（用新标签避免全部已持有）
     let tag_list_new = create_tag(&env, "exp2").await;
@@ -2378,6 +2455,19 @@ async fn items_pagination_filters_csv_export_and_cross_template_scoping() {
     let (st, e) = req(&env, &token, Method::GET, &batch_uri(tpl, 99_999_999), None).await;
     assert_eq!(st, StatusCode::NOT_FOUND);
     assert_eq!(e["code"], "COUPON_TAG_BATCH_NOT_FOUND");
+
+    // 跨模板 404 导出尝试不写成功导出审计日志（仍只有上述 2 次成功导出）
+    let export_logs_final: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM operation_log WHERE action = 'coupon.tag_grant_export' AND result = 1 AND object_id = $1",
+    )
+    .bind(batch_id.to_string())
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        export_logs_final, 2,
+        "404/400 导出失败请求不产生成功读审计日志"
+    );
 
     env.cleanup().await;
 }
@@ -2761,9 +2851,9 @@ async fn cross_batch_non_granted_uk_conflict_rolls_back_atomically() {
     let u1 = seed_tag_users(&env, tag1, 2).await; // [u1_0, u1_1]
     let u2_shared = u1[1];
     let u2_only = seed_plain_users(&env, 1).await[0];
-    add_members(&env, tag2, &[u2_shared, u2_only]).await;
+    add_members(&env, tag2, &[u1[0], u2_shared, u2_only]).await;
 
-    // 批次 1：U1_0 granted，U2 shared 为 failed（无实例、保留非 granted 明细占用 uk）
+    // 批次 1：u1[0] granted，u2_shared 为 failed（无实例、保留非 granted 明细占用 uk）
     let b1 = create_batch(&env, &token, tpl, tag1, "k-uk-b1", None).await;
     execute_batch(&env, &token, tpl, b1).await;
     poll_terminal(&env, &token, tpl, b1).await;
@@ -2774,18 +2864,55 @@ async fn cross_batch_non_granted_uk_conflict_rolls_back_atomically() {
         "批次 1 失败预算保留预留"
     );
 
-    // 批次 2：T2 下 u2_shared 无实例、无 granted 明细 → 创建按 §42.3.2 口径仍计 eligible=2
+    // 批次 2：tag2 下 u1[0] 已持有（already_owned=1）、u2_shared 有 failed 历史明细（history_item=1）、u2_only 可发
+    let (st, p2) = req(&env, &token, Method::GET, &preview_uri(tpl, tag2), None).await;
+    assert_eq!(st, StatusCode::OK, "{p2}");
+    assert_eq!(p2["total_member_count"], 3);
+    assert_eq!(p2["already_owned_count"], 1);
+    assert_eq!(p2["history_item_count"], 1);
+    assert_eq!(p2["eligible_count"], 1);
+    let sample_ids: Vec<i64> = p2["sample_users"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["user_id"].as_i64().unwrap())
+        .collect();
+    assert_eq!(
+        sample_ids,
+        vec![u2_only],
+        "预览 sample_users 排除历史明细用户"
+    );
+
     let b2 = create_batch(&env, &token, tpl, tag2, "k-uk-b2", None).await;
     let (_, b2_view) = req(&env, &token, Method::GET, &batch_uri(tpl, b2), None).await;
-    assert_eq!(b2_view["preview"]["eligible_count"], 2);
+    assert_eq!(b2_view["preview"]["eligible_count"], 1);
+    assert_eq!(b2_view["preview"]["history_item_count"], 1);
 
-    // 执行时 INSERT 明细触发 uk_coupon_tag_item_template_user：整批回滚为内部错误，绝不部分发放
+    // 最后防线验证：测试专用触发器对本批明细 INSERT 强制抛 SQLSTATE 23505，闸门仍须整批原子回滚
+    let force_uk_sql = format!(
+        "CREATE OR REPLACE FUNCTION coupon_tag_test_force_23505_fn() RETURNS trigger AS $$ \
+         BEGIN \
+             IF NEW.batch_id = {b2} THEN \
+                 RAISE EXCEPTION 'forced unique violation' USING ERRCODE = '23505'; \
+             END IF; \
+             RETURN NEW; \
+         END; \
+         $$ LANGUAGE plpgsql; \
+         CREATE TRIGGER coupon_tag_test_force_23505_trg BEFORE INSERT ON coupon_tag_grant_item \
+         FOR EACH ROW EXECUTE FUNCTION coupon_tag_test_force_23505_fn();"
+    );
+    sqlx::raw_sql(&force_uk_sql)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
     let (st, e) = execute_batch(&env, &token, tpl, b2).await;
     assert_eq!(st, StatusCode::INTERNAL_SERVER_ERROR, "{e}");
     assert_eq!(e["code"], "INTERNAL_ERROR");
+    let emsg = e["message"].as_str().unwrap_or("");
     assert!(
-        !e["message"].as_str().unwrap().contains("uk_coupon"),
-        "错误消息不泄露约束名: {e}"
+        !emsg.contains("uk_coupon") && !emsg.contains("coupon_tag_test_force_23505"),
+        "错误消息不泄露约束名/触发器名: {e}"
     );
 
     let b2_row: (String, i32, i32, Option<chrono::DateTime<chrono::Utc>>) = sqlx::query_as(
@@ -2806,18 +2933,222 @@ async fn cross_batch_non_granted_uk_conflict_rolls_back_atomically() {
             .await
             .unwrap();
     assert_eq!(b2_items, 0, "未残留部分明细");
-    // 预算与实例回滚到执行前（2 = 批次1 U1_0 实例 1 + U2 预留 1，未新增 U2_2 实例）
-    assert_eq!(template_issued(&env, tpl).await, 2);
-    assert_eq!(instance_count(&env, tpl).await, 1);
-    let u2_only_inst: i64 = sqlx::query_scalar(
-        "SELECT COUNT(*) FROM coupon_instance WHERE template_id = $1 AND user_id = $2",
+    assert_eq!(template_issued(&env, tpl).await, 2, "预留预算随事务回滚");
+    assert_eq!(instance_count(&env, tpl).await, 1, "同批新用户未被部分发放");
+
+    // 移除触发器后重试执行：正常路径完全绕开历史 failed/granted 用户，不触发 uk、不再 500
+    sqlx::raw_sql(
+        "DROP TRIGGER coupon_tag_test_force_23505_trg ON coupon_tag_grant_item; \
+         DROP FUNCTION coupon_tag_test_force_23505_fn();",
     )
-    .bind(tpl)
-    .bind(u2_only)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    let (st, exec2) = execute_batch(&env, &token, tpl, b2).await;
+    assert_eq!(
+        st,
+        StatusCode::OK,
+        "正常路径不再因 uk 23505 报 500: {exec2}"
+    );
+    assert_eq!(exec2["status"], "running", "{exec2}");
+    assert_eq!(exec2["snapshot"]["eligible_count"], 1);
+    assert_eq!(exec2["snapshot"]["history_item_count"], 1);
+    assert_eq!(exec2["counters"]["total"], 1);
+    assert_eq!(exec2["delta"]["explanation_codes"], json!([]));
+    assert!(exec2["delta"]["note"]
+        .as_str()
+        .unwrap()
+        .contains("已有历史发放记录，请在原批次重试"));
+
+    let done2 = poll_terminal(&env, &token, tpl, b2).await;
+    assert_eq!(done2["status"], "succeeded", "{done2}");
+    assert_eq!(done2["counters"]["granted"], 1);
+    let b2_item_users: Vec<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM coupon_tag_grant_item WHERE batch_id = $1 ORDER BY user_id",
+    )
+    .bind(b2)
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(b2_item_users, vec![u2_only]);
+
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn cross_batch_failed_history_excluded_preview_no_500_and_original_batch_retry() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let token = env
+        .auth_token(7771, "marketing:coupon,marketing:read")
+        .await;
+    let tpl = create_template(&env, &token, "历史排除券", 100, 5).await;
+    let tag1 = create_tag(&env, "h1").await;
+    let users = seed_tag_users(&env, tag1, 4).await; // [u0, u1, u2, u3]
+
+    // 批次 1：u0 granted、u1/u2 failed、u3 置为 skipped（无实例但占用历史明细行），失败预算保留预留
+    let b1 = create_batch(&env, &token, tpl, tag1, "k-hist-b1", None).await;
+    execute_batch(&env, &token, tpl, b1).await;
+    poll_terminal(&env, &token, tpl, b1).await;
+    build_partial_failed_batch(&env, &token, tpl, b1, 1, 2, 1).await;
+    sqlx::query(
+        "UPDATE coupon_tag_grant_item SET status = 'skipped', skip_reason = 'limit_reached', \
+         error_code = NULL, error_message = NULL, processed_at = now() \
+         WHERE batch_id = $1 AND user_id = $2 AND status = 'pending'",
+    )
+    .bind(b1)
+    .bind(users[3])
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE coupon_tag_grant_batch SET skipped_count = 1, budget_reserved = budget_reserved - 1 WHERE id = $1",
+    )
+    .bind(b1)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query("UPDATE coupon_template SET issued_qty = issued_qty - 1 WHERE id = $1")
+        .bind(tpl)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    assert_eq!(template_issued(&env, tpl).await, 3);
+
+    // 场景 1：批次 1 留 failed/skipped 明细 → 批次 2 同标签预览排除这些用户且不 500
+    let (st, p1) = req(&env, &token, Method::GET, &preview_uri(tpl, tag1), None).await;
+    assert_eq!(st, StatusCode::OK, "{p1}");
+    assert_eq!(p1["total_member_count"], 4);
+    assert_eq!(p1["already_owned_count"], 1, "仅 u0 计已持有");
+    assert_eq!(
+        p1["history_item_count"], 3,
+        "u1/u2 failed 与 u3 skipped 计入历史明细排除（不论状态）"
+    );
+    assert_eq!(p1["eligible_count"], 0);
+    assert_eq!(p1["sample_users"], json!([]));
+
+    // 可发人数全被历史明细占用 → 创建返回 409 COUPON_TAG_NO_ELIGIBLE_USER，绝不 500
+    let (st, e) = req(
+        &env,
+        &token,
+        Method::POST,
+        &batches_uri(tpl),
+        Some(json!({"tag_id": tag1, "idempotency_key": "k-hist-empty", "remark": null})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT, "{e}");
+    assert_eq!(e["code"], "COUPON_TAG_NO_ELIGIBLE_USER");
+
+    // 新加入 1 个无历史用户 u_new：预览可发 1 人，批次 2 创建/执行均排除历史 3 人且不 500
+    let u_new = seed_plain_users(&env, 1).await[0];
+    add_members(&env, tag1, &[u_new]).await;
+    let (_, p1b) = req(&env, &token, Method::GET, &preview_uri(tpl, tag1), None).await;
+    assert_eq!(p1b["eligible_count"], 1);
+    assert_eq!(p1b["history_item_count"], 3);
+    assert_eq!(p1b["sample_users"][0]["user_id"], u_new);
+
+    let b2 = create_batch(&env, &token, tpl, tag1, "k-hist-b2", None).await;
+    let (st, exec2) = execute_batch(&env, &token, tpl, b2).await;
+    assert_eq!(st, StatusCode::OK, "{exec2}");
+    assert_eq!(exec2["status"], "running");
+    assert_eq!(exec2["snapshot"]["history_item_count"], 3);
+    assert_eq!(exec2["snapshot"]["eligible_count"], 1);
+    assert_eq!(exec2["delta"]["history_item_count"], 0);
+    assert_eq!(exec2["delta"]["explanation_codes"], json!([]));
+    assert!(exec2["delta"]["note"]
+        .as_str()
+        .unwrap()
+        .contains("已有历史发放记录，请在原批次重试"));
+    let done2 = poll_terminal(&env, &token, tpl, b2).await;
+    assert_eq!(done2["status"], "succeeded");
+    assert_eq!(done2["counters"]["granted"], 1);
+
+    for u in &users[1..] {
+        let c: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM coupon_instance WHERE template_id = $1 AND user_id = $2",
+        )
+        .bind(tpl)
+        .bind(u)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+        assert_eq!(c, 0, "历史明细用户不被批次 2 重复发券/建行: {u}");
+    }
+
+    // 验证提示语语义：在原批次 b1 重试可补发 u1/u2 failed 明细（u3 skipped 终态不动），预算守恒不重复预留
+    let (st, r1) = retry_batch(&env, &token, tpl, b1).await;
+    assert_eq!(st, StatusCode::OK, "{r1}");
+    let done1 = poll_terminal(&env, &token, tpl, b1).await;
+    assert_eq!(done1["status"], "succeeded", "{done1}");
+    assert_eq!(done1["counters"]["granted"], 3);
+    assert_eq!(done1["counters"]["skipped"], 1);
+    assert_eq!(template_issued(&env, tpl).await, 4);
+    assert_eq!(
+        instance_count(&env, tpl).await,
+        4,
+        "u0/u1/u2 与 u_new 各 1 张"
+    );
+
+    // 场景 2：创建预览与执行快照之间新产生的历史明细 → delta 出稳定码与中文说明
+    let tpl2 = create_template(&env, &token, "历史差异码券", 100, 5).await;
+    let ta = create_tag(&env, "ha").await;
+    let va = seed_tag_users(&env, ta, 3).await; // v0, v1, v2
+    let tb = create_tag(&env, "hb").await;
+    add_members(&env, tb, &[va[1]]).await;
+
+    let b_delay = create_batch(&env, &token, tpl2, ta, "k-hist-delay", None).await;
+    let b_first = create_batch(&env, &token, tpl2, tb, "k-hist-first", None).await;
+    execute_batch(&env, &token, tpl2, b_first).await;
+    poll_terminal(&env, &token, tpl2, b_first).await;
+    build_partial_failed_batch(&env, &token, tpl2, b_first, 0, 1, 0).await;
+
+    let (st, d2) = execute_batch(&env, &token, tpl2, b_delay).await;
+    assert_eq!(st, StatusCode::OK, "{d2}");
+    assert_eq!(d2["status"], "running");
+    assert_eq!(d2["preview"]["history_item_count"], 0);
+    assert_eq!(d2["preview"]["eligible_count"], 3);
+    assert_eq!(d2["snapshot"]["history_item_count"], 1);
+    assert_eq!(d2["snapshot"]["eligible_count"], 2);
+    assert_eq!(d2["delta"]["history_item_count"], 1);
+    assert_eq!(d2["delta"]["already_owned_count"], 0);
+    assert_eq!(d2["delta"]["eligible_count"], -1);
+    // b_first 闸门为 v1 预留了 1 张预算（failed 未释放），故剩余发放量亦 100 → 99，预算差异码按固定顺序排在最后
+    assert_eq!(d2["delta"]["remaining_qty"], -1);
+    assert_eq!(
+        d2["delta"]["explanation_codes"],
+        json!(["TAG_HISTORY_ITEM_CHANGED", "TAG_BUDGET_CHANGED"])
+    );
+    assert_eq!(
+        d2["delta"]["note"].as_str().unwrap(),
+        "执行快照较创建预览：成员 0（历史明细 +1），可发人数 3 → 2，剩余发放量 100 → 99；1 人已有历史发放记录，请在原批次重试"
+    );
+
+    let done_delay = poll_terminal(&env, &token, tpl2, b_delay).await;
+    assert_eq!(done_delay["status"], "succeeded", "{done_delay}");
+    assert_eq!(done_delay["counters"]["granted"], 2);
+    let delay_users: Vec<i64> = sqlx::query_scalar(
+        "SELECT user_id FROM coupon_tag_grant_item WHERE batch_id = $1 ORDER BY user_id",
+    )
+    .bind(b_delay)
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        delay_users,
+        vec![va[0], va[2]],
+        "快照排除了 b_first 留下的 failed 用户 va[1]"
+    );
+    let dup_users: i64 = sqlx::query_scalar(
+        "SELECT COUNT(*) FROM (SELECT user_id FROM coupon_tag_grant_item WHERE template_id = $1 GROUP BY user_id HAVING COUNT(*) > 1) t",
+    )
+    .bind(tpl2)
     .fetch_one(&env.pool)
     .await
     .unwrap();
-    assert_eq!(u2_only_inst, 0, "同批新用户也未被部分发放");
+    assert_eq!(dup_users, 0, "uk 维度无重复明细");
 
     env.cleanup().await;
 }

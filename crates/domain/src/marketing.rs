@@ -1863,6 +1863,7 @@ pub const COUPON_TAG_DELTA_MEMBERS: &str = "TAG_MEMBERS_CHANGED";
 pub const COUPON_TAG_DELTA_DISABLED: &str = "TAG_DISABLED_COUNT_CHANGED";
 pub const COUPON_TAG_DELTA_MISSING: &str = "TAG_MISSING_USER_CHANGED";
 pub const COUPON_TAG_DELTA_ALREADY_OWNED: &str = "TAG_ALREADY_OWNED_CHANGED";
+pub const COUPON_TAG_DELTA_HISTORY_ITEM: &str = "TAG_HISTORY_ITEM_CHANGED";
 pub const COUPON_TAG_DELTA_BUDGET: &str = "TAG_BUDGET_CHANGED";
 
 pub const COUPON_TAG_LIMIT: i64 = 50_000;
@@ -1875,6 +1876,7 @@ pub const COUPON_TAG_ACTION_CREATE: &str = "coupon.tag_grant_create";
 pub const COUPON_TAG_ACTION_EXECUTE: &str = "coupon.tag_grant_execute";
 pub const COUPON_TAG_ACTION_RETRY: &str = "coupon.tag_grant_retry";
 pub const COUPON_TAG_ACTION_FINISH: &str = "coupon.tag_grant_finish";
+pub const COUPON_TAG_ACTION_EXPORT: &str = "coupon.tag_grant_export";
 
 pub fn is_valid_coupon_tag_batch_status(status: &str) -> bool {
     matches!(
@@ -1928,6 +1930,7 @@ pub struct CouponTagPreviewResponse {
     pub disabled_user_count: i64,
     pub missing_user_count: i64,
     pub already_owned_count: i64,
+    pub history_item_count: i64,
     pub eligible_count: i64,
     pub batch_limit: i64,
     pub within_batch_limit: bool,
@@ -1953,6 +1956,7 @@ pub struct CouponTagBatchPreviewInfo {
     pub disabled_count: i64,
     pub missing_user_count: i64,
     pub already_owned_count: i64,
+    pub history_item_count: i64,
     pub eligible_count: i64,
     pub remaining_qty: i64,
     #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
@@ -1967,6 +1971,7 @@ pub struct CouponTagBatchSnapshotInfo {
     pub disabled_count: i64,
     pub missing_user_count: i64,
     pub already_owned_count: i64,
+    pub history_item_count: i64,
     pub eligible_count: i64,
     pub remaining_qty: i64,
     pub budget_required: i64,
@@ -1979,6 +1984,7 @@ pub struct CouponTagBatchDeltaView {
     pub disabled_count: i64,
     pub missing_user_count: i64,
     pub already_owned_count: i64,
+    pub history_item_count: i64,
     pub eligible_count: i64,
     pub remaining_qty: i64,
     pub explanation_codes: Vec<String>,
@@ -2155,6 +2161,7 @@ pub fn build_coupon_tag_delta(
             disabled_count: 0,
             missing_user_count: 0,
             already_owned_count: 0,
+            history_item_count: 0,
             eligible_count: 0,
             remaining_qty: 0,
             explanation_codes: Vec::new(),
@@ -2165,6 +2172,7 @@ pub fn build_coupon_tag_delta(
     let disabled_count = snapshot.disabled_count - preview.disabled_count;
     let missing_user_count = snapshot.missing_user_count - preview.missing_user_count;
     let already_owned_count = snapshot.already_owned_count - preview.already_owned_count;
+    let history_item_count = snapshot.history_item_count - preview.history_item_count;
     let eligible_count = snapshot.eligible_count - preview.eligible_count;
     let remaining_qty = snapshot.remaining_qty - preview.remaining_qty;
 
@@ -2181,6 +2189,9 @@ pub fn build_coupon_tag_delta(
     if already_owned_count != 0 {
         codes.push(COUPON_TAG_DELTA_ALREADY_OWNED.to_string());
     }
+    if history_item_count != 0 {
+        codes.push(COUPON_TAG_DELTA_HISTORY_ITEM.to_string());
+    }
     if remaining_qty != 0 {
         codes.push(COUPON_TAG_DELTA_BUDGET.to_string());
     }
@@ -2195,12 +2206,15 @@ pub fn build_coupon_tag_delta(
     if already_owned_count != 0 {
         parts.push(format!("已持有 {}", signed_diff(already_owned_count)));
     }
+    if history_item_count != 0 {
+        parts.push(format!("历史明细 {}", signed_diff(history_item_count)));
+    }
     let member_part = if parts.is_empty() {
         format!("成员 {}", signed_diff(member_count))
     } else {
         format!("成员 {}（{}）", signed_diff(member_count), parts.join("、"))
     };
-    let note = format!(
+    let mut note = format!(
         "执行快照较创建预览：{}，可发人数 {} → {}，剩余发放量 {} → {}",
         member_part,
         preview.eligible_count,
@@ -2208,12 +2222,19 @@ pub fn build_coupon_tag_delta(
         preview.remaining_qty,
         snapshot.remaining_qty
     );
+    if snapshot.history_item_count > 0 {
+        note.push_str(&format!(
+            "；{} 人已有历史发放记录，请在原批次重试",
+            snapshot.history_item_count
+        ));
+    }
 
     CouponTagBatchDeltaView {
         member_count,
         disabled_count,
         missing_user_count,
         already_owned_count,
+        history_item_count,
         eligible_count,
         remaining_qty,
         explanation_codes: codes,
@@ -2240,6 +2261,7 @@ mod coupon_tag_unit_tests {
             disabled_count: 5,
             missing_user_count: 0,
             already_owned_count: 0,
+            history_item_count: 0,
             eligible_count: 195,
             remaining_qty: 500,
             captured_at: Utc.with_ymd_and_hms(2027, 1, 2, 4, 0, 0).unwrap(),
@@ -2254,6 +2276,7 @@ mod coupon_tag_unit_tests {
             disabled_count: 0,
             missing_user_count: 0,
             already_owned_count: 0,
+            history_item_count: 0,
             eligible_count: 0,
             remaining_qty: 0,
             budget_required: 0,
@@ -2275,17 +2298,19 @@ mod coupon_tag_unit_tests {
             disabled_count: 6,
             missing_user_count: 1,
             already_owned_count: 2,
-            eligible_count: 194,
+            history_item_count: 2,
+            eligible_count: 192,
             remaining_qty: 490,
-            budget_required: 194,
-            budget_reserved: 194,
+            budget_required: 192,
+            budget_reserved: 192,
         };
         let d = build_coupon_tag_delta(&preview(), &s);
         assert_eq!(d.member_count, 3);
         assert_eq!(d.disabled_count, 1);
         assert_eq!(d.missing_user_count, 1);
         assert_eq!(d.already_owned_count, 2);
-        assert_eq!(d.eligible_count, -1);
+        assert_eq!(d.history_item_count, 2);
+        assert_eq!(d.eligible_count, -3);
         assert_eq!(d.remaining_qty, -10);
         assert_eq!(
             d.explanation_codes,
@@ -2294,13 +2319,59 @@ mod coupon_tag_unit_tests {
                 COUPON_TAG_DELTA_DISABLED,
                 COUPON_TAG_DELTA_MISSING,
                 COUPON_TAG_DELTA_ALREADY_OWNED,
+                COUPON_TAG_DELTA_HISTORY_ITEM,
                 COUPON_TAG_DELTA_BUDGET,
             ]
         );
         assert_eq!(
             d.note.as_deref(),
-            Some("执行快照较创建预览：成员 +3（禁用 +1、缺失 +1、已持有 +2），可发人数 195 → 194，剩余发放量 500 → 490")
+            Some("执行快照较创建预览：成员 +3（禁用 +1、缺失 +1、已持有 +2、历史明细 +2），可发人数 195 → 192，剩余发放量 500 → 490；2 人已有历史发放记录，请在原批次重试")
         );
+    }
+
+    #[test]
+    fn delta_history_code_only_on_diff_but_retry_note_when_history_present() {
+        // 创建预览时已排除 3 人历史明细，快照仍 3 人：差值为 0 不出码，但 note 保留重试提示。
+        let mut p = preview();
+        p.history_item_count = 3;
+        p.eligible_count = 192;
+        let s = CouponTagBatchSnapshotInfo {
+            captured_at: Some(Utc.with_ymd_and_hms(2027, 1, 2, 4, 0, 5).unwrap()),
+            member_count: 200,
+            disabled_count: 5,
+            missing_user_count: 0,
+            already_owned_count: 0,
+            history_item_count: 3,
+            eligible_count: 192,
+            remaining_qty: 500,
+            budget_required: 192,
+            budget_reserved: 192,
+        };
+        let d = build_coupon_tag_delta(&p, &s);
+        assert_eq!(d.history_item_count, 0);
+        assert!(!d
+            .explanation_codes
+            .iter()
+            .any(|c| c == COUPON_TAG_DELTA_HISTORY_ITEM));
+        assert!(d
+            .note
+            .as_deref()
+            .unwrap()
+            .contains("已有历史发放记录，请在原批次重试"));
+
+        // 快照历史明细归零（如历史行被人工清理）：差值非 0 出码，当前无人被历史排除则不追加提示。
+        let s_zero = CouponTagBatchSnapshotInfo {
+            history_item_count: 0,
+            eligible_count: 195,
+            ..s
+        };
+        let d_zero = build_coupon_tag_delta(&p, &s_zero);
+        assert_eq!(d_zero.history_item_count, -3);
+        assert!(d_zero
+            .explanation_codes
+            .iter()
+            .any(|c| c == COUPON_TAG_DELTA_HISTORY_ITEM));
+        assert!(!d_zero.note.as_deref().unwrap().contains("已有历史发放记录"));
     }
 
     #[test]
@@ -2311,6 +2382,7 @@ mod coupon_tag_unit_tests {
             disabled_count: 6,
             missing_user_count: 0,
             already_owned_count: 2,
+            history_item_count: 0,
             eligible_count: 195,
             remaining_qty: 500,
             budget_required: 195,

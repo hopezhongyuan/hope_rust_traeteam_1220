@@ -75,9 +75,10 @@ impl CouponTagReferenceGateway for SqlCouponTagReferenceGateway {
 const BATCH_SELECT: &str = "SELECT b.id, b.template_id, t.name AS template_name, b.tag_id, b.tag_name, \
     b.status, b.idempotency_key, b.remark, \
     b.preview_member_count, b.preview_disabled_count, b.preview_missing_user_count, \
-    b.preview_already_owned_count, b.preview_eligible_count, b.preview_remaining_qty, \
+    b.preview_already_owned_count, b.preview_history_item_count, \
+    b.preview_eligible_count, b.preview_remaining_qty, \
     b.snapshot_at, b.snapshot_member_count, b.snapshot_disabled_count, \
-    b.snapshot_missing_user_count, b.snapshot_already_owned_count, \
+    b.snapshot_missing_user_count, b.snapshot_already_owned_count, b.snapshot_history_item_count, \
     b.snapshot_eligible_count, b.snapshot_remaining_qty, \
     b.total_count, b.granted_count, b.failed_count, b.skipped_count, b.budget_reserved, \
     b.block_reason_code, b.block_reason_message, b.last_error_code, b.last_error_message, \
@@ -98,6 +99,7 @@ struct CouponTagBatchRow {
     preview_disabled_count: i32,
     preview_missing_user_count: i32,
     preview_already_owned_count: i32,
+    preview_history_item_count: i32,
     preview_eligible_count: i32,
     preview_remaining_qty: i32,
     snapshot_at: Option<DateTime<Utc>>,
@@ -105,6 +107,7 @@ struct CouponTagBatchRow {
     snapshot_disabled_count: i32,
     snapshot_missing_user_count: i32,
     snapshot_already_owned_count: i32,
+    snapshot_history_item_count: i32,
     snapshot_eligible_count: i32,
     snapshot_remaining_qty: i32,
     total_count: i32,
@@ -132,6 +135,7 @@ impl CouponTagBatchRow {
             disabled_count: i64::from(self.preview_disabled_count),
             missing_user_count: i64::from(self.preview_missing_user_count),
             already_owned_count: i64::from(self.preview_already_owned_count),
+            history_item_count: i64::from(self.preview_history_item_count),
             eligible_count: i64::from(self.preview_eligible_count),
             remaining_qty: i64::from(self.preview_remaining_qty),
             captured_at: self.created_at,
@@ -142,6 +146,7 @@ impl CouponTagBatchRow {
             disabled_count: i64::from(self.snapshot_disabled_count),
             missing_user_count: i64::from(self.snapshot_missing_user_count),
             already_owned_count: i64::from(self.snapshot_already_owned_count),
+            history_item_count: i64::from(self.snapshot_history_item_count),
             eligible_count: i64::from(self.snapshot_eligible_count),
             remaining_qty: i64::from(self.snapshot_remaining_qty),
             budget_required: i64::from(self.snapshot_eligible_count),
@@ -203,6 +208,7 @@ struct MemberStatsRow {
     disabled_user_count: i64,
     missing_user_count: i64,
     already_owned_count: i64,
+    history_item_count: i64,
     eligible_count: i64,
 }
 
@@ -274,6 +280,12 @@ const STATS_SELECT: &str = "SELECT \
         WHERE u.id IS NOT NULL AND u.status = 1 \
           AND NOT EXISTS (SELECT 1 FROM coupon_instance i WHERE i.template_id = $1 AND i.user_id = m.user_id) \
           AND NOT EXISTS (SELECT 1 FROM coupon_tag_grant_item it WHERE it.template_id = $1 AND it.user_id = m.user_id AND it.status = 'granted') \
+          AND EXISTS (SELECT 1 FROM coupon_tag_grant_item it WHERE it.template_id = $1 AND it.user_id = m.user_id) \
+    ) AS history_item_count, \
+    COUNT(*) FILTER ( \
+        WHERE u.id IS NOT NULL AND u.status = 1 \
+          AND NOT EXISTS (SELECT 1 FROM coupon_instance i WHERE i.template_id = $1 AND i.user_id = m.user_id) \
+          AND NOT EXISTS (SELECT 1 FROM coupon_tag_grant_item it WHERE it.template_id = $1 AND it.user_id = m.user_id) \
     ) AS eligible_count \
     FROM user_tag_member m LEFT JOIN \"user\" u ON u.id = m.user_id WHERE m.tag_id = $2";
 
@@ -572,10 +584,10 @@ async fn run_grant_gate(
             "UPDATE coupon_tag_grant_batch SET \
              snapshot_at = $2, snapshot_member_count = $3, snapshot_disabled_count = $4, \
              snapshot_missing_user_count = $5, snapshot_already_owned_count = $6, \
-             snapshot_eligible_count = $7, snapshot_remaining_qty = $8, \
-             status = 'blocked', block_reason_code = $9, block_reason_message = $10, \
+             snapshot_history_item_count = $7, snapshot_eligible_count = $8, snapshot_remaining_qty = $9, \
+             status = 'blocked', block_reason_code = $10, block_reason_message = $11, \
              total_count = 0, granted_count = 0, failed_count = 0, skipped_count = 0, budget_reserved = 0, \
-             finished_at = NULL, retry_count = retry_count + $11, updated_at = $2 \
+             finished_at = NULL, retry_count = retry_count + $12, updated_at = $2 \
              WHERE id = $1",
         )
         .bind(batch.id)
@@ -584,6 +596,7 @@ async fn run_grant_gate(
         .bind(stats.disabled_user_count as i32)
         .bind(stats.missing_user_count as i32)
         .bind(stats.already_owned_count as i32)
+        .bind(stats.history_item_count as i32)
         .bind(eligible as i32)
         .bind(remaining_qty as i32)
         .bind(&code)
@@ -596,6 +609,8 @@ async fn run_grant_gate(
     }
 
     // 闸门通过：写入冻结快照明细（ORDER BY m.user_id；行数必须等于 eligible）。
+    // 排除条件与 STATS_SELECT eligible_count 完全一致：无 coupon_instance 且无任何 coupon_tag_grant_item 历史行。
+    // 闸门全程持有模板行锁，并发批次闸门按模板串行，正常路径不会触发 uk 23505；uk 与行数校验仅作最后防线。
     let inserted = sqlx::query(
         "INSERT INTO coupon_tag_grant_item (batch_id, template_id, user_id, status, created_at, updated_at) \
          SELECT $1, $2, u.id, 'pending', $4, $4 \
@@ -605,7 +620,7 @@ async fn run_grant_gate(
            AND NOT EXISTS (SELECT 1 FROM coupon_instance i WHERE i.template_id = $2 AND i.user_id = u.id) \
            AND NOT EXISTS ( \
                SELECT 1 FROM coupon_tag_grant_item it \
-               WHERE it.template_id = $2 AND it.user_id = u.id AND it.status = 'granted' \
+               WHERE it.template_id = $2 AND it.user_id = u.id \
            ) \
          ORDER BY m.user_id",
     )
@@ -619,7 +634,7 @@ async fn run_grant_gate(
     let inserted_rows = match inserted {
         Ok(res) => res.rows_affected() as i64,
         Err(err) => {
-            // 跨批次非 granted 明细触发 uk_coupon_tag_item_template_user 等冲突：返回 Err 由调用方丢弃 tx 整体回滚。
+            // 最后防线：极端并发直写/外部写入触发 uk 冲突时返回 Err，由调用方丢弃 tx 整体回滚，绝不部分发放。
             tracing::error!(batch_id = batch.id, template_id = template.id, error = %err, "coupon tag snapshot insert failed");
             return Err(AppError::internal("按标签发券快照明细写入失败，本批未发放"));
         }
@@ -640,8 +655,8 @@ async fn run_grant_gate(
         "UPDATE coupon_tag_grant_batch SET \
          snapshot_at = $2, snapshot_member_count = $3, snapshot_disabled_count = $4, \
          snapshot_missing_user_count = $5, snapshot_already_owned_count = $6, \
-         snapshot_eligible_count = $7, snapshot_remaining_qty = $8, \
-         status = 'running', total_count = $9, budget_reserved = $9, \
+         snapshot_history_item_count = $7, snapshot_eligible_count = $8, snapshot_remaining_qty = $9, \
+         status = 'running', total_count = $8, budget_reserved = $8, \
          granted_count = 0, failed_count = 0, skipped_count = 0, \
          started_at = COALESCE(started_at, $2), finished_at = NULL, \
          block_reason_code = NULL, block_reason_message = NULL, \
@@ -655,9 +670,9 @@ async fn run_grant_gate(
     .bind(stats.disabled_user_count as i32)
     .bind(stats.missing_user_count as i32)
     .bind(stats.already_owned_count as i32)
+    .bind(stats.history_item_count as i32)
     .bind(eligible as i32)
     .bind(remaining_qty as i32)
-    .bind(eligible as i32)
     .bind(if increment_retry { 1 } else { 0 })
     .execute(&mut **tx)
     .await
@@ -705,7 +720,7 @@ impl MarketingService {
                AND NOT EXISTS (SELECT 1 FROM coupon_instance i WHERE i.template_id = $1 AND i.user_id = u.id) \
                AND NOT EXISTS ( \
                    SELECT 1 FROM coupon_tag_grant_item it \
-                   WHERE it.template_id = $1 AND it.user_id = u.id AND it.status = 'granted' \
+                   WHERE it.template_id = $1 AND it.user_id = u.id \
                ) \
              ORDER BY u.id ASC LIMIT 20",
         )
@@ -735,6 +750,7 @@ impl MarketingService {
             disabled_user_count: stats.disabled_user_count,
             missing_user_count: stats.missing_user_count,
             already_owned_count: stats.already_owned_count,
+            history_item_count: stats.history_item_count,
             eligible_count: eligible,
             batch_limit: COUPON_TAG_LIMIT,
             within_batch_limit: eligible <= COUPON_TAG_LIMIT,
@@ -835,9 +851,10 @@ impl MarketingService {
             "INSERT INTO coupon_tag_grant_batch ( \
                  template_id, tag_id, tag_name, status, idempotency_key, remark, \
                  preview_member_count, preview_disabled_count, preview_missing_user_count, \
-                 preview_already_owned_count, preview_eligible_count, preview_remaining_qty, \
+                 preview_already_owned_count, preview_history_item_count, \
+                 preview_eligible_count, preview_remaining_qty, \
                  created_by, created_by_name, created_at, updated_at \
-             ) VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $14) \
+             ) VALUES ($1, $2, $3, 'pending', $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $15) \
              ON CONFLICT (idempotency_key) DO NOTHING RETURNING id",
         )
         .bind(template_id)
@@ -849,6 +866,7 @@ impl MarketingService {
         .bind(stats.disabled_user_count as i32)
         .bind(stats.missing_user_count as i32)
         .bind(stats.already_owned_count as i32)
+        .bind(stats.history_item_count as i32)
         .bind(eligible as i32)
         .bind(remaining_qty as i32)
         .bind(actor.operator_id)
@@ -899,6 +917,7 @@ impl MarketingService {
                 "preview_disabled_count": stats.disabled_user_count,
                 "preview_missing_user_count": stats.missing_user_count,
                 "preview_already_owned_count": stats.already_owned_count,
+                "preview_history_item_count": stats.history_item_count,
                 "preview_eligible_count": eligible,
                 "preview_remaining_qty": remaining_qty,
             })),
@@ -1357,12 +1376,12 @@ impl MarketingService {
         self.require_permission(
             actor,
             PERM_MARKETING_READ,
-            "coupon.tag_grant_export",
+            COUPON_TAG_ACTION_EXPORT,
             COUPON_TAG_TARGET_TYPE,
             meta,
         )
         .await?;
-        load_batch_scoped(&self.pool, template_id, batch_id).await?;
+        let batch = load_batch_scoped(&self.pool, template_id, batch_id).await?;
         let filter = parse_item_filter(&query, true)?;
         let rows = sqlx::query_as::<_, ItemJoinedRow>(&format!(
             "{ITEM_SELECT} WHERE i.batch_id = $1 AND ($2::text IS NULL OR i.status = $2) \
@@ -1376,6 +1395,7 @@ impl MarketingService {
         .fetch_all(&self.pool)
         .await
         .map_err(Self::db_error)?;
+        let export_count = rows.len() as i64;
 
         let headers = [
             "batch_id",
@@ -1422,6 +1442,26 @@ impl MarketingService {
             );
             content.push('\n');
         }
+        // 读审计日志：仅记录模板、批次、标签、导出条数与筛选条件，绝不记录用户名单明文（user_id/昵称列表）。
+        self.record_admin_action(
+            actor,
+            COUPON_TAG_ACTION_EXPORT,
+            COUPON_TAG_TARGET_TYPE,
+            batch_id,
+            Some(truncate_chars(&batch.template_name, 80)),
+            None,
+            Some(json!({
+                "template_id": batch.template_id,
+                "template_name": batch.template_name,
+                "batch_id": batch.id,
+                "tag_id": batch.tag_id,
+                "tag_name": batch.tag_name,
+                "export_count": export_count,
+                "status": filter.status,
+                "skip_reason": filter.skip_reason,
+            })),
+        )
+        .await;
         Ok(CouponTagItemsExport {
             filename: format!("coupon-tag-grant-{batch_id}.csv"),
             content_type: "text/csv; charset=utf-8",
