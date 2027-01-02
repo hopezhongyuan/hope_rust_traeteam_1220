@@ -132,8 +132,12 @@ export async function runUser02E2e(ctx) {
     await openPreview('pages/login/index');
     await mp.fill('#mock-openid', openid);
     await mp.fill('#mock-phone', phone);
-    await mp.click('[data-testid="agree-terms"]');
-    await mp.click('[data-testid="agree-privacy"]');
+    await mp.selectOption('#mock-phone-mode', 'ok');
+    assert((await mp.locator('[data-testid="agree-privacy"]').count()) === 0, 'v2 单条协议勾选下不得残留 agree-privacy');
+    assert((await mp.locator('[data-testid="login-direct-btn"]').count()) === 0, 'v2 唯一快捷登录入口下不得残留 login-direct-btn');
+    await mp.click('[data-testid="agree-hit"]');
+    assert((await mp.getAttribute('[data-testid="agree-terms"]', 'aria-checked')) === 'true', '协议勾选后 aria-checked 应为 true');
+    assert((await mp.getAttribute('[data-testid="login-phone-btn"]', 'open-type')) === 'getPhoneNumber', '协议勾选后快捷登录按钮应为手机号授权类型');
   }
 
   async function openPreviewInAdmin(queryStr = '') {
@@ -160,8 +164,8 @@ export async function runUser02E2e(ctx) {
       await uiLoginOnCurrentPage(page, ADMIN_PHONE, ADMIN_PASSWORD);
     }
     await page.waitForSelector('[data-testid="user-list-page"]');
-    const sessionTokenStored = await page.evaluate(() => Boolean(window.sessionStorage.getItem('hope.admin.token')));
-    assert(sessionTokenStored, '后台会话令牌应存入 sessionStorage');
+    const localTokenStored = await page.evaluate(() => Boolean(window.localStorage.getItem('hope.admin.token')));
+    assert(localTokenStored, '后台会话令牌应存入 localStorage（09 现行唯一会话存储）');
     // 伪造头被拒（09 口径延续）
     const forged = await fetch(`${API}/admin/users`, { headers: { 'x-operator-id': '1', 'x-permissions': 'user:read,user:write' } });
     assert(forged.status === 401, `伪造头访问 /admin/users 应 401，实际 ${forged.status}`);
@@ -428,20 +432,33 @@ export async function runUser02E2e(ctx) {
     await openPreview('pages/login/index');
     await mp.evaluate(() => window.localStorage.clear());
     await openPreview('pages/login/index');
-    assert(await mp.isDisabled('[data-testid="login-phone-btn"]'), '默认未勾选协议时登录按钮必须禁用');
-    await mp.click('[data-testid="agree-terms"]');
-    assert(await mp.isDisabled('[data-testid="login-phone-btn"]'), '仅勾选一份协议时登录按钮仍禁用');
-    await mp.click('[data-testid="agree-privacy"]');
-    assert(!(await mp.isDisabled('[data-testid="login-phone-btn"]')), '两份协议均勾选后登录按钮可用');
+    assert(await mp.isDisabled('[data-testid="login-phone-btn"]'), '默认未勾选协议时登录按钮必须禁用（aria-disabled）');
+    assert((await mp.getAttribute('[data-testid="login-phone-btn"]', 'open-type')) === null, '未勾选时登录按钮不得带 open-type 直接拉起授权');
+    assert((await mp.locator('[data-testid="agree-privacy"]').count()) === 0, 'v2 仅保留单条协议勾选，不得残留 agree-privacy');
+    assert((await mp.locator('[data-testid="login-direct-btn"]').count()) === 0, 'v2 仅保留快捷登录，不得残留 login-direct-btn');
+    // 未勾选直接点击（aria-disabled 按钮在浏览器需 force 触发其 bindtap 拦截处理）
+    await mp.click('[data-testid="login-phone-btn"]', { force: true });
+    await mp.waitForSelector('[data-testid="login-error"]');
+    assert((await mp.textContent('[data-testid="login-error"]')).includes('请先阅读并同意'), `未勾选点击应提示阅读并同意协议：${await mp.textContent('[data-testid="login-error"]')}`);
+    assert((await mp.getAttribute('[data-testid="agree-terms"]', 'class') || '').includes('is-error'), '未勾选点击后协议行必须高亮（is-error）');
+    assert((await mp.getAttribute('[data-testid="agree-terms"]', 'aria-checked')) !== 'true', '拦截不得擅自勾选协议');
+    assert(!(await mp.evaluate(() => window.localStorage.getItem('hope.mp.token'))), '未勾选被拦截不得写入 token');
+    // v2 单条勾选同时覆盖两份协议，再点一次取消勾选
+    await mp.click('[data-testid="agree-hit"]');
+    assert((await mp.getAttribute('[data-testid="agree-terms"]', 'aria-checked')) === 'true' && !(await mp.isDisabled('[data-testid="login-phone-btn"]')), '勾选协议后快捷登录按钮可用（同时覆盖两份协议）');
+    await mp.click('[data-testid="agree-hit"]');
+    assert((await mp.getAttribute('[data-testid="agree-terms"]', 'aria-checked')) !== 'true' && (await mp.isDisabled('[data-testid="login-phone-btn"]')), '再次点击取消勾选后登录按钮恢复禁用态');
+    await mp.click('[data-testid="agree-hit"]');
+    assert((await mp.getAttribute('[data-testid="agree-terms"]', 'aria-checked')) === 'true' && !(await mp.isDisabled('[data-testid="login-phone-btn"]')), '再次勾选后登录按钮恢复可用');
     await auditVisual(mp, 'mp-02-login', '#mp-screen');
     await shootPhone(mp, '02-mp-login-m1.png');
-    pass('[02] U-AUTH-08 M1 两份协议默认未勾选且独立勾选，未全部勾选时主按钮禁用并提示');
+    pass('[02] U-AUTH-08 M1 协议默认未勾选（v2 单条勾选覆盖两份协议），未勾选点击被拦截高亮提示且按钮禁用，勾选切换双向有效');
 
     // U-E-02 伪造/过期 code 与 U-E-03 重放 code -> 401 CODE_INVALID
     const uniqueMpOpenid = `e2e_c_invalid_${runTag}_${nonce()}`;
     await loginMpInPreview(uniqueMpOpenid, uniquePhone('137'));
     await mp.evaluate(() => { window.__mpMockLoginCodeOverride = 'forged-invalid-code'; });
-    await mp.click('[data-testid="login-direct-btn"]');
+    await mp.click('[data-testid="login-phone-btn"]');
     await mp.waitForSelector('[data-testid="login-error"]');
     assert((await mp.textContent('[data-testid="login-error"]')).includes('重新'), '伪造 code 应提示重新登录');
     // 预消费一个合法 code 再重放
@@ -449,7 +466,7 @@ export async function runUser02E2e(ctx) {
     const firstUse = await mpLoginApi({ openid: uniqueMpOpenid, codeOverride: replayCode }); // phone_required 也消耗 login code
     assert(firstUse.status === 200 && firstUse.body.status === 'phone_required', `未绑手机号首次请求应 phone_required，实际 ${JSON.stringify(firstUse.body)}`);
     await mp.evaluate((c) => { window.__mpMockLoginCodeOverride = c; }, replayCode);
-    await mp.click('[data-testid="login-direct-btn"]');
+    await mp.click('[data-testid="login-phone-btn"]');
     await mp.waitForFunction(() => document.querySelector('[data-testid="login-error"]')?.textContent?.includes('重新'));
     pass('[02] U-E-02/U-E-03 伪造 code 与已消费 code 重放均返回 401 CODE_INVALID 且不登录不建号');
 
@@ -501,12 +518,23 @@ export async function runUser02E2e(ctx) {
     const meAfterLogout = await fetch(`${API}/mp/me`, { headers: { authorization: `Bearer ${tokenBeforeLogout}` } });
     assert(meAfterLogout.status === 401, '退出登录后旧 token 调 /mp/me 应 401');
 
-    // 已绑定 openid 一键登录（不传 phone_code，不弹手机号授权）直接进个人中心（U-N-02）
+    // 已绑定 openid 免手机号契约（U-N-02）：后端接口仅 code 不传 phone_code 仍直接返回 token（后端契约不变）；
+    // v2 UI 仅保留手机号快捷登录唯一入口（login-direct-btn 已批准删除），UI 经手机号授权登录后仍回到同一主账号
+    const apiOnlyCode = await fetch(`${API}/mp/auth/login`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: mockLoginCode(denyOpenid), agreed_terms: true, agreed_privacy: true }),
+    });
+    const apiOnlyCodeBody = await apiOnlyCode.json();
+    assert(apiOnlyCode.status === 200 && apiOnlyCodeBody.status === 'authenticated' && Boolean(apiOnlyCodeBody.token) && apiOnlyCodeBody.user?.user_no === skipUserNo, `U-N-02 后端仅 code 免手机号登录契约应有效：${apiOnlyCode.status} ${JSON.stringify(apiOnlyCodeBody)}`);
+    const apiOnlyMe = await fetch(`${API}/mp/me`, { headers: { authorization: `Bearer ${apiOnlyCodeBody.token}` } });
+    assert(apiOnlyMe.status === 200 && (await apiOnlyMe.json()).user_no === skipUserNo, 'U-N-02 仅 code 所获 token 必须真实有效');
     await loginMpInPreview(denyOpenid, denyPhone); // 填好参数与协议
-    await mp.click('[data-testid="login-direct-btn"]');
+    assert((await mp.locator('[data-testid="login-direct-btn"]').count()) === 0 && (await mp.locator('[data-testid="login-phone-btn"]').count()) === 1, '登录页仅保留唯一手机号快捷登录入口');
+    assert((await mp.getAttribute('[data-testid="login-phone-btn"]', 'open-type')) === 'getPhoneNumber', '唯一登录入口为 getPhoneNumber 授权按钮');
+    await mp.click('[data-testid="login-phone-btn"]');
     await mp.waitForSelector('[data-testid="mine-points-card"]', { timeout: 15000 });
-    assert((await mp.textContent('[data-testid="mine-user-no"]')).trim() === skipUserNo, '已绑定 openid 直登应回到同一主账号');
-    pass('[02] U-N-02/U-N-12/U-USR-02 跳过资料默认态与脱敏展示、非本期入口占位、退出撤销 token、已绑 openid 免手机号直登');
+    assert((await mp.textContent('[data-testid="mine-user-no"]')).trim() === skipUserNo, '已绑定用户快捷登录应回到同一主账号');
+    pass('[02] U-N-02/U-N-12/U-USR-02 跳过资料默认态与脱敏展示、非本期入口占位、退出撤销 token、已绑 openid 后端免手机号契约有效且 UI 唯一快捷登录入口回到同一主账号');
 
     // ================= U-E-01 / U-N-10 / U-E-15 同号换绑全流程 =================
     const oldOwner = await createMpUser('rebindOld');
@@ -529,10 +557,21 @@ export async function runUser02E2e(ctx) {
     assert(oldTokenRebind.status === 401, '换绑后旧微信会话 token 应立即 401');
     // U-E-15：旧 openid 再登录返回 phone_required 不直接登录
     await mp.evaluate(() => window.localStorage.clear());
+    // 后端契约：仅 code（无 phone_code）时解绑 openid 必须返回 phone_required 且不发 token
+    const oldOnlyCode = await fetch(`${API}/mp/auth/login`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: mockLoginCode(oldOwner.openid), agreed_terms: true, agreed_privacy: true }),
+    });
+    const oldOnlyBody = await oldOnlyCode.json();
+    assert(oldOnlyCode.status === 200 && oldOnlyBody.status === 'phone_required' && !oldOnlyBody.token, `U-E-15 解绑 openid 仅 code 登录应返回 phone_required 且无 token：${oldOnlyCode.status} ${JSON.stringify(oldOnlyBody)}`);
+    // UI：v2 已无 login-info / login-direct-btn，旧 openid 在 UI 必须经手机号授权，未完成授权不得登录或拿 token
     await loginMpInPreview(oldOwner.openid, oldOwner.phone);
-    await mp.click('[data-testid="login-direct-btn"]');
-    await mp.waitForSelector('[data-testid="login-info"]');
-    assert((await mp.textContent('[data-testid="login-info"]')).includes('尚未绑定手机号'), '旧 openid 解绑后再登录应进入手机号绑定提示');
+    assert((await mp.locator('[data-testid="login-info"]').count()) === 0 && (await mp.locator('[data-testid="login-direct-btn"]').count()) === 0, 'v2 不得残留 login-info 或无授权直登入口');
+    await mp.selectOption('#mock-phone-mode', 'cancel');
+    await mp.click('[data-testid="login-phone-btn"]');
+    await mp.waitForFunction(() => (document.querySelector('[data-testid="login-error"]')?.textContent || '').includes('手机号授权未完成'));
+    assert(!(await mp.evaluate(() => window.localStorage.getItem('hope.mp.token'))), '旧 openid 未完成手机号授权时 UI 不得发放或落地 token');
+    await mp.selectOption('#mock-phone-mode', 'ok');
     pass('[02] U-E-01/U-N-10/U-E-15 同号换绑二次确认后旧 openid 解绑、旧会话失效、资产保留且旧微信需重绑手机号');
 
     // ================= U-N-03 / U-E-11 / U-E-12 资料完善（昵称本地校验 + 头像直传 OSS + 超限拒绝） =================
@@ -760,7 +799,7 @@ export async function runUser02E2e(ctx) {
     await shootPhone(mp, '02-mp-account-disabled.png');
     // 禁用用户重新登录也返回 403 ACCOUNT_DISABLED 独立提示
     await loginMpInPreview(disMpUser.openid, disMpUser.phone);
-    await mp.click('[data-testid="login-direct-btn"]');
+    await mp.click('[data-testid="login-phone-btn"]');
     await mp.waitForSelector('[data-testid="login-disabled-panel"]');
     assert(await mp.locator('[data-testid="login-contact-service"]').isVisible(), '禁用用户登录被拒 403 时应展示联系客服入口');
     pass('[02] U-AUTH-06/U-E-04/U-E-18 禁用用户登录与已登录访问均 403，展示独立联系客服页且不渲染个人数据');

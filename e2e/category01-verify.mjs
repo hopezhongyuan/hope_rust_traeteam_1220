@@ -317,22 +317,37 @@ export async function runCategory01E2e(ctx) {
     assert(descPrices.length > 1 && descPrices.every((v, i) => i === 0 || descPrices[i - 1] >= v), `价格降序展示异常：${descPrices.join(',')}`);
     assert(productsRequests.some((u) => u.includes(`category_id=${knit.id}`) && u.includes('sort=price_desc')), '价格降序应携带 category_id + sort=price_desc');
 
-    // 销量：待接入说明显示，仍停留在右栏且不跳页
+    // 销量：真实 sales_desc 排序并展示「近 30 天售出 N 件」，仍停留在右栏且不跳页
+    const knitSales = await mpProducts({ category_id: knit.id, sort: 'sales_desc', page: 1, page_size: 20 });
+    assert(knitSales.items.length > 1, `销量排序验证分类在售商品应多于 1 个：${knitSales.items.length}`);
     await mp.locator('[data-testid="cat-sort-sales"]').click();
-    await mp.waitForSelector('.cat-sales-note');
-    const salesNote = (await mp.locator('.cat-sales-note').innerText()).trim();
-    assert(salesNote.includes('待接入') && salesNote.includes('暂按综合顺序'), `销量待接入说明异常：${salesNote}`);
+    await mp.waitForFunction(
+      (expected) => {
+        const cls = document.querySelector('[data-testid="cat-sort-sales"]')?.className || '';
+        const names = [...document.querySelectorAll('.cat-card .cc-name')].map((el) => el.textContent.trim());
+        return cls.includes('on') && cls.includes('desc') && JSON.stringify(names) === JSON.stringify(expected);
+      },
+      knitSales.items.slice(0, 20).map((i) => i.name),
+      { timeout: 10000 },
+    );
+    assert((await mp.locator('.cat-sales-note').count()) === 0, 'v2 销量已实排，不得残留 .cat-sales-note 待接入说明');
+    assert((await mp.locator('[data-testid^="cat-card-sales-"]').count()) === knitSales.items.slice(0, 20).length, '销量态每张卡片应展示销量文案');
+    const salesLabels = await mp.locator('[data-testid^="cat-card-sales-"]').allTextContents();
+    assert(salesLabels.every((t) => /^近 30 天售出 [\d,]+ 件$/.test(t.trim())), `销量文案格式异常：${salesLabels.join(',')}`);
+    assert(((await mp.locator('.cat-meta').textContent()) || '').includes('销量从高到低'), 'cat-meta 应显示销量从高到低');
     assert((await mp.evaluate(() => location.hash)).includes('/pages/category/index'), '销量排序不应跳离分类页');
+    assert(productsRequests.some((u) => u.includes(`category_id=${knit.id}`) && u.includes('sort=sales_desc')), '销量排序应携带 category_id + sort=sales_desc');
     await mp.locator('[data-testid="cat-sort-price"]').click();
     await mp.waitForFunction(
       (expected) => JSON.stringify([...document.querySelectorAll('.cat-card .cc-name')].map((el) => el.textContent.trim())) === JSON.stringify(expected),
       knitAsc.items.slice(0, 20).map((i) => i.name),
       { timeout: 10000 },
     );
+    assert((await mp.locator('[data-testid^="cat-card-sales-"]').count()) === 0, '切回价格排序后不应再展示销量文案');
     await auditVisual(mp, 'mp-cat-sort', '#mp-screen');
     await shootPhone(mp, 'mp-13-category-sort.png');
     pass(
-      '二级分类滚动与价格排序：左栏可纵向滚动并滚动定位选中项；价格升/降序仅刷新右栏且保留一级/二级，销量展示待接入说明',
+      '二级分类滚动与价格/销量排序：左栏可纵向滚动并滚动定位选中项；价格升/降序与销量降序仅刷新右栏且保留一级/二级，销量文案按口径展示',
       `左栏 ${railBefore.sh}px > ${railBefore.ch}px；针织衫 ${knitAsc.total} 件`,
     );
 

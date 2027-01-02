@@ -107,8 +107,8 @@ export async function runDecoration06E2e(ctx) {
     await context.addInitScript(({ t, p }) => {
       if (!location.protocol.startsWith('http')) return;
       try {
-        window.sessionStorage.setItem('hope.admin.token', t);
-        window.sessionStorage.setItem('hope.admin.profile', JSON.stringify(p));
+        window.localStorage.setItem('hope.admin.token', t);
+        window.localStorage.setItem('hope.admin.profile', JSON.stringify(p));
       } catch { /* ignore */ }
     }, { t: superToken, p: superProfile });
     const page = await context.newPage();
@@ -124,8 +124,8 @@ export async function runDecoration06E2e(ctx) {
     await context.addInitScript(({ t, p }) => {
       if (!location.protocol.startsWith('http')) return;
       try {
-        window.sessionStorage.setItem('hope.admin.token', t);
-        window.sessionStorage.setItem('hope.admin.profile', JSON.stringify(p));
+        window.localStorage.setItem('hope.admin.token', t);
+        window.localStorage.setItem('hope.admin.profile', JSON.stringify(p));
       } catch { /* ignore */ }
     }, { t: acc.token, p: acc.profile });
     const page = await context.newPage();
@@ -152,8 +152,8 @@ export async function runDecoration06E2e(ctx) {
   const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 960 } });
   await adminCtx.addInitScript(({ t, pr }) => {
     if (!location.protocol.startsWith('http')) return;
-    window.sessionStorage.setItem('hope.admin.token', t);
-    window.sessionStorage.setItem('hope.admin.profile', JSON.stringify(pr));
+    window.localStorage.setItem('hope.admin.token', t);
+    window.localStorage.setItem('hope.admin.profile', JSON.stringify(pr));
   }, { t: superToken, pr: superProfile });
   const adminPage = await adminCtx.newPage();
 
@@ -888,26 +888,31 @@ export async function runDecoration06E2e(ctx) {
       assert(await mp.isDisabled('[data-testid="login-phone-btn"]'), '默认未勾选条款时登录按钮禁用');
       await mp.fill('#mock-openid', `e2e06_403guide_${runTag}`);
       await mp.fill('#mock-phone', uniquePhone('138'));
+      await mp.selectOption('#mock-phone-mode', 'ok');
 
       // 仅篡改发出请求体为未勾选（响应完全来自真实服务端），验证服务端 403 与前端引导面板
       await mp.route('**/mp/auth/login', async (route) => {
         const post = route.request().postDataJSON() || {};
         await route.continue({ postData: JSON.stringify({ ...post, agreed_terms: false, agreed_privacy: false }) });
       });
-      await mp.click('[data-testid="agree-terms"]');
-      await mp.click('[data-testid="agree-privacy"]');
+      await mp.click('[data-testid="agree-hit"]');
+      assert((await mp.getAttribute('[data-testid="agree-terms"]', 'aria-checked')) === 'true', '勾选后协议应为已同意');
+      assert((await mp.locator('[data-testid="agree-privacy"]').count()) === 0 && (await mp.locator('[data-testid="login-direct-btn"]').count()) === 0, 'v2 不得残留旧协议勾选框或直登按钮');
       await mp.click('[data-testid="login-phone-btn"]');
-      await mp.waitForSelector('[data-testid="login-terms-guide"]', { timeout: 12000 });
-      const guideText = await mp.textContent('[data-testid="login-terms-guide"]');
-      assert(guideText.includes('403 TERMS_NOT_ACCEPTED'), '登录页应展示 403 TERMS_NOT_ACCEPTED 引导面板');
+      await mp.waitForFunction(() => (document.querySelector('[data-testid="login-error"]')?.textContent || '').includes('协议已更新'), null, { timeout: 12000 });
+      const guideText = await mp.textContent('[data-testid="login-error"]');
+      assert(guideText.includes('协议已更新，请重新阅读并同意'), `403 TERMS_NOT_ACCEPTED 应展示协议更新重读提示：${guideText}`);
+      assert((await mp.getAttribute('[data-testid="agree-terms"]', 'aria-checked')) !== 'true', '403 未同意条款后前端必须取消已勾选状态');
+      assert(await mp.isDisabled('[data-testid="login-phone-btn"]') && (await mp.getAttribute('[data-testid="login-phone-btn"]', 'open-type')) === null, '403 取消勾选后登录按钮恢复 aria-disabled 禁用且无 open-type');
+      assert((await mp.locator('[data-testid="login-terms-guide"]').count()) === 0, 'v2 旧 login-terms-guide 面板已移除不得残留');
       assert(!(await mp.locator('[data-testid="login-disabled-panel"]').count()), 'TERMS_NOT_ACCEPTED 不得误判为账号已被禁用');
       const tokenAfter403 = await mp.evaluate(() => window.localStorage.getItem('hope.mp.token') || '');
       assert(!tokenAfter403, '403 未同意条款后不得建立本地登录态');
       await mp.unroute('**/mp/auth/login');
 
       // 恢复未篡改请求重新勾选 → 首次登录成功且写入 source=login 同意记录
-      await mp.click('[data-testid="agree-terms"]');
-      await mp.click('[data-testid="agree-privacy"]');
+      await mp.click('[data-testid="agree-hit"]');
+      assert((await mp.getAttribute('[data-testid="agree-terms"]', 'aria-checked')) === 'true', '重新勾选协议后应为已勾选');
       await mp.click('[data-testid="login-phone-btn"]');
       await mp.waitForFunction(() => Boolean(window.localStorage.getItem('hope.mp.token')), null, { timeout: 15000 });
       const firstToken = await mp.evaluate(() => window.localStorage.getItem('hope.mp.token'));

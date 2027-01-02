@@ -86,8 +86,8 @@ export async function runMarketing10E2e(ctx) {
     if (tokenProfile) {
       await p.context().addInitScript(({ token, profile }) => {
         try {
-          sessionStorage.setItem('hope.admin.token', token);
-          sessionStorage.setItem('hope.admin.profile', JSON.stringify(profile));
+          localStorage.setItem('hope.admin.token', token);
+          localStorage.setItem('hope.admin.profile', JSON.stringify(profile));
         } catch { /* ignore */ }
       }, tokenProfile);
     }
@@ -138,8 +138,8 @@ export async function runMarketing10E2e(ctx) {
     contexts.push(c);
     await c.addInitScript(({ token, profile }) => {
       try {
-        sessionStorage.setItem('hope.admin.token', token);
-        sessionStorage.setItem('hope.admin.profile', JSON.stringify(profile));
+        localStorage.setItem('hope.admin.token', token);
+        localStorage.setItem('hope.admin.profile', JSON.stringify(profile));
       } catch { /* about:blank 等无同源文档忽略 */ }
     }, acc);
     const p = await c.newPage();
@@ -827,7 +827,12 @@ export async function runMarketing10E2e(ctx) {
     const adUser = await makeMpUser('popup_ad');
     await openMp(mp, adUser.token, '#/pages/index/index');
     await mp.waitForSelector(`[data-testid="popup-ad-modal"][data-ad-id="${activeAd.id}"]`, { timeout: 15000 });
-    assert((await mp.textContent('[data-testid="popup-ad-title"]')).trim() === adTitle, '未来窗口与失效商品广告应跳过，展示时段内有效最高优先级广告');
+    assert((await mp.locator('[data-testid="popup-ad-title"]').count()) === 0, 'v2 弹窗广告已移除标题文案节点，不得残留 popup-ad-title');
+    const popupAdIds = await mp.locator('[data-testid="popup-ad-modal"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-ad-id')));
+    assert(popupAdIds.length === 1 && popupAdIds[0] === String(activeAd.id), `未来窗口与失效商品广告应跳过，展示时段内有效最高优先级广告：期望 id=${activeAd.id}，实际弹窗=${popupAdIds.join(',')}`);
+    assert(activeAd.title === adTitle, '弹窗 id 必须对应标题为预期值的有效广告记录');
+    const popupImgSrc = (await mp.getAttribute('[data-testid="popup-ad-image"]', 'src')) || '';
+    assert((await mp.locator('[data-testid="popup-ad-image"]').count()) === 1 && popupImgSrc === String(activeAd.image_url || '').trim(), `弹窗图片必须与最高优先级有效广告图片一致：${popupImgSrc} vs ${activeAd.image_url}`);
     await auditVisual(mp, 'mp-mkt-popup-ad', '#mp-screen');
     await shootPhone(mp, '10-mp-popup-ad.png');
     await mp.click('[data-testid="popup-ad-close"]');

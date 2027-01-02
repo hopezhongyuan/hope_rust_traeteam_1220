@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
 import { runUser02E2e } from './user02-verify.mjs';
 import { runOrder03E2e } from './order03-verify.mjs';
@@ -30,7 +31,7 @@ import { runPayQueryE2e } from './payquery-verify.mjs';
 import { runCategory01E2e } from './category01-verify.mjs';
 import { runProductListIndependentE2e } from './product-list-independent-verify.mjs';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SHOTS = path.join(ROOT, 'artifacts/screenshots');
 fs.mkdirSync(SHOTS, { recursive: true });
 
@@ -155,8 +156,15 @@ async function pickAssetsInOpenPicker(page, group, orderedItems, screenshotName 
     await page.waitForTimeout(120);
   }
   for (let i = 0; i < orderedItems.length; i++) {
-    const badge = await page.locator(`[data-testid="picker-item-${orderedItems[i].id}"] .as-order-badge`).textContent();
-    assert(badge.trim() === String(i + 1), `选择器顺序角标第 ${i + 1} 位异常：${badge}`);
+    const cardSel = `[data-testid="picker-item-${orderedItems[i].id}"]`;
+    assert((await page.locator(`${cardSel} .as-seldot`).count()) === 1, `第 ${i + 1} 个所选素材未渲染选中态标记`);
+    const badgeLoc = page.locator(`${cardSel} .as-order-badge`);
+    if (orderedItems.length === 1) {
+      assert((await badgeLoc.count()) === 0, '单选选择器不应渲染多选顺序角标 .as-order-badge');
+    } else {
+      const badge = await badgeLoc.textContent({ timeout: 5000 });
+      assert(badge.trim() === String(i + 1), `选择器顺序角标第 ${i + 1} 位异常：${badge}`);
+    }
   }
   if (screenshotName) await shootAdmin(page, screenshotName);
   await page.click('[data-testid="picker-confirm-btn"]');
@@ -578,7 +586,9 @@ async function main() {
   await page.evaluate(() => { window.location.hash = '#/admin/assets/upload'; });
   await page.waitForSelector('[data-testid="forbidden-card"]', { timeout: 15000 });
   assert((await page.locator('[data-testid="asset-upload-page"]').count()) === 0, '只读角色直达上传路由不得渲染上传页');
-  assert((await page.locator('[data-testid="forbidden-perm"]').innerText()) === 'asset:upload', '直达上传路由 403 应标明缺少 asset:upload');
+  assert((await page.getAttribute('[data-testid="forbidden-card"]', 'data-permission')) === 'asset:upload', '直达上传路由 403 卡片 data-permission 应标明缺少 asset:upload');
+  assert((await page.locator('[data-testid="forbidden-tech-details"]').count()) === 0, '非超管 403 页不应渲染超管专属技术详情面板');
+  assert((await page.textContent('[data-testid="forbidden-card"]')).includes('403'), '403 卡片应展示 403 状态码');
   assert(!decodeURIComponent(page.url()).includes('from=/admin/assets/upload?'), `回跳来源不应带尾随 ?：${page.url()}`);
 
   await page.click('[data-testid="switch-operator-btn"]');
@@ -738,7 +748,7 @@ async function main() {
   await subPage.goto(`${ADMIN}/#login`, { waitUntil: 'networkidle' });
   await uiLoginOnCurrentPage(subPage, zhouPhone, zhouInitPwd);
   await subPage.waitForSelector('[data-testid="change-password-modal"]');
-  const subToken = await subPage.evaluate(() => window.sessionStorage.getItem('hope.admin.token'));
+  const subToken = await subPage.evaluate(() => window.localStorage.getItem('hope.admin.token'));
   const beforeChangeBiz = await apiFetch('/admin/products?page_size=1', 'GET', undefined, subToken);
   assert(beforeChangeBiz.status === 403 && beforeChangeBiz.body.code === 'PASSWORD_CHANGE_REQUIRED', `未改密调业务接口应 403 PASSWORD_CHANGE_REQUIRED，实测 ${JSON.stringify(beforeChangeBiz)}`);
   const weakApi = await apiFetch('/admin/auth/change-password', 'POST', { old_password: zhouInitPwd, new_password: '12345678' }, subToken);
@@ -1000,12 +1010,32 @@ async function main() {
   await mp.waitForTimeout(900);
   const descPrices = (await mp.locator('.mprice').allTextContents()).map((s) => Number(s.replace(/[¥起\s]/g, '')));
   assert(descPrices.length > 1 && descPrices.every((v, i) => i === 0 || v <= descPrices[i - 1]), `价格降序异常 ${descPrices.join(',')}`);
+  const expectedSalesRes = await fetch(`${API}/mp/products?sort=sales_desc&page=1&page_size=20`).then((r) => r.json());
+  assert((expectedSalesRes.items || []).length === 20, `后端 sales_desc 第 1 页应有 20 条，实测 ${(expectedSalesRes.items || []).length}`);
+  const expectedSalesIds = expectedSalesRes.items.map((i) => i.id);
   await mp.click('button[data-sortby="sales"]');
-  await mp.waitForSelector('.msort-note');
-  assert((await page.textContent('body')).length >= 0);
-  pass('M2 价格升/降序与销量「待接入」排序交互正确（AC-N-20 / AC-N-21）');
+  await mp.waitForFunction((expected) => {
+    const cls = document.querySelector('[data-testid="sort-sales"]')?.className || '';
+    const ids = [...document.querySelectorAll('.mcard[data-id]')].map((el) => Number(el.getAttribute('data-id')));
+    return cls.includes('is-active') && cls.includes('is-desc')
+      && document.querySelectorAll('[data-testid^="card-sales-"]').length === expected.length
+      && JSON.stringify(ids) === JSON.stringify(expected);
+  }, expectedSalesIds, { timeout: 10000 });
+  const cardSalesLabels = await mp.locator('[data-testid^="card-sales-"]').allTextContents();
+  assert(cardSalesLabels.length > 0 && cardSalesLabels.every((t) => /^近 30 天售出 [\d,]+ 件$/.test(t.trim())), `销量卡片文案异常：${cardSalesLabels.join(',')}`);
+  assert((await mp.locator('.msort-note').count()) === 0 && !(await mp.textContent('#mp-screen')).includes('暂按综合顺序'), 'v2 销量已实排，不得残留待接入说明');
+  const m2SalesIds = await mp.locator('.mcard[data-id]').evaluateAll((els) => els.map((e) => Number(e.getAttribute('data-id'))));
+  assert(JSON.stringify(m2SalesIds) === JSON.stringify(expectedSalesIds), `M2 销量降序卡片顺序与真实后端 sales_desc 不一致：${m2SalesIds.join(',')} vs ${expectedSalesIds.join(',')}`);
+  pass('M2 价格升/降序与销量降序实排、近 30 天售出文案及后端顺序一致（AC-N-20 / AC-N-21）');
+  const expectedCompRes = await fetch(`${API}/mp/products?sort=comprehensive&page=1&page_size=20`).then((r) => r.json());
+  const expectedCompIds = expectedCompRes.items.map((i) => i.id);
   await mp.click('button[data-sortby="comprehensive"]');
-  await mp.waitForTimeout(800);
+  await mp.waitForFunction((expected) => {
+    const cls = document.querySelector('[data-testid="sort-comprehensive"]')?.className || '';
+    const ids = [...document.querySelectorAll('.mcard[data-id]')].map((el) => Number(el.getAttribute('data-id')));
+    return cls.includes('is-active') && document.querySelectorAll('[data-testid^="card-sales-"]').length === 0
+      && JSON.stringify(ids) === JSON.stringify(expected);
+  }, expectedCompIds, { timeout: 10000 });
 
   // 分页第 2 页失败保留首屏 + 重试成功去重
   const page1Count = await mp.locator('.mcard').count();
@@ -1091,7 +1121,9 @@ async function main() {
   const stockSummaryLabel = `库存 ${mpDetail.stock_total} 件`;
   await mp.waitForFunction((label) => document.querySelector('#mp-screen')?.textContent?.includes(label), stockSummaryLabel, { timeout: 10000 });
   const detailText = await mp.textContent('#mp-screen');
-  assert(detailText.includes(mpDetail.price_display || '¥89.00–¥129.00'), `详情价格区间应与接口一致：${mpDetail.price_display}`);
+  const expectedPriceDomText = `¥${String(mpDetail.price_display || '¥89.00–¥129.00').replace(/¥/g, '')}`;
+  const detailPriceElText = (await mp.textContent('[data-testid="detail-price"]')).trim();
+  assert(detailPriceElText === expectedPriceDomText, `详情主价格与接口数值不一致：期望 ${expectedPriceDomText}，实测 ${detailPriceElText}（接口 price_display=${mpDetail.price_display}）`);
   assert(detailText.includes(stockSummaryLabel), `详情应展示真实汇总库存「${stockSummaryLabel}」，实际 ${detailText.slice(0, 120)}`);
   assert(!detailText.includes('待 08 联通') && !detailText.includes('08 库存服务未联通') && !detailText.includes('库存未联通(08)'), '详情仍展示库存未联通占位文案');
   assert((await mp.locator('.stock-stub-note').count()) === 0, '库存已联通时不得渲染 .stock-stub-note 占位提示');
@@ -1110,29 +1142,46 @@ async function main() {
   const sizeId = group1.values[idxSize].id;
   const chosenSku = mpDetail.skus.find((s) => s.spec_value_ids.includes(colorId) && s.spec_value_ids.includes(sizeId));
   assert(chosenSku, '未找到云白/M 对应的 SKU');
-  const chosenStockLabel = `${chosenSku.available_stock} 件`;
-  await mp.waitForFunction((txt) => document.querySelector('.msheet-stock .stock-b')?.textContent?.trim() === txt, chosenStockLabel, { timeout: 5000 });
-  const sheetSel = await mp.textContent('[data-testid="sheet-selected-text"]');
-  assert(sheetSel.includes('云白') && sheetSel.includes('M'), `选规格已选文案异常：${sheetSel}`);
-  assert(!(await mp.isDisabled('[data-testid="sheet-confirm-btn"]')), '有真实可用库存的 SKU 确认按钮不应禁用');
+  assert(chosenSku.available_stock > 0, `云白/M SKU 应有可售库存：${chosenSku.available_stock}`);
+  const chosenStockLabel = `库存 ${chosenSku.available_stock} 件`;
+  await mp.waitForFunction((txt) => document.querySelector('[data-testid="sheet-stock"]')?.textContent?.trim() === txt, chosenStockLabel, { timeout: 5000 });
+  assert((await mp.locator('[data-testid="sheet-selected-text"]').count()) === 0, 'v2 弹层已移除 sheet-selected-text，不得残留');
+  const activeVals = await mp.locator('.msheet .mval.is-active').allTextContents();
+  const sheetSel = activeVals.map((s) => s.trim()).join(' / ');
+  assert(sheetSel.includes('云白') && sheetSel.includes('M'), `选规格高亮值异常：${sheetSel}`);
+  assert((await mp.locator('[data-testid="sheet-confirm-btn"]').count()) === 0, 'v2 弹层已移除 sheet-confirm-btn，不得残留');
+  assert(!(await mp.isDisabled('[data-testid="sheet-add-cart-btn"]')) && !(await mp.isDisabled('[data-testid="sheet-buy-now-btn"]')), '有真实可用库存的 SKU 弹层加购/立即购买按钮均不应禁用');
   await shootPhone(mp, 'mp-04-spec-sheet.png');
-  await mp.click('[data-testid="sheet-confirm-btn"]');
+  await mp.evaluate(() => { const t = document.getElementById('mp-toast'); if (t) t.textContent = ''; });
+  await mp.click('[data-testid="sheet-add-cart-btn"]');
   await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
-  const chosenRow = await mp.textContent('.mrow-value');
-  assert(chosenRow.includes('云白') && chosenRow.includes('M'), `确认规格后已选行异常：${chosenRow}`);
-  pass('M3 小程序展示真实库存而非占位文案，规格弹层展示真实 SKU 可用库存并可确认', `${sheetSel.trim()} · 库存 ${chosenStockLabel}`);
+  await mp.waitForFunction(() => (document.getElementById('mp-toast')?.textContent || '').includes('已加入购物车'), undefined, { timeout: 8000 });
+  assert((await mp.locator('[data-testid="detail-add-success"]').count()) === 0, 'v2 详情不得残留 detail-add-success');
+  const chosenRow = await mp.textContent('[data-testid="select-row"] .mspec-val');
+  assert(chosenRow.includes('云白') && chosenRow.includes('M'), `加购后已选行异常：${chosenRow}`);
+  const m3InLocal = await mp.evaluate((skuId) => {
+    const raw = window.localStorage.getItem('hope_cart_guest_v1');
+    return raw ? JSON.parse(raw).items.some((i) => i.sku_id === skuId) : false;
+  }, chosenSku.id);
+  const m3Token = await mp.evaluate(() => window.localStorage.getItem('hope.mp.token'));
+  const m3InServer = m3Token
+    ? (await fetch(`${API}/mp/cart`, { headers: { authorization: `Bearer ${m3Token}` } }).then((r) => r.json())).items?.some((i) => i.sku_id === chosenSku.id)
+    : false;
+  assert(m3InLocal || m3InServer, '点击弹层「加入购物车」未将所选云白/M SKU 写入本机或服务端购物车');
+  pass('M3 小程序展示真实库存而非占位文案，规格弹层展示真实 SKU 可用库存、加购主按钮入车并可关闭', `${sheetSel} · ${chosenStockLabel}`);
 
   // M4 售罄态（预览层显式夹具）
   await mp.goto('about:blank');
   await mp.goto(`${MP_PREVIEW}/#m4?fixture=soldout`, { waitUntil: 'networkidle' });
   await mp.waitForSelector('[data-testid="sheet-sold-alert"]');
-  const confirmDisabled = await mp.isDisabled('[data-testid="sheet-confirm-btn"]');
-  assert(confirmDisabled, '售罄组合确认按钮必须禁用');
+  assert((await mp.locator('[data-testid="sheet-confirm-btn"]').count()) === 0, 'v2 弹层不得残留 sheet-confirm-btn');
+  const confirmDisabled = (await mp.isDisabled('[data-testid="sheet-add-cart-btn"]')) && (await mp.isDisabled('[data-testid="sheet-buy-now-btn"]'));
+  assert(confirmDisabled, '售罄组合加入购物车与立即购买按钮均必须禁用');
   const sheetText = await mp.textContent('[data-testid="spec-sheet"]');
   assert(sheetText.includes('库存') && sheetText.includes('0 件'), '售罄组合库存应显示 0 件');
   await auditVisual(mp, 'mp-m4-fixture', '#mp-screen');
   await shootPhone(mp, 'mp-09-spec-soldout-m4.png');
-  pass('M4 选规格售罄态：规格值售罄标、库存 0 件、确认按钮禁用（预览层显式夹具）');
+  pass('M4 选规格售罄态：规格值售罄标、库存 0 件、加购与立即购买按钮均禁用（预览层显式夹具）');
 
   // 已下架与软删/草稿详情失效态
   const offSaleItems = (await apiJson('/admin/products?status=off_sale&page_size=5')).items;
