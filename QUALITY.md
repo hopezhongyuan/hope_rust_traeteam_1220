@@ -563,7 +563,7 @@ F-01 回归测试：
 
 | 要点 | 结果 | 证据 |
 | --- | --- | --- |
-| 登录：账号密码、失败计数与锁定、解锁、停用立即失效；8h 绝对到期 + 30min 闲置 | 通过 | S-AUTH-01/07/09、S-E-05/06/09/10/11/19/20、S-N-03/06/13；e2e 锁定/解锁/停用/启用 |
+| 登录：账号密码、失败计数与锁定、解锁、停用立即失效；**仅 8h 绝对到期（2027-01-02 UX8 起已移除 30min 闲置，口径与证据见 §44）** | 通过（口径已更新） | S-AUTH-01/07/09、S-E-05/06/09/10/11/19/20、S-N-03/06/13；e2e 锁定/解锁/停用/启用；§44 独立复验 |
 | 强制改密：首次登录必须改密后才能用其他接口 | 通过 | S-N-02、S-E-18/24、S-BR-AUTH-06-REVOKE；e2e 改密弹层 |
 | 会话与权限：伪造 `x-operator-id`/`x-permissions` 401；内部接口只认 `x-service-token`；换角色会话不失效且下一次请求按新权限 | 通过 | AUTH-FORGED-HEADERS / AUTH-HEADERS-IGNORED；INTERNAL-AUTH（无凭证/用户会话/错误凭证 401，正确凭证进入业务 404）；S-N-07-EFFECT、e2e 换角色 |
 | 超管与账号保护：唯一超管不可停用/删除/降级自己；子账号 CRUD、停用启用、重置密码、解锁 | 通过 | S-E-04、S-E-13、S-ACC-07-DEMOTE、SELF-PROTECTED、S-N-01/03/04/05/13、S-ACC-01/02/03/05 |
@@ -4966,3 +4966,206 @@ P1：角色与权限页「变更摘要」与实际提交差异不一致，且标
 - P2-1、P2-2 均已修复并复验通过，**无新增 P0/P1**；43.8 其余观察项（O-1～O-4）状态不变。
 - 合并顺序不变：**先合后端 `feat/coupon-tag-be`，再合前端 `feat/coupon-tag-fe`**；`git merge-tree --write-tree feat/coupon-tag-be feat/coupon-tag-fe`（含本次前端 HEAD）无冲突（exit 0），无需 rebase。
 - 06 提交清单：后端 `feat/coupon-tag-be` = `68fcb70` + `e7db540` + 本节所在 QUALITY.md 提交；前端 `feat/coupon-tag-fe` = `dc55d52` + `abde46f` + `28a3843` + `49895da` + `e7917a5`（match-head-commit `e7917a52bd3035769ffeac7fbb6d1ba067a5a798`）。目标 `main`；本轮**未推送、未合并、未改动 `local/develop`**，未动他人库、容器与 5173 端口服务。
+
+## 44. 后台 8 项体验改版（UX8）独立验收（2027-01-02，05 独立复核，结论：**暂不可合并**，存在 4 项 P1，其中 1 项为范围待拍板）
+
+### 44.1 被验对象与环境
+
+- 后端：工作树 `wt\ux8-be`，分支 `feat/ux8-be`，HEAD `7da19d2ce32d54699b8d7f0756514a42d9f3c2cb`；前端：工作树 `wt\ux8-fe`，分支 `feat/ux8-fe`，HEAD `c946546774a883614b2b1ceff274ea3f37d48f79`；两者基点均为 `eb91c4e338f7a7ebc1d59c7fd18f3df2d7f86b18`，`git status` 均干净。
+- 验收工作树：新建 `C:\My_Project_Leo\TraeStage3\wt\ux8-qa`（分支 `qa/ux8-accept`），先基于 `7da19d2`，再 `git merge --no-ff c946546` → **零冲突**（merge commit `0d86ca5`）；两侧文件集完全不重叠（BE 仅 `crates/`、`TECH.md`、`docs/product`；FE 仅 `admin-web/`）。未改 `local/develop`、未推送、未合并、未动他人工作树。
+- 主机 HopeRight · `leooo`；`cargo 1.101.0`（`aarch64-pc-windows-msvc`），编译前置 `Hostarm64\arm64` + LLVM `clang` 并设 `INCLUDE/LIB/CC`；独立 `CARGO_TARGET_DIR=wt\ux8-qa-target`（不写他人 target）。未改业务代码，仅改本文件。
+- 隔离环境：复用 07 容器 `ux8-be-pg`（`127.0.0.1:55461`），**自建库 `ux8_qa`**（迁移 24 条已应用，未动 `ux8_it` 业务数据）；自建 `ux8-qa-redis`（`127.0.0.1:56399`，仅本轮使用）；后端 `shop-api` 真实进程 `127.0.0.1:8080`；前端 vite dev `127.0.0.1:5174`（避开他人占用的 5173）；Chrome 159 headless，视口 1440×960。种子：超管 `13800000001`、非超管运营 `13900000001`（`qa_ux8_ops`），`e2e/seed-demo.mjs` 写入 4 个一级 / 11 个二级分类与 31 个商品。
+
+### 44.2 门禁（05 在合并提交 `0d86ca5` 上独立复跑）
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 格式 | `cargo fmt --all -- --check` | exit 0 |
+| 静态检查 | `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` | exit 0（34.50s，0 warning） |
+| 定向集成 | `cargo test -p shop-api --test settings_tests/product_admin_tests/product_mp_tests/marketing_tests/exchange_sku_tests/decoration_tests/oss_plan_c_tests/user_tests/category_tests/login_guard_tests -- --test-threads=4` | **234 passed / 0 failed**，exit 0（43+29+11+19+9+56+7+42+7+11） |
+| 类型 | `npm run typecheck`（admin-web + miniprogram） | exit 0 |
+| 规范 | `npm run lint` | exit 0 |
+| 单测 | `npm test`（根 vitest） | 43 文件 / **351 passed**（= 基线 351），exit 0 |
+| 构建 | `npm run build --workspace=admin-web` | exit 0（`built in 5.96s`） |
+
+- **断言核对（无删除、无放宽）**：后端 `settings_tests.rs` 251 增 / 12 删，删除项全部是契约 §43.2.6 明确要求改写的闲置口径断言与已删除常量（`ADMIN_SESSION_TOUCH_SQL`、30 分钟边界）；`decoration_tests` / `marketing_tests` / `product_admin_tests` 为纯新增（0 删除）；`crates/infra` 单测删除的是同一批闲置断言，并新增 `session_expired_messages_reasons_and_beijing_expiry_details`。前端 `decorationUx.test.ts` 仅扩 `import.meta.glob` 范围并把组件路径由 `ProductPickerDialog.vue` 更名为 `ProductSelectorDialog.vue`，无断言删除或放宽；新增 `ux8Items.test.ts`（18 项）。
+
+### 44.3 八条逐条实证（真实后端 + 真实前端 + Chrome 1440）
+
+| # | 需求 | 实测结论 | 证据 |
+| --- | --- | --- | --- |
+| 1 | 登录页品牌 | **通过**。未配置（`DELETE shop_profile`）→ 名称回退「HOPE 商城」、Logo 回退 `/brand/brand-mark-180.png`；配置店名+Logo → 显示配置值（新上下文复核）；Logo 404 → `@error` 回退默认标记；品牌区无 `HP`/无「HOPE 商城管理后台」；副标题与卡片副标题逐字一致；全页无「30 分钟」「闲置」 | qa1 1.1–2.3；`shots/01,02,08` |
+| 2 | Favicon | **通过**。`index.html` 已删除内联 `HP` SVG，改为 `/favicon.ico` + 32/16 PNG + apple-touch-icon；`/favicon.ico` 实取 200 且魔数 `00000100`（ICO），32px PNG 实取 200 | qa1 3.1–3.3 |
+| 3 | 会话只留 8 小时 | **部分不通过**。无「30 分钟/闲置」文案、8 小时文案逐字正确；到期 401 → toast「登录状态已到期，请重新登录」+ `reason=session_expired` + 保留 `redirect`；失效 401 → toast「登录状态已失效，请重新登录」+ `reason=session_invalid`；**但登录页顶部提示在失效场景仍显示「已到期」**（见 P1-2） | qa1 4.1–4.5、qa2 D3–D4；`shots/03,04,09` |
+| 4 | 草稿到期恢复 | **通过**。脏表单 800ms 防抖写入 `sessionStorage`（键 `hope.admin.draft:1:ads:create`）；401 跳登录不清草稿；重登回原页面出现恢复条；「恢复草稿」只回填字段且**无任何 POST `/admin/marketing/ads`**（不自动提交）；「丢弃」后草稿清除；切换账号后不出现他人草稿 | qa1 5.1–5.7；`shots/05` |
+| 5 | 分类页 | **字段与小字删除通过，行高不达标**。DOM 无「复制编号」「分类编号」与第二行 `.cell-sub`；6 列无空白占位；更新时间严格匹配 `YYYY-MM-DD HH:mm`；1440 无横向滚动；**实测行高 50–52px，超出设计 44–48px**（见 P2-1） | qa1 6.1–6.5；`shots/06` |
+| 6 | 商品列表 | **通过**。无「复制编号」「商品编号 #」；表头无可见「全选本页」文字，仅 `title`/`aria-label`；列宽 36/210/88/136/…/144 合计 1140；全选本页 20/20 生效；1440 无横向滚动 | qa1 7.1–7.5；`shots/07` |
+| 7 | 兑换弹窗两步式 | **通过**。类型区在最上方且默认未选中并显示占位；未选类型不显示商品/券内容区；选「实物商品」只出商品选择+（禁用）规格下拉；选中商品后摘要卡出现且规格下拉可用（5 个可售规格）；切换类型弹确认框，取消保留原类型与已选内容，确认后清空并提示「已切换为「优惠券」，原已选内容已清空。」且积分保留 100；弹窗内无「早期兑换商品」分支与自管库存输入（仅保留说明文案）；兑换选择器仅返回 2 个可售商品（`only_sellable`） | qa4 X1–X9、qa5 X3；`shots/12` |
+| 8 | 广告商品展示 | **不通过**。商品分支已无数字输入框/复制编号/去获取编号；超管可见「技术详情」（`商品编号 #30`、`SPU 编码 SPU-20261219-033`）；非超管不渲染该节点且 DOM 无编号/SPU；列表跳转列显示「商品 · 名称」/「商品 · 已失效」；**但摘要卡额外渲染缩略图占位「暂无图片」**（见 P1-1） | qa4 AD1–AD6、N1–N2；`shots/11,14` |
+| 9 | 通用商品选择器 | **通过（上限未实测）**。默认「全部商品」+ 4 个一级分类可展开二级；点一级请求带 `parent_category_id`、点二级带 `category_id`（服务端筛选，非前端筛页）；关键词回车生效；分页「共 27 个商品 · 第 1 / 4 页」；单选点击即选中、再次点击保持、无多选顺序条；多选（P1）已选区「已选 0 / 30」、按顺序编号、跨页选择保留并追加末尾、移除后序号重排、确认按顺序写回；列表行显示名称/规格/价格且不含 `#id` 与 SPU | qa4 S1–S8、qa5 D1–D5；`shots/10,13` |
+| 10 | 7 个接入点 | **通过**。P1 微页面商品区块（多选 30）、P2–P4 轮播/图片/公告共享 `LinkPicker`（商品分支改为「选择商品」按钮、不渲染原生下拉、选中后显示名称且无 `#id`）、P5 底部导航（新增导航项后 `nav-link-0-product-select` 出现且无 `#id`）、P6 弹窗广告、P7 兑换商品；全仓 `ProductPickerDialog` 仅剩测试中的「不应存在」断言，无残留引用 | qa5 D0–D7、qa6 D8a–D8c；`shots/16,17` |
+
+### 44.4 后端四项实证
+
+| 契约 | 实测结论 |
+| --- | --- |
+| 一 会话 | `me` 返回 `expires_at`；到期 401 `SESSION_EXPIRED` + `details.reason=absolute_expired`；失效 401 `details.reason=revoked`；`ADMIN_SESSION_TOUCH_SQL` 已删除、`admin_session_expired` 改 3 参；C 端 7 天会话与 30 秒节流保留（`user_tests` 42 项全绿）。**31 分钟仍有效仅由集成用例覆盖，未做 live 回拨** |
+| 二 公开品牌 | 匿名 200、响应仅 `configured/name/logo_url` 三键、`Cache-Control: public, max-age=60`；携带无效 Bearer 仍 200 且无账号信息；`/admin/brand` 未登录仍 401；**真实 Redis 下**：改库后 60s 内仍返回旧值（缓存命中）、61s 后返回新值（TTL）、`PUT /admin/shop` 后立即返回新值（失效）；单 IP 第 121 次触发 429 `BRAND_RATE_LIMITED` + `Retry-After: 60` + `Cache-Control: no-store` + `details{limit:120,window_secs:60}`（前 120 次全 200） |
+| 三 商品查询 | `parent_category_id` 命中该一级下全部二级（15 件，总数与全量按二级归属统计一致）；传二级 → 400「parent_category_id 需为一级分类」；传不存在 → 400「一级分类不存在或已删除」；与 `category_id` 非父子 → AND 空结果；`only_sellable=true` 仅返回上架且有可售库存商品，且与 `exchange-goods/products` 结果集一致、下架商品即使有库存也被排除；`only_sellable=true&status=off_sale` → 400 `field=status`；`only_sellable=TRUE` → 400 `field=only_sellable`；`ids` 按请求顺序返回、`page=1/page_size=total=items/has_more=false`、排除软删与不存在、去重保序、忽略其他筛选与分页、去重后 50 个 200 / 51 个 400、80 次重复 200；`spec_summary` 非空且超 3 规格按「前 3 个 + 等」输出（6 个规格 → `6 个规格：云白 / S / 云白 / M / 云白 / L 等`） |
+| 四 广告 | 上架商品 `available=true` + 名称/价格/规格；下架商品 `available=false` 且仍返回名称；不存在 / 脏 `jump_target` / 软删商品 → `available=false` 且字段全 null（读路径不报错）；非 `product` 跳转不返回 `jump_target_product` 键；列表与 `disable` 单条响应同样补齐 |
+
+### 44.5 回归
+
+- 旧组件删除后无断裂：全仓 `admin-web/src` 无 `ProductPickerDialog` 引用（仅 `ux8Items.test.ts` 的「不应存在」断言）；7 个接入点均实测可用（44.3 #10）。
+- 401 处理、登录锁定：到期/失效两种 401 均按 `details.reason` 跳转并保留 `redirect`；连续 5 次密码错误 → 锁定提示 + 15:00 倒计时 + 提交按钮禁用（qa4 L1）。
+- 装修商品区块与链接选择器：编辑器内新增商品区块、打开统一选择器、确认写回已选列表均正常；`LinkPicker` 商品分支在轮播图与底部导航均改为「选择商品」按钮且不暴露 `#id`。
+- `category_tests` 7 项、`login_guard_tests` 11 项、`decoration_tests` 56 项（含装修与 MP 弹窗广告）在定向集成中全绿。
+
+### 44.6 缺陷分级
+
+- **P0：无。**
+- **P1-1（前端，必验项不达标）**：`MarketingAdsView.vue` 商品摘要卡额外渲染 `.ad-product-thumb`（实测恒为「暂无图片」，因 `selectedProductOptions` 的 `main_image_url` 恒为 `null`），违反已确认口径「弹窗广告商品只显示商品名称、价格、规格」与交互稿 2.7 验收要点「无缩略图」。修复：删除该缩略图节点（及对应样式）。
+- **P1-2（前端，必验项不达标）**：`utils/sessionExpiry.ts` 的 `loginExpiredNotice` 先判 `code === 'SESSION_EXPIRED'` 再判 `reason === 'session_invalid'`，而 `App.vue` 跳转时同时带 `code=SESSION_EXPIRED`，导致**失效（`revoked`/`account_disabled`）场景登录页顶部提示仍显示「登录状态已到期，请重新登录。…」**，与全局 toast「登录状态已失效，请重新登录」不一致，`session_invalid` 分支实际不可达。修复：先按 `reason` 判定，仅在无 `reason` 时回退 `code`。
+- **P1-3（回归门禁，合并前置）**：两分支均未改 `e2e/`，但 4 处既有断言引用已被本次改版删除的 UI，合并后 `npm run test:e2e` 必失败：`e2e/decoration06-verify.mjs:296-298`（`product-picker-list` / `product-picker-confirm`）、`e2e/marketing10-verify.mjs:497-500`（`exchange-product-keyword` / `-search-btn` / `-option-*`）、`e2e/marketing10-verify.mjs:705`（`ad-jump-target`，商品分支已无该输入）、`e2e/product-batch-verify.mjs:162`（断言表头展示「全选本页」文字）。交互稿 2.5/2.6/2.7 已把 e2e 更新指派给 05/06，需在合并前或同批更新为等强度断言（不得删除或放宽）。
+- **P1-4（范围，需 01 拍板）**：`MarketingAdsView.vue` 新增 `CategoryPickerDialog`（`ad-category-select-btn` / `ad-category-summary`），把分类跳转由「手填编号」改为「选择分类」，列表列改为显示分类名/「已失效」；超出接入点替换清单 P6 明确「不新增分类选择器（避免超出本次范围）」与交互稿 2.7「其他跳转类型保留手填（本次只改商品）」。若 01 未批准该扩项，应回退为手填 + 更新引导文案。
+- **P2-1（前端，视觉口径）**：分类页数据行实测 50–52px，超出交互稿 2.4「44–48px（建议 46px）」；`.cat-tbl .cat-row` 虽设 `height:46px`，但被单元格内容（排序输入/操作按钮）撑高。
+- **P2-2（前端，可用性，未实跑复现）**：兑换选择器（`only-sellable`）仍显示状态下拉（`allowStatusChange` 默认 `true`），切到「已下架/全部状态」会命中后端 `only_sellable=true + status≠on_sale → 400`（已实测 B8），界面将显示「商品加载失败」。建议 `onlySellable` 时隐藏或锁定状态下拉。
+- **O-1**：`utils/ads.ts` 的 `adJumpListText` 声明并接收 `ctx.isSuper` 但从未使用（死参数）。
+- **O-2**：广告列表分类列在 `loadCategories()` 失败时会误显示「分类 · 已失效」。
+- **O-3**：选择器「全部商品」计数为二级分类 `product_count` 求和（实测 30），与列表 `total`（27，仅上架）口径不同，可能出现树与列表数字不一致。
+- **O-4**：`utils/pageRules.ts` 兑换商品规则文案同步改写（Q10 建议项），超出 8 项范围但属文案修正，未见副作用。
+
+### 44.7 未测项与理由
+
+1. **e2e 全量回放未执行**（`npm run test:e2e` 未跑）：需完整种子与合规素材，且存在 P1-3 的 4 处失效断言；本轮结论不基于 e2e。
+2. **选择器多选「上限 30」提示未实测**：隔离库上架商品仅 27 个（< 30），无法触达上限分支；由 `ux8Items.test.ts` 与 `toggleSelection` 源码覆盖。
+3. **`/api/popup-ad` 未做 live 校验**：该接口需小程序用户令牌（本轮未造 MP 用户）；由集成用例 `ux8_ads_sql_budget_and_mp_popup_ad_bytes_unchanged`（已通过）覆盖「响应不含新键」。
+4. **会话「31 分钟仍有效」未做 live 回拨**：仅实测到期与失效两种 401；31 分钟不失效、8 小时边界、`last_seen_at` 不再刷新由 `settings_tests` 43 项覆盖。
+5. 未跑 workspace 全量测试（仅 10 个定向目标 234 项）；未在 Linux CI 复跑（本机 Windows ARM64）。
+
+### 44.8 结论与 06 提交范围
+
+- **结论：暂不可合并。** 门禁全绿、8 项中 6 项完全通过、选择器与 7 接入点通过，但存在 P1-1（广告摘要卡缩略图）、P1-2（失效 401 登录页提示错误）、P1-3（e2e 4 处断言断裂）、P1-4（分类选择器范围扩张待拍板）。前三项修复面极小（各 1–2 处），修复后需 05 定向复验；P1-4 由 01 拍板保留或回退。
+- 若上述 P1 全部处理并复验通过，06 提交范围为：后端 `feat/ux8-be`（match-head-commit `7da19d2ce32d54699b8d7f0756514a42d9f3c2cb`）与前端 `feat/ux8-fe`（match-head-commit `c946546774a883614b2b1ceff274ea3f37d48f79`），目标分支由 01 指定；建议**先合后端再合前端**（前端依赖 `/api/brand`、`spec_summary`、`jump_target_product` 与新会话 `details`）。
+- 本轮**未推送、未合并、未改动 `local/develop`**，未动他人工作树与 `ux8_it` 库；自建 `ux8_qa` 库与 `ux8-qa-redis` 容器仅本轮使用。
+- 本节改动位于验收工作树 `wt\ux8-qa`（分支 `qa/ux8-accept`）的 `QUALITY.md`，**尚未提交**，由 01 决定落地方式。
+
+### 44.9 证据路径（本机）
+
+`C:\My_Project_Leo\TraeStage3\wt\ux8-qa-logs\`
+
+- `clippy.log`、`targeted.log`：Rust 门禁与 10 目标 234 项原始输出
+- `qa1-result.txt` ～ `qa7-result.txt`：浏览器与接口实证逐条结果（含 `FAIL` 项与实测值）
+- `shots\01…22-*.png`：真实 Chrome 1440 截图（登录页两种态、401 两种提示、草稿恢复、分类页、商品列表、选择器单选/多选、广告摘要卡超管/非超管、兑换切换、LinkPicker、底部导航、登录锁定）
+- `gen_seed_ux8.cjs`、`seed_ux8.sql`、`qa1.mjs` ～ `qa7.mjs`：验收脚本（未入仓库）
+
+### 44.10 复验（2027-01-02 第二轮，04 修复提交 `6fd652c`；结论：**阻断，不可合并**，新增 1 项 P0）
+
+**合并与范围**：验收工作树 `wt\ux8-qa`（`qa/ux8-accept`）普通 merge `6fd652cfe989b81d733feaa5f6c3916d32873d56` → **零冲突**（merge `c231177`）。04 该提交仅触及 `admin-web/` 6 个文件（+66 / −14）；`git diff --name-only c946546 6fd652c -- crates/** Cargo.toml Cargo.lock migrations/**` 为空，**未触及 Rust**，故后端门禁沿用 §44.2 结果（fmt / clippy / 10 目标 234 项），本轮未重跑。环境：复用上轮 `shop-api` 二进制（Rust 未变）、`ux8_qa` 隔离库、重建 `ux8-qa-redis`（56399）、后端 8080、前端 5174、Chrome 159 headless 1440×960。
+
+**四项复验（全部通过）**
+
+| 项 | 结论 | 实测 |
+| --- | --- | --- |
+| 1 广告摘要卡 | **通过（P1-1 关闭）** | 有主图商品（`main_image_url` 有值）实测 `.ad-product-thumb` **不渲染**（thumb=0、img=0），无「暂无图片」；清空主图后同样不渲染；名称/价格/规格完整（`¥89.00–¥129.00` / `6 个规格：云白 / S / 云白 / M / 云白 / L 等`）；超管技术详情保留 |
+| 2 401 提示 | **通过（P1-2 关闭）** | 真实 401：`absolute_expired` → 提示与 toast 均为「已到期」；`revoked`、`account_disabled` → 均为「已失效」。直达登录页：`reason=absolute_expired` / `session_expired` → 已到期；`revoked` / `account_disabled` / `session_invalid` → 已失效；`unauthorized` → 「请先使用后台子账号登录。」；无 `reason` 时按 `code` 回退（`SESSION_EXPIRED` → 已到期、`UNAUTHORIZED` → 未授权） |
+| 3 仅可售状态筛选 | **通过（P2-2 关闭）** | 选择器不渲染状态筛选下拉（count=0）；请求恒带 `only_sellable=true&status=on_sale`；清除筛选后仍隐藏且仍锁定；已选商品后切换类型弹确认框、确认后清空并提示「已切换为「优惠券」，原已选内容已清空。」、切回后重开仍锁定；全流程 **0 个 4xx**（请求数 2） |
+| 4 分类页行高 | **通过（P2-1 关闭）** | 15 行全部 **46px**（min=max=46）；更新时间 `YYYY-MM-DD HH:mm` 单行 `nowrap` 且无裁切（scrollWidth=clientWidth=148）；1440 无横向滚动 |
+| 5 分类选择器 | **按 01 口径为已批准项**，本轮按保留验收，不计缺陷（P1-4 关闭） | — |
+
+- 附带观察（O-5）：`productPreviewImageUrl` 分支在当前契约下**不可达**——`adProductPreviewFromOption` 未携带 `main_image_url`，故缩略图节点为死代码；实际效果与交互稿 2.7「无缩略图」一致，无需再改。
+
+**新增阻断缺陷**
+
+- **P0-1（功能回归，阻断合并）：券类兑换商品在后台无法新建。**
+  - 后端契约：`crates/infra/src/marketing/exchange.rs:211-215` 明确「新建一律要求具体 SKU」，`sku_id` 缺失即 400。
+  - 前端现状：两步式弹窗券类分支（`MarketingExchangeGoodsView.vue:605-616`）只提供券模板下拉，**不再提供 SKU 选择**。
+  - 实测（UI）：选「优惠券」→ 选券模板 → 填名称与积分 → 保存 → `POST /admin/marketing/exchange-goods` 返回 **400 `VALIDATION_ERROR` `field=sku_id`「新建兑换商品必须选择具体 SKU」**，弹窗不关闭并显示该错误。
+  - 实测（API）：带 `sku_id` 的券类创建可通过 SKU 校验（返回 409 `EXCHANGE_SKU_DUPLICATE`，因该 SKU 已有有效兑换商品），说明后端仍支持「券类 + SKU 绑定」，**是前端移除了该绑定能力**。
+  - 影响：运营无法创建券类积分兑换商品，积分商城券类兑换无法配置；上轮 e2e 正是依赖「券类 + SKU 同条绑定」。
+  - 覆盖说明：上轮验收未覆盖券类**新建**路径（仅验证了实物商品分支与切换清空），本轮补测发现。
+  - 修复方向（供 01/04 决策，05 不代改）：A) 券类分支恢复 SKU 选择，后端契约不变；B) 后端放开券类新建的 `sku_id` 要求并明确券类库存口径（需 TECH 契约变更与迁移评估）。两者均需 05 复验。
+
+**e2e 断言更新（等强度，未删除未放宽）**
+
+- 已更新 3 处：`e2e/decoration06-verify.mjs:295-302`（统一选择器多选 6 个 + 已选区顺序断言 + 确认后弹窗关闭）、`e2e/product-batch-verify.mjs:162-169`（表头保留控件但无可见文字、`title`/`aria-label` 仍含「全选本页」）、`e2e/marketing10-verify.mjs:704-719`（广告商品跳转改为选择器选品，并断言摘要卡显示名称且无「暂无图片」）。
+- 第 4 处 `marketing10:497-500`（兑换选品）及紧随的 `506`（旧 `goods-type-select`）**未更新**：该流程依赖「券类 + SKU 同条绑定」，在 P0-1 修复前无法写出可通过且等强度的断言。为避免留下依赖坏能力的断言，已回退该文件的兑换相关改动（`git checkout` 后仅重放广告跳转一处）。
+- 修复 P0-1 后需按最终口径重写该段：若券类不再绑定 SKU，则需拆成「实物商品」+「券类」两条创建，并相应调整积分与余额断言（保持原断言强度不降）。
+- lint 覆盖 e2e：根 `lint` 脚本为 `eslint admin-web/src miniprogram/src miniprogram/preview shared e2e`，本轮 exit 0。
+
+**门禁（合并提交 `c231177` 上复跑）**
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 规范（含 e2e） | `npm run lint` | exit 0 |
+| 类型 | `npm run typecheck` | exit 0 |
+| 单测 | `npm test`（根 vitest） | 43 文件 / **351 passed**（= 基线 351），exit 0 |
+| 构建 | `npm run build --workspace=admin-web` | exit 0（`built in 5.69s`） |
+| 后端 | 未重跑（04 提交未触及 Rust），沿用 §44.2 | fmt / clippy / 234 项全绿 |
+
+**未测项**：e2e 全量仍未回放（3 处已更新、1 处待 P0-1 修复，且需完整种子与素材）；选择器多选上限 30 仍未实测（隔离库可售商品仅 2 个）；`/api/popup-ad` live、会话「31 分钟仍有效」live、workspace 全量、Linux CI 同上轮未测；P0-1 仅在 `ux8_qa` 隔离库实测，未在他人 `ux8_it` 复现。
+
+**结论与 06 提交范围**
+
+- **结论：阻断，不可合并。** P0-1 未解决前不得合并；上轮 P1-1 / P1-2 / P1-3（e2e 部分已更新 3 处）/ P1-4 与 P2-1 / P2-2 均已关闭。
+- 待 P0-1 修复并经 05 复验通过后，06 提交范围：后端 `feat/ux8-be`（match-head-commit `7da19d2ce32d54699b8d7f0756514a42d9f3c2cb`）；前端 `feat/ux8-fe`（match-head-commit `6fd652cfe989b81d733feaa5f6c3916d32873d56`，若继续修复则需更新）；目标分支由 01 指定，建议先合后端。
+- 本轮**未推送、未合并、未改动 `local/develop`**，未动他人工作树与 `ux8_it` 库；本节与 3 处 e2e 改动均位于 `wt\ux8-qa` 且**尚未提交**。
+- 证据：`wt\ux8-qa-logs\qa8-result.txt`、`qa9-result.txt`、`qa10-result.txt`、`qa11-result.txt`、`gates2.log`、`shots\23…27-*.png`。
+
+### 44.11 终验（2027-01-02 第三轮，后端 `1b46d3eacb…` + 前端 `c4035b7…`；结论：**可合并**）
+
+**合并与范围**：验收工作树 `wt\ux8-qa`（`qa/ux8-accept`）按 01 指示先 merge 后端、再 merge 前端，两次均 `--no-ff` **零冲突**，HEAD `9db4f9f921c2f3e4da73e6dc04173b7184caa438`。
+
+- **SHA 更正（须回 01）**：01 转达的后端 SHA `1b46d3eadb2c400d2f3146e130c28cd1a8a21ed8` 第 9 位为笔误（`d`），`git rev-parse feat/ux8-be` 实际为 `1b46d3eacb2c400d2f3146e130c28cd1a8a21ed8`（`c`）；前端 `c4035b7f35fa1152c51dae23bf2fcb7f34a67a76` 与 `feat/ux8-fe` 完全一致。本轮按实际 SHA 合并。
+- 后端（merge-base `7da19d2`，单提交）：`crates/infra/src/marketing/exchange.rs`（+90/−10）、`crates/infra/src/marketing/model.rs`（+32/−2）、`crates/api/tests/exchange_sku_tests.rs`（+437）、`crates/api/tests/marketing_tests.rs`（+1）、`TECH.md`（+28）；`migrations/**` 无改动，**零 DDL**。
+- 前端（merge-base `6fd652c`，单提交，8 文件 +196/−34）：`admin-web/src/{api/marketing.ts, utils/exchangeGoods.ts, utils/marketing.ts, utils/pageRules.ts, views/MarketingExchangeGoodsView.vue, views/MarketingExchangesView.vue, utils/__tests__/marketing.test.ts, utils/__tests__/ux8Items.test.ts}`。
+
+**P0-1 复验（券类兑换商品）：通过，阻断项关闭**（`qa12-result.txt`，56 项断言全 PASS）
+
+| 必验项 | 结论 | 实测 |
+| --- | --- | --- |
+| 后台不选商品直接新建券类 | 通过 | UI 选「优惠券」→ 选券模板 → 保存成功且无 `goods-save-error`；落库 `sku_id=null / product_id=null / legacy=true / exchangeable=true`；`stock` 取券模板余量、`sku_available_stock=null` |
+| 列表余量随发券递减（不看 stock） | 通过 | 余量 5→4（券模板 5−1）；显式传 `stock=999` 时接口仍返回券模板余量，兼容列写 999 且不参与展示与扣减 |
+| 兑换后券到账、`issued_qty`+1、实物零变化 | 通过 | `issued_qty` 0→1；`coupon_grant(channel=exchange)` 1 行、`point_ledger` 1 行；`inventory_balance` 快照与 `inventory_ledger` 行数**前后完全一致**；同幂等键重放返回原单不重复发券 |
+| 拒绝路径无残留 | 通过 | 限领 409 `COUPON_LIMIT_EXCEEDED`、售罄 409 `COUPON_SOLD_OUT`、模板停用 409 `COUPON_TEMPLATE_UNAVAILABLE`、过期 409 `COUPON_EXPIRED`、积分不足 409 `POINTS_INSUFFICIENT`；失败后 `issued_qty`／限领计数／积分／兑换单数均不变 |
+| 商品类无 SKU 仍 400 | 通过 | 商品类缺 `sku_id`、`sku_id=0`、券类只传 `product_id`、券类 `sku_id<=0` 均 400 `field=sku_id`；券类缺模板 400 `field=coupon_template_id`；模板不存在 404 `COUPON_TEMPLATE_NOT_FOUND` |
+
+**前端展示口径：通过**（`qa12-result.txt` B8/B9、J1–J3、K1）
+
+- 列表绑定列显示「券模板发放」，不再出现「早期兑换商品」；库存列显示「券模板余量」，不再出现「自管库存」「扣减 SKU 库存」。
+- 兑换记录券类行显示「优惠券 · 券模板发放」，详情「库存口径」为「按券模板余量发放」。
+- 注入 404 `COUPON_TEMPLATE_NOT_FOUND` 后 `goods-save-error` 为可读中文（含「券模板」，不含 404／错误码／HTTP）。
+
+**e2e 断言更新（等强度，未删除未放宽）**
+
+- 本轮重写 `e2e/marketing10-verify.mjs:494-631`（原 494–546 兑换段）与 `654`（`pass` 文案）：
+  - 券类：类型卡片 `goods-type-coupon` → 断言券类分支**不出现**商品／规格选择、库存来源提示、名称占位与提示 → 不选商品直接保存 → 断言 `sku_id/product_id=null`、`legacy=true`、`stock=30`、`sku_available_stock=null`、名称自动取券模板名 → 列表「券模板发放／券模板余量 30」→ 小程序兑换 → 断言积分 500→200、`issued_qty`+1、列表余量 30→29、实物 SKU 库存与 `inventory_ledger` **零变化**、券到账 → 兑换记录行与详情口径。
+  - 实物：类型卡片 `goods-type-goods` → 统一商品选择器（`product-selector-*`）选品 → 选 SKU → 断言名称占位／提示与所选 SKU 实时库存 5 → 保存 → 原断言全部保留（积分 300、库存 5、`legacy=false`、自动命名、列表 SKU 编码与库存 5）→ 小程序兑换 → 原断言保留（积分 200、库存 5→4、底层 SKU 5→4），并**新增**「写入 1 条 SKU 库存台账」「实物兑换不发券」。
+  - 原「兑换券类商品后券即时进入我的券」正向断言迁移到券类路径（未删除），实物路径改为反向断言。
+- **同时修复一处此前未发现的失效断言**：原 `503` 断言 `goods-name-hint` 含「「商品名 规格名」」，该文案自 `c946546`（UX8 前端）起已改为「留空自动使用商品名 规格名（当前预计：…）」，断言自那时起即失效（上一轮未回放 e2e 故未暴露）。现改为**占位符**含「「商品名 规格名」」+ **提示**含当前文案与预计名称，强度不低于原断言。
+- 上轮已改 3 处保持不变：`decoration06-verify.mjs:295-302`、`product-batch-verify.mjs:162-169`、`marketing10-verify.mjs`（广告跳转统一选择器）。
+- `e2e/` 全目录已无 `exchange-product-keyword`／`exchange-product-search-btn`／`exchange-product-option-*`／`goods-type-select` 等已删除 testid（检索 0 命中）。
+- **定向实测**（`qa13-result.txt`，47 项全 PASS）：以 `admin-web`(5174) + 小程序预览(5175) + 真实后端(8080) 复现上述重写段全部选择器与断言（后台 UI、列表、兑换记录详情、小程序商城与结果页、接口与库存台账）。
+
+**门禁（合并 HEAD `9db4f9f` 上复跑）**
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 后端格式 | `cargo fmt --all -- --check` | exit 0 |
+| 后端静态 | `cargo clippy --workspace --all-targets -- -D warnings` | exit 0（18.74s，无告警） |
+| 后端构建 | `cargo build --bin shop-api` | exit 0（42.76s） |
+| 后端定向集成 | `cargo test --test exchange_sku_tests --test marketing_tests --test product_admin_tests` | exit 0，14+19+29=**62 全通过** |
+| 规范（含 e2e） | `npm run lint` | exit 0（脚本含 `e2e`） |
+| 类型 | `npm run typecheck` | exit 0 |
+| 单测 | `npm test`（根 vitest） | 43 文件 / **354 passed**，exit 0（基线 351 → 354，+3 全部来自 `c4035b7` 的 `ux8Items.test.ts` 18→21；`marketing.test.ts` 为新增 `COUPON_TEMPLATE_NOT_FOUND` 正向断言，属加强） |
+| 构建 | `npm run build --workspace=admin-web` | exit 0（`built in 6.68s`） |
+| 小程序构建 | `MINIPROGRAM_API_BASE_URL=… npm run build --workspace=miniprogram` | exit 0（`violations=0`）；不带该变量时按既有门禁要求直接报错，与本次改动无关 |
+
+**未测项**：e2e 全量（`node e2e/verify.mjs`）仍未回放——`5173` 被他人占用、小程序预览默认端口 `5174` 与后台冲突，本轮改以 `5174`(后台) + `5175`(小程序预览) 定向复现该段；选择器多选上限 30 仍未实测；`/api/popup-ad` live、会话「31 分钟仍有效」live、workspace 全量、Linux CI 同上轮未测；本轮全部实测仅在自建隔离库 `ux8_qa`，未触碰他人 `ux8_it`。
+
+**结论与 06 提交范围**
+
+- **结论：可合并。** P0-1 已修复并复验通过，P0 四项与前端展示口径全部通过；上轮 P1-1／P1-2／P1-4、P2-1／P2-2 保持关闭；本轮未发现新的 P0／P1。
+- 06 提交范围：后端 `feat/ux8-be`（match-head-commit `1b46d3eacb2c400d2f3146e130c28cd1a8a21ed8`）；前端 `feat/ux8-fe`（match-head-commit `c4035b7f35fa1152c51dae23bf2fcb7f34a67a76`）；**另需随同携带 05 的 4 处 e2e 断言更新**（`e2e/decoration06-verify.mjs`、`e2e/product-batch-verify.mjs`、`e2e/marketing10-verify.mjs`，当前位于 `wt\ux8-qa` 且未提交）。目标分支与合并顺序由 01 指定（建议先合后端）。
+- 本轮**未推送、未合并到 `local/develop`**，未动他人工作树与 `ux8_it` 库；本节与 e2e 改动均位于 `wt\ux8-qa` 且尚未提交。
+- 证据：`wt\ux8-qa-logs\qa12-result.txt`、`qa13-result.txt`、`qa13.mjs`、`clippy3.log`、`build3.log`、`targeted3.log`、`api3.*.log`、`vite3.*.log`。

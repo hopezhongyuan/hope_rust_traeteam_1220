@@ -293,9 +293,13 @@ export async function runDecoration06E2e(ctx) {
       await p.click('[data-testid="block-lib-goods"]');
       await p.click('[data-testid="block-lib-confirm"]');
       await p.click('[data-testid="goods-open-picker"]');
-      await p.waitForSelector('[data-testid="product-picker-list"] .dec-picker-row');
-      for (let i = 0; i < 6; i++) await p.locator('[data-testid="product-picker-list"] .dec-picker-row').nth(i).click();
-      await p.click('[data-testid="product-picker-confirm"]');
+      // UX8：商品区块改用统一商品选择器（多选，上限 30），旧 ProductPickerDialog 已删除
+      await p.waitForSelector('[data-testid="product-selector-dialog"]');
+      await p.waitForSelector('[data-testid="product-selector-list"] [data-testid^="product-selector-row-"]');
+      for (let i = 0; i < 6; i++) await p.locator('[data-testid="product-selector-list"] [data-testid^="product-selector-row-"]').nth(i).click();
+      assert((await p.locator('[data-testid="product-selector-selected"] [data-testid^="product-selector-selected-"]').count()) === 6, '统一选择器已选区应按顺序保留 6 个商品');
+      await p.click('[data-testid="product-selector-confirm"]');
+      await p.waitForSelector('[data-testid="product-selector-dialog"]', { state: 'detached' });
       assert(await p.locator('[data-testid="goods-selected-list"] .dec-chip-row').count() === 6, '手动商品区块应选 6 个商品');
 
       // 分类导航 + 01 分类选择 2 个 + 05 图标
