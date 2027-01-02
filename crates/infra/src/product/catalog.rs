@@ -1248,6 +1248,7 @@ impl ProductService {
         let (stock_total, sold_out) = Self::sku_stock_summary(&sku_ids, &stock);
         let spec_groups = Self::build_spec_groups(&groups, &relations, &stock);
         let sku_dtos = Self::build_admin_sku_dtos(&skus, &relations, &stock);
+        let spec_summary = spec_summary_from_texts(skus.iter().map(|sku| sku.spec_text.as_str()));
         let spu_code_readonly = product.status == "on_sale" || product.published_at.is_some();
         let specs_readonly = product.status == "on_sale";
         Ok(ProductAdminDetail {
@@ -1268,6 +1269,7 @@ impl ProductService {
             price_max_cents: product.price_max_cents,
             price_display: Self::price_display(product.price_min_cents, product.price_max_cents),
             sku_count: product.sku_count,
+            spec_summary,
             stock_total,
             inventory_connected: stock.connected,
             sold_out,
@@ -1338,6 +1340,21 @@ impl ProductService {
         if let Some(category_id) = query.category_id {
             qb.push(" AND p.category_id = ").push_bind(category_id);
         }
+        if let Some(parent_category_id) = query.parent_category_id {
+            qb.push(" AND p.category_id IN (SELECT c.id FROM category c WHERE c.parent_id = ")
+                .push_bind(parent_category_id)
+                .push(" AND c.level = 2 AND c.deleted_at IS NULL)");
+        }
+        let only_sellable = match query.only_sellable.as_deref() {
+            None | Some("false") => false,
+            Some("true") => true,
+            Some(_) => {
+                return Err(AppError::validation(
+                    "only_sellable",
+                    "only_sellable 只能为 true 或 false",
+                ));
+            }
+        };
         if let Some(status) = query
             .status
             .as_deref()
@@ -1350,7 +1367,20 @@ impl ProductService {
                     "status 只能为 draft / on_sale / off_sale",
                 ));
             }
+            if only_sellable && status != "on_sale" {
+                return Err(AppError::validation(
+                    "status",
+                    "only_sellable=true 时 status 只能为 on_sale 或省略",
+                ));
+            }
             qb.push(" AND p.status = ").push_bind(status.to_string());
+        }
+        if only_sellable {
+            qb.push(
+                " AND p.status = 'on_sale' AND p.deleted_at IS NULL \
+                 AND EXISTS (SELECT 1 FROM sku s JOIN inventory_balance b ON b.sku_id = s.id \
+                 WHERE s.product_id = p.id AND s.deleted_at IS NULL AND b.on_hand - b.locked > 0)",
+            );
         }
         if let Some(updated_from) = query.updated_from {
             qb.push(" AND p.updated_at >= ").push_bind(updated_from);
@@ -1361,12 +1391,185 @@ impl ProductService {
         Ok(())
     }
 
+    fn parse_admin_product_ids(raw: &str) -> Result<Vec<i64>, AppError> {
+        let invalid = || AppError::validation("ids", "ids 需为逗号分隔的正整数，最多 50 个");
+        let mut ids: Vec<i64> = Vec::new();
+        for part in raw.split(',') {
+            let trimmed = part.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            let id: i64 = trimmed.parse().map_err(|_| invalid())?;
+            if id <= 0 {
+                return Err(invalid());
+            }
+            if !ids.contains(&id) {
+                ids.push(id);
+                if ids.len() > 50 {
+                    return Err(invalid());
+                }
+            }
+        }
+        Ok(ids)
+    }
+
+    async fn build_admin_list_items(
+        &self,
+        conn: &mut PgConnection,
+        products: Vec<ProductRow>,
+    ) -> Result<Vec<ProductAdminListItem>, AppError> {
+        let product_ids: Vec<i64> = products.iter().map(|p| p.id).collect();
+        let mut category_names: HashMap<i64, String> = HashMap::new();
+        if !product_ids.is_empty() {
+            let rows: Vec<(i64, String)> =
+                sqlx::query_as("SELECT id, name FROM category WHERE id = ANY($1)")
+                    .bind(&product_ids)
+                    .fetch_all(&mut *conn)
+                    .await
+                    .map_err(Self::db_error)?;
+            category_names = rows.into_iter().collect();
+        }
+
+        let mut skus_by_product: HashMap<i64, Vec<(i64, String)>> = HashMap::new();
+        let mut all_sku_ids: Vec<i64> = Vec::new();
+        if !product_ids.is_empty() {
+            let rows: Vec<(i64, i64, String)> = sqlx::query_as(
+                "SELECT id, product_id, spec_text FROM sku \
+                 WHERE product_id = ANY($1) AND deleted_at IS NULL \
+                 ORDER BY product_id, id ASC",
+            )
+            .bind(&product_ids)
+            .fetch_all(&mut *conn)
+            .await
+            .map_err(Self::db_error)?;
+            for (sku_id, product_id, spec_text) in rows {
+                skus_by_product
+                    .entry(product_id)
+                    .or_default()
+                    .push((sku_id, spec_text));
+                all_sku_ids.push(sku_id);
+            }
+        }
+        let stock = self.fetch_stock_on(conn, &all_sku_ids).await;
+
+        Ok(products
+            .into_iter()
+            .map(|product| {
+                let sku_rows = skus_by_product
+                    .get(&product.id)
+                    .map(Vec::as_slice)
+                    .unwrap_or(&[]);
+                let sku_ids: Vec<i64> = sku_rows.iter().map(|(id, _)| *id).collect();
+                let (stock_total, sold_out) = Self::sku_stock_summary(&sku_ids, &stock);
+                let spec_summary =
+                    spec_summary_from_texts(sku_rows.iter().map(|(_, text)| text.as_str()));
+                let category_id = product.category_id;
+                ProductAdminListItem {
+                    id: product.id,
+                    spu_code: product.spu_code,
+                    name: product.name,
+                    category_id,
+                    category_name: category_id.and_then(|id| category_names.get(&id).cloned()),
+                    status: product.status,
+                    main_image_url: product.main_image_url,
+                    main_image_asset_id: product.main_image_asset_id,
+                    exclude_member_discount: product.exclude_member_discount,
+                    purchase_limit: product.purchase_limit,
+                    price_min_cents: product.price_min_cents,
+                    price_max_cents: product.price_max_cents,
+                    price_display: Self::price_display(
+                        product.price_min_cents,
+                        product.price_max_cents,
+                    ),
+                    sku_count: product.sku_count,
+                    spec_summary,
+                    stock_total,
+                    inventory_connected: stock.connected,
+                    sold_out,
+                    scheduled_action: product.scheduled_action,
+                    scheduled_at: product.scheduled_at,
+                    schedule_failed: product.schedule_failed_at.is_some(),
+                    schedule_fail_reason: product.schedule_fail_reason,
+                    published_at: product.published_at,
+                    off_shelf_at: product.off_shelf_at,
+                    version: product.version,
+                    deleted_at: product.deleted_at,
+                    created_at: product.created_at,
+                    created_by: product.created_by,
+                    updated_at: product.updated_at,
+                    updated_by: product.updated_by,
+                }
+            })
+            .collect())
+    }
+
     pub async fn list_products_admin(
         &self,
         query: AdminProductQuery,
     ) -> Result<ProductAdminListResponse, AppError> {
-        let (page, page_size) = Self::normalize_pagination(query.page, query.page_size, 20)?;
+        if let Some(raw_ids) = query.ids.as_deref() {
+            let ids = Self::parse_admin_product_ids(raw_ids)?;
+            let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+            let products = if ids.is_empty() {
+                Vec::new()
+            } else {
+                sqlx::query_as::<_, ProductRow>(&format!(
+                    "SELECT {PRODUCT_COLUMNS} FROM product p \
+                     WHERE p.deleted_at IS NULL AND p.id = ANY($1)"
+                ))
+                .bind(&ids)
+                .fetch_all(&mut *conn)
+                .await
+                .map_err(Self::db_error)?
+            };
+            let mut by_id: HashMap<i64, ProductRow> =
+                products.into_iter().map(|p| (p.id, p)).collect();
+            let ordered: Vec<ProductRow> = ids.iter().filter_map(|id| by_id.remove(id)).collect();
+            let items = self.build_admin_list_items(&mut conn, ordered).await?;
+            let len = items.len();
+            return Ok(ProductAdminListResponse {
+                items,
+                page: 1,
+                page_size: len as u32,
+                total: len as i64,
+                has_more: false,
+            });
+        }
+
+        if let Some(parent_id) = query.parent_category_id {
+            if parent_id <= 0 {
+                return Err(AppError::validation(
+                    "parent_category_id",
+                    "parent_category_id 需为一级分类",
+                ));
+            }
+        }
         let mut conn = self.pool.acquire().await.map_err(Self::db_error)?;
+        if let Some(parent_id) = query.parent_category_id {
+            let category: Option<(i16, Option<DateTime<Utc>>)> =
+                sqlx::query_as("SELECT level, deleted_at FROM category WHERE id = $1")
+                    .bind(parent_id)
+                    .fetch_optional(&mut *conn)
+                    .await
+                    .map_err(Self::db_error)?;
+            match category {
+                Some((level, None)) => {
+                    if level != 1 {
+                        return Err(AppError::validation(
+                            "parent_category_id",
+                            "parent_category_id 需为一级分类",
+                        ));
+                    }
+                }
+                _ => {
+                    return Err(AppError::validation(
+                        "parent_category_id",
+                        "一级分类不存在或已删除",
+                    ));
+                }
+            }
+        }
+        let (page, page_size) = Self::normalize_pagination(query.page, query.page_size, 20)?;
 
         let mut count_qb = QueryBuilder::<Postgres>::new("SELECT COUNT(*) FROM product p");
         Self::push_admin_filters(&mut count_qb, &query)?;
@@ -1391,80 +1594,7 @@ impl ProductService {
             .await
             .map_err(Self::db_error)?;
 
-        let product_ids: Vec<i64> = products.iter().map(|p| p.id).collect();
-        let mut category_names: HashMap<i64, String> = HashMap::new();
-        if !product_ids.is_empty() {
-            let rows: Vec<(i64, String)> =
-                sqlx::query_as("SELECT id, name FROM category WHERE id = ANY($1)")
-                    .bind(&product_ids)
-                    .fetch_all(&mut *conn)
-                    .await
-                    .map_err(Self::db_error)?;
-            category_names = rows.into_iter().collect();
-        }
-
-        let mut skus_by_product: HashMap<i64, Vec<i64>> = HashMap::new();
-        let mut all_sku_ids: Vec<i64> = Vec::new();
-        if !product_ids.is_empty() {
-            let rows: Vec<(i64, i64)> = sqlx::query_as(
-                "SELECT id, product_id FROM sku WHERE product_id = ANY($1) AND deleted_at IS NULL",
-            )
-            .bind(&product_ids)
-            .fetch_all(&mut *conn)
-            .await
-            .map_err(Self::db_error)?;
-            for (sku_id, product_id) in rows {
-                skus_by_product.entry(product_id).or_default().push(sku_id);
-                all_sku_ids.push(sku_id);
-            }
-        }
-        let stock = self.fetch_stock_on(&mut conn, &all_sku_ids).await;
-
-        let items = products
-            .into_iter()
-            .map(|product| {
-                let sku_ids = skus_by_product
-                    .get(&product.id)
-                    .cloned()
-                    .unwrap_or_default();
-                let (stock_total, sold_out) = Self::sku_stock_summary(&sku_ids, &stock);
-                let category_id = product.category_id;
-                ProductAdminListItem {
-                    id: product.id,
-                    spu_code: product.spu_code,
-                    name: product.name,
-                    category_id,
-                    category_name: category_id.and_then(|id| category_names.get(&id).cloned()),
-                    status: product.status,
-                    main_image_url: product.main_image_url,
-                    main_image_asset_id: product.main_image_asset_id,
-                    exclude_member_discount: product.exclude_member_discount,
-                    purchase_limit: product.purchase_limit,
-                    price_min_cents: product.price_min_cents,
-                    price_max_cents: product.price_max_cents,
-                    price_display: Self::price_display(
-                        product.price_min_cents,
-                        product.price_max_cents,
-                    ),
-                    sku_count: product.sku_count,
-                    stock_total,
-                    inventory_connected: stock.connected,
-                    sold_out,
-                    scheduled_action: product.scheduled_action,
-                    scheduled_at: product.scheduled_at,
-                    schedule_failed: product.schedule_failed_at.is_some(),
-                    schedule_fail_reason: product.schedule_fail_reason,
-                    published_at: product.published_at,
-                    off_shelf_at: product.off_shelf_at,
-                    version: product.version,
-                    deleted_at: product.deleted_at,
-                    created_at: product.created_at,
-                    created_by: product.created_by,
-                    updated_at: product.updated_at,
-                    updated_by: product.updated_by,
-                }
-            })
-            .collect::<Vec<_>>();
+        let items = self.build_admin_list_items(&mut conn, products).await?;
         let has_more = offset + (items.len() as i64) < total;
         Ok(ProductAdminListResponse {
             items,

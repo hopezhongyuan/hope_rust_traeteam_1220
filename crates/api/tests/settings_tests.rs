@@ -382,6 +382,9 @@ async fn settings_n_03_disable_account_revokes_session_and_blocks_login() {
     let (status, me) = auth_call(&env, Method::GET, "/admin/auth/me", &user_token, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{me}");
     assert_eq!(me["code"], "SESSION_EXPIRED");
+    assert_eq!(me["message"], "登录状态已失效，请重新登录");
+    assert_eq!(me["details"]["reason"], "revoked");
+    assert!(me["details"]["expires_at"].as_str().is_some(), "{me}");
 
     let (status, blocked) = login(&env, "13900001113", "InitPass123").await;
     assert_eq!(status, StatusCode::FORBIDDEN, "{blocked}");
@@ -1226,41 +1229,141 @@ async fn settings_e_11_e_19_session_idle_absolute_expiry_and_logout() {
     create_account_ok(&env, &token, "会话样本", "13900006661", 2, "InitPass123").await;
     let user_token =
         login_and_change_password(&env, "13900006661", "InitPass123", "NewPass456").await;
-    let (status, _) = auth_call(&env, Method::GET, "/admin/auth/me", &user_token, None).await;
-    assert_eq!(status, StatusCode::OK);
+    let token_hash = shop_infra::settings::hash_token(&user_token);
+    let (expires_at, issued_at, last_seen_at): (
+        chrono::DateTime<Utc>,
+        chrono::DateTime<Utc>,
+        chrono::DateTime<Utc>,
+    ) = sqlx::query_as(
+        "SELECT expires_at, issued_at, last_seen_at FROM admin_session WHERE token_hash = $1",
+    )
+    .bind(&token_hash)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        last_seen_at, issued_at,
+        "last_seen_at initialized to issued_at"
+    );
+    assert!(expires_at - issued_at <= chrono::Duration::hours(8));
+    assert!(expires_at - issued_at >= chrono::Duration::hours(8) - chrono::Duration::seconds(5));
 
+    let (status, me) = auth_call(&env, Method::GET, "/admin/auth/me", &user_token, None).await;
+    assert_eq!(status, StatusCode::OK, "{me}");
+    assert_eq!(
+        me["expires_at"].as_str().unwrap(),
+        shop_domain::time::format_iso8601_beijing(expires_at),
+        "me.expires_at must be ISO8601 +08:00: {me}"
+    );
+
+    // 无操作 31 分钟仍 200；触发器拒绝任何 last_seen_at 更新，确保 30 秒 touch 已移除
     sqlx::query(
         "UPDATE admin_session SET last_seen_at = now() - interval '31 minutes' \
          WHERE token_hash = $1",
     )
-    .bind(shop_infra::settings::hash_token(&user_token))
+    .bind(&token_hash)
     .execute(&env.pool)
     .await
     .unwrap();
-    let (status, idle) = auth_call(&env, Method::GET, "/admin/auth/me", &user_token, None).await;
-    assert_eq!(status, StatusCode::UNAUTHORIZED, "{idle}");
-    assert_eq!(idle["code"], "SESSION_EXPIRED");
-
-    let (status, relogin) = login(&env, "13900006661", "NewPass456").await;
-    assert_eq!(status, StatusCode::OK, "{relogin}");
-    let user_token = relogin["token"].as_str().unwrap().to_string();
     sqlx::query(
-        "UPDATE admin_session SET last_seen_at = now(), expires_at = now() - interval '1 second' \
-         WHERE token_hash = $1",
+        "CREATE FUNCTION reject_admin_session_touch() RETURNS trigger LANGUAGE plpgsql AS $$ \
+         BEGIN \
+           IF NEW.last_seen_at IS DISTINCT FROM OLD.last_seen_at THEN \
+             RAISE EXCEPTION 'admin_session last_seen_at touch is forbidden'; \
+           END IF; \
+           RETURN NEW; \
+         END $$",
     )
-    .bind(shop_infra::settings::hash_token(&user_token))
     .execute(&env.pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "CREATE TRIGGER trg_reject_admin_session_touch BEFORE UPDATE ON admin_session \
+         FOR EACH ROW EXECUTE FUNCTION reject_admin_session_touch()",
+    )
+    .execute(&env.pool)
+    .await
+    .unwrap();
+
+    let (status, idle) = auth_call(&env, Method::GET, "/admin/auth/me", &user_token, None).await;
+    assert_eq!(status, StatusCode::OK, "31min idle must stay valid: {idle}");
+    assert_eq!(
+        idle["expires_at"].as_str().unwrap(),
+        shop_domain::time::format_iso8601_beijing(expires_at)
+    );
+    let (status, other) =
+        auth_call(&env, Method::GET, "/admin/categories", &user_token, None).await;
+    assert_eq!(
+        status,
+        StatusCode::OK,
+        "other /admin/* must stay valid: {other}"
+    );
+    let unchanged_last_seen: chrono::DateTime<Utc> =
+        sqlx::query_scalar("SELECT last_seen_at FROM admin_session WHERE token_hash = $1")
+            .bind(&token_hash)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    assert!(
+        unchanged_last_seen <= Utc::now() - Duration::minutes(31),
+        "last_seen_at must not be refreshed by requests"
+    );
+    sqlx::query("DROP TRIGGER trg_reject_admin_session_touch ON admin_session")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    sqlx::query("DROP FUNCTION reject_admin_session_touch()")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+
+    // 绝对到期：未到期 200，恰好到期（now >= expires_at）401 absolute_expired + details
+    sqlx::query(
+        "UPDATE admin_session SET expires_at = now() + interval '1 hour' WHERE token_hash = $1",
+    )
+    .bind(&token_hash)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let (status, before_expiry) =
+        auth_call(&env, Method::GET, "/admin/auth/me", &user_token, None).await;
+    assert_eq!(status, StatusCode::OK, "{before_expiry}");
+
+    let (exact_expires,): (chrono::DateTime<Utc>,) = sqlx::query_as(
+        "UPDATE admin_session SET expires_at = now() WHERE token_hash = $1 RETURNING expires_at",
+    )
+    .bind(&token_hash)
+    .fetch_one(&env.pool)
     .await
     .unwrap();
     let (status, expired) = auth_call(&env, Method::GET, "/admin/auth/me", &user_token, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{expired}");
     assert_eq!(expired["code"], "SESSION_EXPIRED");
+    assert_eq!(expired["message"], "登录状态已到期，请重新登录");
+    assert_eq!(expired["details"]["reason"], "absolute_expired");
+    assert_eq!(
+        expired["details"]["expires_at"].as_str().unwrap(),
+        shop_domain::time::format_iso8601_beijing(exact_expires)
+    );
 
+    // 退出登录 → 401 revoked，details.expires_at 仍返回该会话到期时间
     let (status, login_body) = login(&env, "13900006661", "NewPass456").await;
     assert_eq!(status, StatusCode::OK, "{login_body}");
     let fresh_token = login_body["token"].as_str().unwrap().to_string();
-    let (status, _) = auth_call(&env, Method::GET, "/admin/auth/me", &fresh_token, None).await;
+    let fresh_hash = shop_infra::settings::hash_token(&fresh_token);
+    let (fresh_expires,): (chrono::DateTime<Utc>,) =
+        sqlx::query_as("SELECT expires_at FROM admin_session WHERE token_hash = $1")
+            .bind(&fresh_hash)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+    let (status, fresh_me) =
+        auth_call(&env, Method::GET, "/admin/auth/me", &fresh_token, None).await;
     assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        fresh_me["expires_at"].as_str().unwrap(),
+        shop_domain::time::format_iso8601_beijing(fresh_expires)
+    );
     let (status, logout_body) =
         auth_call(&env, Method::POST, "/admin/auth/logout", &fresh_token, None).await;
     assert_eq!(status, StatusCode::OK, "{logout_body}");
@@ -1269,6 +1372,142 @@ async fn settings_e_11_e_19_session_idle_absolute_expiry_and_logout() {
         auth_call(&env, Method::GET, "/admin/auth/me", &fresh_token, None).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED, "{after_logout}");
     assert_eq!(after_logout["code"], "SESSION_EXPIRED");
+    assert_eq!(after_logout["message"], "登录状态已失效，请重新登录");
+    assert_eq!(after_logout["details"]["reason"], "revoked");
+    assert_eq!(
+        after_logout["details"]["expires_at"].as_str().unwrap(),
+        shop_domain::time::format_iso8601_beijing(fresh_expires)
+    );
+
+    // token 查无会话 → 401 UNAUTHORIZED（无 SESSION_EXPIRED details）
+    let (status, unknown) = auth_call(
+        &env,
+        Method::GET,
+        "/admin/auth/me",
+        "non-existent-token-ux8",
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{unknown}");
+    assert_eq!(unknown["code"], "UNAUTHORIZED");
+    assert_eq!(unknown["message"], "未登录或会话无效，请重新登录");
+    assert!(unknown.get("details").is_none(), "{unknown}");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn settings_ux8_session_reason_precedence_password_revoke_and_missing_me_row() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let (_, token) = seed_super(&env, "13800000001", "AdminPass1").await;
+    create_account_ok(&env, &token, "原因样本", "13900007771", 2, "InitPass123").await;
+    let token_a = login_and_change_password(&env, "13900007771", "InitPass123", "NewPass456").await;
+    let hash_a = shop_infra::settings::hash_token(&token_a);
+    let (exp_a,): (chrono::DateTime<Utc>,) =
+        sqlx::query_as("SELECT expires_at FROM admin_session WHERE token_hash = $1")
+            .bind(&hash_a)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+
+    // 停用但未写 revoked_at 的历史会话 → account_disabled
+    sqlx::query("UPDATE admin_user SET status = 0 WHERE phone_hash = $1")
+        .bind(hash_phone("13900007771"))
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, disabled) = auth_call(&env, Method::GET, "/admin/auth/me", &token_a, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{disabled}");
+    assert_eq!(disabled["code"], "SESSION_EXPIRED");
+    assert_eq!(disabled["message"], "登录状态已失效，请重新登录");
+    assert_eq!(disabled["details"]["reason"], "account_disabled");
+    assert_eq!(
+        disabled["details"]["expires_at"].as_str().unwrap(),
+        shop_domain::time::format_iso8601_beijing(exp_a)
+    );
+
+    // 判定顺序：expires_at 优先于 status；revoked_at 优先于 expires_at
+    sqlx::query(
+        "UPDATE admin_session SET expires_at = now() - interval '1 second' WHERE token_hash = $1",
+    )
+    .bind(&hash_a)
+    .execute(&env.pool)
+    .await
+    .unwrap();
+    let (_, expired_disabled) =
+        auth_call(&env, Method::GET, "/admin/auth/me", &token_a, None).await;
+    assert_eq!(expired_disabled["details"]["reason"], "absolute_expired");
+    sqlx::query("UPDATE admin_session SET revoked_at = now() WHERE token_hash = $1")
+        .bind(&hash_a)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (_, revoked_expired) = auth_call(&env, Method::GET, "/admin/auth/me", &token_a, None).await;
+    assert_eq!(revoked_expired["details"]["reason"], "revoked");
+
+    // 改密踢其他设备：A 改密成功且当前会话保留，另一设备 B 收到 401 reason=revoked
+    sqlx::query("UPDATE admin_user SET status = 1 WHERE phone_hash = $1")
+        .bind(hash_phone("13900007771"))
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, login_a) = login(&env, "13900007771", "NewPass456").await;
+    assert_eq!(status, StatusCode::OK, "{login_a}");
+    let token_dev_a = login_a["token"].as_str().unwrap().to_string();
+    let (status, login_b) = login(&env, "13900007771", "NewPass456").await;
+    assert_eq!(status, StatusCode::OK, "{login_b}");
+    let token_dev_b = login_b["token"].as_str().unwrap().to_string();
+    let hash_b = shop_infra::settings::hash_token(&token_dev_b);
+    let (exp_b,): (chrono::DateTime<Utc>,) =
+        sqlx::query_as("SELECT expires_at FROM admin_session WHERE token_hash = $1")
+            .bind(&hash_b)
+            .fetch_one(&env.pool)
+            .await
+            .unwrap();
+
+    let (status, changed) = auth_call(
+        &env,
+        Method::POST,
+        "/admin/auth/change-password",
+        &token_dev_a,
+        Some(json!({ "old_password": "NewPass456", "new_password": "NextPass789" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{changed}");
+    let (status, me_a) = auth_call(&env, Method::GET, "/admin/auth/me", &token_dev_a, None).await;
+    assert_eq!(status, StatusCode::OK, "current session kept: {me_a}");
+    let (status, me_b) = auth_call(&env, Method::GET, "/admin/auth/me", &token_dev_b, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{me_b}");
+    assert_eq!(me_b["code"], "SESSION_EXPIRED");
+    assert_eq!(me_b["details"]["reason"], "revoked");
+    assert_eq!(
+        me_b["details"]["expires_at"].as_str().unwrap(),
+        shop_domain::time::format_iso8601_beijing(exp_b)
+    );
+
+    // me 会话行缺失（直接调用 service 模拟并发删除）：401 SESSION_EXPIRED reason=revoked
+    let settings = shop_infra::settings::SettingsService::new(env.pool.clone());
+    let missing_session_principal = shop_domain::settings::AuthenticatedAdmin {
+        operator_id: 1,
+        operator_name: "测试".to_string(),
+        role_id: 1,
+        role_name: "超级管理员".to_string(),
+        role_code: "super_admin".to_string(),
+        permissions: std::collections::HashSet::new(),
+        is_super: true,
+        session_id: i64::MAX - 12345,
+    };
+    let err = settings
+        .me(&missing_session_principal)
+        .await
+        .expect_err("missing session row must fail");
+    assert_eq!(err.code, "SESSION_EXPIRED");
+    assert_eq!(
+        err.details.as_ref().unwrap()["reason"],
+        serde_json::json!("revoked")
+    );
     env.cleanup().await;
 }
 

@@ -539,6 +539,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/nav", get(deco_mp::get_nav))
         .route("/api/theme", get(deco_mp::get_theme))
         .route("/api/shop", get(deco_mp::get_shop))
+        .route("/api/brand", get(deco_mp::get_public_brand))
         .route("/api/terms/current", get(deco_mp::get_terms_current))
         .route("/api/terms/consent", post(deco_mp::submit_consent))
         // 06 装修：内部契约（x-service-token）

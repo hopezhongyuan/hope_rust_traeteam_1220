@@ -1447,3 +1447,649 @@ async fn external_stubs_are_explicitly_unconnected_and_do_not_fake_success() {
     assert_eq!(err.kind, ErrorKind::ServiceUnavailable);
     env.cleanup().await;
 }
+
+// ---------------- UX8 契约三：商品查询扩展 ----------------
+
+static UX8_PRODUCT_SEQ: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(1);
+
+type Ux8SkuSpec<'a> = (&'a str, bool, Option<(i32, i32)>);
+
+/// (spec_text, sku_deleted, Option<(on_hand, locked)>)
+#[allow(clippy::too_many_arguments)]
+async fn ux8_seed_product(
+    env: &TestEnv,
+    name: &str,
+    category_id: Option<i64>,
+    status: &str,
+    sku_specs: &[Ux8SkuSpec<'_>],
+    sku_count_col: i32,
+    deleted: bool,
+    updated_at: chrono::DateTime<chrono::Utc>,
+) -> (i64, Vec<i64>) {
+    let seq = UX8_PRODUCT_SEQ.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    let spu = format!("SPU-UX8-{}-{seq}", std::process::id());
+    let deleted_at = if deleted {
+        Some(chrono::Utc::now())
+    } else {
+        None
+    };
+    let pid: i64 = sqlx::query_scalar(
+        "INSERT INTO product (spu_code, name, category_id, status, price_min_cents, price_max_cents, \
+         sku_count, created_by, updated_by, created_at, updated_at, deleted_at) \
+         VALUES ($1, $2, $3, $4, 1000, 1000, $5, 1, 1, $6, $6, $7) RETURNING id",
+    )
+    .bind(&spu)
+    .bind(name)
+    .bind(category_id)
+    .bind(status)
+    .bind(sku_count_col)
+    .bind(updated_at)
+    .bind(deleted_at)
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    let mut sku_ids = Vec::new();
+    for (idx, (spec_text, sku_deleted, balance)) in sku_specs.iter().enumerate() {
+        let code = format!("UX8-SKU-{pid}-{idx}");
+        let sku_deleted_at = if *sku_deleted {
+            Some(chrono::Utc::now())
+        } else {
+            None
+        };
+        let sku_id: i64 = sqlx::query_scalar(
+            "INSERT INTO sku (product_id, code, price_cents, spec_text, created_by, updated_by, \
+             deleted_at) VALUES ($1, $2, 1000, $3, 1, 1, $4) RETURNING id",
+        )
+        .bind(pid)
+        .bind(&code)
+        .bind(spec_text)
+        .bind(sku_deleted_at)
+        .fetch_one(&env.pool)
+        .await
+        .unwrap();
+        if let Some((on_hand, locked)) = balance {
+            sqlx::query(
+                "INSERT INTO inventory_balance (sku_id, on_hand, locked, version) \
+                 VALUES ($1, $2, $3, 0)",
+            )
+            .bind(sku_id)
+            .bind(on_hand)
+            .bind(locked)
+            .execute(&env.pool)
+            .await
+            .unwrap();
+        }
+        sku_ids.push(sku_id);
+    }
+    (pid, sku_ids)
+}
+
+fn ux8_item_ids(body: &serde_json::Value) -> Vec<i64> {
+    body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["id"].as_i64().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn ux8_admin_products_parent_category_and_spec_summary() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let root_a = create_category(&env, "UX8一级A", None).await;
+    let leaf_a1 = create_category(&env, "UX8二级A1", Some(root_a)).await;
+    let leaf_a2 = create_category(&env, "UX8二级A2", Some(root_a)).await;
+    let root_b = create_category(&env, "UX8一级B", None).await;
+    let leaf_b1 = create_category(&env, "UX8二级B1", Some(root_b)).await;
+    let now = chrono::Utc::now();
+
+    let (p_a1, _) = ux8_seed_product(
+        &env,
+        "UX8父类-A1",
+        Some(leaf_a1),
+        "on_sale",
+        &[("S", false, None), ("M", false, None), ("L", false, None)],
+        3,
+        false,
+        now - chrono::Duration::seconds(10),
+    )
+    .await;
+    let (p_a2, _) = ux8_seed_product(
+        &env,
+        "UX8父类-A2",
+        Some(leaf_a2),
+        "draft",
+        &[("默认", false, None)],
+        1,
+        false,
+        now - chrono::Duration::seconds(20),
+    )
+    .await;
+    let (p_b1, _) = ux8_seed_product(
+        &env,
+        "UX8父类-B1",
+        Some(leaf_b1),
+        "on_sale",
+        &[("蓝", false, None)],
+        1,
+        false,
+        now - chrono::Duration::seconds(30),
+    )
+    .await;
+
+    // parent_category_id 命中一级下全部二级（含 draft），不命中其他一级
+    let (status, body) = admin_read(
+        &env,
+        &format!("/admin/products?parent_category_id={root_a}&page_size=50"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(ux8_item_ids(&body), vec![p_a1, p_a2], "{body}");
+    assert_eq!(body["total"], 2);
+    assert_eq!(body["has_more"], false);
+
+    // 分页与排序回归（排序 updated_at DESC, id DESC）
+    let (status, page1) = admin_read(
+        &env,
+        &format!("/admin/products?parent_category_id={root_a}&page=1&page_size=1"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(ux8_item_ids(&page1), vec![p_a1]);
+    assert_eq!(page1["total"], 2);
+    assert_eq!(page1["has_more"], true);
+    let (_, page2) = admin_read(
+        &env,
+        &format!("/admin/products?parent_category_id={root_a}&page=2&page_size=1"),
+    )
+    .await;
+    assert_eq!(ux8_item_ids(&page2), vec![p_a2]);
+
+    // 与 category_id AND：父子匹配命中，非父子组合空集
+    let (_, both_hit) = admin_read(
+        &env,
+        &format!("/admin/products?parent_category_id={root_a}&category_id={leaf_a2}"),
+    )
+    .await;
+    assert_eq!(ux8_item_ids(&both_hit), vec![p_a2]);
+    let (_, both_miss) = admin_read(
+        &env,
+        &format!("/admin/products?parent_category_id={root_a}&category_id={leaf_b1}"),
+    )
+    .await;
+    assert_eq!(both_miss["total"], 0, "{both_miss}");
+    assert!(both_miss["items"].as_array().unwrap().is_empty());
+
+    // 非法 parent_category_id：二级、0/负数、不存在、已软删
+    for bad in ["0".to_string(), "-5".to_string(), leaf_a1.to_string()] {
+        let (status, err) =
+            admin_read(&env, &format!("/admin/products?parent_category_id={bad}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+        assert_eq!(err["code"], "VALIDATION_ERROR");
+        assert_eq!(err["field"], "parent_category_id");
+        assert_eq!(err["message"], "parent_category_id 需为一级分类");
+    }
+    for missing in ["99999999".to_string()] {
+        let (status, err) = admin_read(
+            &env,
+            &format!("/admin/products?parent_category_id={missing}"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+        assert_eq!(err["code"], "VALIDATION_ERROR");
+        assert_eq!(err["field"], "parent_category_id");
+        assert_eq!(err["message"], "一级分类不存在或已删除");
+    }
+    let root_deleted = create_category(&env, "UX8待删一级", None).await;
+    sqlx::query("UPDATE category SET deleted_at = now() WHERE id = $1")
+        .bind(root_deleted)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, err) = admin_read(
+        &env,
+        &format!("/admin/products?parent_category_id={root_deleted}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert_eq!(err["message"], "一级分类不存在或已删除");
+    assert_eq!(err["field"], "parent_category_id");
+
+    // 未登录仍 401
+    let (status, unauth) = request(
+        &env,
+        Method::GET,
+        &format!("/admin/products?parent_category_id={root_a}"),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{unauth}");
+
+    // spec_summary 5 类规则 + 以实际未删 SKU 为准（忽略 sku_count 冗余与已软删 SKU）+ id ASC 顺序
+    let (p_zero, _) = ux8_seed_product(
+        &env,
+        "UX8无有效SKU",
+        Some(leaf_a1),
+        "draft",
+        &[("已删规格", true, None)],
+        99,
+        false,
+        now - chrono::Duration::seconds(40),
+    )
+    .await;
+    let (p_default_empty, _) = ux8_seed_product(
+        &env,
+        "UX8空spec",
+        Some(leaf_a1),
+        "draft",
+        &[("  ", false, None)],
+        1,
+        false,
+        now - chrono::Duration::seconds(41),
+    )
+    .await;
+    let (p_one_text, _) = ux8_seed_product(
+        &env,
+        "UX8单规格文案",
+        Some(leaf_a1),
+        "draft",
+        &[("红 / M", false, None)],
+        1,
+        false,
+        now - chrono::Duration::seconds(42),
+    )
+    .await;
+    // 插入顺序 L, S, M：sku.id ASC 顺序为 L, S, M（含 1 个空 spec 以默认参与且第 4 个被前 3 截断）
+    let (p_four, _) = ux8_seed_product(
+        &env,
+        "UX8四规格",
+        Some(leaf_a1),
+        "draft",
+        &[
+            ("L", false, None),
+            ("S", false, None),
+            ("M", false, None),
+            ("XL", false, None),
+        ],
+        4,
+        false,
+        now - chrono::Duration::seconds(43),
+    )
+    .await;
+    let long_spec = "超".repeat(80);
+    let (p_long, _) = ux8_seed_product(
+        &env,
+        "UX8截断",
+        Some(leaf_a1),
+        "draft",
+        &[(long_spec.as_str(), false, None)],
+        1,
+        false,
+        now - chrono::Duration::seconds(44),
+    )
+    .await;
+
+    let (_, list) = admin_read(&env, "/admin/products?page=1&page_size=100").await;
+    let summaries: std::collections::HashMap<i64, String> = list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|it| {
+            (
+                it["id"].as_i64().unwrap(),
+                it["spec_summary"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    assert_eq!(summaries[&p_a1], "3 个规格：S / M / L");
+    assert_eq!(summaries[&p_a2], "默认规格");
+    assert_eq!(summaries[&p_b1], "1 个规格：蓝");
+    assert_eq!(summaries[&p_zero], "未配置规格");
+    assert_eq!(summaries[&p_default_empty], "默认规格");
+    assert_eq!(summaries[&p_one_text], "1 个规格：红 / M");
+    // 规则 4 公式：前 3 个以 " / " 连接，n>3 追加 " 等"
+    assert_eq!(summaries[&p_four], "4 个规格：L / S / M 等");
+    let expected_long: String = format!("1 个规格：{long_spec}")
+        .chars()
+        .take(59)
+        .collect::<String>()
+        + "…";
+    assert_eq!(summaries[&p_long], expected_long);
+    assert_eq!(summaries[&p_long].chars().count(), 60);
+
+    for (pid, expected) in [
+        (p_zero, "未配置规格"),
+        (p_default_empty, "默认规格"),
+        (p_one_text, "1 个规格：红 / M"),
+        (p_four, "4 个规格：L / S / M 等"),
+        (p_a2, "默认规格"),
+    ] {
+        let (status, detail) = admin_read(&env, &format!("/admin/products/{pid}")).await;
+        assert_eq!(status, StatusCode::OK, "{detail}");
+        assert_eq!(detail["spec_summary"], expected, "{detail}");
+    }
+
+    // 普通模式排序与 SQL 口径一致：updated_at DESC, id DESC
+    let (_, list100) = admin_read(&env, "/admin/products?page=1&page_size=100").await;
+    let sql_order: Vec<i64> = sqlx::query_scalar(
+        "SELECT id FROM product WHERE deleted_at IS NULL ORDER BY updated_at DESC, id DESC",
+    )
+    .fetch_all(&env.pool)
+    .await
+    .unwrap();
+    assert_eq!(ux8_item_ids(&list100), sql_order);
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ux8_admin_products_only_sellable_matches_exchange_and_validation() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let now = chrono::Utc::now();
+    let common_spec: &[Ux8SkuSpec<'_>] = &[("默认", false, Some((5, 2)))];
+
+    // A：on_sale + 可售 3（price_cents 未定价场景单独建）→ 可售
+    let (p_a, _) = ux8_seed_product(
+        &env,
+        "UX8可售A",
+        None,
+        "on_sale",
+        common_spec,
+        1,
+        false,
+        now,
+    )
+    .await;
+    // A0：on_sale + 可售但 SKU price_cents=NULL（未定价也纳入，与兑换口径一致）
+    let (p_a0, _) = ux8_seed_product(
+        &env,
+        "UX8可售未定价",
+        None,
+        "on_sale",
+        common_spec,
+        1,
+        false,
+        now,
+    )
+    .await;
+    sqlx::query("UPDATE sku SET price_cents = NULL WHERE product_id = $1")
+        .bind(p_a0)
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    // B：on_hand=locked 可售为 0 → 排除
+    let (_p_b, _) = ux8_seed_product(
+        &env,
+        "UX8零可售B",
+        None,
+        "on_sale",
+        &[("默认", false, Some((5, 5)))],
+        1,
+        false,
+        now,
+    )
+    .await;
+    // C：仅有可售库存的 SKU 已软删 → 排除
+    let (_p_c, _) = ux8_seed_product(
+        &env,
+        "UX8软删SKU",
+        None,
+        "on_sale",
+        &[("默认", true, Some((9, 0)))],
+        1,
+        false,
+        now,
+    )
+    .await;
+    // D：无 inventory_balance 行 → 排除
+    let (_p_d, _) = ux8_seed_product(
+        &env,
+        "UX8无余额行",
+        None,
+        "on_sale",
+        &[("默认", false, None)],
+        1,
+        false,
+        now,
+    )
+    .await;
+    // E/F/G：off_sale / draft / 软删商品 → 排除
+    let (_p_e, _) = ux8_seed_product(
+        &env,
+        "UX8下架E",
+        None,
+        "off_sale",
+        common_spec,
+        1,
+        false,
+        now,
+    )
+    .await;
+    let (_p_f, _) =
+        ux8_seed_product(&env, "UX8草稿F", None, "draft", common_spec, 1, false, now).await;
+    let (_p_g, _) =
+        ux8_seed_product(&env, "UX8软删G", None, "on_sale", common_spec, 1, true, now).await;
+    // H：两个 SKU，一个无货一个有货 → EXISTS 命中可售
+    let (p_h, _) = ux8_seed_product(
+        &env,
+        "UX8部分可售H",
+        None,
+        "on_sale",
+        &[("S", false, Some((0, 0))), ("M", false, Some((4, 1)))],
+        2,
+        false,
+        now,
+    )
+    .await;
+
+    let (status, sellable) = admin_read(
+        &env,
+        "/admin/products?only_sellable=true&page=1&page_size=100",
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{sellable}");
+    let mut got = ux8_item_ids(&sellable);
+    got.sort_unstable();
+    let mut expected = vec![p_a, p_a0, p_h];
+    expected.sort_unstable();
+    assert_eq!(got, expected, "{sellable}");
+
+    // 与兑换接口 exchange-goods/products 同口径结果集一致
+    let (status, exchange) = request(
+        &env,
+        Method::GET,
+        "/admin/marketing/exchange-goods/products?page=1&page_size=100",
+        Some((971, "marketing:read")),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{exchange}");
+    let mut exchange_ids: Vec<i64> = exchange["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|it| it["product_id"].as_i64().unwrap())
+        .collect();
+    exchange_ids.sort_unstable();
+    assert_eq!(exchange_ids, expected, "exchange={exchange}");
+
+    // only_sellable=false / 省略 等价普通列表（含 off_sale/draft 未删商品）
+    let (_, explicit_false) =
+        admin_read(&env, "/admin/products?only_sellable=false&page_size=100").await;
+    let (_, default_list) = admin_read(&env, "/admin/products?page_size=100").await;
+    assert_eq!(ux8_item_ids(&explicit_false), ux8_item_ids(&default_list));
+
+    // status=on_sale 允许组合；off_sale/draft 冲突 400
+    let (status, combo_ok) =
+        admin_read(&env, "/admin/products?only_sellable=true&status=on_sale").await;
+    assert_eq!(status, StatusCode::OK, "{combo_ok}");
+    assert_eq!(combo_ok["total"], 3);
+    for st in ["off_sale", "draft"] {
+        let (status, err) = admin_read(
+            &env,
+            &format!("/admin/products?only_sellable=true&status={st}"),
+        )
+        .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+        assert_eq!(err["code"], "VALIDATION_ERROR");
+        assert_eq!(err["field"], "status");
+        assert_eq!(
+            err["message"],
+            "only_sellable=true 时 status 只能为 on_sale 或省略"
+        );
+    }
+    for bad_bool in ["yes", "1", "TRUE", ""] {
+        let (status, err) =
+            admin_read(&env, &format!("/admin/products?only_sellable={bad_bool}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "bad={bad_bool}: {err}");
+        assert_eq!(err["code"], "VALIDATION_ERROR");
+        assert_eq!(err["field"], "only_sellable");
+        assert_eq!(err["message"], "only_sellable 只能为 true 或 false");
+    }
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ux8_admin_products_ids_batch_mode_order_dedup_and_limit() {
+    if !require_env() {
+        return;
+    }
+    let env = TestEnv::new().await.unwrap();
+    let cat = create_leaf_category(&env, "UX8批量二级", "UX8批量一级").await;
+    let now = chrono::Utc::now();
+    let (p1, _) = ux8_seed_product(
+        &env,
+        "UX8批量1-在售",
+        Some(cat),
+        "on_sale",
+        &[("S", false, None)],
+        1,
+        false,
+        now - chrono::Duration::seconds(1),
+    )
+    .await;
+    let (p2, _) = ux8_seed_product(
+        &env,
+        "UX8批量2-下架",
+        Some(cat),
+        "off_sale",
+        &[("默认", false, None)],
+        1,
+        false,
+        now - chrono::Duration::seconds(100),
+    )
+    .await;
+    let (p3, _) = ux8_seed_product(
+        &env,
+        "UX8批量3-草稿",
+        Some(cat),
+        "draft",
+        &[],
+        0,
+        false,
+        now - chrono::Duration::seconds(50),
+    )
+    .await;
+    let (p4_deleted, _) = ux8_seed_product(
+        &env,
+        "UX8批量4-已软删",
+        Some(cat),
+        "on_sale",
+        &[("S", false, None)],
+        1,
+        true,
+        now,
+    )
+    .await;
+    let missing_id = 99_999_999i64;
+
+    // 请求 [p3, missing, p1, p2, p4(软删), p3(重复)]，附带全部冲突/非法其他筛选与分页参数 → 全部忽略
+    let raw_ids = format!("{p3},{missing_id},%20{p1}%20,{p2},{p4_deleted},{p3},%20,");
+    let uri = format!(
+        "/admin/products?ids={raw_ids}&keyword=zzz_no_match_xyz&name=abc&spu_code=NOPE\
+         &category_id=99999998&parent_category_id=99999999&status=invalid_status&only_sellable=not_bool\
+         &deleted=true&page=0&page_size=999"
+    );
+    let (status, body) = admin_read(&env, &uri).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(ux8_item_ids(&body), vec![p3, p1, p2], "{body}");
+    assert_eq!(body["total"], 3);
+    assert_eq!(body["page"], 1);
+    assert_eq!(body["page_size"], 3);
+    assert_eq!(body["has_more"], false);
+    let specs: Vec<&str> = body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|it| it["spec_summary"].as_str().unwrap())
+        .collect();
+    assert_eq!(specs, vec!["未配置规格", "1 个规格：S", "默认规格"]);
+
+    // ids 模式 updated_from/updated_to 未来过滤也被忽略
+    let (_, future_ignored) = admin_read(
+        &env,
+        &format!("/admin/products?ids={p1}&updated_from=2999-01-01T00:00:00%2B08:00"),
+    )
+    .await;
+    assert_eq!(ux8_item_ids(&future_ignored), vec![p1]);
+
+    // 全部缺失或软删 → 200 空 items，分页字段按 items.length
+    let (status, all_missing) = admin_read(
+        &env,
+        &format!("/admin/products?ids={p4_deleted},{missing_id}"),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{all_missing}");
+    assert_eq!(all_missing["items"].as_array().unwrap().len(), 0);
+    assert_eq!(all_missing["total"], 0);
+    assert_eq!(all_missing["page"], 1);
+    assert_eq!(all_missing["page_size"], 0);
+    assert_eq!(all_missing["has_more"], false);
+
+    // 上限按去重后 50 计算：重复 1 共 80 次仍 200；50 个不同 ID（含缺失）200；51 个不同 ID 400
+    let dup_many = std::iter::repeat_n(p1.to_string(), 80)
+        .collect::<Vec<_>>()
+        .join(",");
+    let (status, dup_body) = admin_read(&env, &format!("/admin/products?ids={dup_many}")).await;
+    assert_eq!(status, StatusCode::OK, "{dup_body}");
+    assert_eq!(ux8_item_ids(&dup_body), vec![p1]);
+
+    let fifty: Vec<String> = (1..=50).map(|n| n.to_string()).collect();
+    let (status, fifty_body) =
+        admin_read(&env, &format!("/admin/products?ids={}", fifty.join(","))).await;
+    assert_eq!(status, StatusCode::OK, "{fifty_body}");
+
+    let fifty_one: Vec<String> = (1..=51).map(|n| n.to_string()).collect();
+    let (status, err) = admin_read(
+        &env,
+        &format!("/admin/products?ids={}", fifty_one.join(",")),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{err}");
+    assert_eq!(err["code"], "VALIDATION_ERROR");
+    assert_eq!(err["field"], "ids");
+    assert_eq!(err["message"], "ids 需为逗号分隔的正整数，最多 50 个");
+
+    for bad_ids in [
+        "0",
+        "-1",
+        "abc",
+        "1.5",
+        "1,abc",
+        "1,-2",
+        "99999999999999999999999999",
+    ] {
+        let (status, err) = admin_read(&env, &format!("/admin/products?ids={bad_ids}")).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "ids={bad_ids}: {err}");
+        assert_eq!(err["code"], "VALIDATION_ERROR");
+        assert_eq!(err["field"], "ids");
+        assert_eq!(err["message"], "ids 需为逗号分隔的正整数，最多 50 个");
+    }
+    env.cleanup().await;
+}

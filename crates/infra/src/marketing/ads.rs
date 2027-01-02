@@ -1,16 +1,32 @@
 //! 10 弹窗广告：后台配置（图片走 05 素材并登记引用）、启停；小程序按自然日每人最多展示 1 次，
 //! 按优先级取当前时段内跳转目标仍有效的启用广告，关闭即计次。
 
+use std::collections::{BTreeSet, HashMap};
+
+use chrono::{DateTime, Utc};
 use serde_json::json;
 use sqlx::PgConnection;
 
 use shop_domain::marketing::*;
-use shop_domain::product::AppError;
+use shop_domain::product::{spec_summary_from_texts, AppError};
 use shop_domain::settings::RequestMeta;
 
 use super::exchange::validate_config_status;
 use super::model::*;
 use super::{truncate_chars, MarketingService};
+
+const AD_TARGET_PRODUCTS_SQL: &str = "SELECT id, name, status, deleted_at, price_min_cents, price_max_cents FROM product WHERE id = ANY($1)";
+const AD_TARGET_SKUS_SQL: &str = "SELECT product_id, spec_text FROM sku WHERE product_id = ANY($1) AND deleted_at IS NULL ORDER BY product_id, id ASC";
+
+#[derive(Debug, sqlx::FromRow)]
+struct AdTargetProductRow {
+    id: i64,
+    name: String,
+    status: String,
+    deleted_at: Option<DateTime<Utc>>,
+    price_min_cents: Option<i32>,
+    price_max_cents: Option<i32>,
+}
 
 impl MarketingService {
     async fn fetch_ad(&self, id: i64) -> Result<Option<AdConfigRow>, AppError> {
@@ -63,8 +79,10 @@ impl MarketingService {
         .fetch_all(&self.pool)
         .await
         .map_err(Self::db_error)?;
+        let mut items: Vec<AdItem> = rows.into_iter().map(AdConfigRow::into_item).collect();
+        self.fill_ad_jump_products(&mut items).await?;
         Ok(AdListResponse {
-            items: rows.into_iter().map(AdConfigRow::into_item).collect(),
+            items,
             total,
             page,
             page_size,
@@ -144,7 +162,9 @@ impl MarketingService {
             }
             return Err(Self::db_error(err));
         }
-        let item = row.into_item();
+        let mut item = row.into_item();
+        self.fill_ad_jump_products(std::slice::from_mut(&mut item))
+            .await?;
         self.record_admin_action(
             actor,
             "ad.create",
@@ -252,7 +272,9 @@ impl MarketingService {
             }
             return Err(Self::db_error(err));
         }
-        let item = row.into_item();
+        let mut item = row.into_item();
+        self.fill_ad_jump_products(std::slice::from_mut(&mut item))
+            .await?;
         self.record_admin_action(
             actor,
             "ad.update",
@@ -286,7 +308,10 @@ impl MarketingService {
             STATUS_DISABLED
         };
         if existing.status == target {
-            return Ok(existing.into_item());
+            let mut item = existing.into_item();
+            self.fill_ad_jump_products(std::slice::from_mut(&mut item))
+                .await?;
+            return Ok(item);
         }
         let now = self.now();
         let row: AdConfigRow = sqlx::query_as(&format!(
@@ -300,7 +325,9 @@ impl MarketingService {
         .fetch_one(&self.pool)
         .await
         .map_err(Self::db_error)?;
-        let item = row.into_item();
+        let mut item = row.into_item();
+        self.fill_ad_jump_products(std::slice::from_mut(&mut item))
+            .await?;
         self.record_admin_action(
             actor,
             action,
@@ -312,6 +339,95 @@ impl MarketingService {
         )
         .await;
         Ok(item)
+    }
+
+    /// §43.5 后台广告跳转商品补齐：仅 `jump_type=product` 出现 `jump_target_product`；
+    /// 单页至多 2 条批量 SQL（商品 + 存活商品 SKU），失败整体返回错误，不降级省略。
+    async fn fill_ad_jump_products(&self, items: &mut [AdItem]) -> Result<(), AppError> {
+        let mut id_set: BTreeSet<i64> = BTreeSet::new();
+        for item in items.iter_mut() {
+            if item.jump_type == AD_JUMP_PRODUCT {
+                item.jump_target_product = Some(AdJumpProductView {
+                    available: false,
+                    name: None,
+                    price_min_cents: None,
+                    price_max_cents: None,
+                    spec_summary: None,
+                });
+                if let Ok(id) = item.jump_target.trim().parse::<i64>() {
+                    if id > 0 {
+                        id_set.insert(id);
+                    }
+                }
+            } else {
+                item.jump_target_product = None;
+            }
+        }
+        if id_set.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<i64> = id_set.into_iter().collect();
+        let product_rows: Vec<AdTargetProductRow> = sqlx::query_as(AD_TARGET_PRODUCTS_SQL)
+            .bind(&ids)
+            .fetch_all(&self.pool)
+            .await
+            .map_err(Self::db_error)?;
+        let mut live_ids: Vec<i64> = product_rows
+            .iter()
+            .filter(|row| row.deleted_at.is_none())
+            .map(|row| row.id)
+            .collect();
+        live_ids.sort_unstable();
+        let products_by_id: HashMap<i64, AdTargetProductRow> =
+            product_rows.into_iter().map(|row| (row.id, row)).collect();
+
+        let mut specs_by_product: HashMap<i64, Vec<String>> = HashMap::new();
+        if !live_ids.is_empty() {
+            let sku_rows: Vec<(i64, String)> = sqlx::query_as(AD_TARGET_SKUS_SQL)
+                .bind(&live_ids)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(Self::db_error)?;
+            for (product_id, spec_text) in sku_rows {
+                specs_by_product
+                    .entry(product_id)
+                    .or_default()
+                    .push(spec_text);
+            }
+        }
+
+        for item in items.iter_mut() {
+            if item.jump_type != AD_JUMP_PRODUCT {
+                continue;
+            }
+            let Some(product_id) = item
+                .jump_target
+                .trim()
+                .parse::<i64>()
+                .ok()
+                .filter(|id| *id > 0)
+            else {
+                continue;
+            };
+            let Some(row) = products_by_id.get(&product_id) else {
+                continue;
+            };
+            if row.deleted_at.is_some() {
+                continue;
+            }
+            let spec_summary = match specs_by_product.get(&product_id) {
+                Some(texts) => spec_summary_from_texts(texts.iter().map(String::as_str)),
+                None => spec_summary_from_texts(std::iter::empty::<&str>()),
+            };
+            item.jump_target_product = Some(AdJumpProductView {
+                available: row.status == "on_sale",
+                name: Some(row.name.clone()),
+                price_min_cents: row.price_min_cents,
+                price_max_cents: row.price_max_cents,
+                spec_summary: Some(spec_summary),
+            });
+        }
+        Ok(())
     }
 
     async fn sync_ad_refs(

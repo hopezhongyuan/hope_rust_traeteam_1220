@@ -48,7 +48,6 @@ struct LoginRow {
 struct SessionRow {
     session_id: i64,
     expires_at: DateTime<Utc>,
-    last_seen_at: DateTime<Utc>,
     revoked_at: Option<DateTime<Utc>>,
     user_id: i64,
     user_name: String,
@@ -364,12 +363,16 @@ fn authorize_message() -> AppError {
     )
 }
 
-fn session_expired() -> AppError {
-    AppError::new(
-        ErrorKind::Unauthorized,
-        "SESSION_EXPIRED",
-        "会话已过期，请重新登录",
-    )
+fn session_expired(reason: &str, expires_at: Option<DateTime<Utc>>) -> AppError {
+    let message = if reason == "absolute_expired" {
+        "登录状态已到期，请重新登录"
+    } else {
+        "登录状态已失效，请重新登录"
+    };
+    AppError::new(ErrorKind::Unauthorized, "SESSION_EXPIRED", message).with_details(json!({
+        "reason": reason,
+        "expires_at": expires_at.map(shop_domain::time::format_iso8601_beijing),
+    }))
 }
 
 async fn write_log<'e, E: PgExecutor<'e>>(executor: E, log: &NewLog) -> Result<(), sqlx::Error> {
@@ -484,7 +487,7 @@ impl SettingsService {
         }
         let token_hash = hash_token(token.trim());
         let row: Option<SessionRow> = sqlx::query_as(
-            "SELECT s.id AS session_id, s.expires_at, s.last_seen_at, s.revoked_at, \
+            "SELECT s.id AS session_id, s.expires_at, s.revoked_at, \
                 u.id AS user_id, u.name AS user_name, u.role_id, r.name AS role_name, \
                 r.code AS role_code, u.is_super, u.status, u.must_change_password \
              FROM admin_session s \
@@ -500,11 +503,14 @@ impl SettingsService {
             return Err(authorize_message());
         };
         let now = Utc::now();
-        if admin_session_expired(row.revoked_at, row.expires_at, row.last_seen_at, now) {
-            return Err(session_expired());
+        if row.revoked_at.is_some() {
+            return Err(session_expired("revoked", Some(row.expires_at)));
+        }
+        if admin_session_expired(row.revoked_at, row.expires_at, now) {
+            return Err(session_expired("absolute_expired", Some(row.expires_at)));
         }
         if row.status != 1 {
-            return Err(session_expired());
+            return Err(session_expired("account_disabled", Some(row.expires_at)));
         }
         if row.must_change_password == 1 && !is_password_change_allowed_path(path) {
             return Err(AppError::new(
@@ -512,14 +518,6 @@ impl SettingsService {
                 "PASSWORD_CHANGE_REQUIRED",
                 "首次登录需先修改密码",
             ));
-        }
-        if session_last_seen_stale(row.last_seen_at, now) {
-            sqlx::query(ADMIN_SESSION_TOUCH_SQL)
-                .bind(row.session_id)
-                .bind(now)
-                .execute(&self.pool)
-                .await
-                .map_err(db_error)?;
         }
         let is_super = row.is_super == 1;
         let permissions = self.load_role_permissions(row.role_id, is_super).await?;
@@ -952,6 +950,15 @@ impl SettingsService {
     }
 
     pub async fn me(&self, principal: &AuthenticatedAdmin) -> Result<MeResponse, AppError> {
+        let expires_at: Option<DateTime<Utc>> =
+            sqlx::query_scalar("SELECT expires_at FROM admin_session WHERE id = $1")
+                .bind(principal.session_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(db_error)?;
+        let Some(expires_at) = expires_at else {
+            return Err(session_expired("revoked", None));
+        };
         let profile = self.build_profile(principal.operator_id).await?;
         let permissions = self
             .load_role_permissions(principal.role_id, principal.is_super)
@@ -959,6 +966,7 @@ impl SettingsService {
         Ok(MeResponse {
             user: profile,
             permissions,
+            expires_at,
         })
     }
 
@@ -2642,9 +2650,7 @@ const LOG_LIST_SELECT: &str =
             object_label, result, error_code, host(ip) AS ip, created_at \
      FROM operation_log WHERE ";
 
-const ADMIN_SESSION_TOUCH_SQL: &str = "UPDATE admin_session SET last_seen_at = $2 \
-     WHERE id = $1 AND last_seen_at <= $2 - interval '30 seconds'";
-
+// C 端 user_session 30 秒节流保留；后台 admin_session 已移除闲置判断与 touch。
 pub(crate) const SESSION_LAST_SEEN_THROTTLE_SECS: i64 = 30;
 
 pub(crate) fn session_last_seen_stale(last_seen_at: DateTime<Utc>, now: DateTime<Utc>) -> bool {
@@ -2654,12 +2660,9 @@ pub(crate) fn session_last_seen_stale(last_seen_at: DateTime<Utc>, now: DateTime
 pub(crate) fn admin_session_expired(
     revoked_at: Option<DateTime<Utc>>,
     expires_at: DateTime<Utc>,
-    last_seen_at: DateTime<Utc>,
     now: DateTime<Utc>,
 ) -> bool {
-    revoked_at.is_some()
-        || now >= expires_at
-        || now >= last_seen_at + Duration::minutes(SESSION_IDLE_MINUTES)
+    revoked_at.is_some() || now >= expires_at
 }
 
 pub(crate) struct LogListFilters<'q> {
@@ -2734,7 +2737,7 @@ mod perf_batch1_settings_tests {
     use super::*;
 
     #[test]
-    fn perf_session_throttle_boundary_30s_and_just_updated() {
+    fn session_last_seen_stale_keeps_c_user_30s_boundary() {
         let now = Utc::now();
         assert!(session_last_seen_stale(now - Duration::seconds(30), now));
         assert!(session_last_seen_stale(now - Duration::seconds(31), now));
@@ -2748,63 +2751,52 @@ mod perf_batch1_settings_tests {
         ));
         assert!(!session_last_seen_stale(now, now));
         assert!(!session_last_seen_stale(now + Duration::seconds(5), now));
-        // SQL 守护条件与内存判定同为闭区间 30 秒（>= 对应 <=），防止并发窗口扩大间隔
-        assert!(ADMIN_SESSION_TOUCH_SQL
-            .contains("WHERE id = $1 AND last_seen_at <= $2 - interval '30 seconds'"));
     }
 
     #[test]
-    fn perf_admin_session_expired_revoked_and_idle_boundaries() {
+    fn admin_session_expired_only_revoked_and_absolute_boundaries() {
         let now = Utc::now();
-        // 已过期：now >= expires_at 原语义保留
-        assert!(admin_session_expired(None, now, now, now));
+        assert!(admin_session_expired(None, now, now));
         assert!(admin_session_expired(
             None,
             now - Duration::milliseconds(1),
-            now,
             now
         ));
         assert!(!admin_session_expired(
             None,
             now + Duration::milliseconds(1),
-            now,
             now
         ));
-
-        // 已撤销：即使未过期、刚刚活跃也判失效，且在 UPDATE 前返回
         assert!(admin_session_expired(
-            Some(now - Duration::minutes(1)),
+            Some(now - Duration::hours(7)),
             now + Duration::hours(1),
-            now,
             now
         ));
-        assert!(!session_last_seen_stale(now, now));
-
-        // 后台 30 分钟空闲临界：恰好 30 分钟视为过期（不触发 touch 续命）；差 1ms 满 30 分钟仍有效且应 touch
-        let exactly_idle = now - Duration::minutes(SESSION_IDLE_MINUTES);
-        assert!(admin_session_expired(
-            None,
-            now + Duration::hours(1),
-            exactly_idle,
-            now
-        ));
-        let almost_idle = exactly_idle + Duration::milliseconds(1);
+        // last_seen_at 不再参与判定（函数签名仅 3 参），C 端 30 秒节流函数独立保留
         assert!(!admin_session_expired(
             None,
-            now + Duration::hours(1),
-            almost_idle,
-            now
+            now + Duration::hours(8),
+            now + Duration::hours(7) + Duration::minutes(59)
         ));
-        assert!(session_last_seen_stale(almost_idle, now));
-        // 空闲 10 分钟且 10 秒前刚 touch 过：未过期且不重复 touch
-        let active_recent = now - Duration::seconds(10);
-        assert!(!admin_session_expired(
-            None,
-            now + Duration::hours(1),
-            active_recent,
-            now
-        ));
-        assert!(!session_last_seen_stale(active_recent, now));
+    }
+
+    #[test]
+    fn session_expired_messages_reasons_and_beijing_expiry_details() {
+        let expires_at = Utc.with_ymd_and_hms(2027, 1, 2, 10, 0, 0).unwrap();
+        for (reason, expected_message) in [
+            ("absolute_expired", "登录状态已到期，请重新登录"),
+            ("revoked", "登录状态已失效，请重新登录"),
+            ("account_disabled", "登录状态已失效，请重新登录"),
+        ] {
+            let err = session_expired(reason, Some(expires_at));
+            assert_eq!(err.kind, ErrorKind::Unauthorized);
+            assert_eq!(err.code, "SESSION_EXPIRED");
+            assert_eq!(err.message, expected_message);
+            assert!(err.field.is_none());
+            let details = err.details.unwrap();
+            assert_eq!(details["reason"], json!(reason));
+            assert_eq!(details["expires_at"], json!("2027-01-02T18:00:00+08:00"));
+        }
     }
 
     #[test]

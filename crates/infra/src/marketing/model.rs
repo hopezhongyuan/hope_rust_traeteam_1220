@@ -18,7 +18,9 @@ pub const EXCHANGE_GOODS_COLUMNS: &str = "id, name, \"type\" AS kind, points, st
 
 pub const EXCHANGE_GOODS_JOINED_SELECT: &str =
     "SELECT g.id, g.name, g.\"type\" AS kind, g.points, g.stock, g.coupon_template_id, \
-     ct.name AS coupon_template_name, g.status, g.product_id, g.sku_id, \
+     ct.name AS coupon_template_name, ct.total_qty AS coupon_total_qty, ct.issued_qty AS coupon_issued_qty, \
+     ct.status AS coupon_status, ct.valid_type AS coupon_valid_type, ct.valid_to AS coupon_valid_to, \
+     g.status, g.product_id, g.sku_id, \
      p.name AS product_name, s.spec_text, s.code AS sku_code, \
      CASE WHEN g.sku_id IS NULL THEN NULL \
           ELSE GREATEST(COALESCE(b.on_hand, 0) - COALESCE(b.locked, 0), 0) END AS sku_available_stock, \
@@ -136,6 +138,11 @@ pub struct ExchangeGoodsJoinedRow {
     pub stock: i32,
     pub coupon_template_id: Option<i64>,
     pub coupon_template_name: Option<String>,
+    pub coupon_total_qty: Option<i32>,
+    pub coupon_issued_qty: Option<i32>,
+    pub coupon_status: Option<String>,
+    pub coupon_valid_type: Option<String>,
+    pub coupon_valid_to: Option<DateTime<Utc>>,
     pub product_id: Option<i64>,
     pub sku_id: Option<i64>,
     pub product_name: Option<String>,
@@ -149,18 +156,29 @@ pub struct ExchangeGoodsJoinedRow {
 }
 
 impl ExchangeGoodsJoinedRow {
-    pub fn into_item(self) -> ExchangeGoodsItem {
+    pub fn into_item(self, now: DateTime<Utc>) -> ExchangeGoodsItem {
+        // legacy 标记保持 sku_id IS NULL 语义不变；库存口径按三类库存源划分：
+        // 1) 绑定 SKU：SKU 可售库存；2) 未绑 SKU 的券类：券模板剩余可发量；3) 未绑 SKU 的存量实物：自管 stock。
         let legacy = self.sku_id.is_none();
         let sku_available_stock = self.sku_available_stock;
-        let stock = if legacy {
-            self.stock
+        let (stock, exchangeable) = if let Some(available) = sku_available_stock {
+            let sku_sellable = self.sku_on_sale.unwrap_or(false) && available > 0;
+            (available, self.status == STATUS_ENABLED && sku_sellable)
+        } else if self.kind == EXCHANGE_TYPE_COUPON {
+            let remaining = match (self.coupon_total_qty, self.coupon_issued_qty) {
+                (Some(total), Some(issued)) => (total - issued).max(0),
+                _ => 0,
+            };
+            let template_usable = self.coupon_status.as_deref() == Some(STATUS_ENABLED)
+                && !(self.coupon_valid_type.as_deref() == Some(COUPON_VALID_FIXED)
+                    && self.coupon_valid_to.map(|to| to < now).unwrap_or(false));
+            (
+                remaining,
+                self.status == STATUS_ENABLED && template_usable && remaining > 0,
+            )
         } else {
-            sku_available_stock.unwrap_or(0)
+            (self.stock, self.status == STATUS_ENABLED && self.stock > 0)
         };
-        let sku_sellable =
-            self.sku_on_sale.unwrap_or(false) && sku_available_stock.unwrap_or(0) > 0;
-        let exchangeable =
-            self.status == STATUS_ENABLED && if legacy { self.stock > 0 } else { sku_sellable };
         ExchangeGoodsItem {
             id: self.id,
             name: self.name,
@@ -518,6 +536,7 @@ impl AdConfigRow {
             status: self.status,
             created_at: self.created_at,
             updated_at: self.updated_at,
+            jump_target_product: None,
         }
     }
 }

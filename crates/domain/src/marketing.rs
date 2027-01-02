@@ -1033,6 +1033,15 @@ pub struct AdminCouponGrantQuery {
 // ---------------- 弹窗广告 ----------------
 
 #[derive(Debug, Clone, Serialize)]
+pub struct AdJumpProductView {
+    pub available: bool,
+    pub name: Option<String>,
+    pub price_min_cents: Option<i32>,
+    pub price_max_cents: Option<i32>,
+    pub spec_summary: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
 pub struct AdItem {
     pub id: i64,
     pub title: String,
@@ -1050,6 +1059,8 @@ pub struct AdItem {
     pub created_at: DateTime<Utc>,
     #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
     pub updated_at: DateTime<Utc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub jump_target_product: Option<AdJumpProductView>,
 }
 
 #[derive(Debug, Clone, Serialize)]
