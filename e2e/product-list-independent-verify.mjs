@@ -37,8 +37,8 @@ export async function runProductListIndependentE2e(ctx) {
   await adminCtx.addInitScript(({ t, p }) => {
     if (!location.protocol.startsWith('http')) return;
     try {
-      window.sessionStorage.setItem('hope.admin.token', t);
-      window.sessionStorage.setItem('hope.admin.profile', JSON.stringify(p));
+      window.localStorage.setItem('hope.admin.token', t);
+      window.localStorage.setItem('hope.admin.profile', JSON.stringify(p));
     } catch { /* ignore */ }
   }, { t: login.body.token, p: profile });
   const page = await adminCtx.newPage();

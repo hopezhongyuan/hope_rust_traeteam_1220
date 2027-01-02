@@ -130,8 +130,8 @@ export async function runDist04E2e(ctx) {
     await c.addInitScript(({ token, profile }) => {
       if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
       try {
-        window.sessionStorage.setItem('hope.admin.token', token);
-        window.sessionStorage.setItem('hope.admin.profile', JSON.stringify(profile));
+        window.localStorage.setItem('hope.admin.token', token);
+        window.localStorage.setItem('hope.admin.profile', JSON.stringify(profile));
       } catch { /* ignore non-document contexts */ }
     }, { token: acc.token, profile: acc.profile });
     const p = await c.newPage();
@@ -166,8 +166,8 @@ export async function runDist04E2e(ctx) {
   await adminCtx.addInitScript(({ token, profile }) => {
     if (location.protocol !== 'http:' && location.protocol !== 'https:') return;
     try {
-      window.sessionStorage.setItem('hope.admin.token', token);
-      window.sessionStorage.setItem('hope.admin.profile', JSON.stringify(profile));
+      window.localStorage.setItem('hope.admin.token', token);
+      window.localStorage.setItem('hope.admin.profile', JSON.stringify(profile));
     } catch { /* ignore */ }
   }, { token: superAcc.token, profile: superAcc.profile });
   const page = await adminCtx.newPage();
@@ -438,8 +438,10 @@ export async function runDist04E2e(ctx) {
   const noRead = await makeAdminWithPerms('无分销读权限', ['order:read']);
   const nrCtx = await createAuthedAdminPage(noRead);
   await gotoAdmin(nrCtx.p, '#/admin/distribution');
-  await nrCtx.p.waitForSelector('[data-testid="forbidden-perm"]');
-  assert((await nrCtx.p.textContent('[data-testid="forbidden-perm"]')) === 'distribution:read', '04 无 read 权限未展示 403 缺失权限码');
+  await nrCtx.p.waitForSelector('[data-testid="forbidden-card"]');
+  const nrForbiddenText = await nrCtx.p.textContent('[data-testid="forbidden-card"]');
+  assert(nrForbiddenText.includes('403') && nrForbiddenText.includes('无权限执行该操作'), `04 无 read 权限应进入 403 无权限页：${nrForbiddenText}`);
+  assert((await nrCtx.p.locator('[data-testid="forbidden-tech-details"]').count()) === 0, '非超管 403 页不应渲染超管专属技术详情');
   await nrCtx.c.close();
   pass('[04] D-BR-AUTH/D-E-11/E-18 权限码分离：按钮禁用与真实 403 写拦截、缺 read 进入 403 页');
 
@@ -506,24 +508,40 @@ export async function runDist04E2e(ctx) {
   const linkBuyer = await makeMpUser('linkbuyer', '链接买家');
   const rootDirectBefore = (await mpApi(root.token, 'GET', '/mp/distribution/team')).body.direct_count;
   for (let i = 0; i < 3; i++) {
+    const bindRespP = mp.waitForResponse((r) => r.url().includes('/mp/distribution/bind') && r.request().method() === 'POST', { timeout: 15000 });
     await openMp(mp, linkBuyer.token, `#/pages/product/detail?id=${prod.id}&dist=${rootShare.dist_code}`);
-    await mp.waitForSelector('[data-testid="product-dist-banner"]');
-    const bt = await mp.textContent('[data-testid="product-dist-banner"]');
-    assert(bt.includes('绑定上级') || bt.includes('重复进入') || bt.includes('已绑定'), `04 商品详情绑定横幅异常：${bt}`);
+    const bindResp = await bindRespP;
+    const bindBody = await bindResp.json();
+    assert(bindResp.status() === 200, `04 第 ${i + 1} 次带 dist 进入绑定接口应 200，实际 ${bindResp.status()} ${JSON.stringify(bindBody)}`);
+    if (i === 0) {
+      assert(bindBody.bound === true && bindBody.already_bound === false, `04 首次进入应真实绑定：${JSON.stringify(bindBody)}`);
+    } else {
+      assert(bindBody.bound === false && bindBody.already_bound === true && bindBody.reason === 'already_bound', `04 第 ${i + 1} 次重复进入应幂等不重复绑定：${JSON.stringify(bindBody)}`);
+    }
+    await mp.waitForSelector('[data-testid="add-cart-btn"]');
+    assert((await mp.locator('[data-testid="product-dist-banner"]').count()) === 0, 'v2 详情页已移除分销横幅，不得残留 product-dist-banner');
   }
   const rootTeamAfter = await mpApi(root.token, 'GET', '/mp/distribution/team');
   assert(rootTeamAfter.body.direct_count === rootDirectBefore + 1, '04 同一链接重复进入 3 次产生了重复关系');
   const rootTeamBeforeOtherLink = (await mpApi(root.token, 'GET', '/mp/distribution/team')).body;
   assert(rootTeamBeforeOtherLink.direct_downlines.some((d) => d.user_id === linkBuyer.id), '04 linkBuyer 未出现在 root 直属下级中');
+  const otherBindRespP = mp.waitForResponse((r) => r.url().includes('/mp/distribution/bind') && r.request().method() === 'POST', { timeout: 15000 });
   await openMp(mp, linkBuyer.token, `#/pages/product/detail?id=${prod.id}&dist=${bShare.dist_code}`);
-  await mp.waitForFunction(() => document.querySelector('[data-testid="product-dist-banner"]')?.textContent?.includes('不自动换绑'));
+  const otherBindResp = await otherBindRespP;
+  const otherBindBody = await otherBindResp.json();
+  assert(otherBindResp.status() === 200 && otherBindBody.bound === false && otherBindBody.already_bound === true && otherBindBody.reason === 'already_bound_to_other', `04 打开他人链接接口应返回不换绑 already_bound_to_other：${otherBindResp.status()} ${JSON.stringify(otherBindBody)}`);
+  await mp.waitForSelector('[data-testid="add-cart-btn"]');
+  assert((await mp.locator('[data-testid="product-dist-banner"]').count()) === 0, '他人链接下详情页也不得残留分销横幅');
   const rootTeamAfterOtherLink = (await mpApi(root.token, 'GET', '/mp/distribution/team')).body;
   const bTeamAfterOtherLink = (await mpApi(midB.token, 'GET', '/mp/distribution/team')).body;
   const lbCenter = await mpApi(linkBuyer.token, 'GET', '/mp/distribution/center');
   assert(rootTeamAfterOtherLink.direct_downlines.some((d) => d.user_id === linkBuyer.id) && !bTeamAfterOtherLink.direct_downlines.some((d) => d.user_id === linkBuyer.id) && lbCenter.body.is_distributor === false, '04 已绑定用户打开他人链接发生了换绑或身份变化');
   await openMp(mp, midA.token, `#/pages/product/detail?id=${prod.id}&dist=${aShare.dist_code}`);
-  await mp.waitForFunction(() => document.querySelector('[data-testid="product-dist-banner"]')?.textContent?.includes('自己的推广链接'));
-  pass('[04] D-LNK-01..05/D-E-03/E-04/E-15 商品详情带 dist 首访绑定、3 次幂等、不换绑与自绑拦截');
+  await mp.waitForSelector('[data-testid="add-cart-btn"]');
+  assert((await mp.locator('[data-testid="product-dist-banner"]').count()) === 0, '自绑场景详情页不得残留分销横幅');
+  const selfBind = await mpApi(midA.token, 'POST', '/mp/distribution/bind', { dist: aShare.dist_code });
+  assert(selfBind.status === 400 && selfBind.body.code === 'SELF_BIND', `04 自绑必须被服务端 400 SELF_BIND 拒绝：${selfBind.status} ${JSON.stringify(selfBind.body)}`);
+  pass('[04] D-LNK-01..05/D-E-03/E-04/E-15 商品详情带 dist 首访绑定（横幅移除后以绑定接口响应与团队数据实证）、3 次幂等、不换绑与自绑拦截');
 
   // M2 我的团队：上下级与二级分栏；非分销员专属提示
   await openMp(mp, root.token, '#/pages/distribution/team');

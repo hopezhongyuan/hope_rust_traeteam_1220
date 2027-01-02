@@ -30,8 +30,8 @@ export async function runQuickFixE2e(ctx) {
   const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 960 } });
   await adminCtx.addInitScript(({ token, pr }) => {
     if (!location.protocol.startsWith('http')) return;
-    window.sessionStorage.setItem('hope.admin.token', token);
-    window.sessionStorage.setItem('hope.admin.profile', JSON.stringify(pr));
+    window.localStorage.setItem('hope.admin.token', token);
+    window.localStorage.setItem('hope.admin.profile', JSON.stringify(pr));
   }, { token: superLogin.token, pr: profile });
   const adminPage = await adminCtx.newPage();
 
@@ -176,8 +176,16 @@ export async function runQuickFixE2e(ctx) {
       const productId = products.items?.[0]?.id;
       assert(productId, '缺少可浏览商品');
       await openMp(`#/pages/product/detail?id=${productId}`);
-      await mp.waitForSelector('[data-testid="detail-shop-entry"]', { timeout: 15000 });
-      await mp.click('[data-testid="detail-shop-entry"]');
+      await mp.waitForSelector('[data-testid="add-cart-btn"]', { timeout: 15000 });
+      assert(
+        (await mp.locator('[data-testid="detail-shop-entry"]').count()) === 0
+          && (await mp.locator('[data-testid="detail-contact-service"]').count()) === 0
+          && (await mp.locator('[data-testid="detail-cart-entry"]').count()) === 0,
+        'v2 详情底栏店铺/客服/购物车三图标已移除，不得残留',
+      );
+      await openMp('#/pages/index/index');
+      await mp.waitForSelector('[data-testid="home-shop-header"]', { timeout: 15000 });
+      await mp.evaluate(() => document.querySelector('[data-testid="home-shop-header"]').click());
       await mp.waitForFunction(() => location.hash.startsWith('#/pages/shop/index'), null, { timeout: 10000 });
       await mp.waitForSelector('[data-testid="mp-shop-page"]');
       await mp.waitForSelector('[data-testid="shop-content"], [data-testid="shop-empty-state"]', { timeout: 15000 });
@@ -189,8 +197,12 @@ export async function runQuickFixE2e(ctx) {
         body: JSON.stringify({ configured: false, name: '', logo_asset_id: null, logo_url: null, intro: '', service_phone: '', business_hours: '', updated_at: null }),
       }));
       await openMp(`#/pages/product/detail?id=${productId}`);
-      await mp.waitForSelector('[data-testid="detail-shop-entry"]', { timeout: 15000 });
-      await mp.click('[data-testid="detail-shop-entry"]');
+      await mp.waitForSelector('[data-testid="add-cart-btn"]', { timeout: 15000 });
+      assert((await mp.locator('[data-testid="detail-shop-entry"]').count()) === 0, 'v2 详情页不得残留店铺图标入口');
+      await openMp('#/pages/index/index');
+      await mp.waitForSelector('[data-testid="home-shop-header"]', { timeout: 15000 });
+      await mp.evaluate(() => document.querySelector('[data-testid="home-shop-header"]').click());
+      await mp.waitForFunction(() => location.hash.startsWith('#/pages/shop/index'), null, { timeout: 10000 });
       await mp.waitForSelector('[data-testid="shop-empty-state"]', { timeout: 15000 });
       const emptyText = await mp.textContent('[data-testid="shop-empty-state"]');
       assert(emptyText.includes('店铺信息暂未配置') && emptyText.includes('商家还未完善店铺资料'), `空态提示不明确：${emptyText}`);
@@ -198,7 +210,7 @@ export async function runQuickFixE2e(ctx) {
       await auditVisual(mp, 'quickfix-shop-empty', '#mp-screen');
       await shootPhone(mp, 'quickfix-shop-empty.png');
       await mp.unroute('**/api/shop');
-      pass('快修 5：商品详情「店铺」进入店铺页，未配置时显示明确空态且无报错');
+      pass('快修 5：v2 详情三图标移除后经首页店铺入口进入店铺页，未配置时显示明确空态且无报错');
 
       // 6. 购物车页无 onLoad / guestUnchecked 警告
       const cartWarnings = [];

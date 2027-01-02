@@ -6,10 +6,11 @@
  */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
 import net from 'node:net';
 
-const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 function getFreePort() {
   return new Promise((resolve, reject) => {
@@ -131,8 +132,8 @@ export async function runAnalytics07E2e(ctx) {
     openContexts.push(context);
     if (profile) {
       await context.addInitScript(({ token, profileData }) => {
-        sessionStorage.setItem('hope.admin.token', token);
-        sessionStorage.setItem('hope.admin.profile', JSON.stringify(profileData));
+        localStorage.setItem('hope.admin.token', token);
+        localStorage.setItem('hope.admin.profile', JSON.stringify(profileData));
       }, { token: profile.user ? (profile.token || '') : '', profileData: profile });
     }
     const page = await context.newPage();
@@ -256,7 +257,7 @@ export async function runAnalytics07E2e(ctx) {
   try {
     superPage = await newPageFor({ ...superProfile, token: superToken });
     // newPageFor 的 profile.token 只用于闭包，这里显式写入会话令牌
-    await superPage.context().addInitScript(({ token }) => { sessionStorage.setItem('hope.admin.token', token); }, { token: superToken });
+    await superPage.context().addInitScript(({ token }) => { localStorage.setItem('hope.admin.token', token); }, { token: superToken });
 
     // 1. N-07 汇总标签、更新时间与口径版本
     await gotoAdmin(superPage, `#/admin/analytics/overview?start=${D1}&end=${D1}&preset=custom`, '[data-testid="overview-metric-grid"]');

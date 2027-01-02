@@ -179,7 +179,7 @@ subprocess.run([${JSON.stringify(psqlBin)}, url, '-v', 'ON_ERROR_STOP=1', '-q', 
     await waitSavedPrompt(page);
     const maskedNewPhone = `${newSuperPhone.slice(0, 3)}****${newSuperPhone.slice(7)}`;
     await page.waitForFunction((mask) => document.querySelector('.side-role')?.textContent?.includes(mask), maskedNewPhone, { timeout: 10000 });
-    token1 = await page.evaluate(() => sessionStorage.getItem('hope.admin.token'));
+    token1 = await page.evaluate(() => localStorage.getItem('hope.admin.token'));
     const meAfterPhone = await apiFetch('/admin/auth/me', 'GET', undefined, token1);
     assert(meAfterPhone.status === 200 && meAfterPhone.body.user.phone_masked === maskedNewPhone, '改手机号后当前会话应有效且登录态已刷新为新脱敏号');
     assert((await apiFetch('/admin/auth/me', 'GET', undefined, otherToken)).status === 200, '仅改手机号不应吊销其他会话');
@@ -202,7 +202,7 @@ subprocess.run([${JSON.stringify(psqlBin)}, url, '-v', 'ON_ERROR_STOP=1', '-q', 
     await waitSavedPrompt(page);
 
     assert((await apiFetch('/admin/auth/me', 'GET', undefined, otherToken)).status === 401, '改密后其他会话应立即 401 失效');
-    assert((await page.evaluate(() => sessionStorage.getItem('hope.admin.token'))) === token1, '改密后当前会话令牌不应被替换');
+    assert((await page.evaluate(() => localStorage.getItem('hope.admin.token'))) === token1, '改密后当前会话令牌不应被替换');
     assert((await apiFetch('/admin/auth/me', 'GET', undefined, token1)).status === 200, '改密后当前会话应保持可用（/me 200）');
     assert((await page.locator('[data-testid="login-page"]').count()) === 0, '改密后当前页面不得掉回登录页');
     for (const sel of ['[data-testid="self-reset-current-password"]', '[data-testid="self-reset-new-password"]', '[data-testid="self-reset-confirm-password"]']) {

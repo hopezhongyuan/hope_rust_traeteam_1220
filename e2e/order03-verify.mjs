@@ -126,8 +126,8 @@ export async function runOrder03E2e(ctx) {
 
   async function openAdminWithSession(targetPage, acc, hash) {
     await targetPage.context().addInitScript(({ token, profile }) => {
-      window.sessionStorage.setItem('hope.admin.token', token);
-      window.sessionStorage.setItem('hope.admin.profile', JSON.stringify(profile));
+      window.localStorage.setItem('hope.admin.token', token);
+      window.localStorage.setItem('hope.admin.profile', JSON.stringify(profile));
     }, { token: acc.token, profile: acc.profile });
     await targetPage.goto(`${ADMIN}/${hash}`, { waitUntil: 'networkidle' });
   }
@@ -331,7 +331,8 @@ export async function runOrder03E2e(ctx) {
     await page.goto(`${ADMIN}/#/admin/order/detail?id=${paidCancel.id}`, { waitUntil: 'networkidle' });
     await page.click('[data-testid="open-cancel-btn"]');
     await page.waitForSelector('[data-testid="order-cancel-modal"]');
-    assert((await page.textContent('[data-testid="order-cancel-modal"]')).includes('不调用 08 release'), '已支付取消弹层必须说明不回补库存');
+    const paidCancelModalText = await page.textContent('[data-testid="order-cancel-modal"]');
+    assert(paidCancelModalText.includes('原路退款') && paidCancelModalText.includes('库存不回补') && !paidCancelModalText.includes('08 release'), '已支付取消弹层必须说明原路退款且库存不回补（不含内部模块编号）');
     await page.click('[data-testid="order-cancel-modal-confirm"]');
     await page.waitForSelector('[data-testid="order-cancel-modal"]', { state: 'detached', timeout: 15000 });
     await page.waitForFunction(() => document.querySelector('[data-testid="order-detail-status"]')?.textContent?.includes('已取消'));

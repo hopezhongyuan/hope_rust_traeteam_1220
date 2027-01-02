@@ -223,9 +223,11 @@ export async function runCart11E2e(ctx) {
     assert((await mp.textContent('[data-testid="sheet-qty"]')).trim() === '2', '弹层数量步进 +1 失败');
     await auditVisual(mp, 'mp11-m7-guest-sheet', '#mp-screen');
     await shootPhone(mp, 'mp11-m7-guest-sheet.png');
+    await mp.evaluate(() => { const t = document.getElementById('mp-toast'); if (t) t.textContent = ''; });
     await mp.click('[data-testid="sheet-add-cart-btn"]');
-    await mp.waitForSelector('[data-testid="detail-add-success"]');
-    assert((await mp.textContent('[data-testid="detail-cart-badge"]')).trim() === '2', '详情角标未显示 2');
+    await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
+    await mp.waitForFunction(() => (document.getElementById('mp-toast')?.textContent || '').includes('已加入购物车'), undefined, { timeout: 8000 });
+    assert((await mp.locator('[data-testid="detail-add-success"]').count()) === 0 && (await mp.locator('[data-testid="detail-cart-badge"]').count()) === 0, 'v2 详情页已移除页级加购成功条与底部角标，不得残留');
     const gStoreRaw = await mp.evaluate((k) => window.localStorage.getItem(k), guestKey);
     const gStore = JSON.parse(gStoreRaw);
     assert(gStore.items.length === 1 && gStore.items[0].qty === 2 && gStore.items[0].sku_id === gSku.id, '本机暂存结构或数量不符');
@@ -233,8 +235,14 @@ export async function runCart11E2e(ctx) {
     assert(guestCartReqs.length === 0, `未登录加购调用了服务端写接口：${guestCartReqs.join(',')}`);
     mp.off('request', onGuestCartReq);
 
-    // M6 详情底栏购物车图标进入购物车未登录态 M3
-    await mp.click('[data-testid="detail-cart-entry"]');
+    // M6 v2 详情底栏三图标已移除；改经可用页面路由进入购物车未登录态 M3，本机暂存保持
+    assert(
+      (await mp.locator('[data-testid="detail-cart-entry"]').count()) === 0
+        && (await mp.locator('[data-testid="detail-shop-entry"]').count()) === 0
+        && (await mp.locator('[data-testid="detail-contact-service"]').count()) === 0,
+      'v2 详情页不得残留购物车/店铺/客服三图标入口',
+    );
+    await mp.evaluate(() => { window.location.hash = '#/pages/cart/index'; });
     await mp.waitForSelector('[data-testid="cart-guest-banner"]');
     const guestBannerText = await mp.textContent('[data-testid="cart-guest-banner"]');
     assert(guestBannerText.includes('未登录 · 已在本机暂存 1 款'), `M3 未登录提示条文案异常：${guestBannerText}`);
@@ -242,9 +250,9 @@ export async function runCart11E2e(ctx) {
     assert((await mp.textContent('[data-testid="cart-summary-amount"]')).trim() === fmtYuan(8900 * 2), '未登录参考合计错误');
     await auditVisual(mp, 'mp11-m3-guest-cart', '#mp-screen');
     await shootPhone(mp, 'mp11-m3-guest-cart.png');
-    pass('11 小程序 M6/M7 未登录详情选规格加购写本机暂存、角标与参考合计更新且不调服务端写接口（M3 展示）');
+    pass('11 小程序 M6/M7 未登录详情选规格加购写本机暂存、参考合计更新且不调服务端写接口（v2 移除角标与底栏三图标后经路由进 M3 展示）');
 
-    // M7 数量上限：库存 8 加到 8 后加号置灰并提示库存仅剩 8 件（不发送请求）
+    // M7 数量上限：库存 8 加到 8 后加号置灰并提示「库存不足，最多可购 8 件」（v2 口径，不发送请求）
     await openMp('', `#/pages/product/detail?id=${guestSingle.id}`);
     await mp.waitForSelector('[data-testid="add-cart-btn"]');
     await mp.click('[data-testid="add-cart-btn"]');
@@ -252,9 +260,11 @@ export async function runCart11E2e(ctx) {
     for (let i = 1; i < 8; i++) await mp.click('[data-testid="sheet-qty-plus"]');
     assert((await mp.textContent('[data-testid="sheet-qty"]')).trim() === '8', '库存 8 应可加到 8');
     assert((await mp.getAttribute('[data-testid="sheet-qty-plus"]', 'class')).includes('dis'), '达库存上限加号未置灰');
+    await mp.evaluate(() => { const t = document.getElementById('mp-toast'); if (t) t.textContent = ''; });
     await mp.click('[data-testid="sheet-qty-plus"]');
-    await mp.waitForFunction(() => (document.getElementById('mp-toast')?.textContent || '').includes('库存仅剩 8 件'), { timeout: 5000 });
-    pass('11 M7 弹层数量达到可售库存上限时加号置灰并提示「库存仅剩 8 件」');
+    await mp.waitForFunction(() => (document.getElementById('mp-toast')?.textContent || '').includes('库存不足，最多可购 8 件'), undefined, { timeout: 8000 });
+    assert((await mp.textContent('[data-testid="sheet-qty"]')).trim() === '8', '超过库存点加号后数量不得变化');
+    pass('11 M7 弹层数量达到可售库存上限时加号置灰并提示「库存不足，最多可购 8 件」（v2 文案）');
 
     // 本机 50 款上限：未登录第 51 款拦截
     const fakeFifty = Array.from({ length: 50 }, (_, i) => ({
@@ -352,7 +362,9 @@ export async function runCart11E2e(ctx) {
     assert((await mp.textContent('[data-testid="sheet-qty"]')).trim() === '2', 'M7 置灰后继续点加号数量仍应为 2');
     await auditVisual(mp, 'mp11-m7-limit-max2', '#mp-screen');
     await mp.click('[data-testid="sheet-add-cart-btn"]');
-    await mp.waitForSelector('[data-testid="detail-add-success"]');
+    await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
+    await mp.waitForFunction(() => (document.getElementById('mp-toast')?.textContent || '').includes('已加入购物车'), undefined, { timeout: 8000 });
+    assert((await mp.locator('[data-testid="detail-add-success"]').count()) === 0, 'v2 不得渲染已删除的 detail-add-success');
     assert(m7Posts.length === 1 && m7Posts[0].qty === 2, `M7 提交加购数量应为 2，实际 ${JSON.stringify(m7Posts)}`);
     const m7Cart = await cartState(uM7Lim.token);
     assert(m7Cart.items.length === 1 && m7Cart.items[0].qty === 2 && limitSheetSkuIds.includes(m7Cart.items[0].sku_id), `M7 提交后服务端购物车数量应停在 2，实际 ${JSON.stringify(m7Cart.items.map((i) => i.qty))}`);
@@ -462,24 +474,34 @@ export async function runCart11E2e(ctx) {
       assertSheetZ(dcInfo, '详情加购弹层');
       assertButtonsClear(dcInfo, '详情加购弹层');
       await shootPhone(mp, '11-d17-01-detail-cart-safe34.png');
+      await mp.evaluate(() => { const t = document.getElementById('mp-toast'); if (t) t.textContent = ''; });
       await mp.mouse.click(dcInfo.items[0].cx, dcInfo.items[0].cy);
-      await mp.waitForSelector('[data-testid="detail-add-success"]');
       await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
+      await mp.waitForFunction(() => (document.getElementById('mp-toast')?.textContent || '').includes('已加入购物车'), undefined, { timeout: 8000 });
+      assert((await mp.locator('[data-testid="detail-add-success"]').count()) === 0, 'v2 不得残留 detail-add-success');
       const cartAfterDetail = await cartState(uSafe.token);
       assert(cartAfterDetail.items.length === 1 && cartAfterDetail.items[0].qty === 1, `安全区下详情加购点击未真实入车：${JSON.stringify(cartAfterDetail.items)}`);
 
-      // 2) 详情选规格弹层（msheet-foot）
+      // 2) 详情选规格弹层（v2 msheet-foot 双主按钮；本步验证弹层安全区与关闭交互，不改变购物车数量以便后续列表加购精确核对累计）
       await mp.click('[data-testid="open-sheet-btn"]');
-      await mp.waitForSelector('[data-testid="sheet-confirm-btn"]');
+      await mp.waitForSelector('[data-testid="sheet-add-cart-btn"]');
+      assert((await mp.locator('[data-testid="sheet-confirm-btn"]').count()) === 0, 'v2 弹层已移除 sheet-confirm-btn，不得残留');
       await setBottomInset(SAFE_INSET);
-      const dsInfo = await measureInView(['sheet-confirm-btn']);
+      const dsInfo = await measureInView(['sheet-add-cart-btn', 'sheet-buy-now-btn']);
       assertSheetZ(dsInfo, '详情选规格弹层');
       assertButtonsClear(dsInfo, '详情选规格弹层');
+      for (const b of dsInfo.items) assert(b.hitOk, `详情选规格弹层按钮中心点命中异常：${b.hitDesc}`);
       await shootPhone(mp, '11-d17-01-detail-select-safe34.png');
-      await mp.mouse.click(dsInfo.items[0].cx, dsInfo.items[0].cy);
+      await mp.click('.msheet-close');
       await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
-      await mp.waitForFunction(() => (document.querySelector('[data-testid="select-row"] .mrow-value')?.textContent || '').includes('库存'), undefined, { timeout: 5000 });
-      const chosenText = (await mp.textContent('[data-testid="select-row"] .mrow-value')).trim();
+      const chosenText = (await mp.textContent('[data-testid="select-row"] .mspec-val')).trim();
+      assert(chosenText.length > 0 && !chosenText.includes('请选择'), `详情已选规格文案异常：${chosenText}`);
+      const cartAfterSelectClose = await cartState(uSafe.token);
+      assert(
+        cartAfterSelectClose.items.length === cartAfterDetail.items.length
+          && cartAfterSelectClose.items.every((it, idx) => it.qty === cartAfterDetail.items[idx]?.qty),
+        `关闭选规格弹层不应改动购物车：${JSON.stringify(cartAfterSelectClose.items)}`,
+      );
 
       // 3) O-17-03 详情底栏 .mbar（弹层已关闭）：内边距、按钮底距与命中均避开安全区，z-index 仍为 5
       assert(barInfo.mbarZ === 5, `详情底栏 z-index 应保持 5，实测 ${barInfo.mbarZ}`);
@@ -548,10 +570,13 @@ export async function runCart11E2e(ctx) {
     await mp.click('[data-testid="add-cart-btn"]');
     await mp.waitForSelector('[data-testid="sheet-add-cart-btn"]');
     await mp.click('[data-testid="sheet-qty-plus"]');
+    await mp.evaluate(() => { const t = document.getElementById('mp-toast'); if (t) t.textContent = ''; });
     await mp.click('[data-testid="sheet-add-cart-btn"]');
-    await mp.waitForSelector('[data-testid="detail-add-success"]');
-    assert((await mp.textContent('[data-testid="detail-add-success"]')).includes('已加入购物车'), '加购成功提示缺失');
-    assert((await mp.textContent('[data-testid="detail-cart-badge"]')).trim() === '2', '加购后详情角标应为 2');
+    await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
+    await mp.waitForFunction(() => (document.getElementById('mp-toast')?.textContent || '').includes('已加入购物车'), undefined, { timeout: 8000 });
+    assert((await mp.locator('[data-testid="detail-add-success"]').count()) === 0 && (await mp.locator('[data-testid="detail-cart-badge"]').count()) === 0, 'v2 不得残留 detail-add-success 或详情角标');
+    const cartAfterFirstAdd = await cartState(uAdd.token);
+    assert(cartAfterFirstAdd.items.some((i) => i.sku_id === addSku.id && i.qty === 2), `加购后服务端购物车该 SKU 应为 2 件（替代原角标 2 断言）：${JSON.stringify(cartAfterFirstAdd.items)}`);
     assert(distAddBodies.length === 1 && JSON.stringify(Object.keys(distAddBodies[0]).sort()) === JSON.stringify(['qty', 'sku_id']), `加购请求携带了非 sku_id/qty 参数：${JSON.stringify(distAddBodies[0])}`);
 
     // 预置到 6 件再加 5 件：库存 8 截断为 8 并提示库存仅剩 8 件
@@ -559,8 +584,10 @@ export async function runCart11E2e(ctx) {
     await mp.click('[data-testid="add-cart-btn"]');
     await mp.waitForSelector('[data-testid="sheet-add-cart-btn"]');
     for (let i = 1; i < 5; i++) await mp.click('[data-testid="sheet-qty-plus"]');
+    await mp.evaluate(() => { const t = document.getElementById('mp-toast'); if (t) t.textContent = ''; });
     await mp.click('[data-testid="sheet-add-cart-btn"]');
-    await mp.waitForFunction(() => (document.querySelector('[data-testid="detail-add-success"]')?.textContent || '').includes('库存仅剩 8 件'), { timeout: 8000 });
+    await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
+    await mp.waitForFunction(() => (document.getElementById('mp-toast')?.textContent || '').includes('库存仅剩 8 件'), undefined, { timeout: 8000 });
     const afterClampCart = await cartState(uAdd.token);
     assert(afterClampCart.items.length === 1 && afterClampCart.items[0].qty === 8, `库存截断后应仍为 1 行 ×8，实际 ${JSON.stringify(afterClampCart.items.map((i) => i.qty))}`);
     mp.off('request', onAddPost);
@@ -801,7 +828,8 @@ export async function runCart11E2e(ctx) {
     await mp.click('[data-testid="add-cart-btn"]');
     await mp.waitForSelector('[data-testid="sheet-add-cart-btn"]');
     await mp.click('[data-testid="sheet-add-cart-btn"]');
-    await mp.waitForSelector('[data-testid="detail-add-success"]');
+    await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
+    await mp.waitForFunction(() => (document.getElementById('mp-toast')?.textContent || '').includes('已加入购物车'), undefined, { timeout: 8000 });
     await adminApi(`/admin/products/${guestOffProd.id}/off-sale`, 'POST');
 
     const guestInvalidWriteUrls = [];
@@ -909,30 +937,41 @@ export async function runCart11E2e(ctx) {
     mp.off('request', onRetryReq);
     pass('11 CART-E-10 合并失败保留本机暂存并展示「合并失败，点击重试」，恢复后点击重试合并成功');
 
-    // CART-N-11 / A-07：未登录点「登录后结算」→ 登录页真实直登 → 自动合并并回到购物车
-    const uRealLogin = await makeMpUser('realLogin');
-    const uRealSku = skuD;
+    // CART-N-11 / A-07：未登录点「登录后结算」→ v2 登录页勾选协议 + 手机号快捷登录 → 自动合并并回到购物车
+    const realOpenid = `c11_ui_${runTag}_${Date.now().toString(36)}`;
+    const realPhone = uniquePhone('137');
     await openMp('', `#/pages/product/detail?id=${mD.id}`);
     await mp.waitForSelector('[data-testid="add-cart-btn"]');
     await mp.click('[data-testid="add-cart-btn"]');
     await mp.waitForSelector('[data-testid="sheet-add-cart-btn"]');
     await mp.click('[data-testid="sheet-add-cart-btn"]');
-    await mp.waitForSelector('[data-testid="detail-add-success"]');
-    await mp.click('[data-testid="detail-cart-entry"]');
+    await mp.waitForSelector('[data-testid="spec-sheet"]', { state: 'detached' });
+    await mp.waitForFunction(() => (document.getElementById('mp-toast')?.textContent || '').includes('已加入购物车'), undefined, { timeout: 8000 });
+    const gBeforeLogin = JSON.parse((await mp.evaluate((k) => window.localStorage.getItem(k), guestKey)) || '{"items":[]}').items;
+    assert(gBeforeLogin.length === 1 && gBeforeLogin[0].qty === 1, `登录前本机暂存应为 1 款 ×1：${JSON.stringify(gBeforeLogin)}`);
+    const addedSkuId = gBeforeLogin[0].sku_id;
+    assert((await mp.locator('[data-testid="detail-cart-entry"]').count()) === 0, 'v2 详情页不得残留 detail-cart-entry');
+    await mp.evaluate(() => { window.location.hash = '#/pages/cart/index'; });
     await mp.waitForSelector('[data-testid="cart-guest-checkout-btn"]');
     await mp.click('[data-testid="cart-guest-checkout-btn"]');
-    await mp.waitForSelector('[data-testid="login-direct-btn"]', { timeout: 10000 });
+    await mp.waitForSelector('[data-testid="login-phone-btn"]', { timeout: 10000 });
     assert(mp.url().includes('redirect='), '未登录点登录后结算未跳转登录页并携带 redirect');
-    await mp.fill('#mock-openid', uRealLogin.openid);
-    await mp.click('[data-testid="agree-terms"]');
-    await mp.click('[data-testid="agree-privacy"]');
-    await mp.click('[data-testid="login-direct-btn"]');
-    await mp.waitForSelector('[data-testid="cart-row-' + uRealSku + '"]', { timeout: 15000 });
+    assert((await mp.locator('[data-testid="login-direct-btn"]').count()) === 0 && (await mp.locator('[data-testid="agree-privacy"]').count()) === 0, '登录页不得残留 login-direct-btn / agree-privacy');
+    await mp.fill('#mock-openid', realOpenid);
+    await mp.fill('#mock-phone', realPhone);
+    await mp.selectOption('#mock-phone-mode', 'ok');
+    assert(await mp.isDisabled('[data-testid="login-phone-btn"]'), '未勾选协议时快捷登录必须 aria-disabled');
+    await mp.click('[data-testid="agree-hit"]');
+    await mp.waitForFunction(() => document.querySelector('[data-testid="login-phone-btn"]')?.getAttribute('open-type') === 'getPhoneNumber', undefined, { timeout: 5000 });
+    await mp.click('[data-testid="login-phone-btn"]');
+    await mp.waitForSelector('[data-testid="cart-row-' + addedSkuId + '"]', { timeout: 20000 });
     assert(mp.url().includes('pages/cart/index'), '登录成功后未回到购物车页');
-    assert((await cartState(uRealLogin.token)).items.some((i) => i.sku_id === uRealSku && i.qty === 1), '真实登录合并后服务端缺少本机商品');
+    const uiToken = await mp.evaluate(() => window.localStorage.getItem('hope.mp.token'));
+    assert(uiToken, 'UI 登录后未写入 hope.mp.token');
+    assert((await cartState(uiToken)).items.some((i) => i.sku_id === addedSkuId && i.qty === 1), '真实登录合并后服务端缺少本机商品');
     const realGuestAfter = await mp.evaluate((k) => window.localStorage.getItem(k), guestKey);
     assert(!realGuestAfter || JSON.parse(realGuestAfter).items.length === 0, '真实登录合并后本机暂存未清空');
-    pass('11 CART-N-11 未登录「登录后结算」进入登录页完成真实 mock 直登，自动合并回购物车并清空暂存');
+    pass('11 CART-N-11 未登录「登录后结算」进入登录页完成协议勾选 + 手机号快捷登录，自动合并回购物车并清空暂存');
 
     // 空态 M2 与首屏加载失败重试
     const uEmpty = await makeMpUser('empty');
