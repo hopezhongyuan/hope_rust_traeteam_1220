@@ -238,6 +238,7 @@ pub struct ProductAdminListItem {
     pub price_max_cents: Option<i32>,
     pub price_display: Option<String>,
     pub sku_count: i32,
+    pub spec_summary: String,
     pub stock_total: Option<i64>,
     pub inventory_connected: bool,
     pub sold_out: Option<bool>,
@@ -280,6 +281,7 @@ pub struct ProductAdminDetail {
     pub price_max_cents: Option<i32>,
     pub price_display: Option<String>,
     pub sku_count: i32,
+    pub spec_summary: String,
     pub stock_total: Option<i64>,
     pub inventory_connected: bool,
     pub sold_out: Option<bool>,
@@ -318,7 +320,13 @@ pub struct AdminProductQuery {
     #[serde(default)]
     pub category_id: Option<i64>,
     #[serde(default)]
+    pub parent_category_id: Option<i64>,
+    #[serde(default)]
     pub status: Option<String>,
+    #[serde(default)]
+    pub only_sellable: Option<String>,
+    #[serde(default)]
+    pub ids: Option<String>,
     #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
     pub updated_from: Option<DateTime<Utc>>,
     #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
@@ -329,6 +337,43 @@ pub struct AdminProductQuery {
     pub page: Option<u32>,
     #[serde(default)]
     pub page_size: Option<u32>,
+}
+
+/// §43.4.2 规格摘要统一纯函数：入参为按 `sku.id ASC` 排好序的未软删 SKU `spec_text`。
+pub fn spec_summary_from_texts<'a>(texts: impl IntoIterator<Item = &'a str>) -> String {
+    let items: Vec<String> = texts
+        .into_iter()
+        .map(|raw| {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                "默认".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        })
+        .collect();
+    let n = items.len();
+    let summary = match n {
+        0 => "未配置规格".to_string(),
+        1 if items[0] == "默认" => "默认规格".to_string(),
+        1 => format!("1 个规格：{}", items[0]),
+        _ => {
+            let head = items[..n.min(3)]
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" / ");
+            let tail = if n > 3 { " 等" } else { "" };
+            format!("{n} 个规格：{head}{tail}")
+        }
+    };
+    if summary.chars().count() > 60 {
+        let mut truncated: String = summary.chars().take(59).collect();
+        truncated.push('…');
+        truncated
+    } else {
+        summary
+    }
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -500,4 +545,49 @@ pub struct MpProductDetail {
     pub sales_pending: bool,
     pub spec_groups: Vec<SpecGroupDto>,
     pub skus: Vec<MpSkuDto>,
+}
+
+#[cfg(test)]
+mod spec_summary_tests {
+    use super::spec_summary_from_texts;
+
+    #[test]
+    fn rules_and_unicode_truncation() {
+        assert_eq!(spec_summary_from_texts([]), "未配置规格");
+        assert_eq!(spec_summary_from_texts([""]), "默认规格");
+        assert_eq!(spec_summary_from_texts(["  "]), "默认规格");
+        assert_eq!(spec_summary_from_texts(["默认"]), "默认规格");
+        assert_eq!(spec_summary_from_texts([" 默认 "]), "默认规格");
+        assert_eq!(spec_summary_from_texts([" 红 / M "]), "1 个规格：红 / M");
+        assert_eq!(spec_summary_from_texts(["白", "蓝"]), "2 个规格：白 / 蓝");
+        assert_eq!(
+            spec_summary_from_texts(["S", "M", "L"]),
+            "3 个规格：S / M / L"
+        );
+        assert_eq!(
+            spec_summary_from_texts(["S", "M", "L", "XL"]),
+            "4 个规格：S / M / L 等"
+        );
+        assert_eq!(
+            spec_summary_from_texts(["", " M ", " ", "XL"]),
+            "4 个规格：默认 / M / 默认 等"
+        );
+
+        let prefix = "1 个规格：";
+        let exact_body = "字".repeat(60 - prefix.chars().count());
+        let exact = format!("{prefix}{exact_body}");
+        assert_eq!(exact.chars().count(), 60);
+        assert_eq!(spec_summary_from_texts([exact_body.as_str()]), exact);
+
+        let over_body = "字".repeat(61 - prefix.chars().count());
+        let got = spec_summary_from_texts([over_body.as_str()]);
+        assert_eq!(got.chars().count(), 60);
+        assert!(got.ends_with('…'));
+        let expected: String = format!("{prefix}{over_body}")
+            .chars()
+            .take(59)
+            .collect::<String>()
+            + "…";
+        assert_eq!(got, expected);
+    }
 }

@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 use crate::product::AppError;
 
 pub const SESSION_TTL_HOURS: i64 = 8;
-pub const SESSION_IDLE_MINUTES: i64 = 30;
 pub const MAX_LOGIN_FAILURES: i16 = 5;
 pub const LOCK_MINUTES: i64 = 15;
 pub const LOG_RETENTION_DAYS: i64 = 365;
@@ -618,6 +617,8 @@ pub struct LogoutResponse {
 pub struct MeResponse {
     pub user: AdminProfile,
     pub permissions: Vec<String>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
+    pub expires_at: DateTime<Utc>,
 }
 
 #[derive(Debug, Deserialize)]

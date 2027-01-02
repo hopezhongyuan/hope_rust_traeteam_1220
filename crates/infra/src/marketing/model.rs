@@ -518,6 +518,7 @@ impl AdConfigRow {
             status: self.status,
             created_at: self.created_at,
             updated_at: self.updated_at,
+            jump_target_product: None,
         }
     }
 }

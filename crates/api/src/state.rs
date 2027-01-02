@@ -23,6 +23,48 @@ use shop_infra::settings::SqlOperationLogGateway;
 use shop_infra::tag::{TagService, TagServiceDeps};
 use shop_infra::user::{wechat_gateway_with_provider, UserService};
 
+pub const BRAND_RATE_LIMIT: usize = 120;
+pub const BRAND_RATE_WINDOW_SECS: u64 = 60;
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// §43.3.6 公开品牌进程内按 IP 滑动窗口限流器：默认每 IP 120 次/60 秒。
+/// 互斥锁仅在同步内存操作内持有，不跨 `.await`。
+pub struct BrandRateLimiter {
+    limit: usize,
+    window: Duration,
+    buckets: Mutex<HashMap<String, VecDeque<Instant>>>,
+}
+
+impl BrandRateLimiter {
+    pub fn new(limit: usize, window: Duration) -> Self {
+        Self {
+            limit,
+            window,
+            buckets: Mutex::new(HashMap::new()),
+        }
+    }
+
+    pub fn check(&self, ip: &str, now: Instant) -> bool {
+        let cutoff = now.checked_sub(self.window).unwrap_or(now);
+        let mut buckets = self.buckets.lock().unwrap_or_else(|err| err.into_inner());
+        if buckets.len() > 4096 {
+            buckets.retain(|_, hits| hits.back().is_some_and(|last| *last > cutoff));
+        }
+        let hits = buckets.entry(ip.to_string()).or_default();
+        while hits.front().is_some_and(|front| *front <= cutoff) {
+            hits.pop_front();
+        }
+        if hits.len() >= self.limit {
+            return false;
+        }
+        hits.push_back(now);
+        true
+    }
+}
+
 #[derive(Clone)]
 pub struct AppState {
     pub service: Arc<ProductService>,
@@ -42,6 +84,7 @@ pub struct AppState {
     /// 服务间内部接口静态凭证（环境变量 SERVICE_API_TOKEN 注入），不走后台用户会话。
     pub service_token: Option<String>,
     pub image_urls: shop_infra::image_url::ImageUrlPolicy,
+    pub brand_rate_limiter: Arc<BrandRateLimiter>,
 }
 
 impl AppState {
@@ -174,6 +217,10 @@ impl AppState {
             platform,
             service_token: service_token_from_env(),
             image_urls: shop_infra::image_url::ImageUrlPolicy::from_env(),
+            brand_rate_limiter: Arc::new(BrandRateLimiter::new(
+                BRAND_RATE_LIMIT,
+                Duration::from_secs(BRAND_RATE_WINDOW_SECS),
+            )),
         }
     }
 
@@ -241,4 +288,45 @@ fn service_token_from_env() -> Option<String> {
         .ok()
         .map(|value| value.trim().to_string())
         .filter(|value| !value.is_empty())
+}
+
+#[cfg(test)]
+mod brand_rate_limit_tests {
+    use super::*;
+
+    #[test]
+    fn per_ip_limit_and_sliding_window_recovery() {
+        let limiter = BrandRateLimiter::new(120, Duration::from_secs(60));
+        let t0 = Instant::now();
+        for _ in 0..120 {
+            assert!(limiter.check("1.1.1.1", t0));
+        }
+        assert!(!limiter.check("1.1.1.1", t0 + Duration::from_millis(1)));
+        assert!(!limiter.check(
+            "1.1.1.1",
+            t0 + Duration::from_secs(59) + Duration::from_millis(999)
+        ));
+        assert!(limiter.check("1.1.1.1", t0 + Duration::from_secs(60)));
+        // 另一 IP 独立桶不受影响
+        for _ in 0..120 {
+            assert!(limiter.check("2.2.2.2", t0));
+        }
+
+        // 滑动窗口（非固定整点重置）：120 次均匀分布在 [t1, t1+59.5s]，窗口起点后逐个释放
+        let sliding = BrandRateLimiter::new(120, Duration::from_secs(60));
+        let t1 = Instant::now() + Duration::from_secs(1000);
+        for k in 0..120u64 {
+            assert!(sliding.check("3.3.3.3", t1 + Duration::from_millis(500 * k)));
+        }
+        assert!(!sliding.check(
+            "3.3.3.3",
+            t1 + Duration::from_secs(59) + Duration::from_millis(900)
+        ));
+        assert!(sliding.check("3.3.3.3", t1 + Duration::from_secs(60)));
+        assert!(!sliding.check("3.3.3.3", t1 + Duration::from_secs(60)));
+        assert!(sliding.check(
+            "3.3.3.3",
+            t1 + Duration::from_secs(60) + Duration::from_millis(500)
+        ));
+    }
 }

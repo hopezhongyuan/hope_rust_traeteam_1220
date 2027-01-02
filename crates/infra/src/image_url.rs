@@ -1956,6 +1956,7 @@ mod tests {
             price_max_cents: Some(100),
             price_display: None,
             sku_count: 1,
+            spec_summary: "默认规格".to_string(),
             stock_total: Some(5),
             inventory_connected: true,
             sold_out: Some(false),
@@ -2056,6 +2057,7 @@ mod tests {
                 status: "active".to_string(),
                 created_at: ts(),
                 updated_at: ts(),
+                jump_target_product: None,
             }),
         };
         p.map_popup_ad(&mut ad, Some("s"));
@@ -2082,6 +2084,7 @@ mod tests {
                 price_max_cents: Some(1),
                 price_display: None,
                 sku_count: 1,
+                spec_summary: "默认规格".to_string(),
                 stock_total: Some(1),
                 inventory_connected: true,
                 sold_out: Some(false),

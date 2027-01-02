@@ -3087,3 +3087,366 @@ async fn dec_coupon_selector_api_and_real_marketing_gateway_roundtrip() {
     );
     env.cleanup().await;
 }
+
+// ---------------- UX8 契约二：公开 GET /api/brand ----------------
+
+async fn ux8_brand_get(
+    router: &axum::Router,
+    xff: Option<&str>,
+    bearer: Option<&str>,
+) -> (StatusCode, axum::http::HeaderMap, String) {
+    use http_body_util::BodyExt;
+    use tower::ServiceExt;
+
+    let mut builder = axum::http::Request::builder()
+        .method(Method::GET)
+        .uri("/api/brand");
+    if let Some(ip) = xff {
+        builder = builder.header("x-forwarded-for", ip);
+    }
+    if let Some(token) = bearer {
+        builder = builder.header("authorization", format!("Bearer {token}"));
+    }
+    let res = router
+        .clone()
+        .oneshot(builder.body(axum::body::Body::empty()).unwrap())
+        .await
+        .unwrap();
+    let status = res.status();
+    let headers = res.headers().clone();
+    let bytes = res.into_body().collect().await.unwrap().to_bytes();
+    (status, headers, String::from_utf8(bytes.to_vec()).unwrap())
+}
+
+#[derive(Default)]
+struct Ux8RecordingCache {
+    inner: MemoryCache,
+    sets: std::sync::Mutex<Vec<(String, String, u64)>>,
+}
+
+#[async_trait::async_trait]
+impl shop_domain::decoration::DecorationCache for Ux8RecordingCache {
+    async fn get(&self, key: &str) -> Result<Option<String>, String> {
+        shop_domain::decoration::DecorationCache::get(&self.inner, key).await
+    }
+
+    async fn set(&self, key: &str, value: &str, ttl_seconds: u64) -> Result<(), String> {
+        self.sets
+            .lock()
+            .unwrap()
+            .push((key.to_string(), value.to_string(), ttl_seconds));
+        shop_domain::decoration::DecorationCache::set(&self.inner, key, value, ttl_seconds).await
+    }
+
+    async fn del(&self, keys: &[String]) -> Result<(), String> {
+        shop_domain::decoration::DecorationCache::del(&self.inner, keys).await
+    }
+}
+
+struct Ux8FailingCache;
+
+#[async_trait::async_trait]
+impl shop_domain::decoration::DecorationCache for Ux8FailingCache {
+    async fn get(&self, _key: &str) -> Result<Option<String>, String> {
+        Err("simulated cache get outage".to_string())
+    }
+
+    async fn set(&self, _key: &str, _value: &str, _ttl_seconds: u64) -> Result<(), String> {
+        Err("simulated cache set outage".to_string())
+    }
+
+    async fn del(&self, _keys: &[String]) -> Result<(), String> {
+        Err("simulated cache del outage".to_string())
+    }
+}
+
+#[tokio::test]
+async fn ux8_public_brand_anonymous_shape_and_bearer_ignored() {
+    if !require_env() {
+        return;
+    }
+    let mut env = TestEnv::new().await.unwrap();
+    env.set_memory_decoration_cache();
+
+    sqlx::query("DELETE FROM shop_profile")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, headers, raw) = ux8_brand_get(&env.router, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{raw}");
+    assert_eq!(
+        raw,
+        "{\"configured\":false,\"name\":null,\"logo_url\":null}"
+    );
+    assert_eq!(headers.get("cache-control").unwrap(), "public, max-age=60");
+    assert!(headers.get("retry-after").is_none());
+    assert!(headers.get("set-cookie").is_none());
+
+    let (status, saved) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({
+            "name": "HOPE严选旗舰店",
+            "logo_url": "https://oss.test.example.com/logo.png"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved}");
+
+    let (status, _, anon_raw) = ux8_brand_get(&env.router, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{anon_raw}");
+    let anon: Value = serde_json::from_str(&anon_raw).unwrap();
+    assert_eq!(anon["configured"], true);
+    assert_eq!(anon["name"], "HOPE严选旗舰店");
+    assert_eq!(anon["logo_url"], "https://oss.test.example.com/logo.png");
+    assert_eq!(anon.as_object().unwrap().len(), 3, "只返回 3 个键: {anon}");
+
+    let (status, admin_brand) =
+        admin_with(&env, 403, DECO_READ, Method::GET, "/admin/brand", None).await;
+    assert_eq!(status, StatusCode::OK, "{admin_brand}");
+    assert_eq!(&anon, &admin_brand, "公开与后台品牌字段值一致");
+
+    let (status, _, invalid_bearer_raw) =
+        ux8_brand_get(&env.router, None, Some("invalid.expired.token")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        invalid_bearer_raw, anon_raw,
+        "无效 Bearer 不影响公开品牌响应"
+    );
+    let (mp_token, _) = mp_login_user(&env, "ux8-brand-mp", "13900005551").await;
+    let (status, _, mp_bearer_raw) = ux8_brand_get(&env.router, None, Some(&mp_token)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(
+        mp_bearer_raw, anon_raw,
+        "真实 MP Bearer 也不改变公开品牌响应"
+    );
+
+    let (status, unauth_admin) = api(&env, Method::GET, "/admin/brand", None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{unauth_admin}");
+    let (status, denied) = admin_with(
+        &env,
+        404,
+        DECO_EDIT,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "name": "越权改名" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ux8_public_brand_cache_invalidation_h1_and_fallbacks() {
+    if !require_env() {
+        return;
+    }
+    let mut env = TestEnv::new().await.unwrap();
+    let recording = Arc::new(Ux8RecordingCache::default());
+    env.set_decoration_deps(
+        recording.clone(),
+        Arc::new(shop_domain::decoration::UnconnectedCouponGateway),
+    );
+    let (status, b1) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({
+            "name": "首次品牌名",
+            "logo_url": "https://oss.test.example.com/logo-v1.png"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{b1}");
+
+    let (status, _, raw1) = ux8_brand_get(&env.router, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{raw1}");
+    {
+        let sets = recording.sets.lock().unwrap();
+        let brand_sets: Vec<_> = sets
+            .iter()
+            .filter(|(key, _, _)| key == "brand:public")
+            .collect();
+        assert_eq!(brand_sets.len(), 1, "首次回源写入一次缓存: {sets:?}");
+        assert_eq!(brand_sets[0].2, 60, "缓存 TTL 必须为 60 秒");
+    }
+
+    sqlx::query("UPDATE shop_profile SET name = 'DB直改不应立即生效'")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (status, _, raw2) = ux8_brand_get(&env.router, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(raw1, raw2, "第二次请求必须命中 brand:public 缓存");
+
+    let (status, saved2) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "name": "保存后的新品牌名" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved2}");
+    let (status, _, raw3) = ux8_brand_get(&env.router, None, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let v3: Value = serde_json::from_str(&raw3).unwrap();
+    assert_eq!(v3["name"], "保存后的新品牌名");
+    {
+        let sets = recording.sets.lock().unwrap();
+        assert_eq!(
+            sets.iter().filter(|(k, _, _)| k == "brand:public").count(),
+            2,
+            "保存失效后重新回源写缓存"
+        );
+    }
+
+    const PROXY: &str = "https://test3.aition.xin/oss-file";
+    const DIRECT: &str = "https://rust-b2c.oss-cn-beijing.aliyuncs.com";
+    const LOGO_KEY: &str = "assets/2026/12/1798376921684-h1test.png";
+    let proxy_logo = format!("{PROXY}/{LOGO_KEY}");
+    let (status, b_h1) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "logo_url": proxy_logo })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{b_h1}");
+
+    let policy =
+        shop_infra::image_url::ImageUrlPolicy::from_config(shop_infra::image_url::ImageUrlConfig {
+            normalize_enabled: true,
+            normalize_percent: 100,
+            legacy_proxy_base: PROXY.to_string(),
+            direct_base_url: DIRECT.to_string(),
+            thumbnail_enabled: false,
+            thumbnail_webp_enabled: false,
+        });
+    let h1_router = env.router_with_image_url_policy(policy);
+    let (status, _, h1_raw) = ux8_brand_get(&h1_router, None, None).await;
+    assert_eq!(status, StatusCode::OK, "{h1_raw}");
+    let h1_val: Value = serde_json::from_str(&h1_raw).unwrap();
+    assert!(
+        h1_val["logo_url"].as_str().unwrap().starts_with(DIRECT),
+        "H1 开启后响应 logo_url 映射为直连域名: {h1_val}"
+    );
+    let cached_raw = recording
+        .inner
+        .get_raw("brand:public")
+        .expect("brand:public 已写缓存");
+    let cached_val: Value = serde_json::from_str(&cached_raw).unwrap();
+    assert_eq!(
+        cached_val["logo_url"], proxy_logo,
+        "缓存存原始未映射视图，不得被 H1 出口映射污染"
+    );
+    assert_eq!(cached_val.as_object().unwrap().len(), 3);
+
+    env.set_decoration_deps(
+        Arc::new(Ux8FailingCache),
+        Arc::new(shop_domain::decoration::UnconnectedCouponGateway),
+    );
+    let (status, _, fail_raw1) = ux8_brand_get(&env.router, Some("198.51.100.201"), None).await;
+    assert_eq!(status, StatusCode::OK, "{fail_raw1}");
+    let (status, saved3) = admin_with(
+        &env,
+        402,
+        SHOP_MANAGE,
+        Method::PATCH,
+        "/admin/shop",
+        Some(json!({ "name": "缓存故障期品牌" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{saved3}");
+    let (status, _, fail_raw2) = ux8_brand_get(&env.router, Some("198.51.100.202"), None).await;
+    assert_eq!(status, StatusCode::OK, "{fail_raw2}");
+    let fv: Value = serde_json::from_str(&fail_raw2).unwrap();
+    assert_eq!(fv["name"], "缓存故障期品牌");
+
+    let bad_pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(1)
+        .acquire_timeout(std::time::Duration::from_millis(800))
+        .connect_lazy("postgres://ux8_nobody:ux8_pw@127.0.0.1:1/ux8_missing")
+        .unwrap();
+    let bad_decoration = Arc::new(shop_infra::decoration::DecorationService::new(
+        shop_infra::decoration::DecorationServiceDeps {
+            pool: bad_pool,
+            assets: Arc::new(shop_infra::asset::SqlAssetGateway::new(
+                env.asset_service.clone(),
+            )),
+            coupons: Arc::new(shop_domain::decoration::UnconnectedCouponGateway),
+            operation_log: Arc::new(shop_infra::settings::SqlOperationLogGateway::new(
+                env.pool.clone(),
+            )),
+            clock: env.clock.clone(),
+            cache: Arc::new(MemoryCache::new()),
+        },
+    ));
+    let bad_state = shop_api::AppState::new_with_services(
+        env.service.clone(),
+        env.inventory_service.clone(),
+        env.asset_service.clone(),
+    )
+    .with_decoration_service(bad_decoration);
+    let bad_router = shop_api::build_router(bad_state);
+    let (status, headers, err_raw) = ux8_brand_get(&bad_router, Some("198.51.100.203"), None).await;
+    assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR, "{err_raw}");
+    let err_json: Value = serde_json::from_str(&err_raw).unwrap();
+    assert_eq!(err_json["code"], "INTERNAL_ERROR");
+    assert_eq!(err_json["message"], "数据库操作失败");
+    assert_eq!(headers.get("cache-control").unwrap(), "no-store");
+    assert!(headers.get("retry-after").is_none());
+
+    env.cleanup().await;
+}
+
+#[tokio::test]
+async fn ux8_public_brand_rate_limit_per_ip_and_headers() {
+    if !require_env() {
+        return;
+    }
+    let mut env = TestEnv::new().await.unwrap();
+    env.set_memory_decoration_cache();
+
+    let ip1 = "198.51.100.10";
+    for i in 1..=120 {
+        let (status, headers, raw) = ux8_brand_get(&env.router, Some(ip1), None).await;
+        assert_eq!(status, StatusCode::OK, "第 {i} 次应 200: {raw}");
+        assert_eq!(headers.get("cache-control").unwrap(), "public, max-age=60");
+        assert!(headers.get("set-cookie").is_none());
+    }
+    let (status, headers, limited_raw) = ux8_brand_get(&env.router, Some(ip1), None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{limited_raw}");
+    let limited: Value = serde_json::from_str(&limited_raw).unwrap();
+    assert_eq!(limited["code"], "BRAND_RATE_LIMITED");
+    assert_eq!(limited["message"], "请求过于频繁，请稍后重试");
+    assert_eq!(limited["details"]["limit"], 120);
+    assert_eq!(limited["details"]["window_secs"], 60);
+    assert_eq!(headers.get("retry-after").unwrap(), "60");
+    assert_eq!(headers.get("cache-control").unwrap(), "no-store");
+    assert!(headers.get("set-cookie").is_none());
+
+    let (status, _, other_ip_raw) = ux8_brand_get(&env.router, Some("198.51.100.11"), None).await;
+    assert_eq!(status, StatusCode::OK, "{other_ip_raw}");
+
+    let chain = "198.51.100.12, 10.0.0.1";
+    for _ in 0..120 {
+        let (status, _, _) = ux8_brand_get(&env.router, Some(chain), None).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (status, _, _) = ux8_brand_get(&env.router, Some(chain), None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let (status, _, _) = ux8_brand_get(&env.router, Some("198.51.100.12, 172.16.0.1"), None).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    let (status, _, _) = ux8_brand_get(&env.router, Some("198.51.100.13, 10.0.0.1"), None).await;
+    assert_eq!(status, StatusCode::OK);
+    env.cleanup().await;
+}
