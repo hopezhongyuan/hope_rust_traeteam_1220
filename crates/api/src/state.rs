@@ -154,7 +154,9 @@ impl AppState {
         let tags = Arc::new(TagService::new(TagServiceDeps {
             pool: settings.pool().clone(),
             clock: Arc::new(SystemClock),
-            coupon_refs: Arc::new(shop_domain::tag::NoopCouponTagReferenceGateway),
+            coupon_refs: Arc::new(shop_infra::marketing::SqlCouponTagReferenceGateway::new(
+                settings.pool().clone(),
+            )),
         }));
         Self {
             service,

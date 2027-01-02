@@ -3466,8 +3466,8 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 - **复用现有券实例与发放记录**：实际发券仍写 `coupon_instance`（`status='unused'`、有效期按模板 `resolve_instance_validity(now)` 计算）与 `coupon_grant`（`channel='grant'`、`operator`=创建批次管理员姓名截断 64、`operator_id`=创建人 ID、`created_at`=写入时刻），并沿用 `coupon_claim_counter` 条件更新校验模板每人限领。小程序「我的券」（`/api/coupons/mine`）、核销、退款退券、发放记录列表**零改动**即可看到新券。
 - **新增两张表**：`coupon_tag_grant_batch`（批次、预览/快照计数、进度、拦截与错误、幂等键）与 `coupon_tag_grant_item`（批次内用户快照明细，承载「模板 + 用户」唯一约束、逐人状态、跳过原因、失败信息与实例/发放记录关联）。不修改 `coupon_template` / `coupon_instance` / `coupon_grant` 表结构（符合「券模板改造」范围外）。
-- **「券模板 + 用户」唯一落点**：落在明细表 `uk_coupon_tag_item_template_user (template_id, user_id)`（全表唯一，含 `skipped` 行），保证同一用户在同一模板的按标签发券中跨批次最多出现一次；不改 `coupon_instance` 唯一约束（其 `per_user_limit` 允许 1–100 张且存量数据可能存在同模板多张，直接加唯一会破坏现有领券/定向发放/兑换）。跨渠道「是否已持有」在快照与发放时以 `coupon_instance(template_id, user_id)` 存在性 + `coupon_claim_counter` 条件更新兜底：快照已排除已持有者，发放瞬间被其他渠道抢先领取/发放者记为 `skipped/already_owned` 或 `limit_reached` 并释放对应预算。
-- **每人 1 张口径**：按标签渠道每个用户对同一模板最多 1 张（由快照排除 + 明细唯一 + 逐项状态机保证）；模板 `per_user_limit` 仍对全渠道生效（例如模板限领 2、用户已领 1 张，按标签可再发 1 张；若已达 `per_user_limit` 则跳过）。
+- **「券模板 + 用户」唯一落点**：落在明细表 `uk_coupon_tag_item_template_user (template_id, user_id)`（全表唯一，含 `pending/failed/skipped` 行），保证同一用户在同一模板的按标签发券中跨批次最多出现一次；不改 `coupon_instance` 唯一约束（其 `per_user_limit` 允许 1–100 张且存量数据可能存在同模板多张，直接加唯一会破坏现有领券/定向发放/兑换）。预览、创建计数与执行快照**统一排除已存在任意 `coupon_tag_grant_item` 行的用户（不论 `pending/granted/failed/skipped` 状态）**，使正常路径下新批次不会插入与历史批次冲突的 `(template_id, user_id)` 明细，`uk` 与闸门行数校验仅作最后防线（异常触发仍整体回滚、绝不部分发放）。跨渠道「是否已持有」在快照与发放时以 `coupon_instance(template_id, user_id)` 存在性 + `coupon_claim_counter` 条件更新兜底：发放瞬间被其他渠道抢先领取/发放者记为 `skipped/already_owned` 或 `limit_reached` 并释放对应预算。对历史 `failed/pending` 明细的用户如需继续发放，应在**原批次执行重试**（明细提示语「已有历史发放记录，请在原批次重试」），不在新批次重复建行。
+- **每人 1 张口径（01 裁定确认）**：按标签渠道每个用户对同一模板**最多发 1 张**，由「快照/预览排除 + 明细表全表唯一 `uk` + 逐项状态机」共同保证——即使模板 `per_user_limit > 1`，只要用户已持有该模板 `coupon_instance`（或已有 `granted` 明细）即计入 `already_owned` 排除，**不再按标签补发第 2 张**（不存在「限领 2、已领 1 时按标签再发 1 张」的情形）。模板 `per_user_limit` 仍作为**全渠道总领取/发放上限**通过 `coupon_claim_counter` 条件递增对按标签渠道生效：当用户当前无券实例、但历史领取计数 `claimed_qty` 已达 `per_user_limit`（例如领后退券）时，`increment_claim_counter` 条件不命中，该明细记 `skipped/limit_reached` 并释放 1 个预留预算。
 - **标签引用保护**：实现 `CouponTagReferenceGateway` 时按 `coupon_tag_grant_batch.tag_id` 查引用模板（去重 `template_id`、`name`），在 `state.rs` 替换现有 `NoopCouponTagReferenceGateway`，使标签删除/合并的 409 `TAG_IN_USE` 生效；已拦截批次也算引用（仍可重试，删除标签会破坏重试快照语义）。批次行不提供删除接口。
 
 #### 42.2.2 迁移 up/down 草案（文件名 `20270102120000_create_coupon_tag_grant_batch.{up,down}.sql`，编号顺延现有最新 `20261229120300`）
@@ -3490,6 +3490,7 @@ CREATE TABLE coupon_tag_grant_batch (
     preview_disabled_count INT NOT NULL DEFAULT 0 CHECK (preview_disabled_count >= 0),
     preview_missing_user_count INT NOT NULL DEFAULT 0 CHECK (preview_missing_user_count >= 0),
     preview_already_owned_count INT NOT NULL DEFAULT 0 CHECK (preview_already_owned_count >= 0),
+    preview_history_item_count INT NOT NULL DEFAULT 0 CHECK (preview_history_item_count >= 0),
     preview_eligible_count INT NOT NULL DEFAULT 0 CHECK (preview_eligible_count >= 0),
     preview_remaining_qty INT NOT NULL DEFAULT 0 CHECK (preview_remaining_qty >= 0),
     snapshot_at TIMESTAMPTZ,
@@ -3497,6 +3498,7 @@ CREATE TABLE coupon_tag_grant_batch (
     snapshot_disabled_count INT NOT NULL DEFAULT 0 CHECK (snapshot_disabled_count >= 0),
     snapshot_missing_user_count INT NOT NULL DEFAULT 0 CHECK (snapshot_missing_user_count >= 0),
     snapshot_already_owned_count INT NOT NULL DEFAULT 0 CHECK (snapshot_already_owned_count >= 0),
+    snapshot_history_item_count INT NOT NULL DEFAULT 0 CHECK (snapshot_history_item_count >= 0),
     snapshot_eligible_count INT NOT NULL DEFAULT 0 CHECK (snapshot_eligible_count >= 0),
     snapshot_remaining_qty INT NOT NULL DEFAULT 0 CHECK (snapshot_remaining_qty >= 0),
     total_count INT NOT NULL DEFAULT 0 CHECK (total_count >= 0),
@@ -3594,6 +3596,12 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
 
 #### 42.2.4 预算与进度口径
 
+- **计数互斥划分口径（01 方案 A 裁定）**：标签成员按互斥且完备的五类计数划分，严格满足 `total_member_count = disabled_user_count + missing_user_count + already_owned_count + history_item_count + eligible_count`：
+  - `disabled_user_count`：`user` 存在但 `status <> 1`；
+  - `missing_user_count`：`user_tag_member` 中存在但在 `user` 无对应行（`u.id IS NULL`）；
+  - `already_owned_count`：有效成员（`u.id IS NOT NULL AND u.status = 1`）中 `EXISTS(coupon_instance WHERE template_id AND user_id)` 或 `EXISTS(coupon_tag_grant_item WHERE template_id AND user_id AND status='granted')`（语义保持「已持有」，不把非持有历史失败行混入已持有）；
+  - `history_item_count`：有效成员中**未计入 `already_owned`**、但 `EXISTS(coupon_tag_grant_item WHERE template_id AND user_id)`（任意状态，典型为历史 `failed/pending/skipped` 明细且无券实例）的人数；
+  - `eligible_count`：有效成员中 `NOT EXISTS(coupon_instance)` 且 `NOT EXISTS(任意 coupon_tag_grant_item 行)` 的人数，即 `eligible_count = total - disabled - missing - already_owned - history_item_count`。
 - **预算口径**：`remaining_qty = coupon_template.total_qty - issued_qty`（与现有定向发放/领券/兑换共用同一 `issued_qty`，不新增预算列）。闸门在单个事务内先 `SELECT ... FROM coupon_template WHERE id=$1 FOR UPDATE`，按快照 `eligible_count` 校验 `issued_qty + eligible_count <= total_qty`；不足则整批 `blocked`（不写明细、不动 `issued_qty`）；足够则以条件更新 `UPDATE coupon_template SET issued_qty = issued_qty + $n, updated_at = $now WHERE id = $1 AND status = 'enabled' AND issued_qty + $n <= total_qty RETURNING issued_qty, total_qty` 一次性预留整批预算，再写入快照明细并置批次 `running`。预留失败同样整批 `blocked` 回滚。**任何预算不足都不会出现部分发放**。
 - **预算释放**：处理分块时若某明细因 `already_owned/limit_reached/user_missing` 转 `skipped`，同事务释放 1 个预留额度：`UPDATE coupon_template SET issued_qty = issued_qty - 1, updated_at = $now WHERE id = $template_id AND issued_qty >= 1`，并 `budget_reserved = budget_reserved - 1`。`partial_failed` 未完成明细占用的预算保持预留，直到重试完成或转 `skipped` 释放；若运营长期不重试会暂时占用模板剩余量（防重试超发），需通过重试收敛；本期不提供取消/释放接口（列为后续可选项）。
 - **进度口径**：`total_count` = 快照明细总数；`granted_count/failed_count/skipped_count` 为终态计数，随分块事务增量更新；响应派生 `processed_count = granted+failed+skipped`、`pending_count = total - processed`。成功判定：`pending_count = 0` 且 `failed_count = 0` 且 `processed = total`；否则 `partial_failed`。分块大小默认 500（按 `user_id` 升序、`batch_id + status='pending'` 索引取块），每块一个短事务。
@@ -3613,12 +3621,12 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
 | 5 | `GET /admin/marketing/coupons/{template_id}/tag-grant-batches?status=&page=&page_size=` | 批次列表（按模板） | `marketing:read` | 只读；`page_size` 1–100，默认 20，按 `id DESC` |
 | 6 | `POST /admin/marketing/coupons/{template_id}/tag-grant-batches/{batch_id}/retry` | 失败重试 | `marketing:coupon` | 状态机幂等：`partial_failed` 续发 `pending/failed`、`blocked` 重新过闸、`succeeded`/`running` 返回当前视图、`pending` 409 `COUPON_TAG_BATCH_NOT_RETRYABLE` |
 | 7 | `GET /admin/marketing/coupons/{template_id}/tag-grant-batches/{batch_id}/items?status=&skip_reason=&user_id=&page=&page_size=` | 批次明细列表 | `marketing:read` | 只读；`page_size` 1–100，默认 20，按 `user_id ASC` |
-| 8 | `GET /admin/marketing/coupons/{template_id}/tag-grant-batches/{batch_id}/items/export?status=&skip_reason=` | 明细导出 CSV | `marketing:read` | 只读；单批最多 50000 行，UTF-8 `text/csv; charset=utf-8`，文件名 `coupon-tag-grant-{batch_id}.csv` |
+| 8 | `GET /admin/marketing/coupons/{template_id}/tag-grant-batches/{batch_id}/items/export?status=&skip_reason=` | 明细导出 CSV | `marketing:read` | 单批最多 50000 行，UTF-8 `text/csv; charset=utf-8`，文件名 `coupon-tag-grant-{batch_id}.csv`；成功导出写 1 条读审计日志（不含用户名单明文） |
 
 #### 42.3.2 圈人预览 `GET .../tag-grant/preview?tag_id=8`
 
 - 权限：`marketing:read`；只读，不写操作日志。校验：`tag_id` 正整数否则 400 `VALIDATION_ERROR`；模板不存在 404 `COUPON_TEMPLATE_NOT_FOUND`；标签不存在/已软删 404 `TAG_NOT_FOUND`；标签 `status != enabled`（停用/已合并）400 `TAG_DISABLED`。
-- 计数口径：`total_member_count` = `user_tag_member` 实时 `COUNT(*) WHERE tag_id=$1`（不用缓存 `member_count`）；`disabled_user_count` = 其中 `"user".status <> 1`；`missing_user_count` = `user_tag_member` 中在 `"user"` 无对应行；`already_owned_count` = 有效成员中 `EXISTS(coupon_instance WHERE template_id=$1 AND user_id=m.user_id)` 或 `EXISTS(coupon_tag_grant_item WHERE template_id=$1 AND user_id=m.user_id AND status='granted')`；`eligible_count = total - disabled - missing - already_owned`。`remaining_qty = total_qty - issued_qty`；`budget_sufficient = eligible_count <= remaining_qty`；`within_batch_limit = eligible_count <= 50000`。
+- 计数口径（按 §42.2.4 互斥划分）：`total_member_count` = `user_tag_member` 实时 `COUNT(*) WHERE tag_id=$1`（不用缓存 `member_count`）；`disabled_user_count` = 其中 `user` 存在但 `"user".status <> 1`；`missing_user_count` = `user_tag_member` 中在 `"user"` 无对应行；`already_owned_count` = 有效成员中 `EXISTS(coupon_instance WHERE template_id=$1 AND user_id=m.user_id)` 或 `EXISTS(coupon_tag_grant_item WHERE template_id=$1 AND user_id=m.user_id AND status='granted')`；`history_item_count` = 有效成员中**未计入 `already_owned`** 但 `EXISTS(coupon_tag_grant_item WHERE template_id=$1 AND user_id=m.user_id)`（不限明细 `status`）的人数；`eligible_count = total - disabled - missing - already_owned - history_item_count`（等价于有效成员中 `NOT EXISTS(coupon_instance)` 且 `NOT EXISTS(任意 coupon_tag_grant_item)`）。`sample_users` 按与 `eligible_count` 完全相同的过滤条件取 `user_id` 升序前 20 人（不含历史明细用户）。`remaining_qty = total_qty - issued_qty`；`budget_sufficient = eligible_count <= remaining_qty`；`within_batch_limit = eligible_count <= 50000`。
 - 响应样例：
 
 ```json
@@ -3636,6 +3644,7 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
   "disabled_user_count": 5,
   "missing_user_count": 0,
   "already_owned_count": 0,
+  "history_item_count": 0,
   "eligible_count": 195,
   "batch_limit": 50000,
   "within_batch_limit": true,
@@ -3665,9 +3674,9 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
 - 权限：`marketing:coupon`；无请求体（空对象或省略均可）。批次不存在或不属于路径 `template_id` 统一 404 `COUPON_TAG_BATCH_NOT_FOUND`（不泄露跨模板批次）。
 - 行为：`status='pending'` 时进入闸门事务，锁顺序固定为 `coupon_template(FOR UPDATE) → coupon_tag_grant_batch(FOR UPDATE)`（与现有定向发放/领取先锁模板一致，降低死锁）：
   1. 复核模板启用/未过期、标签存在且 `enabled`；
-  2. 按 42.3.2 口径实时取快照计数（`snapshot_member_count/disabled/missing/already_owned/eligible/remaining_qty`，`snapshot_at=now`）；
+  2. 按 42.3.2 口径实时取快照计数（`snapshot_member_count/disabled/missing/already_owned/history_item/eligible/remaining_qty`，`snapshot_at=now`）；
   3. 拦截条件（任一命中则本事务不写明细、不改 `issued_qty`，置 `status='blocked'`、写 `block_reason_code/message`、`total_count=0`、`budget_reserved=0` 并提交）：模板停用 `COUPON_OFF_SHELF`；固定券过期 `COUPON_EXPIRED`；标签不存在 `TAG_NOT_FOUND`；标签停用/合并 `TAG_DISABLED`；`eligible > 50000` → `COUPON_TAG_BATCH_LIMIT_EXCEEDED`；`eligible = 0` → `COUPON_TAG_NO_ELIGIBLE_USER`；`eligible > remaining_qty` → `COUPON_TAG_BUDGET_INSUFFICIENT`（`block_reason_message` 含所需/剩余张数）；
-  4. 通过则一次性预留整批预算（42.2.4 条件更新），写快照明细：`INSERT INTO coupon_tag_grant_item (batch_id, template_id, user_id, status, created_at, updated_at) SELECT ... FROM user_tag_member m JOIN "user" u ... WHERE m.tag_id=$tag AND u.status=1 AND NOT EXISTS(已持有) ORDER BY m.user_id`（行数须等于 `eligible`，否则回滚并按内部错误处理）；置批次 `status='running'`、`total_count=eligible`、`budget_reserved=eligible`、`started_at=COALESCE(started_at, now)`、`finished_at=NULL`、清空 `block_reason_*`；提交后 `tokio::spawn` 后台 worker（同 §16.6 成长值重算模式）并立即返回批次视图。
+  4. 通过则一次性预留整批预算（42.2.4 条件更新），写快照明细：`INSERT INTO coupon_tag_grant_item (batch_id, template_id, user_id, status, created_at, updated_at) SELECT ... FROM user_tag_member m JOIN "user" u ... WHERE m.tag_id=$tag AND u.status=1 AND NOT EXISTS(coupon_instance 同模板用户) AND NOT EXISTS(任意状态 coupon_tag_grant_item 同模板用户) ORDER BY m.user_id`（与 `eligible_count` 过滤谓词完全一致；行数须等于 `eligible`，否则回滚并按内部错误处理）。因闸门全程持有 `coupon_template FOR UPDATE` 行锁串行化并发闸门，且已排除全部历史明细行用户，**正常路径不会触发 `uk_coupon_tag_item_template_user` 23505**；`uk` 与行数一致性检查保留为最后防线，一旦触发数据库异常整批事务回滚（批次保持原状态、`issued_qty` 不变、0 明细、0 部分发放，HTTP 500 中文提示不泄露约束名），绝不部分发放；置批次 `status='running'`、`total_count=eligible`、`budget_reserved=eligible`、`started_at=COALESCE(started_at, now)`、`finished_at=NULL`、清空 `block_reason_*`；提交后 `tokio::spawn` 后台 worker（同 §16.6 成长值重算模式）并立即返回批次视图。
 - `status='running'`：不重复启动，返回当前进度视图（`idempotent=true`）；并发 execute 由模板行锁 + 批次行锁 + 状态条件更新串行化，worker 另以会话级 `pg_try_advisory_lock(hashtext('marketing:coupon_tag_grant:' || batch_id))` 防重。
 - `status='succeeded'/'partial_failed'/'blocked'`：幂等返回当前视图（`idempotent=true`），不改状态。
 - 预算不足时 **HTTP 仍为 200**，`status='blocked'` 且 `block_reason_code='COUPON_TAG_BUDGET_INSUFFICIENT'`，便于前端展示与批次审计；不产生任何 `coupon_instance`/`coupon_grant`。写操作日志 `coupon.tag_grant_execute`（开始/拦截分别记录）。
@@ -3692,6 +3701,7 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
     "disabled_count": 5,
     "missing_user_count": 0,
     "already_owned_count": 0,
+    "history_item_count": 0,
     "eligible_count": 195,
     "remaining_qty": 500,
     "captured_at": "2027-01-02T12:00:00+08:00"
@@ -3702,6 +3712,7 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
     "disabled_count": 6,
     "missing_user_count": 0,
     "already_owned_count": 2,
+    "history_item_count": 0,
     "eligible_count": 195,
     "remaining_qty": 500,
     "budget_required": 195,
@@ -3712,6 +3723,7 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
     "disabled_count": 1,
     "missing_user_count": 0,
     "already_owned_count": 2,
+    "history_item_count": 0,
     "eligible_count": 0,
     "remaining_qty": 0,
     "explanation_codes": [
@@ -3744,7 +3756,7 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
 }
 ```
 
-- **预览与执行人数差的解释字段**：`preview.*` 为创建时点计数；`snapshot.*` 为执行闸门时点计数（未执行前为 0、`captured_at=null`）；`delta.* = snapshot - preview`（无快照时全 0、`explanation_codes=[]`、`note=null`）；`explanation_codes` 仅在对应差值非 0 时出现：`TAG_MEMBERS_CHANGED`（成员总数变化）、`TAG_DISABLED_COUNT_CHANGED`（禁用排除变化）、`TAG_MISSING_USER_CHANGED`（用户缺失变化）、`TAG_ALREADY_OWNED_CHANGED`（已持有排除变化）、`TAG_BUDGET_CHANGED`（模板剩余量变化）；`note` 为后端按上述差值生成的中文说明（可空）。`blocked` 批次 `snapshot.budget_required = snapshot.eligible_count`、`budget_reserved = 0`、`counters.total = 0`；`partial_failed` 批次 `counters.pending > 0` 或 `failed > 0`。
+- **预览与执行人数差的解释字段**：`preview.*` 为创建时点计数；`snapshot.*` 为执行闸门时点计数（未执行前为 0、`captured_at=null`）；`delta.* = snapshot - preview`（含 `history_item_count`；无快照时各差值全 0、`explanation_codes=[]`、`note=null`）；`explanation_codes` 仅在对应差值非 0 时出现，固定顺序为：`TAG_MEMBERS_CHANGED`（成员总数变化）、`TAG_DISABLED_COUNT_CHANGED`（禁用排除变化）、`TAG_MISSING_USER_CHANGED`（用户缺失变化）、`TAG_ALREADY_OWNED_CHANGED`（已持有排除变化）、**`TAG_HISTORY_ITEM_CHANGED`（历史明细排除人数 `history_item_count` 变化，即两次时点之间新增/减少的「无券实例但已有任意 `coupon_tag_grant_item` 行」成员数）**、`TAG_BUDGET_CHANGED`（模板剩余量变化）；`note` 为后端按上述差值生成的中文说明（可空）：`history_item_count` 差值非 0 时在成员分项中包含「历史明细 ±n」，且**只要 `snapshot.history_item_count > 0`**（不论差值是否为 0）即在 `note` 末尾追加「；{n} 人已有历史发放记录，请在原批次重试」。`blocked` 批次 `snapshot.budget_required = snapshot.eligible_count`、`budget_reserved = 0`、`counters.total = 0`；`partial_failed` 批次 `counters.pending > 0` 或 `failed > 0`。
 - 进度轮询建议前端 1–2 秒一次，直到 `status ∈ {succeeded, partial_failed, blocked}` 停止；后端不提供推送。
 
 #### 42.3.6 失败重试 `POST .../tag-grant-batches/{batch_id}/retry`
@@ -3786,7 +3798,7 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
 }
 ```
 
-- 明细导出 `GET .../items/export`：权限 `marketing:read`；过滤同明细列表（不分页，单批 ≤50000 行）；响应头 `Content-Type: text/csv; charset=utf-8`、`Content-Disposition: attachment; filename="coupon-tag-grant-{batch_id}.csv"`；列固定为 `batch_id,template_id,user_id,user_no,nickname,status,skip_reason,error_code,error_message,instance_id,grant_id,attempts,processed_at`；CSV 转义沿用 `csv_escape`（含逗号/引号/换行时双引号包裹、引号翻倍）；`processed_at` 等时刻按北京时间 `YYYY-MM-DD HH:mm:ss`（§29.4），空值为空串；不含手机号等敏感信息；导出不写操作日志（与现有分析导出下载一致，若 05 要求可补读审计）。
+- 明细导出 `GET .../items/export`：权限 `marketing:read`；过滤同明细列表（不分页，单批 ≤50000 行）；响应头 `Content-Type: text/csv; charset=utf-8`、`Content-Disposition: attachment; filename="coupon-tag-grant-{batch_id}.csv"`；列固定为 `batch_id,template_id,user_id,user_no,nickname,status,skip_reason,error_code,error_message,instance_id,grant_id,attempts,processed_at`；CSV 转义沿用 `csv_escape`（含逗号/引号/换行时双引号包裹、引号翻倍）；`processed_at` 等时刻按北京时间 `YYYY-MM-DD HH:mm:ss`（§29.4），空值为空串；不含手机号等敏感信息。**导出读审计（01 裁定新增）**：每次成功导出写 1 条 `operation_log` 记录（经 `record_admin_action` → `SqlOperationLogGateway`），字段为 `module='marketing'`、`action='coupon.tag_grant_export'`、`object_type='coupon_tag_grant_batch'`、`object_id={batch_id}`、`object_label=模板名称`、`result=1`（并带请求上下文 `request_id/ip/user_agent`）；`after_json` 仅含 `template_id`、`template_name`、`batch_id`、`tag_id`、`tag_name`、`export_count`（实际导出数据条数，含筛选后为 0 的情况）及筛选条件 `status`/`skip_reason`，**不记录 `user_id`/`user_no`/`nickname` 或用户名单明文**。参数校验 400、无权限 403（既有 `result=0, FORBIDDEN` 失败日志）、跨模板/不存在 404 均不写成功导出读审计日志。
 
 #### 42.3.8 错误码表（稳定码 + 中文可读消息）
 
@@ -3813,17 +3825,17 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
 ### 42.4 关键规则落点与实现约束
 
 1. **超预算整批拦截、不部分发放**：预算校验与整批预留只在执行闸门的单个事务内、持有模板行锁时完成；不足即整批 `blocked` 且不创建明细、不改 `issued_qty`。发券阶段不再因预算失败（预算已整批预留），逐人失败仅为可重试的明细失败，不会出现「发了一部分才发现预算不够」。
-2. **重试幂等不重复发券**：三层保障——①明细状态机条件更新（`pending/failed → granted` 才写实例/发放记录，`granted` 不再处理）；②明细 `uk_coupon_tag_item_template_user (template_id, user_id)` 兜底同模板同用户跨批次唯一；③发放前查 `coupon_instance(template_id, user_id)` 存在性与 `coupon_claim_counter` 条件更新（复用 `increment_claim_counter`），并发被其他渠道发放/领取则转 `skipped` 并释放 1 个预留预算。批次级由 `uk_coupon_tag_batch_idem` + 状态机 + 模板/批次行锁 + 批次 advisory lock 防重入。
-3. **快照口径**：快照在执行闸门（实际发放开始）时点生成并冻结为明细行；之后标签成员增删、禁用、重算均不影响本批（重试也不重取快照，`blocked` 重试除外，因其尚未产生任何发放）。预览与执行差异通过 42.3.5 的 `preview/snapshot/delta/explanation_codes/note` 解释，前端须展示「创建预览 → 执行快照」差异原因，不得把预览人数当作最终发放人数。
+2. **重试幂等不重复发券**：三层保障——①明细状态机条件更新（`pending/failed → granted` 才写实例/发放记录，`granted` 不再处理）；②明细 `uk_coupon_tag_item_template_user (template_id, user_id)` 兜底同模板同用户跨批次唯一，正常路径由预览/快照排除「已存在任意 `coupon_tag_grant_item` 行的用户」主动避让，`uk` 仅作最后防线；③发放前查 `coupon_instance(template_id, user_id)` 存在性与 `coupon_claim_counter` 条件更新（复用 `increment_claim_counter`），并发被其他渠道发放/领取则转 `skipped` 并释放 1 个预留预算。批次级由 `uk_coupon_tag_batch_idem` + 状态机 + 模板/批次行锁 + 批次 advisory lock 防重入。
+3. **快照口径**：快照在执行闸门（实际发放开始）时点生成并冻结为明细行；之后标签成员增删、禁用、重算均不影响本批（重试也不重取快照，`blocked` 重试除外，因其尚未产生任何发放）。预览与执行差异通过 42.3.5 的 `preview/snapshot/delta/explanation_codes/note` 解释（含 `history_item_count` 差值与 `TAG_HISTORY_ITEM_CHANGED` / 「已有历史发放记录，请在原批次重试」提示），前端须展示「创建预览 → 执行快照」差异原因，不得把预览人数当作最终发放人数。
 4. **5 万单批异步执行与进度可见**：创建时即可发人数 >50000 拒绝，执行时再次校验；执行接口快速返回 `running`，后台 worker 按 500 条/块短事务推进并每块更新批次计数与 `updated_at` 心跳；前端轮询详情获取 `processed/total/granted/failed/skipped/pending`；`partial_failed` 可人工重试续发；重启不自动恢复（范围外），仅支持超 5 分钟心跳的 `running` 批次人工重试回收。
-5. **后台入口合并与前端约束**：现有 `CouponGrantDialog.vue` 在「发放对象」增加「按标签」选项（与指定用户/全部启用用户并列），选择启用标签后调用预览接口展示预计人数、排除禁用/已持有数、模板剩余量、5 万上限与是否足够；确认后按 创建 → 执行 → 轮询进度 → 展示结果/差异/拦截原因/重试/导出 串行调用；`idempotency_key` 由前端在每次确认提交时生成（≤64 字符，如 `coupon-tag:{template_id}:{tag_id}:{uuid}`），同一次提交网络重试复用同一键，改变标签或重新打开弹层重新生成。小程序无改动，复用 `/api/coupons/mine`。
-6. **权限、审计与脱敏**：写接口 `marketing:coupon`，读接口 `marketing:read`，无新增权限码；写操作与 403 拒绝均写 `operation_log`（`module='marketing'`，动作 `coupon.tag_grant_create/execute/retry/finish`，仅记 ID、状态与计数，不记用户明细/手机号/昵称列表）；接口与 CSV 不输出手机号；日志不打印完整 SQL 参数中的用户列表。
+5. **后台入口合并与前端约束**：现有 `CouponGrantDialog.vue` 在「发放对象」增加「按标签」选项（与指定用户/全部启用用户并列），选择启用标签后调用预览接口展示预计人数、排除禁用/已持有/历史明细（`history_item_count`）数、模板剩余量、5 万上限与是否足够；确认后按 创建 → 执行 → 轮询进度 → 展示结果/差异/拦截原因/重试/导出 串行调用；`idempotency_key` 由前端在每次确认提交时生成（≤64 字符，如 `coupon-tag:{template_id}:{tag_id}:{uuid}`），同一次提交网络重试复用同一键，改变标签或重新打开弹层重新生成。预览 `history_item_count > 0` 或 `delta.note` 含「已有历史发放记录，请在原批次重试」时提示运营前往原批次重试。小程序无改动，复用 `/api/coupons/mine`。
+6. **权限、审计与脱敏**：写接口 `marketing:coupon`，读接口 `marketing:read`，无新增权限码；写操作、导出读审计与 403 拒绝均写 `operation_log`（`module='marketing'`，写动作 `coupon.tag_grant_create/execute/retry/finish` 与读审计动作 `coupon.tag_grant_export`，仅记 ID、状态、标签/模板标识与计数/导出条数，不记用户明细/手机号/昵称列表/用户 ID 名单）；接口与 CSV 不输出手机号；日志不打印完整 SQL 参数中的用户列表。
 7. **与既有流程的兼容**：`POST /admin/marketing/coupons/{id}/grant`（users/all）行为与错误码不变；`GET /admin/marketing/coupon-grants` 不变（按标签发放的记录以 `channel='grant'` 出现，可经明细表 `grant_id` 反查批次）；`coupon_template.issued_qty` 仍由所有渠道共用，按标签批次与领券/手动发放/兑换在同一行锁与条件更新下互不超发；`coupon_instance` 退款/核销/过期逻辑零改动。
 
 ### 42.5 验收与测试要点（交 07/05）
 
 - 迁移：独立隔离库 `up → down → up` 与全新库 `sqlx::migrate!` 通过；确认旧代码在迁移后无回归。
-- 核心用例：预览排除禁用/已持有/缺失用户计数正确；创建幂等（同键同负载返回原批次、异负载 409）；执行超预算整批 `blocked`（无实例、无发放记录、`issued_qty` 不变，复现 TAG-E-11）；执行成功 195 人发 195 张且我的券/发放记录可见（TAG-N-08 语义）；快照后成员变化不影响已发；`partial_failed` 重试仅补发失败/待处理且不重复（`uk_coupon_tag_item_template_user` 与状态条件更新验证）；`blocked` 预算增加后重试成功；并发 execute/retry 不重复发放；并发手动发券/领券与闸门/逐人发放不超发、不重复；跨批次同模板同用户只发 1 张；停用/合并/删除标签与模板停用/过期拦截；50000 上限拒绝与 >块大小（如 1200 人）多块进度计数一致；权限 403 与失败日志；导出 CSV 列/时间格式/转义/行数；标签引用网关 `TAG_IN_USE` 删除/合并拦截。
+- 核心用例：预览排除禁用/已持有/缺失用户计数正确；创建幂等（同键同负载返回原批次、异负载 409）；执行超预算整批 `blocked`（无实例、无发放记录、`issued_qty` 不变，复现 TAG-E-11）；执行成功 195 人发 195 张且我的券/发放记录可见（TAG-N-08 语义）；快照后成员变化不影响已发；`partial_failed` 重试仅补发失败/待处理且不重复（`uk_coupon_tag_item_template_user` 与状态条件更新验证）；`blocked` 预算增加后重试成功；并发 execute/retry 不重复发放；并发手动发券/领券与闸门/逐人发放不超发、不重复；跨批次同模板同用户只发 1 张；批次 1 留 `failed/skipped` 历史明细 → 批次 2 预览与快照排除该用户（计入 `history_item_count`）且不报 500、`delta` 差异码与「请在原批次重试」提示、原批次重试可补发；导出 CSV 列/时间格式/转义/行数与导出读审计日志（字段齐全、无用户名单明文、400/404 不写成功日志）；标签引用网关 `TAG_IN_USE` 删除/合并拦截。
 - 性能：50k 批次在本地隔离环境观察执行耗时、分块事务时长、模板行锁持有时间（仅闸门事务）；不在未获准环境压测。
 
 ### 42.6 对原估工期（3–4 个工作日）的实际影响与开工输入清单
@@ -3831,3 +3843,99 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
 - **工期影响**：原 3–4 个工作日估算对应「同步复用现有发放事务的 `target=tag`」量级；本设计新增异步批次状态机、整批预算预留与释放、失败重试幂等、50k 分块进度、明细导出、标签引用网关，实现与验证面明显扩大。按现有单后端实现（07）+ 前端并行（04）+ 独立验收（05）假设，预计总工期 **5–6 个工作日**，较原估算增加约 **1.5–2.5 个工作日**；主要增量在：迁移与闸门/worker/重试（+0.5–1 天）、并发与幂等集成测试（+0.5–1 天）、后台弹层合并与批次进度/导出界面（+0.5 天）。若要求保留 3–4 天，需要缩减范围（例如去掉明细导出或不做 blocked 重试），否则建议按 5–6 天排期；此为实现前估算，非承诺日期。
 - **交 07（Rust 后端）开工输入**：① 以本节 §42.2 DDL 落 `migrations/20270102120000_create_coupon_tag_grant_batch.{up,down}.sql` 并在隔离库验证；② 领域层新增批次/明细常量、状态与错误码（`crates/domain/src/marketing.rs`），实现 `CouponTagReferenceGateway`（查 `coupon_tag_grant_batch` 去重模板）；③ 基础设施层新增按标签发券服务（预览/创建/闸门/worker/重试/列表详情/明细/导出），复用 `resolve_instance_validity`、`increment_claim_counter`、`record_admin_action`/`require_permission`、`csv_escape` 与时间格式工具；锁顺序固定 `coupon_template → coupon_tag_grant_batch → coupon_tag_grant_item/coupon_claim_counter`，worker 用会话级 advisory lock，分块默认 500；④ API 层按 §42.3 路径挂到 `routes.rs`（置于 `/admin/marketing/coupons` 下以沿用权限映射）与 `crates/api/src/marketing/admin.rs`，导出走 `text/csv; charset=utf-8`；⑤ `state.rs` 将 `NoopCouponTagReferenceGateway` 替换为真实实现；⑥ 不改 `coupon_template`/`coupon_instance`/`coupon_grant` 结构与旧 `/grant` 行为；⑦ 按 §42.5 补齐单元/集成/并发/迁移测试并执行 fmt、clippy、workspace 测试；⑧ 实现完成后在 TECH 新增实现落点与证据（勿改 PROGRESS.md 由 01 统一维护）。
 - **交 04（admin-web 前端）开工输入**：① 在现有 `CouponGrantDialog.vue` 的「发放对象」增加「按标签」单选，复用 `GET /admin/tags?status=enabled`（需 `tag:read`，无权限时给出降级提示），选中后调 `GET .../tag-grant/preview` 展示预计可发人数、排除禁用/已持有数、模板剩余量、5 万上限与不足提示；② 提交时生成 `idempotency_key`（同次重试复用、换标签/重开弹层重新生成），依次调 创建 → 执行 → 轮询详情（1–2 秒，终态停止），展示进度 `processed/total`、成功/失败/跳过、拦截原因、预览→快照差异（`delta.explanation_codes/note`）；③ `partial_failed`/`blocked` 提供「重试」按钮调 retry 并继续轮询；④ 在发放与领取页提供批次列表/明细查看与 CSV 导出入口（下载链接带鉴权头需沿用现有下载方式或由后端支持，按现有 admin-web 下载模式实现）；⑤ 商户文案遵循 §40（不显示错误码/表名/权限码，错误经 `sanitizeMerchantMessage` 清洗；技术详情仅超管可见）；⑥ 现有渠道 `grant` 文案与筛选保持兼容（可标注「定向发放/按标签」），`inferRequiredPermission` 无需新增规则；⑦ 补 Vitest 组件/工具测试与手工联调截图；小程序不改。
+
+### 42.7 实现落点与口径说明（07 后端实现补充，2027-01-02）
+
+#### 42.7.1 迁移与代码落点
+
+- 迁移（普通事务型 DDL，非 `-- no-transaction`）：
+  - `migrations/20270102120000_create_coupon_tag_grant_batch.up.sql`：按 §42.2.2 原文建 `coupon_tag_grant_batch`、`coupon_tag_grant_item` 及全部 CHECK / UK / FK / 索引（批次表含 01 裁定方案 A 新增的 `preview_history_item_count`、`snapshot_history_item_count` 两列）。
+  - `migrations/20270102120000_create_coupon_tag_grant_batch.down.sql`：逆序 `DROP TABLE IF EXISTS coupon_tag_grant_item; DROP TABLE IF EXISTS coupon_tag_grant_batch;`（不影响已发放的 `coupon_instance` / `coupon_grant`）。
+  - `migrations/README.md` 已补登 `20270102120000`；不改 `coupon_template`/`coupon_instance`/`coupon_grant` 结构，不改权限表与种子（无新增权限码）。
+- 领域层 `crates/domain/src/marketing.rs`：批次/明细状态、跳过原因、差异码、`COUPON_TAG_LIMIT=50000`、`DEFAULT_COUPON_TAG_BATCH_SIZE=500`、`COUPON_TAG_GRANT_ITEM_FAILED` 常量与中文消息，全部请求/响应 serde 结构（时间字段统一 `serde_beijing` / `serde_beijing_opt`，输出 `YYYY-MM-DDTHH:mm:ss+08:00`），纯函数 `build_coupon_tag_delta`（含 `TAG_HISTORY_ITEM_CHANGED` 差异码固定顺序与「已有历史发放记录，请在原批次重试」中文 `note`）、`coupon_tag_csv_escape`（逗号/双引号/LF/CR 包裹并双写双引号）、`coupon_tag_parse_page` 等，附 6 个纯逻辑单元测试。
+- 基础设施层 `crates/infra/src/marketing/tag_grant.rs`（挂入 `marketing/mod.rs` 并 re-export）：
+  - `SqlCouponTagReferenceGateway`：查询 `coupon_tag_grant_batch JOIN coupon_template` 按 `template_id` 去重升序（含 `blocked` 批次）；`crates/api/src/state.rs` 已将 `TagService` 的 `coupon_refs` 从 `NoopCouponTagReferenceGateway` 替换为该实现（生产 `assemble`/`new`/`new_with_services` 唯一装配点），删除、合并预览、合并确认均返回既有 409 `TAG_IN_USE`。
+  - `MarketingService` 扩展 8 个方法：`admin_coupon_tag_preview`、`admin_create_coupon_tag_batch`、`admin_execute_coupon_tag_batch`、`admin_get_coupon_tag_batch`、`admin_list_coupon_tag_batches`、`admin_retry_coupon_tag_batch`、`admin_list_coupon_tag_items`、`admin_export_coupon_tag_items`。
+  - 复用 `coupon.rs` 的 `increment_claim_counter`（可见性 `private` → `pub(crate)`，逻辑未改）与 `model.rs` `CouponTemplateRow::to_input().resolve_instance_validity(now)`，写 `coupon_instance(status='unused')` 与 `coupon_grant(channel='grant', operator=batch.created_by_name 已截 64 字符, operator_id=batch.created_by)`。
+  - 分块大小：`MarketingService::coupon_tag_batch_size` 默认 `500`（可用环境变量 `COUPON_TAG_GRANT_BATCH_SIZE` 覆盖，范围 1–5000）。
+- API 层：
+  - `crates/api/src/marketing/admin.rs` 新增 8 个 handler；`crates/api/src/routes.rs` 在 `/admin/marketing/coupons` 下挂 7 条 route（对应 8 个方法，参数段沿用 `{id}` 避免 matchit 同位置通配参数名冲突，运行时路径与 §42.3 完全一致）：
+    1. `GET /admin/marketing/coupons/{template_id}/tag-grant/preview`（`marketing:read`）
+    2. `POST /admin/marketing/coupons/{template_id}/tag-grant-batches`（`marketing:coupon`）
+    3. `POST /admin/marketing/coupons/{template_id}/tag-grant-batches/{batch_id}/execute`（`marketing:coupon`）
+    4. `GET /admin/marketing/coupons/{template_id}/tag-grant-batches/{batch_id}`（`marketing:read`）
+    5. `GET /admin/marketing/coupons/{template_id}/tag-grant-batches`（`marketing:read`）
+    6. `POST /admin/marketing/coupons/{template_id}/tag-grant-batches/{batch_id}/retry`（`marketing:coupon`）
+    7. `GET /admin/marketing/coupons/{template_id}/tag-grant-batches/{batch_id}/items`（`marketing:read`）
+    8. `GET /admin/marketing/coupons/{template_id}/tag-grant-batches/{batch_id}/items/export`（`marketing:read`）
+  - 全部鉴权经 `MarketingService::require_permission`（`operation_log` 失败日志由既有 `write_denied_log` 落库）；请求体用 `Bytes` 解析保证非法 JSON/字段类型统一返回 400 `VALIDATION_ERROR`（含 `field`），查询参数手动解析保证 `status/skip_reason/user_id/page/page_size/tag_id` 非法均返回 `VALIDATION_ERROR` 而非 Axum 默认纯文本 400。
+  - CSV 导出返回 `text/csv; charset=utf-8` 与 `Content-Disposition: attachment; filename="coupon-tag-grant-{batch_id}.csv"`，无 BOM、LF 行尾、`processed_at` 为 `YYYY-MM-DD HH:mm:ss` 北京时间；成功导出复用 `record_admin_action` 写 1 条 `coupon.tag_grant_export` 读审计日志（`result=1`，`after_json` 含 `template_id/template_name/batch_id/tag_id/tag_name/export_count` 与筛选 `status/skip_reason`，不含用户名单明文；参数 400 与 403/404 失败不写成功导出日志）。
+
+#### 42.7.2 并发、预算与锁实现要点
+
+- 固定锁顺序：`coupon_template FOR UPDATE` → `coupon_tag_grant_batch FOR UPDATE` → `item` / `coupon_claim_counter`（gate 用 `FOR UPDATE OF b` 仅锁批次行）。所有重试的状态判定都在取得 template + batch 行锁后重新读取，保证并发 `execute`/`retry` 下状态机迁移幂等（`retry_count` 只对一次合法迁移递增）。
+- 预算与计数口径：
+  - 预留：闸门事务内 `UPDATE coupon_template SET issued_qty = issued_qty + eligible WHERE ... AND issued_qty + eligible <= total_qty` 成功后一次性写入 `eligible` 条明细（`INSERT ... SELECT ... ORDER BY m.user_id`），行数 != `eligible` 时整体回滚（`tx` 丢弃回滚），批次保持原状、`issued_qty` 不变、0 实例。
+  - 释放：worker 逐人处理（项级 SAVEPOINT 隔离），`skipped`（`user_missing`/`already_owned`/`limit_reached`）在同一分块事务内 `issued_qty - 1` 并将 `budget_reserved` 累减跳过数；`granted`/`failed` 不释放预留。批次计数每块按 `coupon_tag_grant_item` 实际 `COUNT(*) FILTER` 回写，避免 `failed -> granted` 重试造成重复计数。预算全部处理完后满足 `issued_qty`（本批未释放部分）守恒。
+  - `budget_reserved` 为「尚未因跳过而释放的预留量」（初始 = `eligible`，随跳过递减，`blocked` = 0）；BatchView `snapshot.budget_required = snapshot_eligible_count`、`snapshot.budget_reserved` 取该列，`preview.captured_at` 取 `created_at`（DDL 无独立 `preview_at` 列）。`retry` 仅置 `running` 后处理 `pending/failed`，不重取快照、不新增预算预留（响应在 `tokio::spawn` 前读取，稳定返回 `status='running', idempotent=false`）。
+- 三层防重与跳过口径：
+  - 明细条件更新 `WHERE id=$1 AND status IN ('pending','failed')`（受影响行数 != 1 时项级 SAVEPOINT 回滚，撤销本项 counter/instance/grant 写入），跨批次/跨渠道 `uk_coupon_tag_item_template_user(template_id, user_id)`，以及 `coupon_instance` 存在性检查 + `increment_claim_counter` 条件递增。
+  - 跳过优先级：用户物理不存在 → `user_missing`；已有 `coupon_instance` → `already_owned`；无实例但 `coupon_claim_counter` 达限/递增失败 → `limit_reached`。快照后账号仅被禁用（`status<>1`）但行仍存在时不跳过（快照冻结，§42.4.3）。
+- worker 会话级锁与连接安全：
+  - 锁表达式严格为 `pg_try_advisory_lock(hashtext('marketing:coupon_tag_grant:' || $1))` / 对应 `pg_advisory_unlock`，`$1` 为 `batch_id` 字符串（会话级，非 `pg_advisory_xact_lock`）。
+  - worker 只从池中取 **1 个专用连接**（`pool.acquire()` 并立刻 `close_on_drop()`）：抢锁重试、分块短事务（`lock_conn.begin()`）与 finalize 全部复用该物理连接，全程池占用恒为 1（避免持锁连接再取池连接导致小连接池饥饿）。拿到锁后复核批次仍 `running` 才驱动；显式 `unlock` 后 `lock_conn.close().await` 物理关闭，异常/panic/取消时 `close_on_drop` 直接关闭物理连接释放会话锁。进程重启不注册任何自动补偿任务。
+  - 抢锁策略：非阻塞 `pg_try_advisory_lock` 失败时，若批次仍 `running` 则 50ms 短睡重试至多 30s（避免前序 worker 已完成提交但尚未 unlock 时新 worker 直接退出导致卡 `running`），拿到后再次校验 `status='running'`。
+  - 分块游标：`WHERE batch_id=$1 AND user_id > $last_user_id AND status IN ('pending','failed') ORDER BY user_id ASC LIMIT $chunk_size FOR UPDATE`，单遍推进 `last_user_id`（同一轮内失败项不在本轮重复尝试，终态由 finalize 汇总为 `succeeded` 或 `partial_failed`）。块级事务失败（连接/锁超时等）：回滚该块，另以锁连接短事务将仍 `running` 的批次标记为 `partial_failed`（写 `last_error_code=COUPON_TAG_GRANT_ITEM_FAILED`、中文消息、重算计数、`finished_at`），并写 `coupon.tag_grant_finish` 后退出。
+  - finalize：仍 `running` 时，若 `failed=0 && pending=0` 置 `succeeded` 并清 `last_error_*`，否则置 `partial_failed` 并保留固定错误码与中文消息（内部错误细节仅进服务端 `tracing` 日志，不落 `error_message` 原始 SQL 错误），写 `finished_at`，提交并释放锁后写 `coupon.tag_grant_finish` 日志。
+
+#### 42.7.3 契约细节调和与 01 裁定落地记录
+
+以下为契约文本内部张力或未唯一确定点；其中第 1、2 项已由 01 于 2027-01-02 裁定并落地到代码与 §42.2/§42.3 正文，第 3–5 项为保持一致的实现口径（在测试中固定行为）：
+
+1. **`per_user_limit > 1` 与「每人最多 1 张」口径张力 —— 【01 已裁定（2027-01-02），已落地】**：维持「按标签渠道同一模板同一用户至多 1 张」实现不变（与 §42.3.2、uk 一致，即使 `per_user_limit > 1`，已有该模板券实例的用户也计入 `already_owned` 排除）；已修正 §42.2.1 第 4 点「限领 2、已领 1 可再发 1 张」的矛盾举例，明确 `per_user_limit` 仅作为全渠道上限经 `coupon_claim_counter` 对无券实例用户兜底（领后退券等场景记 `skipped/limit_reached` 并释放预算）。
+2. **跨批次历史非 `granted` 明细与 `uk_coupon_tag_item_template_user` 冲突 —— 【01 已裁定方案 A（2027-01-02），已落地】**：
+   - 预览计数、`sample_users`、创建 `preview_*`、闸门快照与 `INSERT ... SELECT` 统一排除「已存在任意 `coupon_tag_grant_item` 行（`pending/granted/failed/skipped` 不论状态）」的用户（有券实例或 `granted` 明细的归 `already_owned`，其余历史明细用户计入 `history_item_count`），正常路径不再触发 uk `23505`；`uk` 约束、`inserted_rows != eligible` 检查与错误整体回滚保留为最后防线。
+   - 计数划分与展示：新增互斥计数 `history_item_count`（不含已计入 `already_owned` 的用户，保持 `already_owned_count` 「已持有」语义纯粹），`eligible_count = total - disabled - missing - already_owned - history_item_count`。批次表 `coupon_tag_grant_batch`（本任务未合并新表）新增 `preview_history_item_count` / `snapshot_history_item_count` 两列（含 `>=0` CHECK 与默认值 0），迁移文件名与版本号 `20270102120000` 不变、不改 `uk` 与三张旧券表。
+   - 差异解释：新增稳定码 **`TAG_HISTORY_ITEM_CHANGED`**（`history_item_count` 快照减预览差值非 0 时出现，固定顺序位于 `TAG_ALREADY_OWNED_CHANGED` 之后、`TAG_BUDGET_CHANGED` 之前）；当 `snapshot.history_item_count > 0` 时 `delta.note` 末尾追加「；{n} 人已有历史发放记录，请在原批次重试」（差值为 0 也提示）。预览响应与 BatchView 的 `preview/snapshot/delta` 均返回 `history_item_count` 字段。
+3. **时间与 stale 判定时钟源**：`updated_at`/`started_at`/`finished_at`/`processed_at` 均使用 `MarketingService.now()`（与现有营销服务时钟一致），`running` 的 stale 判定用 `updated_at < self.now() - 5 分钟`（而非 SQL `now()`），避免测试 `FixedClock` 与数据库系统时钟不一致导致误判 stale；05 可用推进 `marketing_clock` 或直接 SQL 更新 `updated_at` 构造。
+4. **分页越界与导出参数**：`status/skip_reason` 空字符串按现有营销列表 `clean_text` 视为不筛选、非枚举值 400；`page`/`page_size` 非整数 400 `VALIDATION_ERROR`（field 对应），整数越界 clamp（`page` 最小 1，`page_size` 限制在 1–100，默认 1/20）。导出「不分页」忽略 `page/page_size`，过滤参数 `status/skip_reason/user_id` 与明细列表一致（`user_id` 可选正整数，非法 400）。
+5. **幂等视图与审计日志**：`execute`/`retry` 的幂等重放（`idempotent=true`）与 409 拒绝不写成功操作日志（403 拒绝已由 `require_permission` 写失败日志）；`blocked` 重试仍被拦截也写 `coupon.tag_grant_retry`（记录 `retry_count`、`from_status`、`block_reason_code`）。`stale running` 人工回收在单事务内直接置为 `running`（续发语义）并 `retry_count+1`、清 `last_error_*`，避免暴露瞬时 `partial_failed` 窗口；`stale running` 判定到外部 worker 正持锁时不回收、返回 `idempotent=true`。
+
+#### 42.7.4 验证证据与未覆盖规模项
+
+验证环境：本机 HopeRight · leooo（Windows ARM64，Rust 1.101.0），工作树 `C:\My_Project_Leo\TraeStage3\wt\coupon-tag-be`（分支 `feat/coupon-tag-be`）；隔离 PostgreSQL 17.12 容器 `coupon-tag-be-pg`（`127.0.0.1:45025`）。`PATH` 追加本机 `C:\My_Project_Leo\TraeStage3\llvm\SourceDir\LLVM\bin`（`ring` 在 Windows ARM64 MSVC 构建需 `clang`）；测试设置 `TEST_DATABASE_URL`（真实 PG schema 集成，非 skip 假通过）。
+
+以下首轮验证在 `68fcb70` 执行；01 三点裁定后的**最终修改提交**按 01 指定复跑了 `fmt` / `clippy` / 域单测 / 定向集成测试（以及新 DDL 的 CLI 迁移闭环），全部在最终代码上通过（未在最终提交重跑 workspace 全量，下方 workspace 全量数字如实标注为 `68fcb70` 历史记录）：
+
+- `cargo fmt --all -- --check`：通过（exit 0，首轮与最终修改后均通过）。
+- `cargo clippy --workspace --all-targets --locked -- -D warnings`：通过（exit 0，首轮与最终修改后均通过）。
+- 领域单元测试：`cargo test -p shop-domain --lib --locked` → 最终修改后实测 **71 passed, 0 failed**（含 `coupon_tag_unit_tests` 6 项：差异码固定顺序与中文 note 样式（含 `TAG_HISTORY_ITEM_CHANGED` 顺序与「已有历史发放记录，请在原批次重试」提示）、差值为 0 不出码但有历史人数仍出提示/历史归零不出提示规则、无快照零值/null note、参数解析与 CSV 转义、北京时区序列化、`history_item_count=0` 时样例 `note` 与 §42.3.5 完全吻合）。
+- 本功能定向集成测试：`cargo test -p shop-api --test coupon_tag_grant_tests --locked -- --test-threads=4` → 最终修改后实测 **18 passed, 0 failed**（`crates/api/tests/coupon_tag_grant_tests.rs`，含真实 PG schema 与真实后台 worker，非 skip），逐条对应：
+  1. `preview_counts_exclusions_and_error_codes`：排除禁用/已持有/缺失用户与去重计数（`history_item_count` 默认 0）、`sample_users` ≤20 排序且无手机号、非法/缺失 `tag_id` 400、模板/标签 404、软删优先 `TAG_NOT_FOUND`、停用/合并 `TAG_DISABLED` 带 `details.tag_status`、模板停用/过期预览仍 200、预览不写操作日志。
+  2. `create_idempotency_conflict_validation_and_concurrency`：trim 规范化、同键同负载幂等重放不重写 create 日志、异负载（remark/tag_id/template）409 `IDEMPOTENCY_CONFLICT`、64 中文字符 key 通过/65 拒绝、remark 201 拒绝、`eligible=0`/模板停用/过期/标签缺失错误码、预算不足创建不拒绝、8 并发同键仅 1 落库/1 非幂等返回/1 条 create 日志。
+  3. `budget_insufficient_blocks_whole_batch_no_partial_grant`：超预算 HTTP 200 `blocked` + `COUPON_TAG_BUDGET_INSUFFICIENT`（消息含所需 5/剩余 3），0 实例、0 发放记录、0 明细、`issued_qty` 不变、预算字段全 0，写 execute 拦截日志，再 execute 幂等，直接 SQL 违反 blocked CHECK 被拒。
+  4. `execute_success_visible_in_mp_and_admin_grants_and_audit_logs`：execute 返回 `running, idempotent=false` → 后台 worker 至 `succeeded`；我的券 `/api/coupons/mine`（真实 mp 登录用户，`channel=grant`）与后台 `/admin/marketing/coupon-grants?channel=grant` 可见；明细 `instance_id/grant_id` 齐全、attempts=1；`coupon.tag_grant_finish` 日志落库且不含手机号；终态 execute/retry 幂等。
+  5. `snapshot_frozen_after_create_and_delta_explanation_codes`：创建后增删成员/禁用/缺失行/手工发券改变预算 → 执行快照实时重算，5 个差异解释码按固定顺序全部出现、`note` 非空，按快照冻结仅发目标用户（后续成员变动与重试不补发）。
+  6. `retry_partial_failed_only_resumes_pending_failed_and_never_duplicates`：`partial_failed`（15 granted + 3 failed + 2 pending）retry 只补 5 条，`granted` 明细 `instance_id/grant_id/attempts` 完全不变、重试 `issued_qty` 不二次增加、实例 `COUNT(DISTINCT user_id)=20` 无重复、`retry_count=1`、写 retry 日志。
+  7. `retry_skips_release_budget_and_three_layer_dedup_holds`：构造 `user_missing`（删用户）、`already_owned`（他渠道抢先发）、`limit_reached`（无实例但计数器达限）三类跳过 → `skip_reason` 精确对应，每次跳过同步释放预算（`issued_qty` 与实例数守恒为 4，`budget_reserved` 减至 granted 数 3），`succeeded` 且 `granted=3, skipped=3, failed=0, total=6` 满足终态 CHECK，`skip_reason` 过滤生效。
+  8. `blocked_retry_recheck_and_gate_block_reasons_and_50000_limit`：`blocked` 预算仍不足 retry 保持 blocked 并 `retry_count+1`，预算补足后 retry 成功 `succeeded`；执行闸门逐一验证 `COUPON_OFF_SHELF`/`COUPON_EXPIRED`/`TAG_DISABLED`（恢复标签后 retry 成功）/`TAG_NOT_FOUND`/`COUPON_TAG_NO_ELIGIBLE_USER`/`COUPON_TAG_BATCH_LIMIT_EXCEEDED`；真实造 **50001** 个启用用户验证预览 `within_batch_limit=false`、创建 409（含 `details.eligible_count=50001, limit=50000`）与执行闸门二次超限 `blocked` 0 发放。
+  9. `state_machine_illegal_transitions_and_concurrent_execute_and_retry`：`pending` retry 409 `COUPON_TAG_BATCH_NOT_RETRYABLE` 且状态不变；12 并发 execute 仅 1 个非幂等、40 张恰好一次；`succeeded` execute 幂等；`partial_failed` 调 execute 返回 `idempotent=true` 且停留 `partial_failed` 不续发（只有 retry 续发）；12 并发 retry 同一 `partial_failed` 后 `retry_count=1`、30 人各 1 实例无重复。
+  10. `stale_running_recovery_and_advisory_lock_guard`：`running` 心跳未超 5 分钟不回收；超 5 分钟但外部会话持批次 advisory lock 不回收；释放锁后 stale 回收续发成功且不重复预留预算。
+  11. `cross_batch_and_other_channels_uniqueness_and_no_oversell`：`per_user_limit=5` 下跨批次同模板同用户仍至多 1 张（EXISTS 排除 + 预览口径）；SQL 直插重复 `(template_id, user_id)` 明细被 uk 拒绝；按标签 execute 与 mp 领取、手动 `/grant` 并发后 `issued_qty <= total_qty` 且实例总数等于 `issued_qty`；旧 `/grant` `target=tag` 仍 400 `VALIDATION_ERROR`。
+  12. `permissions_401_403_denied_logs_and_no_new_permission_seeds`：8 接口无 token/坏 token 401 `UNAUTHORIZED`；仅 `marketing:read` 读全通、写全 403 且有 `result=0, error_code='FORBIDDEN'` 失败日志；仅 `marketing:coupon` 读全 403；`decoration:edit` 不可读；无营销权限 8 接口全 403；权限表无新增标签发券权限码且 `marketing:read/coupon` 各 1 条。
+  13. `items_pagination_filters_csv_export_and_cross_template_scoping`：分页、`has_more`、越界 clamp、`user_id` 过滤、6 类非法参数 400 field；CSV 响应头/固定表头/无手机号/含逗号+双引号+内嵌换行昵称经完整 CSV 解析还原正确、每条 13 列、`processed_at` 为 `YYYY-MM-DD HH:mm:ss`；**导出读审计日志断言**：`?status=bogus` 400 导出前 0 条成功日志 → 全量导出后产生 1 条 `action='coupon.tag_grant_export', result=1, module/object_type/object_id` 正确的日志，`after_json` 含 `template_id/batch_id/tag_id/tag_name/export_count=6` 且不含哨兵昵称/`user_id`/`user_no`/`nickname` → `?status=skipped` 筛选导出记录第 2 条日志且 `export_count=0, status='skipped'` → 跨模板 404 导出后成功导出日志仍为 2 条；批次列表 `status` 过滤/分页/非法 status 400；跨模板访问 5 个接口统一 404 `COUPON_TAG_BATCH_NOT_FOUND`。
+  14. `multi_chunk_1200_users_progress_consistency_and_export_count`：1200 用户（>2 个默认 500 分块）多块进度 `pending=total-processed`、分项和=processed 单调推进至 `succeeded`，1200 实例与 `issued_qty` 一致、明细 summary 一致、CSV 1201 行。
+  15. `tag_reference_gateway_real_wiring_blocks_delete_and_merge`：生产默认 `AppState` 装配真实网关，未引用标签可预览合并/删除，存在 `blocked` 批次及其他批次引用时删除/合并预览/合并确认全部 409 `TAG_IN_USE` 且 `references` 去重包含 `blocked` 批次模板；无引用标签可正常删除。
+  16. `migration_up_down_up_preserves_instances_and_fresh_db_sqlx_migrate`：三张旧券表无新增列；schema 内 down→up 保留既有券实例并完整恢复索引；全新空库 `sqlx::migrate!` run → `undo` 本版本 → 再 `run` 全部通过、两表与台账正确重建（最终修改后已随 18 用例全量通过）。
+  17. `cross_batch_non_granted_uk_conflict_rolls_back_atomically`（保留并扩展为「正常避让 + 最后防线回滚」双验证）：批次 1 留 `failed` + `granted` 明细 → 批次 2 预览 `already_owned=1, history_item=1, eligible=1`、`sample_users` 仅含可发新用户；**最后防线**：测试专用 `BEFORE INSERT` 触发器对本批强制抛 SQLSTATE `23505` → 闸门整批回滚（HTTP 500 `INTERNAL_ERROR`、中文消息不含约束名/触发器名），批次保持 `pending`、`snapshot_at` 为空、`issued_qty` 不变、0 部分明细、同批新用户未发放；删除触发器后再次 execute 正常 200 `running` → `succeeded`，只写新用户 1 条明细与 1 张券，`delta.explanation_codes=[]` 且 `note` 含「已有历史发放记录，请在原批次重试」。
+  18. `cross_batch_failed_history_excluded_preview_no_500_and_original_batch_retry`（01 裁定 2 指定新增）：**批次 1 留 `failed`（2 人）+ `skipped`（1 人）明细 → 批次 2 同标签预览排除这些用户且不 500**（`history_item_count=3, already_owned=1, eligible=0, sample_users=[]`）；全被历史占用时创建返回 409 `COUPON_TAG_NO_ELIGIBLE_USER`（非 500）；加入新用户后批次 2 创建/执行/终态全通（仅新用户得券，历史 `failed/skipped` 用户 0 实例）；随后**在原批次 `b1` retry** 成功补发 `u1/u2`（`u3` skipped 终态不动，`succeeded` 且 `issued_qty` 与实例数守恒为 4）；第二部分构造创建预览后另一批次留下 `failed` 明细，执行时 `delta.history_item_count=1` 且 `explanation_codes=["TAG_HISTORY_ITEM_CHANGED","TAG_BUDGET_CHANGED"]`（后者因前批预留 1 张未释放预算 `remaining_qty 100→99`），`note` 精确等于「执行快照较创建预览：成员 0（历史明细 +1），可发人数 3 → 2，剩余发放量 100 → 99；1 人已有历史发放记录，请在原批次重试」，全模板无重复明细用户（uk 维度 0 冲突）。
+- 全量 workspace 测试（**`68fcb70` 裁定修改前历史记录，最终提交未重跑**）：`cargo test --workspace --locked --no-fail-fast -- --test-threads=6`（真实连 `TEST_DATABASE_URL`）→ **39 个测试目标中 37 个全绿；测试累计 778 passed, 2 failed（共 780 项）**，当时本功能 17 个集成测试在 workspace 全量内亦 17/17 通过（domain 70 passed）。仅以下 2 项失败，均与本次改动无关（`payment_recovery_tests.rs` 与 `platform_tests.rs` 相对基线 `73527e9` 零改动），已在本机用独立对照实验确证根因：
+  - `payment_recovery_tests::reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`（10 过 1 败）与 `platform_tests::plt_x_production_missing_env_and_db_fails_startup`（44 过 1 败）：两处既有测试都用 `Command.env_clear()` 启动子进程但未保留 Windows `SystemRoot` 环境变量。Windows Winsock 缺少 `SystemRoot` 时无法加载协议提供者，报 `WSAEPROVIDERFAILEDINIT`（`os error 10106`「无法加载或初始化请求的服务提供程序」），导致子进程尚未发出 TCP 连接即在 socket 初始化失败。对照实验：同一 `reconcile_payment.exe` 清空全部环境变量时稳定复现 `DATABASE_CONNECT_FAILED (10106)`，仅补上 `SystemRoot` 后立即连库成功执行 SQL；同一 `shop-api.exe` 清空环境变量时稳定报 `Error: Io(Os { code: 10106 ... })`，补上 `SystemRoot` 后连库成功进入参数加载阶段（Linux CI 无 `SystemRoot` 概念因此不暴露）。属于 Windows 本机既有测试环境兼容问题，本次按最小范围原则不修改他人测试文件，已如实报告供 01/05 知悉。
+- 迁移 forward 与物理回滚闭环（本机隔离 PG，新建空库 `coupon_tag_cli_mig` 实测后已删除该库）：
+  - 空库执行 `MIGRATION_DATABASE_URL=postgres://postgres:****@127.0.0.1:45025/coupon_tag_cli_mig cargo run -p shop-api --bin migrate --locked` → 输出 `migrations applied`（exit 0），`_sqlx_migrations` 含 `20270102120000, success=true`，`coupon_tag_grant_batch` 与 `coupon_tag_grant_item` 均建成。
+  - 在 autocommit `psql -v ON_ERROR_STOP=1` 执行 `.down.sql` → 两表删除（exit 0），台账行仍在（与仓库既有 autocommit down 行为一致）。
+  - 按仓库顺序 `DELETE FROM _sqlx_migrations WHERE version = 20270102120000` 同步台账后再次 `cargo run ... migrate` → 两表与全部 **12 个索引**完整重建、台账 `success=true`；重复执行 `migrate` 幂等通过。
+  - **01 裁定新增 2 列后复测（最终代码实测）**：在新建空库 `coupon_tag_cli_mig_r2` 用同一 `cargo run -p shop-api --bin migrate --locked` 流程执行 up → `.down.sql` → 删台账行 → up → 幂等 up：首次 up 与重 up 后 `coupon_tag_grant_batch` 均含 `preview_history_item_count,snapshot_history_item_count` 两列（`>=0` CHECK 与 `DEFAULT 0`），12 个索引完整；验证后已删除该临时库。
+
+- **未做真实 5 万规模压测**：未在本地功能库执行 5 万用户整批发放压测/基准测试（未获 01 压测窗口、并发模型与 P95/P99/错误率停止条件，且按规范基准测试需独占安静窗口）。替代覆盖：① 真实构造 50001 名启用用户验证预览 `within_batch_limit=false`、创建 409 `COUPON_TAG_BATCH_LIMIT_EXCEEDED`（含 `details.eligible_count/limit`）及执行闸门二次超限 `blocked` 不部分发放；② 1200 名真实用户（>2 个默认 500 分块）完整走 HTTP 创建→execute→后台 worker→多块进度/计数/`succeeded` 终态与 CSV 1200 行导出核对；③ 并发 execute/retry/手动发券/mp 领券并发不超发、不重复、不超预算。多进程/真实进程崩溃恢复未做（以会话锁外部持有 + `updated_at` 超 5 分钟模拟人工回收路径）。
+
