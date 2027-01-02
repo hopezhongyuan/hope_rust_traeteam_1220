@@ -11,6 +11,7 @@ import {
 import { fetchExportDownload, saveBlobFile } from '../../api/analytics';
 import { session } from '../../stores/session';
 import { formatBeijingDateTime } from '../../utils/format';
+import { navigate } from '../../router';
 import {
   canRetryTagGrantBatch,
   runTagGrantRetry,
@@ -20,9 +21,13 @@ import {
   tagGrantBlockReasonText,
   tagGrantDeltaView,
   tagGrantErrorMessage,
+  tagGrantExportSuccessText,
   tagGrantItemErrorText,
   tagGrantItemStatusText,
   tagGrantProgressText,
+  TAG_GRANT_HISTORY_METRIC_LABEL,
+  TAG_GRANT_HISTORY_RETRY_HINT,
+  TAG_GRANT_HISTORY_TAB_HINT,
   type TagGrantBatchApi,
 } from '../../utils/couponTagGrant';
 
@@ -42,6 +47,7 @@ const itemsPageSize = ref(20);
 const itemFilters = reactive({ status: '', skipReason: '', userId: '' });
 const exporting = ref(false);
 const exportError = ref('');
+const exportNotice = ref('');
 const retrying = ref(false);
 let pollToken = 0;
 
@@ -133,6 +139,7 @@ async function openAndLoad(): Promise<void> {
   itemsSummary.value = null;
   itemsError.value = '';
   exportError.value = '';
+  exportNotice.value = '';
   itemsPage.value = 1;
   Object.assign(itemFilters, { status: '', skipReason: '', userId: '' });
   if (props.templateId === null || props.batchId === null) return;
@@ -174,18 +181,27 @@ async function exportCsv(): Promise<void> {
   if (exporting.value || props.templateId === null || props.batchId === null) return;
   exporting.value = true;
   exportError.value = '';
+  exportNotice.value = '';
   try {
     const path = tagGrantBatchExportPath(props.templateId, props.batchId, {
       status: itemFilters.status || undefined,
       skip_reason: itemFilters.skipReason || undefined,
     });
+    const filename = `coupon-tag-grant-${props.batchId}.csv`;
     const blob = await fetchExportDownload(path);
-    saveBlobFile(blob, `coupon-tag-grant-${props.batchId}.csv`);
+    saveBlobFile(blob, filename);
+    exportNotice.value = tagGrantExportSuccessText(filename);
   } catch (err) {
     exportError.value = tagGrantErrorMessage(err, '明细导出失败，请稍后重试。');
   } finally {
     exporting.value = false;
   }
+}
+
+function goHistoryBatches(): void {
+  if (props.templateId === null) return;
+  navigate('/admin/marketing/coupon-grants', { template_id: String(props.templateId), tab: 'batches' });
+  emit('close');
 }
 
 function api(): TagGrantBatchApi {
@@ -294,6 +310,8 @@ function close(): void {
               <div><span class="hint">执行快照可发人数</span><b class="num">{{ detail.snapshot.captured_at ? detail.snapshot.eligible_count : '未执行' }}</b></div>
               <div><span class="hint">预览剩余发放量</span><b class="num">{{ detail.preview.remaining_qty }}</b></div>
               <div><span class="hint">已预留预算</span><b class="num">{{ detail.snapshot.budget_reserved }}</b></div>
+              <div><span class="hint">{{ TAG_GRANT_HISTORY_METRIC_LABEL }}</span><b class="num" data-testid="tag-batch-preview-history-count">{{ detail.preview.history_item_count }}</b></div>
+              <div><span class="hint">{{ TAG_GRANT_HISTORY_METRIC_LABEL }}</span><b class="num" data-testid="tag-batch-snapshot-history-count">{{ detail.snapshot.captured_at ? detail.snapshot.history_item_count : '未执行' }}</b></div>
             </div>
             <template v-if="deltaView && deltaView.hasSnapshot">
               <div v-if="deltaView.lines.length" class="tag-batch-delta-lines">
@@ -303,6 +321,11 @@ function close(): void {
               <div v-if="deltaView.explanations.length" class="hint" data-testid="tag-batch-delta-reasons">差异原因：{{ deltaView.explanations.join('、') }}</div>
               <div v-if="deltaView.note" class="hint">{{ deltaView.note }}</div>
               <div class="hint">实际发放以执行快照人数为准，预览人数不作为最终发放人数。</div>
+              <div v-if="deltaView.historyRetryRequired" class="mkt-warn-box" data-testid="tag-batch-history-retry-hint">
+                <div>{{ TAG_GRANT_HISTORY_RETRY_HINT }}（{{ detail.snapshot.history_item_count }} 人已有历史发放记录、需回原批次重试）</div>
+                <div class="hint">{{ TAG_GRANT_HISTORY_TAB_HINT }}</div>
+                <button type="button" class="btn btn-secondary btn-sm" data-testid="tag-batch-history-retry-btn" @click="goHistoryBatches">前往按标签发券批次</button>
+              </div>
             </template>
             <div v-else class="hint">批次尚未执行，暂无执行快照。</div>
           </div>
@@ -331,6 +354,7 @@ function close(): void {
               </button>
             </div>
             <div v-if="exportError" class="mkt-error-box" data-testid="tag-batch-export-error">{{ exportError }}</div>
+            <div v-if="exportNotice" class="mkt-success-box" data-testid="tag-batch-export-success">{{ exportNotice }}</div>
             <div v-if="itemsSummary" class="hint num" data-testid="tag-batch-items-summary">
               本批共 {{ itemsSummary.total }} 人 · 待处理 {{ itemsSummary.pending }} · 已发放 {{ itemsSummary.granted }} · 失败 {{ itemsSummary.failed }} · 已跳过 {{ itemsSummary.skipped }}
             </div>

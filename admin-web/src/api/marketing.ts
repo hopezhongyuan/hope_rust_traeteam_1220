@@ -194,6 +194,7 @@ export interface CouponTagGrantPreview {
   disabled_user_count: number;
   missing_user_count: number;
   already_owned_count: number;
+  history_item_count: number;
   eligible_count: number;
   batch_limit: number;
   within_batch_limit: boolean;
@@ -207,6 +208,7 @@ export interface CouponTagGrantBatchPreview {
   disabled_count: number;
   missing_user_count: number;
   already_owned_count: number;
+  history_item_count: number;
   eligible_count: number;
   remaining_qty: number;
   captured_at: string | null;
@@ -222,6 +224,7 @@ export interface CouponTagGrantBatchDelta {
   disabled_count: number;
   missing_user_count: number;
   already_owned_count: number;
+  history_item_count: number;
   eligible_count: number;
   remaining_qty: number;
   explanation_codes: string[];

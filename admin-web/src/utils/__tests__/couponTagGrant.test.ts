@@ -23,10 +23,16 @@ import {
   tagGrantDeltaView,
   tagGrantErrorMessage,
   tagGrantExplanationLabels,
+  tagGrantExportSuccessText,
+  tagGrantHistoryRetryRequired,
   tagGrantItemErrorText,
   tagGrantItemStatusText,
   tagGrantPreviewNotices,
   tagGrantProgressText,
+  TAG_GRANT_EXPORT_AUDIT_NOTICE,
+  TAG_GRANT_HISTORY_METRIC_LABEL,
+  TAG_GRANT_HISTORY_RETRY_HINT,
+  TAG_GRANT_HISTORY_TAB_HINT,
   type TagGrantBatchApi,
 } from '../couponTagGrant';
 
@@ -47,6 +53,7 @@ function makePreview(overrides: Partial<CouponTagGrantPreview> = {}): CouponTagG
     disabled_user_count: 5,
     missing_user_count: 0,
     already_owned_count: 0,
+    history_item_count: 0,
     eligible_count: 195,
     batch_limit: 50000,
     within_batch_limit: true,
@@ -72,6 +79,7 @@ function makeBatch(overrides: Partial<CouponTagGrantBatchView> = {}): CouponTagG
       disabled_count: 5,
       missing_user_count: 0,
       already_owned_count: 0,
+      history_item_count: 0,
       eligible_count: 195,
       remaining_qty: 500,
       captured_at: '2027-01-02T12:00:00+08:00',
@@ -82,6 +90,7 @@ function makeBatch(overrides: Partial<CouponTagGrantBatchView> = {}): CouponTagG
       disabled_count: 0,
       missing_user_count: 0,
       already_owned_count: 0,
+      history_item_count: 0,
       eligible_count: 0,
       remaining_qty: 0,
       budget_required: 0,
@@ -92,6 +101,7 @@ function makeBatch(overrides: Partial<CouponTagGrantBatchView> = {}): CouponTagG
       disabled_count: 0,
       missing_user_count: 0,
       already_owned_count: 0,
+      history_item_count: 0,
       eligible_count: 0,
       remaining_qty: 0,
       explanation_codes: [],
@@ -247,6 +257,7 @@ describe('按标签发券：圈人预览与差异展示', () => {
         disabled_count: 6,
         missing_user_count: 0,
         already_owned_count: 2,
+        history_item_count: 0,
         eligible_count: 195,
         remaining_qty: 500,
         budget_required: 195,
@@ -257,6 +268,7 @@ describe('按标签发券：圈人预览与差异展示', () => {
         disabled_count: 1,
         missing_user_count: 0,
         already_owned_count: 2,
+        history_item_count: 0,
         eligible_count: 0,
         remaining_qty: 0,
         explanation_codes: ['TAG_MEMBERS_CHANGED', 'TAG_DISABLED_COUNT_CHANGED', 'TAG_ALREADY_OWNED_CHANGED'],
@@ -288,6 +300,86 @@ describe('按标签发券：圈人预览与差异展示', () => {
     expect(tagGrantExplanationLabels(['TAG_BUDGET_CHANGED', 'TAG_MISSING_USER_CHANGED'])).toEqual(['模板剩余发放量变化', '用户缺失数变化']);
     expect(tagGrantExplanationLabels(['UNKNOWN_INTERNAL_CODE'])).toEqual([]);
     expect(tagGrantExplanationLabels(null)).toEqual([]);
+  });
+
+  it('历史记录排除数在预览与批次详情按「已有历史发放记录、需回原批次重试」口径展示，不写成已持有', () => {
+    expect(TAG_GRANT_HISTORY_METRIC_LABEL).toContain('已有历史发放记录');
+    expect(TAG_GRANT_HISTORY_METRIC_LABEL).toContain('原批次重试');
+    expect(TAG_GRANT_HISTORY_METRIC_LABEL).not.toContain('已持有');
+    expect(TAG_GRANT_HISTORY_RETRY_HINT).toBe('已有历史发放记录，请在原批次重试。');
+    expect(TAG_GRANT_HISTORY_TAB_HINT).toContain('按标签发券批次');
+
+    const previewWithHistory = makePreview({
+      total_member_count: 200,
+      disabled_user_count: 5,
+      already_owned_count: 2,
+      history_item_count: 3,
+      eligible_count: 190,
+    });
+    const notices = tagGrantPreviewNotices(previewWithHistory);
+    const historyNotice = notices.find((n) => n.text.includes('已有历史发放记录'));
+    expect(historyNotice).toBeTruthy();
+    expect(historyNotice?.text).toContain('已有历史发放记录，请在原批次重试');
+    expect(historyNotice?.text).toContain('3 人');
+    expect(historyNotice?.text).toContain('按标签发券批次');
+    expect(historyNotice?.text).not.toContain('已持有');
+    expect(historyNotice?.text).not.toMatch(FORBIDDEN_MERCHANT_PATTERN);
+    // 历史记录排除不影响提交（可发人数仍大于 0）
+    expect(canSubmitTagGrant(previewWithHistory)).toBe(true);
+    // 历史人数为 0 时不出提示
+    expect(tagGrantPreviewNotices(makePreview()).some((n) => n.text.includes('历史发放记录'))).toBe(false);
+  });
+
+  it('历史发放记录差异码展示中文原因并提示回原批次重试', () => {
+    const batch = makeBatch({
+      status: 'running',
+      preview: { ...makeBatch().preview, history_item_count: 0 },
+      snapshot: {
+        captured_at: '2027-01-02T12:00:05+08:00',
+        member_count: 200,
+        disabled_count: 5,
+        missing_user_count: 0,
+        already_owned_count: 0,
+        history_item_count: 1,
+        eligible_count: 194,
+        remaining_qty: 500,
+        budget_required: 194,
+        budget_reserved: 194,
+      },
+      delta: {
+        member_count: 0,
+        disabled_count: 0,
+        missing_user_count: 0,
+        already_owned_count: 0,
+        history_item_count: 1,
+        eligible_count: -1,
+        remaining_qty: 0,
+        explanation_codes: ['TAG_HISTORY_ITEM_CHANGED'],
+        note: '执行快照较创建预览：成员 0（历史明细 +1），可发人数 195 → 194；1 人已有历史发放记录，请在原批次重试',
+      },
+    });
+    const view = tagGrantDeltaView(batch);
+    expect(view.lines).toContain('历史记录排除数：0 → 1（+1）');
+    expect(view.explanations).toEqual(['历史发放记录排除数变化']);
+    expect(view.explanations.join('、')).not.toContain('TAG_HISTORY_ITEM_CHANGED');
+    expect(view.historyRetryRequired).toBe(true);
+    expect(view.note).toContain('已有历史发放记录，请在原批次重试');
+
+    expect(tagGrantHistoryRetryRequired(batch)).toBe(true);
+    // 差值为 0 但快照仍有历史人数时也需提示
+    expect(tagGrantHistoryRetryRequired(makeBatch({
+      snapshot: { ...batch.snapshot, history_item_count: 2 },
+      delta: { ...batch.delta, history_item_count: 0, explanation_codes: [] },
+    }))).toBe(true);
+    expect(tagGrantHistoryRetryRequired(makeBatch())).toBe(false);
+  });
+
+  it('明细导出成功提示包含已记录审计日志文案', () => {
+    expect(TAG_GRANT_EXPORT_AUDIT_NOTICE).toBe('本次导出已记录审计日志');
+    const text = tagGrantExportSuccessText('coupon-tag-grant-31.csv');
+    expect(text).toContain('coupon-tag-grant-31.csv');
+    expect(text).toContain('本次导出已记录审计日志');
+    expect(text).not.toMatch(FORBIDDEN_MERCHANT_PATTERN);
   });
 });
 

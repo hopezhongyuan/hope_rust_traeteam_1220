@@ -32,6 +32,9 @@ import {
   tagGrantPreviewNotices,
   tagGrantProgressText,
   tagGrantBatchRouteQuery,
+  TAG_GRANT_HISTORY_METRIC_LABEL,
+  TAG_GRANT_HISTORY_RETRY_HINT,
+  TAG_GRANT_HISTORY_TAB_HINT,
   type GrantTarget,
   type TagGrantBatchApi,
   type TagGrantSelectionState,
@@ -357,6 +360,12 @@ function openBatchDetail(): void {
   emit('close');
 }
 
+function goHistoryBatches(): void {
+  if (!props.coupon) return;
+  navigate('/admin/marketing/coupon-grants', { template_id: String(props.coupon.id), tab: 'batches' });
+  emit('close');
+}
+
 async function submit() {
   if (!props.coupon || flowBusy.value) return;
   error.value = '';
@@ -459,6 +468,7 @@ async function submit() {
                 <div class="grant-tag-metric"><span class="hint">去重后预计可发</span><b class="num" data-testid="grant-tag-eligible-count">{{ preview.eligible_count }}</b></div>
                 <div class="grant-tag-metric"><span class="hint">已排除：禁用用户</span><b class="num">{{ preview.disabled_user_count }}</b></div>
                 <div class="grant-tag-metric"><span class="hint">已排除：已持有该券</span><b class="num" data-testid="grant-tag-already-owned">{{ preview.already_owned_count }}</b></div>
+                <div class="grant-tag-metric"><span class="hint">{{ TAG_GRANT_HISTORY_METRIC_LABEL }}</span><b class="num" data-testid="grant-tag-history-item-count">{{ preview.history_item_count }}</b></div>
                 <div class="grant-tag-metric"><span class="hint">已排除：用户缺失</span><b class="num">{{ preview.missing_user_count }}</b></div>
                 <div class="grant-tag-metric"><span class="hint">模板剩余发放量</span><b class="num">{{ preview.remaining_qty }}</b></div>
                 <div class="grant-tag-metric"><span class="hint">单批上限</span><b class="num">{{ preview.batch_limit }}</b></div>
@@ -494,6 +504,11 @@ async function submit() {
             <div v-if="deltaView.explanations.length" class="grant-tag-delta-reasons" data-testid="grant-tag-delta-reasons">差异原因：{{ deltaView.explanations.join('、') }}</div>
             <div v-if="deltaView.note" class="hint" data-testid="grant-tag-delta-note">{{ deltaView.note }}</div>
             <div class="hint">实际发放以执行快照人数为准，预览人数不作为最终发放人数。</div>
+            <div v-if="deltaView.historyRetryRequired" class="mkt-warn-box" data-testid="grant-tag-history-retry-hint">
+              <div>{{ TAG_GRANT_HISTORY_RETRY_HINT }}（{{ batch.snapshot.history_item_count }} 人已有历史发放记录、需回原批次重试）</div>
+              <div class="hint">{{ TAG_GRANT_HISTORY_TAB_HINT }}</div>
+              <button type="button" class="btn btn-secondary btn-sm" data-testid="grant-tag-history-retry-btn" @click="goHistoryBatches">前往按标签发券批次</button>
+            </div>
           </div>
           <div v-if="batch.status === 'partial_failed' && failureItems.length" class="grant-tag-failures" data-testid="grant-tag-failure-list">
             <div class="grant-tag-delta-title">失败 / 跳过明细（最多展示 20 条）</div>

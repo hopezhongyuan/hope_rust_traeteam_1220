@@ -127,8 +127,28 @@ export const TAG_GRANT_EXPLANATION_LABEL: Record<string, string> = {
   TAG_DISABLED_COUNT_CHANGED: '禁用用户排除数变化',
   TAG_MISSING_USER_CHANGED: '用户缺失数变化',
   TAG_ALREADY_OWNED_CHANGED: '已持有用户排除数变化',
+  TAG_HISTORY_ITEM_CHANGED: '历史发放记录排除数变化',
   TAG_BUDGET_CHANGED: '模板剩余发放量变化',
 };
+
+/** 历史记录排除数口径：已有历史发放记录、需回原批次重试的人（不是已持有）。 */
+export const TAG_GRANT_HISTORY_METRIC_LABEL = '历史记录排除数（已有历史发放记录、需回原批次重试）';
+export const TAG_GRANT_HISTORY_RETRY_HINT = '已有历史发放记录，请在原批次重试。';
+export const TAG_GRANT_HISTORY_TAB_HINT = '请前往「发放与领取」页的「按标签发券批次」页签查找原批次并重试。';
+export const TAG_GRANT_EXPORT_AUDIT_NOTICE = '本次导出已记录审计日志';
+
+export function tagGrantExportSuccessText(filename: string): string {
+  return `已导出 ${filename}，${TAG_GRANT_EXPORT_AUDIT_NOTICE}。`;
+}
+
+/** 是否需要提示回原批次重试：差异码出现，或快照中仍有历史发放记录排除人数。 */
+export function tagGrantHistoryRetryRequired(
+  batch: Pick<CouponTagGrantBatchView, 'delta' | 'snapshot'>,
+): boolean {
+  const codes = batch?.delta?.explanation_codes || [];
+  if (codes.includes('TAG_HISTORY_ITEM_CHANGED')) return true;
+  return (batch?.snapshot?.history_item_count ?? 0) > 0;
+}
 
 export function tagGrantExplanationLabels(codes: string[] | null | undefined): string[] {
   const out: string[] = [];
@@ -149,6 +169,7 @@ export interface TagGrantDeltaView {
   explanations: string[];
   note: string;
   consistent: boolean;
+  historyRetryRequired: boolean;
 }
 
 /** 创建预览 → 执行快照差异（展示用中文文案，不暴露解释码原文）。 */
@@ -157,7 +178,7 @@ export function tagGrantDeltaView(
 ): TagGrantDeltaView {
   const snapshot = batch?.snapshot;
   if (!snapshot || !snapshot.captured_at) {
-    return { hasSnapshot: false, lines: [], explanations: [], note: '', consistent: true };
+    return { hasSnapshot: false, lines: [], explanations: [], note: '', consistent: true, historyRetryRequired: false };
   }
   const preview = batch.preview;
   const delta = batch.delta;
@@ -165,6 +186,7 @@ export function tagGrantDeltaView(
     { label: '标签成员总数', from: preview?.member_count ?? 0, to: snapshot.member_count ?? 0, diff: delta?.member_count ?? 0 },
     { label: '禁用用户排除数', from: preview?.disabled_count ?? 0, to: snapshot.disabled_count ?? 0, diff: delta?.disabled_count ?? 0 },
     { label: '已持有用户排除数', from: preview?.already_owned_count ?? 0, to: snapshot.already_owned_count ?? 0, diff: delta?.already_owned_count ?? 0 },
+    { label: '历史记录排除数', from: preview?.history_item_count ?? 0, to: snapshot.history_item_count ?? 0, diff: delta?.history_item_count ?? 0 },
     { label: '用户缺失数', from: preview?.missing_user_count ?? 0, to: snapshot.missing_user_count ?? 0, diff: delta?.missing_user_count ?? 0 },
     { label: '可发人数', from: preview?.eligible_count ?? 0, to: snapshot.eligible_count ?? 0, diff: delta?.eligible_count ?? 0 },
     { label: '模板剩余发放量', from: preview?.remaining_qty ?? 0, to: snapshot.remaining_qty ?? 0, diff: delta?.remaining_qty ?? 0 },
@@ -180,6 +202,7 @@ export function tagGrantDeltaView(
     explanations,
     note,
     consistent: lines.length === 0,
+    historyRetryRequired: tagGrantHistoryRetryRequired(batch),
   };
 }
 
@@ -266,6 +289,12 @@ export function tagGrantPreviewNotices(preview: CouponTagGrantPreview | null | u
     notices.push({
       level: 'warn',
       text: `优惠券模板剩余发放量不足（预计可发 ${preview.eligible_count} 人，剩余 ${preview.remaining_qty} 张），提交后整批将被拦截，不会发放任何券。`,
+    });
+  }
+  if ((preview.history_item_count ?? 0) > 0) {
+    notices.push({
+      level: 'warn',
+      text: `${TAG_GRANT_HISTORY_RETRY_HINT}${preview.history_item_count} 人已有历史发放记录、需回原批次重试，已从本次可发人数中排除；${TAG_GRANT_HISTORY_TAB_HINT}`,
     });
   }
   return notices;
