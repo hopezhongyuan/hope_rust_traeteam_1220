@@ -102,6 +102,11 @@ export function buildInitialSelection(
   return { selection: { order, map }, truncated };
 }
 
+/** 只可售场景锁定状态为上架中，避免 status 与 only_sellable 组合触发 400。 */
+export function resolveSelectorStatus(status: ProductSelectorStatus, onlySellable: boolean): ProductSelectorStatus {
+  return onlySellable ? 'on_sale' : status;
+}
+
 /** 构造 GET /admin/products 查询参数：二级传 category_id，一级传 parent_category_id。 */
 export function buildSelectorQuery(state: SelectorFilterState): Record<string, string | number | boolean | undefined> {
   const query: Record<string, string | number | boolean | undefined> = {
@@ -110,7 +115,8 @@ export function buildSelectorQuery(state: SelectorFilterState): Record<string, s
   };
   const keyword = state.keyword.trim();
   if (keyword) query.keyword = keyword;
-  if (state.status) query.status = state.status;
+  const status = resolveSelectorStatus(state.status, state.onlySellable);
+  if (status) query.status = status;
   if (state.categoryL2Id) query.category_id = state.categoryL2Id;
   else if (state.categoryL1Id) query.parent_category_id = state.categoryL1Id;
   if (state.onlySellable) query.only_sellable = true;

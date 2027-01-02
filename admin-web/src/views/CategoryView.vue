@@ -481,7 +481,8 @@ watch(() => session.roleKey, () => load());
 
 <style scoped>
 .cat-tbl .cat-row { height: var(--cat-row-h, 46px); }
-.cat-tbl .cat-row td { padding-top: 6px; padding-bottom: 6px; vertical-align: middle; white-space: nowrap; }
+.cat-tbl .cat-row td { padding-top: 5px; padding-bottom: 5px; vertical-align: middle; white-space: nowrap; }
+.cat-tbl .sort-btn { height: 14px; }
 .cat-tbl .thumb.cat-thumb,
 .cat-tbl .cat-child .thumb.cat-thumb { width: 32px; height: 32px; border-radius: 8px; font-size: 11px; }
 .cat-tbl .cat-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }

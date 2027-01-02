@@ -18,6 +18,7 @@ import {
   orderedSelectionItems,
   productToSelectorOption,
   removeSelection,
+  resolveSelectorStatus,
   selectorPageButtons,
   toggleSelection,
   totalPagesOf,
@@ -85,6 +86,7 @@ const initialResolving = ref(false);
 let requestSeq = 0;
 let categoryLoaded = false;
 
+const statusFilterLocked = computed(() => props.onlySellable);
 const effectivePageSize = computed(() => Math.max(1, Math.floor(props.pageSize || SELECTOR_PAGE_SIZE)));
 const effectiveMax = computed(() => Math.max(1, Math.floor(props.max || 1)));
 const totalPages = computed(() => totalPagesOf(total.value, effectivePageSize.value));
@@ -114,7 +116,7 @@ const confirmDisabled = computed(() => {
 function resetState(): void {
   keywordInput.value = '';
   keyword.value = '';
-  statusFilter.value = props.status;
+  statusFilter.value = resolveSelectorStatus(props.status, props.onlySellable);
   categoryL1Id.value = null;
   categoryL2Id.value = null;
   page.value = 1;
@@ -234,7 +236,7 @@ function clearFilters(): void {
   keyword.value = '';
   categoryL1Id.value = null;
   categoryL2Id.value = null;
-  statusFilter.value = props.status;
+  statusFilter.value = resolveSelectorStatus(props.status, props.onlySellable);
   page.value = 1;
   limitHint.value = '';
   void loadList();
@@ -278,6 +280,10 @@ function goPage(target: number): void {
 }
 
 function onStatusChange(): void {
+  if (statusFilterLocked.value) {
+    statusFilter.value = resolveSelectorStatus(statusFilter.value, true);
+    return;
+  }
   page.value = 1;
   void loadList();
 }
@@ -404,7 +410,7 @@ function categoryLabel(cat: CategoryAdminItem): string {
               <button v-if="keywordInput" type="button" class="ps-search-clear" aria-label="清空关键词" @click="clearKeyword"><Icon name="close" :size="10" /></button>
             </div>
             <select
-              v-if="allowStatusChange"
+              v-if="allowStatusChange && !statusFilterLocked"
               v-model="statusFilter"
               class="select ps-status"
               data-testid="product-selector-status"

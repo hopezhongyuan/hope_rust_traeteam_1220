@@ -11,6 +11,8 @@ import {
   LOGIN_EXPIRED_NOTICE,
   LOGIN_INVALID_NOTICE,
   LOGIN_UNAUTHORIZED_NOTICE,
+  SESSION_EXPIRED_TOAST,
+  SESSION_INVALID_TOAST,
   classifyUnauthorized,
   loginExpiredNotice,
 } from '../sessionExpiry';
@@ -66,6 +68,7 @@ import {
   orderedSelectionItems,
   placeholderOption,
   removeSelection,
+  resolveSelectorStatus,
   selectorPageButtons,
   toggleSelection,
   totalPagesOf,
@@ -252,8 +255,17 @@ describe('UX8-2 登录到期文案区分与草稿恢复', () => {
     expect(loginExpiredNotice({ reason: 'session_invalid' })).toBe(LOGIN_INVALID_NOTICE);
     expect(loginExpiredNotice({ reason: 'unauthorized' })).toBe(LOGIN_UNAUTHORIZED_NOTICE);
     expect(loginExpiredNotice({})).toBe('');
+    // reason 优先于 code：失效原因携带 SESSION_EXPIRED 时仍提示已失效
+    expect(loginExpiredNotice({ reason: 'session_invalid', code: 'SESSION_EXPIRED' })).toBe(LOGIN_INVALID_NOTICE);
+    expect(loginExpiredNotice({ reason: 'absolute_expired', code: 'SESSION_EXPIRED' })).toBe(LOGIN_EXPIRED_NOTICE);
+    expect(loginExpiredNotice({ reason: 'revoked', code: 'SESSION_EXPIRED' })).toBe(LOGIN_INVALID_NOTICE);
+    expect(loginExpiredNotice({ reason: 'account_disabled', code: 'SESSION_EXPIRED' })).toBe(LOGIN_INVALID_NOTICE);
+    expect(loginExpiredNotice({ code: 'SESSION_EXPIRED' })).toBe(LOGIN_EXPIRED_NOTICE);
+    expect(loginExpiredNotice({ code: 'UNAUTHORIZED' })).toBe(LOGIN_UNAUTHORIZED_NOTICE);
     expect(LOGIN_EXPIRED_NOTICE).toContain('登录状态已到期');
     expect(LOGIN_INVALID_NOTICE).toContain('登录状态已失效');
+    expect(LOGIN_EXPIRED_NOTICE.startsWith(SESSION_EXPIRED_TOAST)).toBe(true);
+    expect(LOGIN_INVALID_NOTICE.startsWith(SESSION_INVALID_TOAST)).toBe(true);
     const app = src('App.vue');
     expect(app).toContain('classifyUnauthorized');
     expect(app).toContain('details');
@@ -371,6 +383,13 @@ describe('UX8-3/4 分类页与商品列表改版字段', () => {
     expect(view).toContain('CATEGORY_ROW_HEIGHT_PX');
     expect(view).toContain('white-space: nowrap');
     expect(view).toContain('cat-updated');
+    expect(CATEGORY_ROW_HEIGHT_PX).toBeGreaterThanOrEqual(44);
+    expect(CATEGORY_ROW_HEIGHT_PX).toBeLessThanOrEqual(48);
+    const catStyle = view.slice(view.indexOf('<style scoped>'));
+    expect(catStyle).toContain('.cat-tbl .cat-row { height: var(--cat-row-h, 46px); }');
+    expect(catStyle).toContain('.cat-tbl .cat-row td { padding-top: 5px; padding-bottom: 5px;');
+    expect(catStyle).toContain('.cat-tbl .sort-btn { height: 14px; }');
+    expect(catStyle).toContain('.cat-tbl .cat-updated { white-space: nowrap;');
   });
 
   it('商品列表列宽合计 1140，删除编号列与复制编号，全选仅保留带 title 的复选框', () => {
@@ -417,6 +436,15 @@ describe('UX8-6 兑换弹窗类型切换与校验', () => {
     expect(view).toContain('ProductSelectorDialog');
     expect(view).toContain('only-sellable');
     expect(view).toContain('mode="single"');
+    const selector = src('components/product/ProductSelectorDialog.vue');
+    expect(selector).toContain('statusFilterLocked');
+    expect(selector).toContain('v-if="allowStatusChange && !statusFilterLocked"');
+    expect(selector).toContain('resolveSelectorStatus');
+    expect(selector).toContain('resolveSelectorStatus(props.status, props.onlySellable)');
+    expect(selector).toContain('if (statusFilterLocked.value)');
+    expect(resolveSelectorStatus('', true)).toBe('on_sale');
+    expect(resolveSelectorStatus('draft', true)).toBe('on_sale');
+    expect(resolveSelectorStatus('draft', false)).toBe('draft');
   });
 
   it('切换类型清空已选内容并提示，保留积分与状态，自动命名等于旧值时清空名称', () => {
@@ -510,6 +538,9 @@ describe('UX8-7 弹窗广告商品展示与分类选择', () => {
     expect(productBranch).not.toContain('ad-jump-copy-btn');
     expect(productBranch).toContain('ad-product-select-btn');
     expect(productBranch).toContain('ad-tech-details');
+    expect(productBranch).not.toContain('暂无图片');
+    expect(productBranch).toContain('v-if="productPreviewImageUrl" class="ad-product-thumb"');
+    expect(productBranch).not.toContain('<span v-else>');
     const pageBranch = view.slice(view.indexOf('data-testid="ad-jump-target"'));
     expect(pageBranch).toContain('ad-jump-copy-btn');
   });
@@ -532,6 +563,12 @@ describe('UX8-8 通用商品选择器：筛选、分页、跨页选择、上限�
     const many = Array.from({ length: SELECTOR_MAX_IDS_BATCH + 10 }, (_, i) => i + 1);
     expect(idsBatchQuery(many).ids.split(',').length).toBe(SELECTOR_MAX_IDS_BATCH);
     expect(buildSelectorQuery({ ...baseFilter, page: 0 })).toMatchObject({ page: 1 });
+    expect(buildSelectorQuery({ ...baseFilter, status: '', onlySellable: true })).toEqual({
+      page: 1, page_size: 8, status: 'on_sale', only_sellable: true,
+    });
+    expect(buildSelectorQuery({ ...baseFilter, status: 'off_sale', onlySellable: true })).toEqual({
+      page: 1, page_size: 8, status: 'on_sale', only_sellable: true,
+    });
   });
 
   it('分页：总页数、页码按钮与筛选后空页回退', () => {

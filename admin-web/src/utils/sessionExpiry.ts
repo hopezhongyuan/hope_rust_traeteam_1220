@@ -46,12 +46,14 @@ export function classifyUnauthorized(err: UnauthorizedLike | null | undefined): 
   return { routeReason: 'unauthorized', toast: SESSION_INVALID_TOAST };
 }
 
-/** 登录页按 query.reason / code 计算顶部提示文案。 */
+/** 登录页按 query.reason（优先，含 details.reason 原始值）再按 code 回退计算顶部提示文案。 */
 export function loginExpiredNotice(query: Record<string, unknown>): string {
-  const reason = String(query.reason || '');
-  const code = String(query.code || '');
-  if (reason === 'session_expired' || code === 'SESSION_EXPIRED') return LOGIN_EXPIRED_NOTICE;
-  if (reason === 'session_invalid') return LOGIN_INVALID_NOTICE;
-  if (reason === 'unauthorized' || code === 'UNAUTHORIZED') return LOGIN_UNAUTHORIZED_NOTICE;
+  const reason = String(query.reason || '').trim();
+  const code = String(query.code || '').trim();
+  if (reason === 'session_expired' || reason === 'absolute_expired') return LOGIN_EXPIRED_NOTICE;
+  if (reason === 'session_invalid' || isSessionInvalidReason(reason)) return LOGIN_INVALID_NOTICE;
+  if (reason === 'unauthorized') return LOGIN_UNAUTHORIZED_NOTICE;
+  if (code === 'SESSION_EXPIRED') return LOGIN_EXPIRED_NOTICE;
+  if (code === 'UNAUTHORIZED') return LOGIN_UNAUTHORIZED_NOTICE;
   return '';
 }
