@@ -159,7 +159,14 @@ export async function runProductBatchE2e(ctx) {
     await page.waitForSelector(`tr[data-product-id="${prodA.id}"]`);
     await page.waitForSelector(`tr[data-product-id="${prodB.id}"]`);
     assert((await page.locator('[data-testid="batch-action-bar"]').count()) === 0, '未选择商品时不应出现批量操作条');
-    assert((await page.locator('th .select-all-label').innerText()).includes('全选本页'), '表头应展示「全选本页」');
+    // UX8：表头不再展示「全选本页」可见文字，仅保留 title / aria-label 提示与全选本页行为
+    const selectAllLabel = page.locator('th .select-all-label');
+    assert((await selectAllLabel.count()) === 1, '表头应保留全选本页控件');
+    assert((await selectAllLabel.innerText()).trim() === '', 'UX8 表头不应再展示「全选本页」可见文字');
+    const selectAllBox = page.locator('[data-testid="select-all-page"]');
+    const selectAllTitle = (await selectAllBox.getAttribute('title')) || '';
+    const selectAllAria = (await selectAllBox.getAttribute('aria-label')) || '';
+    assert(selectAllTitle.includes('全选本页') || selectAllAria.includes('全选本页'), `表头复选框应保留「全选本页」提示：title=${selectAllTitle} aria=${selectAllAria}`);
 
     await selectPageAll();
     await page.waitForSelector('[data-testid="batch-action-bar"]');

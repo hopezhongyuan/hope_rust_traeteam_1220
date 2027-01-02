@@ -484,28 +484,112 @@ export async function runMarketing10E2e(ctx) {
     assert(growthAfterRefund.items[0].level_before === customLevelName && growthAfterRefund.items[0].level_after === '普通会员', '降级流水应记录前后等级');
     pass('[10] MKT-LV-08/Q-01 退款扣回成长值触发重算降级，成长流水记录 level_before → level_after');
 
-    // ---------- 10. 积分兑换扣减、券入我的券、不可撤销与积分不足回滚 ----------
+    // ---------- 10. 积分兑换：券类按券模板余量发放（不绑 SKU）、实物绑定 SKU 扣减、不可撤销与积分不足回滚 ----------
     const ptsUser = await makeMpUser('points_exchange');
     const credit = await internalPost(`/internal/users/${ptsUser.id}/points/change`, {
       change_amount: 500, biz_type: 'payment_rebate', biz_id: `SEED-${runTag}`, idempotency_key: `seed-pts:${runTag}`, remark: 'E2E 积分兑换前置',
     });
     assert(credit.status === 200, `预置积分失败：${JSON.stringify(credit.body)}`);
     const exCouponTpl = await createCouponFixture({ name: `积分兑换券${runTag}`, amount: 500, threshold: 0, limit: 10 });
+    // UX8 新口径：券类兑换商品不再绑定商品与规格，后台不选商品即可直接新建，库存由券模板余量承载
     await openAdmin(page, null, '#mk-goods');
     await page.click('[data-testid="exchange-goods-create-btn"]');
     await page.waitForSelector('[data-testid="exchange-goods-modal"]');
-    await page.fill('[data-testid="exchange-product-keyword"]', `10兑换规格款${runTag}`);
-    await page.click('[data-testid="exchange-product-search-btn"]');
-    await page.waitForSelector(`[data-testid="exchange-product-option-${exchangeProductId}"]`, { timeout: 10000 });
-    await page.click(`[data-testid="exchange-product-option-${exchangeProductId}"]`);
+    assert(((await page.textContent('[data-testid="goods-type-placeholder"]')) || '').includes('请先选择兑换类型'), '未选类型前须提示先选择兑换类型');
+    await page.click('[data-testid="goods-type-coupon"]');
+    await page.waitForSelector(`[data-testid="goods-coupon-select"] option[value="${exCouponTpl.id}"]`, { state: 'attached' });
+    assert((await page.locator('[data-testid="goods-select-product-btn"]').count()) === 0 && (await page.locator('[data-testid="goods-sku-select"]').count()) === 0, '券类分支不得出现商品与规格选择');
+    await page.selectOption('[data-testid="goods-coupon-select"]', String(exCouponTpl.id));
+    assert(((await page.textContent('[data-testid="goods-stock-mode-hint"]')) || '').includes('优惠券按券模板余量发放，无需维护库存'), '券类库存来源须提示按券模板余量发放');
+    // 名称留空，验证后端按券模板名称自动命名
+    assert(((await page.getAttribute('[data-testid="goods-name-input"]', 'placeholder')) || '').includes('留空自动使用券模板名称'), '券类名称占位须提示自动使用券模板名称');
+    const couponNameHint = (await page.textContent('[data-testid="goods-name-hint"]')) || '';
+    assert(couponNameHint.includes('留空自动使用券模板名称') && couponNameHint.includes(exCouponTpl.name), `券类 name 留空须提示自动使用券模板名称：${couponNameHint}`);
+    await page.fill('[data-testid="goods-points-input"]', '300');
+    await page.click('[data-testid="goods-save-btn"]');
+    await page.waitForSelector('[data-testid="exchange-goods-modal"]', { state: 'detached', timeout: 10000 });
+    assert((await page.locator('[data-testid="goods-save-error"]').count()) === 0, '后台不选商品直接新建券类不得报错');
+    const couponGoodsList = (await adminApi(`/admin/marketing/exchange-goods?keyword=${encodeURIComponent(exCouponTpl.name)}`)).body;
+    const couponGoods = (couponGoodsList.items || []).find((g) => g.type === 'coupon' && g.coupon_template_id === exCouponTpl.id && g.sku_id === null);
+    assert(couponGoods?.points === 300 && couponGoods.stock === 30 && couponGoods.sku_available_stock === null, `后台 UI 不选商品直接新建券类成功且余量取券模板余量 30：${JSON.stringify(couponGoods)}`);
+    assert(couponGoods.legacy === true && couponGoods.product_id === null && couponGoods.exchangeable === true, '新建券类应为未绑 SKU、按券模板发放且可兑换');
+    assert(couponGoods.name === exCouponTpl.name, `券类 name 留空自动命名异常：${couponGoods.name}`);
+
+    // 列表「绑定规格」与「库存」按券模板口径展示，不得再出现早期兑换商品/自管库存/扣减 SKU 库存
+    await page.fill('[data-testid="exchange-goods-keyword"]', exCouponTpl.name);
+    await page.locator('[data-testid="marketing-exchange-goods-page"] .mkt-filter-bar button', { hasText: '查询' }).click();
+    await page.waitForSelector(`[data-testid="exchange-goods-binding-${couponGoods.id}"]`, { timeout: 10000 });
+    const couponBindingText = (await page.textContent(`[data-testid="exchange-goods-binding-${couponGoods.id}"]`)) || '';
+    assert(couponBindingText.includes('券模板发放') && !couponBindingText.includes('早期兑换商品'), `券类列表绑定列须显示「券模板发放」且不得显示「早期兑换商品」：${couponBindingText}`);
+    const couponStockText = (await page.textContent(`[data-testid="exchange-goods-stock-${couponGoods.id}"]`)) || '';
+    assert(couponStockText.includes('券模板余量') && couponStockText.includes('30') && !couponStockText.includes('自管库存') && !couponStockText.includes('SKU 可售'), `券类列表库存列须显示券模板余量 30 且不得显示自管库存/SKU 可售：${couponStockText}`);
+
+    // 小程序兑换券类：券即时到账、券模板 issued_qty +1、列表余量递减，实物 SKU 库存与库存台账零变化
+    const couponUser = await makeMpUser('coupon_exchange');
+    const couponCredit = await internalPost(`/internal/users/${couponUser.id}/points/change`, {
+      change_amount: 500, biz_type: 'payment_rebate', biz_id: `SEED-CPN-${runTag}`, idempotency_key: `seed-cpn-pts:${runTag}`, remark: 'E2E 券类兑换前置',
+    });
+    assert(couponCredit.status === 200, `券类兑换预置积分失败：${JSON.stringify(couponCredit.body)}`);
+    const tplBefore = (await adminApi(`/admin/marketing/coupons/${exCouponTpl.id}`)).body;
+    const skuStockBeforeCoupon = await exchangeSkuStock(skuCouponId);
+    const ledgerBeforeCoupon = (await adminApi(`/admin/inventory/ledger?sku_id=${skuCouponId}&page=1&page_size=1`)).body.total;
+    await openMp(mp, couponUser.token, '#/pages/points/mall');
+    await mp.waitForSelector(`[data-testid="mall-exchange-btn-${couponGoods.id}"]`);
+    assert(!(await mp.locator(`[data-testid="mall-exchange-btn-${couponGoods.id}"]`).isDisabled()), '券模板余量与积分充足时兑换按钮必须可用');
+    assert((await mp.textContent('[data-testid="mall-points-balance"]')).includes('500'), '积分商城应显示 500 可用积分');
+    await mp.click(`[data-testid="mall-exchange-btn-${couponGoods.id}"]`);
+    await mp.waitForSelector('[data-testid="exchange-result-success"]', { timeout: 15000 });
+    const couponResultText = await mp.textContent('[data-testid="exchange-result-success"]');
+    assert(couponResultText.includes('300 分') && couponResultText.includes('200 分'), `券类兑换成功页应显示扣 300 剩 200：${couponResultText}`);
+    const couponCenter = (await mpApi(couponUser.token, 'GET', '/api/member/center')).body;
+    const tplAfter = (await adminApi(`/admin/marketing/coupons/${exCouponTpl.id}`)).body;
+    const couponGoodsAfter = (await adminApi(`/admin/marketing/exchange-goods?keyword=${encodeURIComponent(exCouponTpl.name)}`)).body.items.find((g) => g.id === couponGoods.id);
+    const couponMine = (await mpApi(couponUser.token, 'GET', '/api/coupons/mine?status=unused')).body.items;
+    assert(couponCenter.points_balance === 200, `券类兑换后积分应扣至 200：${couponCenter.points_balance}`);
+    assert(tplAfter.issued_qty === tplBefore.issued_qty + 1, `券类兑换后券模板 issued_qty 须 +1（${tplBefore.issued_qty}→${tplAfter.issued_qty}）`);
+    assert(couponGoodsAfter.stock === 29 && couponGoodsAfter.sku_available_stock === null, `券类兑换后列表余量须随发券递减 30→29 且不读 SKU 库存：${JSON.stringify(couponGoodsAfter)}`);
+    assert((await exchangeSkuStock(skuCouponId)) === skuStockBeforeCoupon, `券类兑换不得扣减实物 SKU 库存（应保持 ${skuStockBeforeCoupon}）`);
+    assert((await adminApi(`/admin/inventory/ledger?sku_id=${skuCouponId}&page=1&page_size=1`)).body.total === ledgerBeforeCoupon, '券类兑换不得写入实物 SKU 库存台账');
+    assert(couponMine.some((c) => c.template_id === exCouponTpl.id), '兑换券类商品后券即时进入我的券');
+    await shootPhone(mp, '10-mp-coupon-exchange-success.png');
+
+    // 兑换记录按券模板口径展示，不得出现自管库存/早期兑换商品/扣减 SKU 库存
+    const couponOrders = (await mpApi(couponUser.token, 'GET', '/api/points/exchanges')).body.items;
+    const couponOrder = couponOrders.find((o) => o.goods_id === couponGoods.id);
+    assert(couponOrder?.exchange_no, '券类兑换后应生成兑换单');
+    await openAdmin(page, null, '#mk-exorders');
+    await page.waitForSelector('[data-testid="marketing-exchanges-page"]');
+    await page.fill('[data-testid="exchange-user-filter"]', String(couponUser.id));
+    await page.locator('[data-testid="marketing-exchanges-page"] .mkt-filter-bar button', { hasText: '查询' }).click();
+    await page.waitForSelector(`[data-exchange-no="${couponOrder.exchange_no}"]`, { timeout: 10000 });
+    const couponOrderRowText = ((await page.textContent(`[data-exchange-no="${couponOrder.exchange_no}"]`)) || '').replace(/\s+/g, ' ');
+    assert(couponOrderRowText.includes('券模板发放') && !couponOrderRowText.includes('自管库存') && !couponOrderRowText.includes('早期兑换商品') && !couponOrderRowText.includes('扣减 SKU 库存'), `兑换记录券类行须按券模板口径展示：${couponOrderRowText}`);
+    await page.click(`[data-exchange-no="${couponOrder.exchange_no}"] [data-testid^="exchange-detail-"]`);
+    await page.waitForSelector('[data-testid="exchange-detail-stock-source"]', { timeout: 10000 });
+    assert(((await page.textContent('[data-testid="exchange-detail-stock-source"]')) || '').trim() === '按券模板余量发放', '兑换单详情库存口径须为「按券模板余量发放」');
+    await page.click('[data-testid="exchange-detail-modal"] .dialog-foot .btn-secondary');
+    await page.waitForSelector('[data-testid="exchange-detail-modal"]', { state: 'detached' });
+
+    // 实物兑换商品：统一商品选择器选商品 + 选可售规格，库存取 SKU 实时可售
+    await openAdmin(page, null, '#mk-goods');
+    await page.click('[data-testid="exchange-goods-create-btn"]');
+    await page.waitForSelector('[data-testid="exchange-goods-modal"]');
+    await page.click('[data-testid="goods-type-goods"]');
+    await page.click('[data-testid="goods-select-product-btn"]');
+    await page.waitForSelector('[data-testid="product-selector-dialog"]');
+    await page.fill('[data-testid="product-selector-keyword"]', `10兑换规格款${runTag}`);
+    await page.click('[data-testid="product-selector-search"]');
+    await page.waitForSelector(`[data-testid="product-selector-row-${exchangeProductId}"]`, { timeout: 10000 });
+    await page.click(`[data-testid="product-selector-row-${exchangeProductId}"]`);
+    await page.click('[data-testid="product-selector-confirm"]');
+    await page.waitForSelector('[data-testid="product-selector-dialog"]', { state: 'detached', timeout: 10000 });
     await page.waitForSelector(`[data-testid="goods-sku-select"] option[value="${skuCouponId}"]`, { state: 'attached' });
     await page.selectOption('[data-testid="goods-sku-select"]', String(skuCouponId));
-    assert((await page.textContent('[data-testid="goods-name-hint"]')).includes('「商品名 规格名」'), 'name 留空须提示自动使用「商品名 规格名」');
+    assert(((await page.getAttribute('[data-testid="goods-name-input"]', 'placeholder')) || '').includes('「商品名 规格名」'), 'name 留空须提示自动使用「商品名 规格名」');
+    const goodsNameHint = (await page.textContent('[data-testid="goods-name-hint"]')) || '';
+    assert(goodsNameHint.includes('留空自动使用商品名 规格名') && goodsNameHint.includes(`10兑换规格款${runTag}`), `name 留空须提示自动命名与当前预计名称：${goodsNameHint}`);
     assert((await page.textContent('[data-testid="goods-selected-sku-stock"]')).includes('5'), '弹层须展示所选 SKU 实时可售库存 5');
     // 名称留空，验证后端按「商品名 规格名」自动命名
-    await page.selectOption('[data-testid="goods-type-select"]', 'coupon');
-    await page.waitForSelector(`[data-testid="goods-coupon-select"] option[value="${exCouponTpl.id}"]`, { state: 'attached' });
-    await page.selectOption('[data-testid="goods-coupon-select"]', String(exCouponTpl.id));
     await page.fill('[data-testid="goods-points-input"]', '300');
     await page.click('[data-testid="goods-save-btn"]');
     await page.waitForSelector('[data-testid="exchange-goods-modal"]', { state: 'detached', timeout: 10000 });
@@ -535,7 +619,8 @@ export async function runMarketing10E2e(ctx) {
     const exchangedCoupons = (await mpApi(ptsUser.token, 'GET', '/api/coupons/mine?status=unused')).body.items;
     assert(ptsCenter.points_balance === 200 && exGoodsAfter.stock === 4 && exGoodsAfter.sku_available_stock === 4, `兑换后积分扣至 200 且 SKU 库存 5→4：${JSON.stringify(exGoodsAfter)}`);
     assert((await exchangeSkuStock(skuCouponId)) === 4, '兑换后底层 SKU 可售库存须真实从 5 扣至 4');
-    assert(exchangedCoupons.some((c) => c.template_id === exCouponTpl.id), '兑换券类商品后券即时进入我的券');
+    assert((await adminApi(`/admin/inventory/ledger?sku_id=${skuCouponId}&page=1&page_size=1`)).body.total === ledgerBeforeCoupon + 1, '实物兑换须写入 1 条 SKU 库存台账');
+    assert(!exchangedCoupons.some((c) => c.template_id === exCouponTpl.id), '实物兑换不得发放券模板券');
     await auditVisual(mp, 'mp-mkt-exchange-result', '#mp-screen');
     await shootPhone(mp, '10-mp-exchange-success.png');
 
@@ -566,7 +651,7 @@ export async function runMarketing10E2e(ctx) {
     assert(poorExchange.status === 409 && poorExchange.body.code === 'POINTS_INSUFFICIENT', '积分不足 API 应 409 POINTS_INSUFFICIENT');
     assert((await mpApi(poorUser.token, 'GET', '/api/points/exchanges')).body.total === poorOrderCountBefore, '积分不足失败整单回滚不生成兑换单');
     assert((await exchangeSkuStock(skuExpensiveId)) === 2, '积分不足回滚后绑定 SKU 库存仍为 2 不得扣减');
-    pass('[10] MKT-N-03/E-04/E-23 积分兑换券扣 300 剩 200、库存扣减即时发券、明细中文展示；不可撤销与积分不足整单回滚');
+    pass('[10] MKT-N-03/E-04/E-23 券类不选商品直接新建并按券模板余量发放（issued_qty +1、实物 SKU 与台账零变化）；实物绑定 SKU 兑换扣 300 剩 200 且库存 5→4、明细中文展示；不可撤销与积分不足整单回滚');
 
     // D-17-02 回归：列表缓存库存 5 未刷新时绑定 SKU 已售罄（接口 0），打开编辑弹层须按接口最新可售库存显示 0 与售罄提示，不得回退缓存 5
     const d17Name = `10售罄库存刷新款${runTag}`;
@@ -702,7 +787,21 @@ export async function runMarketing10E2e(ctx) {
     await page.waitForSelector('[data-testid="asset-picker-modal"]', { state: 'detached', timeout: 15000 });
     assert((await page.inputValue('[data-testid="ad-asset-input"]')) === String(adAsset.id), 'M-02 选择素材后应回填素材 ID');
     await page.selectOption('[data-testid="ad-jump-type"]', 'product');
-    await page.fill('[data-testid="ad-jump-target"]', String(productIdForCleanup));
+    // UX8：商品跳转改用统一商品选择器选择，不再手填编号；摘要卡仅展示名称/价格/规格
+    assert((await page.locator('[data-testid="ad-jump-target"]').count()) === 0, 'UX8 商品跳转分支不得再出现编号输入框');
+    const jumpProduct = (await adminApi(`/admin/products?ids=${productIdForCleanup}`)).body.items[0];
+    await page.click('[data-testid="ad-product-select-btn"]');
+    await page.waitForSelector('[data-testid="product-selector-dialog"]');
+    await page.fill('[data-testid="product-selector-keyword"]', jumpProduct.name);
+    await page.click('[data-testid="product-selector-search"]');
+    await page.waitForSelector(`[data-testid="product-selector-row-${productIdForCleanup}"]`, { timeout: 10000 });
+    await page.click(`[data-testid="product-selector-row-${productIdForCleanup}"]`);
+    await page.click('[data-testid="product-selector-confirm"]');
+    await page.waitForSelector('[data-testid="product-selector-dialog"]', { state: 'detached', timeout: 10000 });
+    await page.waitForSelector('[data-testid="ad-product-summary"]');
+    const adSummaryText = await page.textContent('[data-testid="ad-product-summary"]');
+    assert(adSummaryText.includes(jumpProduct.name), `商品摘要卡应显示所选商品名称：${jumpProduct.name}`);
+    assert(!adSummaryText.includes('暂无图片'), 'UX8 摘要卡不得出现缩略图占位文案');
     await page.fill('[data-testid="ad-start-input"]', bjInputOffset(-30));
     await page.fill('[data-testid="ad-end-input"]', bjInputOffset(120));
     await page.fill('[data-testid="ad-priority-input"]', '90000');
