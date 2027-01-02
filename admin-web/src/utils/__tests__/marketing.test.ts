@@ -81,14 +81,19 @@ describe('10 营销后台工具函数', () => {
       EXCHANGE_SKU_DUPLICATE: 'SKU',
       EXCHANGE_STOCK_INSUFFICIENT: '库存',
       EXCHANGE_GOODS_UNAVAILABLE: '兑换商品',
+      COUPON_TEMPLATE_NOT_FOUND: '券模板',
     };
     for (const [code, keyword] of Object.entries(cases)) {
-      const msg = marketingErrorMessage({ code, message: 'raw english message', status: code === 'SKU_NOT_FOUND' ? 404 : 409 });
+      const msg = marketingErrorMessage({ code, message: 'raw english message', status: code === 'SKU_NOT_FOUND' || code === 'COUPON_TEMPLATE_NOT_FOUND' ? 404 : 409 });
       expect(msg).toContain(keyword);
       expect(msg).not.toContain('raw english message');
       expect(/[\u4e00-\u9fa5]/.test(msg)).toBe(true);
       expect(msg).not.toMatch(/[45]\d{2}|[A-Z]{2,}_[A-Z_]+|HTTP/);
     }
+    const couponMissing = marketingErrorMessage({ code: 'COUPON_TEMPLATE_NOT_FOUND', message: '优惠券模板不存在', status: 404 });
+    expect(couponMissing).toContain('券模板');
+    expect(couponMissing).toContain('重新选择');
+    expect(couponMissing).not.toMatch(/404|COUPON_TEMPLATE_NOT_FOUND|HTTP/);
     const threshold = marketingErrorMessage({ code: 'LEVEL_THRESHOLD_DUPLICATE', message: '成长值阈值已存在（409 LEVEL_THRESHOLD_DUPLICATE）', status: 409 });
     expect(threshold).toBe('该阈值已被占用，请换一个数值。');
     expect(threshold).not.toMatch(/409|LEVEL_THRESHOLD_DUPLICATE|HTTP/);

@@ -33,7 +33,7 @@ const PAGE_RULES: Record<string, string> = {
   '/admin/marketing/community': '主题与评论均先审后发；敏感词命中转人工复核（不自动拒绝），拒绝需填写理由，已通过内容可隐藏。',
   '/admin/marketing/coupon-grants': '覆盖领券中心主动领取、后台定向发放与积分兑换发券三种渠道。',
   '/admin/marketing/coupons': '门槛按商品原价判定，优惠在会员折扣后扣减；一单一张，券后实付最低 0.01 元。本模块不提供模板复制与券作废入口。',
-  '/admin/marketing/exchange-goods': '支持实物与优惠券；库存为积分商城自管库存（不占商品库存），扣库存与扣积分同时成功或同时失败。',
+  '/admin/marketing/exchange-goods': '支持实物商品与优惠券；实物商品绑定商品与可售规格，库存取 SKU 实时可售，不再维护自管库存；优惠券按券模板余量发放。',
   '/admin/marketing/exchanges': '兑换提交后不可撤销；库存、积分或发券任一步失败整单不生效，不会留下失败兑换单。',
   '/admin/marketing/levels': '成长值按累计实付 1 元 = 1 点；阈值唯一且按升序决定等级，退款扣回后重算并允许降级。',
   '/admin/marketing/points': '返还积分 = 实付金额（元）× 返还比例向下取整；退款按比例扣回，积分长期有效、只兑换不抵现。',
@@ -68,7 +68,7 @@ const MODULE_RULES: Record<string, string> = {
   distribution: '两级关系 · 自购不计佣；配置、管理与提现按专项权限控制。',
   decoration: '草稿与线上分离 · 保留 5 版；店铺信息保存后小程序与后台品牌即时同步。',
   analytics: '每日 02:30 更新，口径可追溯；导出中心按导出权限显示。',
-  settings: '后台子账号真实登录；会话 8 小时到期、30 分钟闲置失效。',
+  settings: '后台子账号真实登录；登录状态最长 8 小时，到期需重新登录。',
 };
 
 export function rulesForRoute(path: string): string[] {

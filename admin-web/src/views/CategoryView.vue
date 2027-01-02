@@ -9,9 +9,8 @@ import type { CategoryAdminItem, ImageInput, PickerSelected } from '../api/types
 import { route } from '../router';
 import { session } from '../stores/session';
 import { showToast } from '../stores/toast';
-import { formatBeijingDateTime } from '../utils/format';
 import { sanitizeMerchantMessage } from '../utils/merchantError';
-import { copyText } from '../utils/clipboard';
+import { CATEGORY_ROW_HEIGHT_PX, CATEGORY_TABLE_COLUMNS, categoryRowView } from '../utils/categoryView';
 
 const items = ref<CategoryAdminItem[]>([]);
 const loading = ref(true);
@@ -28,11 +27,6 @@ const totalProductCount = computed(() =>
 
 function childrenOf(parentId: number): CategoryAdminItem[] {
   return items.value.filter((c) => c.parent_id === parentId);
-}
-
-async function copyCategoryId(id: number): Promise<void> {
-  const ok = await copyText(String(id));
-  showToast(ok ? `已复制分类编号：${id}` : '复制失败，请手动复制');
 }
 
 function parentName(item: CategoryAdminItem): string {
@@ -303,30 +297,25 @@ watch(() => session.roleKey, () => load());
       </div>
 
       <div class="tbl-wrap">
-        <table class="tbl cat-tbl" data-testid="cat-table">
+        <table class="tbl cat-tbl" data-testid="cat-table" :style="{ '--cat-row-h': `${CATEGORY_ROW_HEIGHT_PX}px` }">
           <thead>
             <tr>
-              <th style="width:108px">排序</th>
-              <th>分类名称 / 分类图</th>
-              <th style="width:84px">商品数</th>
-              <th style="width:76px">状态</th>
-              <th style="width:108px">更新时间</th>
-              <th style="width:190px" class="th-right">操作</th>
+              <th v-for="col in CATEGORY_TABLE_COLUMNS" :key="col.key" :style="col.width ? { width: `${col.width}px` } : undefined" :class="{ 'th-right': col.key === 'actions' }">{{ col.label }}</th>
             </tr>
           </thead>
           <tbody v-if="loading">
-            <tr v-for="n in 6" :key="n" style="height:56px">
-              <td><div class="skeleton" style="width:72px;height:22px"></div></td>
-              <td><div style="display:flex;gap:10px;align-items:center"><div class="skeleton" style="width:34px;height:34px;border-radius:8px"></div><div class="skeleton" style="width:180px;height:16px"></div></div></td>
+            <tr v-for="n in 6" :key="n" class="cat-row">
+              <td><div class="skeleton" style="width:64px;height:22px"></div></td>
+              <td><div style="display:flex;gap:10px;align-items:center"><div class="skeleton" style="width:32px;height:32px;border-radius:8px"></div><div class="skeleton" style="width:180px;height:16px"></div></div></td>
               <td><div class="skeleton" style="width:26px;height:14px"></div></td>
               <td><div class="skeleton" style="width:34px;height:20px;border-radius:99px"></div></td>
-              <td><div class="skeleton" style="width:72px;height:14px"></div></td>
+              <td><div class="skeleton" style="width:108px;height:14px"></div></td>
               <td><div class="skeleton" style="width:110px;height:14px;margin-left:auto"></div></td>
             </tr>
           </tbody>
           <tbody v-else-if="items.length">
             <template v-for="item in items" :key="item.id">
-              <tr :class="[item.level === 1 ? 'cat-lv1' : 'cat-lv2', { 'first-group': isFirstLevel1(item) }]">
+              <tr class="cat-row" :class="[item.level === 1 ? 'cat-lv1' : 'cat-lv2', { 'first-group': isFirstLevel1(item) }]">
                 <td>
                   <div class="sort-cell">
                     <input
@@ -351,20 +340,14 @@ watch(() => session.roleKey, () => load());
                     </div>
                     <div class="cat-name-main">
                       <div class="cat-name-line">
-                        <span>{{ item.name }}</span>
-                        <span v-if="item.level === 1" class="level-tag">一级</span>
-                        <span v-if="item.image_placeholder && !item.image_url" class="tag" style="height:18px;font-size: 11px">待补分类图</span>
-                      </div>
-                      <div class="cell-sub">
-                        <template v-if="item.level === 1">{{ childrenOf(item.id).length }} 个二级</template>
-                        <template v-else>{{ parentName(item) }} · 二级</template>
-                        <span class="num"> · 分类编号 #{{ item.id }}</span>
-                        <button type="button" class="btn-link" :data-testid="`cat-copy-id-${item.id}`" @click="copyCategoryId(item.id)">复制编号</button>
+                        <span class="cat-name-text" :title="categoryRowView(item, items).name">{{ categoryRowView(item, items).name }}</span>
+                        <span v-if="categoryRowView(item, items).showLevelTag" class="level-tag">一级</span>
+                        <span v-if="categoryRowView(item, items).showPlaceholderTag" class="tag" style="height:18px;font-size: 11px">待补分类图</span>
                       </div>
                     </div>
                   </div>
                 </td>
-                <td class="num" data-testid="cat-product-count">{{ item.level === 1 ? item.product_count + childrenOf(item.id).reduce((s, c) => s + c.product_count, 0) : item.product_count }}</td>
+                <td class="num" data-testid="cat-product-count">{{ categoryRowView(item, items).productCount }}</td>
                 <td>
                   <div
                     class="switch sm"
@@ -378,7 +361,7 @@ watch(() => session.roleKey, () => load());
                     @keyup.enter="toggleStatus(item)"
                   ></div>
                 </td>
-                <td class="muted num">{{ formatBeijingDateTime(item.updated_at) }}</td>
+                <td class="muted num cat-updated" :title="categoryRowView(item, items).updatedTitle" data-testid="cat-updated-at">{{ categoryRowView(item, items).updatedText }}</td>
                 <td class="td-right">
                   <div class="row-actions">
                     <button v-if="item.level === 1" class="btn-link" @click="openCreateSub(item)">添加二级</button>
@@ -495,3 +478,14 @@ watch(() => session.roleKey, () => load());
     />
   </section>
 </template>
+
+<style scoped>
+.cat-tbl .cat-row { height: var(--cat-row-h, 46px); }
+.cat-tbl .cat-row td { padding-top: 5px; padding-bottom: 5px; vertical-align: middle; white-space: nowrap; }
+.cat-tbl .sort-btn { height: 14px; }
+.cat-tbl .thumb.cat-thumb,
+.cat-tbl .cat-child .thumb.cat-thumb { width: 32px; height: 32px; border-radius: 8px; font-size: 11px; }
+.cat-tbl .cat-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 420px; }
+.cat-tbl .cat-updated { white-space: nowrap; font-size: 12px; }
+.cat-tbl .row-actions { gap: 10px; }
+</style>

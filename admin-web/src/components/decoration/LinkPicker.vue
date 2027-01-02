@@ -5,6 +5,8 @@ import { decorationApi } from '../../api/decoration';
 import { api } from '../../api/endpoints';
 import type { CategoryAdminItem, ProductAdminListItem } from '../../api/types';
 import { NAV_TARGET_LABELS, describeLink, linkRequiresTarget, linkTypesForCapabilities } from '../../utils/decoration';
+import ProductSelectorDialog from '../product/ProductSelectorDialog.vue';
+import { placeholderOption, productToSelectorOption, type ProductSelectorOption } from '../../utils/productSelector';
 
 const props = withDefaults(
   defineProps<{
@@ -47,7 +49,7 @@ interface PageOption {
 }
 
 const pageCache: { published?: PageOption[]; all?: PageOption[] } = {};
-const productCache: { items?: ProductAdminListItem[] } = {};
+const productNameCache: Record<number, string> = {};
 const categoryCache: { items?: CategoryAdminItem[] } = {};
 
 const currentType = computed(() => props.modelValue?.type || '');
@@ -57,11 +59,13 @@ const currentTargetId = computed<number | null>(() => {
 });
 const linkTypes = computed(() => linkTypesForCapabilities({ coupon: props.coupon, community: props.community, mine: props.mine, cart: props.cart }));
 const isOptionalTarget = computed(() => Boolean(currentType.value) && currentType.value !== 'path' && !linkRequiresTarget(currentType.value));
-const isTargetSelect = computed(() => currentType.value === 'page' || currentType.value === 'product' || currentType.value === 'category');
+const isTargetSelect = computed(() => currentType.value === 'page' || currentType.value === 'category');
 
 const pages = ref<PageOption[]>([]);
-const products = ref<ProductAdminListItem[]>([]);
 const categories = ref<CategoryAdminItem[]>([]);
+const productPickerOpen = ref(false);
+const selectedProduct = ref<ProductSelectorOption | null>(null);
+let productResolveSeq = 0;
 
 async function loadPages(): Promise<PageOption[]> {
   if (props.showUnpublishedPages) {
@@ -70,11 +74,6 @@ async function loadPages(): Promise<PageOption[]> {
   }
   if (!pageCache.published) pageCache.published = (await decorationApi.listPages({ page_size: 100, status: 'published' })).items;
   return pageCache.published;
-}
-
-async function loadProducts(): Promise<ProductAdminListItem[]> {
-  if (!productCache.items) productCache.items = (await api.products({ status: 'on_sale', page: 1, page_size: 100 })).items;
-  return productCache.items;
 }
 
 async function loadCategories(): Promise<CategoryAdminItem[]> {
@@ -87,9 +86,37 @@ watch(
   async (t) => {
     try {
       if (t === 'page') pages.value = await loadPages();
-      else if (t === 'product') products.value = await loadProducts();
       else if (t === 'category') categories.value = await loadCategories();
     } catch { /* target list failure does not block manual id input */ }
+  },
+  { immediate: true },
+);
+
+// 商品目标：初始 target_id 存在时用缓存或详情补名称，失败显示「已选商品（暂不可用）」，不暴露内部编号
+watch(
+  [currentType, currentTargetId],
+  async ([t, id]) => {
+    if (t !== 'product' || !id) {
+      if (t !== 'product') selectedProduct.value = null;
+      return;
+    }
+    if (selectedProduct.value?.id === id && selectedProduct.value.name && selectedProduct.value.name !== placeholderOption(id).name) return;
+    const seq = ++productResolveSeq;
+    const cachedName = productNameCache[id];
+    if (cachedName) {
+      selectedProduct.value = { ...placeholderOption(id), name: cachedName };
+      return;
+    }
+    try {
+      const detail = await api.productDetail(id);
+      if (seq !== productResolveSeq) return;
+      const option = productToSelectorOption(detail as unknown as ProductAdminListItem);
+      productNameCache[id] = option.name;
+      selectedProduct.value = option;
+    } catch {
+      if (seq !== productResolveSeq) return;
+      selectedProduct.value = placeholderOption(id);
+    }
   },
   { immediate: true },
 );
@@ -97,6 +124,14 @@ watch(
 const pageOptions = computed(() => {
   if (!props.showUnpublishedPages) return pages.value;
   return pages.value.filter((p) => p.status === 'published' || p.id === currentTargetId.value);
+});
+
+const summaryText = computed(() => {
+  if (currentType.value === 'product') {
+    if (selectedProduct.value) return `商品 ${selectedProduct.value.name}`;
+    return '商品';
+  }
+  return describeLink(props.modelValue);
 });
 
 function onTypeChange(e: Event): void {
@@ -122,6 +157,20 @@ function onTargetChange(e: Event): void {
     target_id: linkRequiresTarget(props.modelValue.type) ? nextId : null,
   });
 }
+
+function onProductPicked(items: ProductSelectorOption[]): void {
+  const first = items[0];
+  productPickerOpen.value = false;
+  if (!first) return;
+  selectedProduct.value = first;
+  productNameCache[first.id] = first.name;
+  emit('update:modelValue', { type: 'product', target_id: first.id });
+}
+
+function clearProduct(): void {
+  selectedProduct.value = null;
+  emit('update:modelValue', { type: 'product', target_id: undefined });
+}
 </script>
 
 <template>
@@ -138,8 +187,21 @@ function onTargetChange(e: Event): void {
     </select>
 
     <template v-if="currentType">
+      <div
+        v-if="currentType === 'product'"
+        class="lp-product"
+        :class="{ 'is-inline': inline }"
+        :data-testid="targetTestId || `${testId}-product`"
+      >
+        <template v-if="selectedProduct && currentTargetId">
+          <span class="lp-product-name" :title="selectedProduct.name">{{ selectedProduct.name }}</span>
+          <button type="button" class="btn btn-secondary btn-sm" :data-testid="`${testId}-product-change`" @click="productPickerOpen = true">更换</button>
+          <button type="button" class="btn-link" :data-testid="`${testId}-product-clear`" @click="clearProduct">清除</button>
+        </template>
+        <button v-else type="button" class="btn btn-secondary btn-sm" :data-testid="`${testId}-product-select`" @click="productPickerOpen = true">选择商品</button>
+      </div>
       <select
-        v-if="isTargetSelect"
+        v-else-if="isTargetSelect"
         class="select"
         :style="inline ? 'flex:1;min-width:160px' : undefined"
         :value="currentTargetId || ''"
@@ -149,9 +211,6 @@ function onTargetChange(e: Event): void {
         <option value="">请选择具体目标</option>
         <template v-if="currentType === 'page'">
           <option v-for="pg in pageOptions" :key="pg.id" :value="pg.id">{{ pg.name }}（#{{ pg.id }}{{ pg.status === 'published' ? '' : '，未上线不可发布' }}）</option>
-        </template>
-        <template v-else-if="currentType === 'product'">
-          <option v-for="pr in products" :key="pr.id" :value="pr.id">{{ pr.name }}（#{{ pr.id }}）</option>
         </template>
         <template v-else-if="currentType === 'category'">
           <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}（#{{ c.id }}）</option>
@@ -172,8 +231,26 @@ function onTargetChange(e: Event): void {
         跳转站内{{ NAV_TARGET_LABELS[currentType] || currentType }}<template v-if="currentType !== 'cart'">（仅跳转，不渲染其内容）</template>
       </div>
       <div v-if="showSummaryHint" class="field-hint" :data-testid="`${testId}-summary`">
-        当前目标：{{ describeLink(modelValue) }}（仅允许站内已发布对象）
+        当前目标：{{ summaryText }}（仅允许站内已发布对象）
       </div>
     </template>
+
+    <ProductSelectorDialog
+      :open="productPickerOpen"
+      mode="single"
+      status="on_sale"
+      :selected-ids="currentTargetId ? [currentTargetId] : []"
+      :selected-items="selectedProduct ? [selectedProduct] : []"
+      title="选择跳转商品"
+      @close="productPickerOpen = false"
+      @confirm="onProductPicked"
+    />
   </div>
 </template>
+
+<style scoped>
+.lp-product { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lp-product.is-inline { flex: 1; min-width: 160px; }
+.lp-product-name { flex: 1; min-width: 0; font-size: 12px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lp-product.is-inline .btn { flex: 0 0 auto; }
+</style>

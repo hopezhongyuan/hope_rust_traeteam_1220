@@ -2,6 +2,8 @@ import { authHeaders } from '../stores/session';
 
 /** 03 提供的只读店铺品牌接口：任意已登录后台会话可读，返回 { configured, name, logo_url }。 */
 export const SHOP_BRAND_ENDPOINT = '/admin/brand';
+/** TECH §43.3 公开品牌接口：匿名可读，仅返回 { configured, name, logo_url }，不携带 Authorization。 */
+export const PUBLIC_BRAND_ENDPOINT = '/api/brand';
 
 export interface ShopBrandProfile {
   configured?: boolean;
@@ -27,6 +29,21 @@ export async function fetchShopBrand(endpoint: string = SHOP_BRAND_ENDPOINT): Pr
     const res = await fetch(endpoint, {
       method: 'GET',
       headers: { Accept: 'application/json', ...authHeaders() },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!res.ok) return null;
+    return normalizeBrandPayload(await res.json());
+  } catch {
+    return null;
+  }
+}
+
+/** 登录页匿名读取公开品牌：不携带 Authorization，失败/超时/非 2xx 一律返回 null 由调用方回退。 */
+export async function fetchPublicBrand(): Promise<ShopBrandProfile | null> {
+  try {
+    const res = await fetch(PUBLIC_BRAND_ENDPOINT, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
       signal: AbortSignal.timeout(8000),
     });
     if (!res.ok) return null;

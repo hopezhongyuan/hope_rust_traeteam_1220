@@ -1,5 +1,6 @@
 import { computed, reactive } from 'vue';
 import type { AdminProfile, LoginResponse, MeResponse } from '../api/types';
+import { clearOtherUsersDrafts } from '../utils/sessionDraft';
 
 const TOKEN_KEY = 'hope.admin.token';
 const PROFILE_KEY = 'hope.admin.profile';
@@ -275,13 +276,23 @@ export const session = Object.assign(baseState, {
     persistToken(resp.token);
     baseState.expiresAt = resp.expires_at;
     applyProfile(resp.user, resp.permissions, resp.must_change_password);
+    // 切换账号登录时清除其他账号的到期草稿（键含 userId，当前账号草稿保留）
+    try {
+      const storage = typeof window !== 'undefined' ? window.sessionStorage : null;
+      if (storage && resp.user?.id) clearOtherUsersDrafts(resp.user.id, storage);
+    } catch {
+      // ignore storage failures
+    }
   },
   applyMe(resp: MeResponse): void {
+    if (typeof resp.expires_at === 'string' && resp.expires_at.trim()) {
+      baseState.expiresAt = resp.expires_at.trim();
+    }
     applyProfile(resp.user, resp.permissions, resp.user.must_change_password);
   },
   async fetchMe(): Promise<void> {
     const me = await authFetch<MeResponse>('/admin/auth/me', 'GET', undefined, true);
-    applyProfile(me.user, me.permissions, me.user.must_change_password);
+    session.applyMe(me);
   },
   async login(phone: string, password: string): Promise<LoginResponse> {
     const resp = await authFetch<LoginResponse>('/admin/auth/login', 'POST', { phone, password }, false);
@@ -309,10 +320,27 @@ export function authHeaders(): Record<string, string> {
   return { Authorization: `Bearer ${baseState.token}` };
 }
 
+export interface RestoreFailure {
+  code: string;
+  details: Record<string, unknown> | null;
+}
+
+let lastRestoreFailure: RestoreFailure | null = null;
+
+/** 启动恢复会话失败时的 code/details，供 App 首次跳转登录页时按 reason 展示到期或失效提示。 */
+export function getRestoreFailure(): RestoreFailure | null {
+  return lastRestoreFailure;
+}
+
+export function clearRestoreFailure(): void {
+  lastRestoreFailure = null;
+}
+
 export async function restoreSession(): Promise<void> {
   if (!baseState.token) return;
   try {
     await session.fetchMe();
+    lastRestoreFailure = null;
   } catch (err) {
     const code = err instanceof SessionApiError ? err.code : '';
     const status = err instanceof SessionApiError ? err.status : 0;
@@ -322,6 +350,9 @@ export async function restoreSession(): Promise<void> {
       return;
     }
     if (status === 401 || status === 403) {
+      lastRestoreFailure = err instanceof SessionApiError
+        ? { code: err.code, details: (err.details as Record<string, unknown> | null | undefined) ?? null }
+        : { code: '', details: null };
       clearSessionLocal();
     }
   }
