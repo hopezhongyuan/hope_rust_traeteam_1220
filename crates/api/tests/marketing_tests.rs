@@ -1677,15 +1677,20 @@ async fn mkt_exchange_n03_n04_n14_e04_e23() {
     assert_eq!(mine["counts"]["unused"], 1, "N-03 券发放到我的券");
     assert_eq!(mine["items"][0]["template_name"], "10元券");
     assert_eq!(mine["items"][0]["channel"], "exchange");
-    let (issued, template_stock_goods): (i32, i32) = sqlx::query_as(
-        "SELECT issued_qty, (SELECT stock FROM exchange_goods WHERE id = $2) FROM coupon_template WHERE id = $1",
+    let (issued, template_remaining, compat_stock): (i32, i32, i32) = sqlx::query_as(
+        "SELECT t.issued_qty, t.total_qty - t.issued_qty, g.stock \
+         FROM coupon_template t, exchange_goods g WHERE t.id = $1 AND g.id = $2",
     )
     .bind(template_id)
     .bind(coupon_goods["id"].as_i64().unwrap())
     .fetch_one(&env.pool)
     .await
     .unwrap();
-    assert_eq!((issued, template_stock_goods), (1, 4));
+    assert_eq!(
+        (issued, template_remaining, compat_stock),
+        (1, 99, 5),
+        "未绑 SKU 券类占用券模板发放量（余量 100→99），不扣 exchange_goods.stock 兼容列"
+    );
 
     // 幂等：同幂等键重复提交返回同一兑换单，不重复扣积分/库存/发券
     let (status, replay) = exchange(
@@ -1762,7 +1767,7 @@ async fn mkt_exchange_n03_n04_n14_e04_e23() {
     .fetch_one(&env.pool)
     .await
     .unwrap();
-    assert_eq!((issued_after, coupon_goods_stock), (1, 4));
+    assert_eq!((issued_after, coupon_goods_stock), (1, 5));
     let exchange_ledgers: i64 = sqlx::query_scalar(
         "SELECT COUNT(*) FROM point_ledger WHERE user_id = $1 AND biz_type = 'exchange'",
     )
@@ -4519,5 +4524,589 @@ async fn mkt_coupon_read_permission_b_lite_matrix() {
     .await;
     assert_eq!(status, StatusCode::OK, "{res}");
     assert_eq!(res["status"], "enabled");
+    env.cleanup().await;
+}
+
+// ---------------- UX8 契约四：后台广告 jump_target_product ----------------
+
+#[allow(clippy::too_many_arguments)]
+async fn ux8_ad_seed_product(
+    env: &TestEnv,
+    category_id: i64,
+    name: &str,
+    status: &str,
+    price_min: Option<i32>,
+    price_max: Option<i32>,
+    specs: &[(&str, bool)],
+    deleted: bool,
+) -> i64 {
+    let spu = uniq("UX8ADSPU-");
+    let pid: i64 = sqlx::query_scalar(
+        "INSERT INTO product (spu_code, name, category_id, status, price_min_cents, price_max_cents, \
+         sku_count, created_by, updated_by, deleted_at) \
+         VALUES ($1, $2, $3, $4, $5, $6, $7, 1, 1, $8) RETURNING id",
+    )
+    .bind(&spu)
+    .bind(name)
+    .bind(category_id)
+    .bind(status)
+    .bind(price_min)
+    .bind(price_max)
+    .bind(specs.len() as i32)
+    .bind(if deleted { Some(Utc::now()) } else { None })
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+    for (idx, (spec_text, sku_deleted)) in specs.iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO sku (product_id, code, price_cents, spec_text, created_by, updated_by, deleted_at) \
+             VALUES ($1, $2, 1000, $3, 1, 1, $4)",
+        )
+        .bind(pid)
+        .bind(format!("UX8ADSKU-{pid}-{idx}"))
+        .bind(spec_text)
+        .bind(if *sku_deleted { Some(Utc::now()) } else { None })
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    }
+    pid
+}
+
+async fn ux8_ad_create(
+    env: &TestEnv,
+    title: &str,
+    jump_type: &str,
+    jump_target: &str,
+    priority: i32,
+) -> Value {
+    let (status, body) = mkt_req(
+        env,
+        Method::POST,
+        "/admin/marketing/ads",
+        MKT_CONFIG,
+        Some(json!({
+            "title": title,
+            "asset_id": 501,
+            "jump_type": jump_type,
+            "jump_target": jump_target,
+            "priority": priority
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    body
+}
+
+fn assert_jump_unavailable_all_null(jtp: &Value) {
+    assert_eq!(jtp["available"], false, "{jtp}");
+    assert!(jtp["name"].is_null(), "{jtp}");
+    assert!(jtp["price_min_cents"].is_null(), "{jtp}");
+    assert!(jtp["price_max_cents"].is_null(), "{jtp}");
+    assert!(jtp["spec_summary"].is_null(), "{jtp}");
+}
+
+#[tokio::test]
+async fn ux8_ads_jump_target_product_states_and_single_endpoints() {
+    if !require_env() {
+        return;
+    }
+    let env = setup_env().await.unwrap();
+    let cat_id: i64 = sqlx::query_scalar(
+        "INSERT INTO category (level, name, status, created_by, updated_by) \
+         VALUES (1, 'UX8广告一级', 1, 1, 1) RETURNING id",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+
+    let p_on = ux8_ad_seed_product(
+        &env,
+        cat_id,
+        "UX8在售目标商品",
+        "on_sale",
+        Some(1200),
+        Some(3400),
+        &[("S", false), ("M", false), ("已删规格", true)],
+        false,
+    )
+    .await;
+    let p_zero_sku = ux8_ad_seed_product(
+        &env,
+        cat_id,
+        "UX8在售零规格商品",
+        "on_sale",
+        Some(500),
+        Some(500),
+        &[("已删", true)],
+        false,
+    )
+    .await;
+    let p_off = ux8_ad_seed_product(
+        &env,
+        cat_id,
+        "UX8下架目标商品",
+        "off_sale",
+        Some(800),
+        Some(900),
+        &[("L", false)],
+        false,
+    )
+    .await;
+    let p_draft = ux8_ad_seed_product(
+        &env,
+        cat_id,
+        "UX8草稿目标商品",
+        "draft",
+        Some(100),
+        Some(200),
+        &[("默认", false)],
+        false,
+    )
+    .await;
+    let p_deleted = ux8_ad_seed_product(
+        &env,
+        cat_id,
+        "UX8软删目标商品",
+        "on_sale",
+        Some(300),
+        Some(300),
+        &[("X", false)],
+        true,
+    )
+    .await;
+    let missing_pid = 98_765_432i64;
+
+    // 单条创建：jump_type=product 直接返回 enriched
+    let ad_on = ux8_ad_create(&env, "UX8广告-在售", "product", &p_on.to_string(), 100).await;
+    assert_eq!(ad_on["jump_target_product"]["available"], true, "{ad_on}");
+    assert_eq!(ad_on["jump_target_product"]["name"], "UX8在售目标商品");
+    assert_eq!(ad_on["jump_target_product"]["price_min_cents"], 1200);
+    assert_eq!(ad_on["jump_target_product"]["price_max_cents"], 3400);
+    assert_eq!(
+        ad_on["jump_target_product"]["spec_summary"],
+        "2 个规格：S / M"
+    );
+    let ad_on_id = ad_on["id"].as_i64().unwrap();
+
+    // 构造各状态目标广告（脏 jump_target 直接 UPDATE 模拟历史脏数据）
+    let cases: Vec<(String, String, i32, bool)> = vec![
+        (
+            "UX8状态-零规格".to_string(),
+            p_zero_sku.to_string(),
+            90,
+            true,
+        ),
+        ("UX8状态-下架".to_string(), p_off.to_string(), 80, true),
+        ("UX8状态-草稿".to_string(), p_draft.to_string(), 70, true),
+        ("UX8状态-软删".to_string(), p_deleted.to_string(), 60, true),
+        (
+            "UX8状态-缺失".to_string(),
+            missing_pid.to_string(),
+            50,
+            true,
+        ),
+        ("UX8状态-脏abc".to_string(), "abc".to_string(), 40, true),
+        ("UX8状态-脏负数".to_string(), "-2".to_string(), 30, true),
+        ("UX8状态-脏0".to_string(), "0".to_string(), 20, true),
+        ("UX8状态-微页面".to_string(), "home".to_string(), 10, false),
+        ("UX8状态-分类".to_string(), cat_id.to_string(), 5, false),
+    ];
+    let mut ad_ids: Vec<i64> = Vec::new();
+    for (title, raw_target, priority, is_product) in &cases {
+        let jump_type = if *is_product {
+            "product"
+        } else if raw_target == "home" {
+            "page"
+        } else {
+            "category"
+        };
+        let initial_target = if jump_type == "product" {
+            p_on.to_string()
+        } else {
+            raw_target.clone()
+        };
+        let created = ux8_ad_create(&env, title, jump_type, &initial_target, *priority).await;
+        let ad_id = created["id"].as_i64().unwrap();
+        if *is_product {
+            sqlx::query("UPDATE ad_config SET jump_target = $2 WHERE id = $1")
+                .bind(ad_id)
+                .bind(raw_target)
+                .execute(&env.pool)
+                .await
+                .unwrap();
+        }
+        ad_ids.push(ad_id);
+    }
+
+    let (status, list) = mkt_req(
+        &env,
+        Method::GET,
+        "/admin/marketing/ads?page=1&page_size=50",
+        MKT_READ,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    let items = list["items"].as_array().unwrap();
+    let by_id: std::collections::HashMap<i64, &Value> = items
+        .iter()
+        .map(|it| (it["id"].as_i64().unwrap(), it))
+        .collect();
+
+    let j0 = &by_id[&ad_ids[0]]["jump_target_product"];
+    assert_eq!(j0["available"], true);
+    assert_eq!(j0["name"], "UX8在售零规格商品");
+    assert_eq!(j0["spec_summary"], "未配置规格");
+
+    for idx in [1usize, 2] {
+        let j = &by_id[&ad_ids[idx]]["jump_target_product"];
+        assert_eq!(j["available"], false, "idx={idx}: {j}");
+        assert!(
+            j["name"].as_str().is_some(),
+            "off/draft name populated: {j}"
+        );
+        assert!(j["price_min_cents"].as_i64().is_some(), "{j}");
+        assert!(j["price_max_cents"].as_i64().is_some(), "{j}");
+        assert!(j["spec_summary"].as_str().is_some(), "{j}");
+    }
+    assert_eq!(
+        by_id[&ad_ids[1]]["jump_target_product"]["name"],
+        "UX8下架目标商品"
+    );
+    assert_eq!(
+        by_id[&ad_ids[1]]["jump_target_product"]["price_min_cents"],
+        800
+    );
+    assert_eq!(
+        by_id[&ad_ids[1]]["jump_target_product"]["price_max_cents"],
+        900
+    );
+    assert_eq!(
+        by_id[&ad_ids[1]]["jump_target_product"]["spec_summary"],
+        "1 个规格：L"
+    );
+    assert_eq!(
+        by_id[&ad_ids[2]]["jump_target_product"]["name"],
+        "UX8草稿目标商品"
+    );
+    assert_eq!(
+        by_id[&ad_ids[2]]["jump_target_product"]["spec_summary"],
+        "默认规格"
+    );
+
+    // 软删、不存在、脏 jump_target：available=false 且其余 4 字段全 null
+    for idx in 3..=7 {
+        assert!(
+            !by_id[&ad_ids[idx]]["jump_target_product"].is_null(),
+            "jump_type=product 必须出现 jump_target_product 键"
+        );
+        assert_jump_unavailable_all_null(&by_id[&ad_ids[idx]]["jump_target_product"]);
+    }
+    // 非 product 跳转（page / category）不出现该键
+    for idx in [8usize, 9] {
+        assert!(
+            by_id[&ad_ids[idx]].get("jump_target_product").is_none(),
+            "非 product 不得出现键: {}",
+            by_id[&ad_ids[idx]]
+        );
+    }
+
+    // 单条 enable / disable / 重复 enable（提前返回分支）/ update 到非 product
+    for action in ["disable", "enable", "enable"] {
+        let (status, body) = mkt_req(
+            &env,
+            Method::POST,
+            &format!("/admin/marketing/ads/{ad_on_id}/{action}"),
+            MKT_CONFIG,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["jump_target_product"]["available"], true, "{body}");
+        assert_eq!(body["jump_target_product"]["name"], "UX8在售目标商品");
+    }
+
+    let (status, patched) = mkt_req(
+        &env,
+        Method::PATCH,
+        &format!("/admin/marketing/ads/{ad_on_id}"),
+        MKT_CONFIG,
+        Some(json!({ "jump_type": "page", "jump_target": "home", "priority": 101 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{patched}");
+    assert!(patched.get("jump_target_product").is_none(), "{patched}");
+
+    // 单条 update 到软删目标：仍返回 200 且 jump_target_product 全 null
+    let (status, patched_del) = mkt_req(
+        &env,
+        Method::PATCH,
+        &format!("/admin/marketing/ads/{ad_on_id}"),
+        MKT_CONFIG,
+        Some(json!({ "jump_type": "product", "jump_target": p_deleted.to_string() })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{patched_del}");
+    assert_jump_unavailable_all_null(&patched_del["jump_target_product"]);
+
+    env.cleanup().await;
+}
+
+async fn ux8_pg_stat_view(pool: &sqlx::PgPool) -> Option<String> {
+    let schema: Option<String> = sqlx::query_scalar(
+        "SELECT n.nspname FROM pg_catalog.pg_extension e \
+         JOIN pg_catalog.pg_namespace n ON n.oid = e.extnamespace \
+         WHERE e.extname = 'pg_stat_statements'",
+    )
+    .fetch_optional(pool)
+    .await
+    .ok()
+    .flatten();
+    schema.map(|s| format!("\"{}\".pg_stat_statements", s.replace('"', "\"\"")))
+}
+
+async fn ux8_sql_calls(pool: &sqlx::PgPool, view: &str, prefix: &str) -> i64 {
+    sqlx::query_scalar(&format!(
+        "SELECT COALESCE(SUM(calls), 0)::bigint FROM {view} \
+         WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database()) \
+           AND position($1 in query) = 1"
+    ))
+    .bind(prefix)
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+const UX8_AD_PRODUCT_SQL_PREFIX: &str =
+    "SELECT id, name, status, deleted_at, price_min_cents, price_max_cents FROM product WHERE id = ANY(";
+const UX8_AD_SKU_SQL_PREFIX: &str = "SELECT product_id, spec_text FROM sku WHERE product_id = ANY(";
+
+#[tokio::test]
+async fn ux8_ads_sql_budget_and_mp_popup_ad_bytes_unchanged() {
+    if !require_env() {
+        return;
+    }
+    let env = setup_env().await.unwrap();
+    let cat_id: i64 = sqlx::query_scalar(
+        "INSERT INTO category (level, name, status, created_by, updated_by) \
+         VALUES (1, 'UX8预算分类', 1, 1, 1) RETURNING id",
+    )
+    .fetch_one(&env.pool)
+    .await
+    .unwrap();
+
+    let mut product_ad_ids = Vec::new();
+    for i in 0..15 {
+        let pid = ux8_ad_seed_product(
+            &env,
+            cat_id,
+            &format!("UX8批量目标商品{i}"),
+            "on_sale",
+            Some(1000 + i),
+            Some(2000 + i),
+            &[("S", false), ("M", false)],
+            false,
+        )
+        .await;
+        let ad = ux8_ad_create(
+            &env,
+            &format!("UX8批量商品广告{i}"),
+            "product",
+            &pid.to_string(),
+            100 - i,
+        )
+        .await;
+        product_ad_ids.push(ad["id"].as_i64().unwrap());
+    }
+    for i in 0..3 {
+        ux8_ad_create(
+            &env,
+            &format!("UX8仅页面跳转广告{i}"),
+            "page",
+            "home",
+            5 - i,
+        )
+        .await;
+    }
+
+    if let Some(view) = ux8_pg_stat_view(&env.pool).await {
+        let p0 = ux8_sql_calls(&env.pool, &view, UX8_AD_PRODUCT_SQL_PREFIX).await;
+        let s0 = ux8_sql_calls(&env.pool, &view, UX8_AD_SKU_SQL_PREFIX).await;
+        for _ in 0..3 {
+            let (status, list) = mkt_req(
+                &env,
+                Method::GET,
+                "/admin/marketing/ads?page=1&page_size=50",
+                MKT_READ,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{list}");
+            assert_eq!(list["items"].as_array().unwrap().len(), 18);
+            for item in list["items"].as_array().unwrap() {
+                if item["jump_type"] == "product" {
+                    assert_eq!(item["jump_target_product"]["available"], true, "{item}");
+                    assert_eq!(
+                        item["jump_target_product"]["spec_summary"],
+                        "2 个规格：S / M"
+                    );
+                } else {
+                    assert!(item.get("jump_target_product").is_none(), "{item}");
+                }
+            }
+        }
+        let p1 = ux8_sql_calls(&env.pool, &view, UX8_AD_PRODUCT_SQL_PREFIX).await;
+        let s1 = ux8_sql_calls(&env.pool, &view, UX8_AD_SKU_SQL_PREFIX).await;
+        assert_eq!(p1 - p0, 3, "3 次列表商品补齐 SQL 应恰好各 1 次（无 N+1）");
+        assert_eq!(s1 - s0, 3, "3 次列表 SKU 补齐 SQL 应恰好各 1 次（无 N+1）");
+
+        // 单页没有 product 跳转时额外查询为 0
+        for _ in 0..2 {
+            let (status, only_page) = mkt_req(
+                &env,
+                Method::GET,
+                "/admin/marketing/ads?keyword=UX8%E4%BB%85%E9%A1%B5%E9%9D%A2%E8%B7%B3%E8%BD%AC%E5%B9%BF%E5%91%8A&page=1&page_size=50",
+                MKT_READ,
+                None,
+            )
+            .await;
+            assert_eq!(status, StatusCode::OK, "{only_page}");
+            assert_eq!(only_page["items"].as_array().unwrap().len(), 3);
+        }
+        let p2 = ux8_sql_calls(&env.pool, &view, UX8_AD_PRODUCT_SQL_PREFIX).await;
+        let s2 = ux8_sql_calls(&env.pool, &view, UX8_AD_SKU_SQL_PREFIX).await;
+        assert_eq!(
+            (p2 - p1, s2 - s1),
+            (0, 0),
+            "无 product 跳转不得发商品/SKU 补齐 SQL"
+        );
+    } else {
+        eprintln!("SKIP pg_stat_statements SQL budget assertion (extension not installed)");
+    }
+
+    // 小程序 /api/popup-ad 响应逐字节不变：仅有 ad 与 14 个原始字段、顺序与紧凑编码不变
+    sqlx::query("UPDATE ad_config SET priority = -1000 WHERE title LIKE 'UX8仅页面跳转广告%'")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (tok, _uid) = mp_login_user(&env, "ux8-ad-mp-1", "13900009991").await;
+    let res = env
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/popup-ad")
+                .header("authorization", format!("Bearer {tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(res.status(), StatusCode::OK);
+    let raw_bytes = res.into_body().collect().await.unwrap().to_bytes();
+    let raw = std::str::from_utf8(&raw_bytes).unwrap().to_string();
+    let parsed: Value = serde_json::from_str(&raw).unwrap();
+    assert_eq!(parsed["ad"]["id"].as_i64().unwrap(), product_ad_ids[0]);
+    assert!(parsed["ad"].get("jump_target_product").is_none(), "{raw}");
+    let ad = &parsed["ad"];
+    let keys = [
+        "id",
+        "title",
+        "image_url",
+        "asset_id",
+        "jump_type",
+        "jump_target",
+        "start_at",
+        "end_at",
+        "priority",
+        "status",
+        "created_at",
+        "updated_at",
+    ];
+    let mut expected_ad = String::from("{");
+    for (idx, k) in keys.iter().enumerate() {
+        if idx > 0 {
+            expected_ad.push(',');
+        }
+        expected_ad.push_str(&serde_json::to_string(k).unwrap());
+        expected_ad.push(':');
+        expected_ad.push_str(&serde_json::to_string(&ad[*k]).unwrap());
+    }
+    expected_ad.push('}');
+    let expected_raw = format!("{{\"ad\":{expected_ad}}}");
+    assert_eq!(
+        raw, expected_raw,
+        "MP popup-ad JSON 必须逐字节等于原始 14 字段输出"
+    );
+
+    // 当天第二次进入 → {"ad":null} 逐字节不变
+    let res2 = env
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/popup-ad")
+                .header("authorization", format!("Bearer {tok}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let raw2 = res2.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&raw2[..], b"{\"ad\":null}");
+
+    // 商品软删后 MP 跳过该广告 → 全部不可展示时输出 {"ad":null}
+    sqlx::query("UPDATE product SET deleted_at = now() WHERE id IN (SELECT (jump_target)::bigint FROM ad_config WHERE jump_type = 'product')")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (tok2, _uid2) = mp_login_user(&env, "ux8-ad-mp-2", "13900009992").await;
+    let res3 = env
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/popup-ad")
+                .header("authorization", format!("Bearer {tok2}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let raw3 = res3.into_body().collect().await.unwrap().to_bytes();
+    let page_raw = std::str::from_utf8(&raw3).unwrap();
+    let page_val: Value = serde_json::from_str(page_raw).unwrap();
+    assert_eq!(page_val["ad"]["jump_type"], "page", "{page_raw}");
+    assert!(
+        page_val["ad"].get("jump_target_product").is_none(),
+        "{page_raw}"
+    );
+
+    // 全部停用后 → 新用户返回 {"ad":null} 逐字节不变
+    sqlx::query("UPDATE ad_config SET status = 'disabled'")
+        .execute(&env.pool)
+        .await
+        .unwrap();
+    let (tok3, _uid3) = mp_login_user(&env, "ux8-ad-mp-3", "13900009993").await;
+    let res4 = env
+        .router
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method(Method::GET)
+                .uri("/api/popup-ad")
+                .header("authorization", format!("Bearer {tok3}"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let raw4 = res4.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(&raw4[..], b"{\"ad\":null}");
+
     env.cleanup().await;
 }

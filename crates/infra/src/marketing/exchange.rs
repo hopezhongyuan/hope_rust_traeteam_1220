@@ -169,11 +169,9 @@ impl MarketingService {
         .fetch_all(&self.pool)
         .await
         .map_err(Self::db_error)?;
+        let now = self.now();
         Ok(ExchangeGoodsListResponse {
-            items: rows
-                .into_iter()
-                .map(ExchangeGoodsJoinedRow::into_item)
-                .collect(),
+            items: rows.into_iter().map(|row| row.into_item(now)).collect(),
             total,
             page,
             page_size,
@@ -191,7 +189,7 @@ impl MarketingService {
                 .fetch_optional(&self.pool)
                 .await
                 .map_err(Self::db_error)?;
-        Ok(row.map(ExchangeGoodsJoinedRow::into_item))
+        Ok(row.map(|row| row.into_item(self.now())))
     }
 
     pub async fn admin_create_exchange_goods(
@@ -208,39 +206,46 @@ impl MarketingService {
             meta,
         )
         .await?;
-        // 新建一律要求具体 SKU；存量 NULL 绑定仅由迁移前数据保留（legacy）。
-        let sku_id = req
-            .sku_id
-            .filter(|value| *value > 0)
-            .ok_or_else(|| AppError::validation("sku_id", "新建兑换商品必须选择具体 SKU"))?;
-        let candidate = self
-            .validate_sku_for_binding(sku_id, req.product_id)
-            .await?;
-        let name = match req.name.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
-            Some(raw) => validate_exchange_goods_name(raw)?,
-            None => default_exchange_goods_name(&candidate.product_name, &candidate.spec_text)?,
-        };
         let kind = validate_exchange_kind(&req.kind)?;
         let points = validate_exchange_points(req.points)?;
-        let input_stock = match req.stock {
-            Some(value) => validate_exchange_stock(value)?,
-            None => candidate.available_stock,
-        };
         let status = match req.status.as_deref() {
             Some(raw) => validate_config_status(raw)?,
             None => STATUS_ENABLED.to_string(),
         };
-        if status == STATUS_ENABLED {
-            self.ensure_unique_active_sku(candidate.sku_id, None)
-                .await?;
+        // 商品类（实物）新建仍要求具体 SKU；券类允许不绑 SKU（库存由券模板承载），
+        // 券类显式传 sku_id 时仍校验真实 SKU 并保持原有绑定扣减语义。
+        let requested_sku_id = match req.sku_id {
+            Some(value) if value > 0 => Some(value),
+            Some(_) => return Err(AppError::validation("sku_id", "sku_id 必须为正整数")),
+            None => {
+                if kind == EXCHANGE_TYPE_GOODS {
+                    return Err(AppError::validation(
+                        "sku_id",
+                        "新建兑换商品必须选择具体 SKU",
+                    ));
+                }
+                None
+            }
+        };
+        if requested_sku_id.is_none() && req.product_id.is_some() {
+            return Err(AppError::validation(
+                "sku_id",
+                "绑定商品规格时必须指定 sku_id",
+            ));
         }
-        let coupon_template_id = match kind.as_str() {
+        let candidate = match requested_sku_id {
+            Some(sku_id) => Some(
+                self.validate_sku_for_binding(sku_id, req.product_id)
+                    .await?,
+            ),
+            None => None,
+        };
+        let coupon_template = match kind.as_str() {
             EXCHANGE_TYPE_COUPON => {
                 let template_id = req.coupon_template_id.ok_or_else(|| {
                     AppError::validation("coupon_template_id", "券类兑换商品必须关联券模板")
                 })?;
-                self.ensure_coupon_template_exists(template_id).await?;
-                Some(template_id)
+                Some(self.load_exchange_coupon_template(template_id).await?)
             }
             _ => {
                 if req.coupon_template_id.is_some() {
@@ -252,6 +257,37 @@ impl MarketingService {
                 None
             }
         };
+        let coupon_template_id = coupon_template.as_ref().map(|t| t.id);
+        let name = match req.name.as_deref().map(str::trim).filter(|v| !v.is_empty()) {
+            Some(raw) => validate_exchange_goods_name(raw)?,
+            None => match (&candidate, &coupon_template) {
+                (_, Some(template)) => validate_exchange_goods_name(template.name.trim())?,
+                (Some(c), None) => default_exchange_goods_name(&c.product_name, &c.spec_text)?,
+                (None, None) => {
+                    return Err(AppError::validation("name", "兑换商品名称不能为空"));
+                }
+            },
+        };
+        let template_remaining = coupon_template
+            .as_ref()
+            .map(|t| (t.total_qty - t.issued_qty).max(0))
+            .unwrap_or(0);
+        // stock 列对非自管库存项仅作兼容存储（下单与展示均不读它）：SKU 绑定项默认记 SKU 可售库存，
+        // 未绑 SKU 券类默认记券模板剩余可发量，便于代码回退后仍可按存量自管列兑换。
+        let input_stock = match req.stock {
+            Some(value) => validate_exchange_stock(value)?,
+            None => candidate
+                .as_ref()
+                .map(|c| c.available_stock)
+                .unwrap_or(template_remaining),
+        };
+        if status == STATUS_ENABLED {
+            if let Some(c) = &candidate {
+                self.ensure_unique_active_sku(c.sku_id, None).await?;
+            }
+        }
+        let product_id = candidate.as_ref().map(|c| c.product_id);
+        let sku_id = candidate.as_ref().map(|c| c.sku_id);
         let now = self.now();
         let id: i64 = sqlx::query_scalar(
             "INSERT INTO exchange_goods \
@@ -265,8 +301,8 @@ impl MarketingService {
         .bind(input_stock)
         .bind(coupon_template_id)
         .bind(&status)
-        .bind(candidate.product_id)
-        .bind(candidate.sku_id)
+        .bind(product_id)
+        .bind(sku_id)
         .bind(actor.operator_id)
         .bind(now)
         .fetch_one(&self.pool)
@@ -626,11 +662,9 @@ impl MarketingService {
         .fetch_all(&self.pool)
         .await
         .map_err(Self::db_error)?;
+        let now = self.now();
         Ok(ExchangeGoodsListResponse {
-            items: rows
-                .into_iter()
-                .map(ExchangeGoodsJoinedRow::into_item)
-                .collect(),
+            items: rows.into_iter().map(|row| row.into_item(now)).collect(),
             total,
             page,
             page_size,
@@ -638,8 +672,9 @@ impl MarketingService {
         })
     }
 
-    /// 提交兑换：绑定项在同一事务扣 SKU 可售库存（写库存台账）、扣积分并落兑换单；
-    /// legacy 未绑定项沿用 exchange_goods.stock 自管库存。任一步失败整体回滚（MKT-BR-PTS-05）。
+    /// 提交兑换：绑定 SKU 项在同一事务扣 SKU 可售库存（写库存台账）、扣积分并落兑换单；
+    /// 未绑 SKU 券类按券模板发放量占用库存；未绑 SKU 存量实物沿用 exchange_goods.stock 自管库存。
+    /// 任一步失败整体回滚（MKT-BR-PTS-05）。
     pub async fn mp_exchange(
         &self,
         user_id: i64,
@@ -743,8 +778,8 @@ impl MarketingService {
         if let Some(sku_id) = goods.sku_id {
             self.deduct_exchange_sku(&mut *conn, sku_id, goods.product_id, &exchange_no, now)
                 .await?;
-        } else {
-            // legacy：保持原自管 stock 条件扣减，不触碰 SKU 库存。
+        } else if goods.kind != EXCHANGE_TYPE_COUPON {
+            // 存量未绑 SKU 实物保持原自管 stock 条件扣减；未绑 SKU 券类不扣自管 stock，由下方券模板发放占用承载。
             let updated: Option<i32> = sqlx::query_scalar(
                 "UPDATE exchange_goods SET stock = stock - 1, updated_at = $2 \
                  WHERE id = $1 AND status = 'enabled' AND stock >= 1 RETURNING stock",
@@ -1172,20 +1207,19 @@ impl MarketingService {
         Ok(row.map(|row| row.into_item_at(now)))
     }
 
-    async fn ensure_coupon_template_exists(&self, template_id: i64) -> Result<(), AppError> {
-        let exists: bool =
-            sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM coupon_template WHERE id = $1)")
-                .bind(template_id)
-                .fetch_one(&self.pool)
-                .await
-                .map_err(Self::db_error)?;
-        if !exists {
-            return Err(AppError::not_found(
-                "COUPON_TEMPLATE_NOT_FOUND",
-                "优惠券模板不存在",
-            ));
-        }
-        Ok(())
+    async fn load_exchange_coupon_template(
+        &self,
+        template_id: i64,
+    ) -> Result<CouponTemplateRow, AppError> {
+        sqlx::query_as(&format!(
+            "SELECT {} FROM coupon_template WHERE id = $1",
+            TEMPLATE_COLUMNS
+        ))
+        .bind(template_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(Self::db_error)?
+        .ok_or_else(|| AppError::not_found("COUPON_TEMPLATE_NOT_FOUND", "优惠券模板不存在"))
     }
 }
 

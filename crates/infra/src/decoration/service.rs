@@ -2463,6 +2463,16 @@ impl DecorationService {
         })
     }
 
+    /// §43.3 公开品牌只读视图：读缓存 `brand:public`（原始 `BrandView`），未命中查 `get_brand` 后写缓存 60 秒。
+    pub async fn get_public_brand(&self) -> Result<BrandView, AppError> {
+        if let Some(cached) = self.cache_get_json::<BrandView>("brand:public").await {
+            return Ok(cached);
+        }
+        let brand = self.get_brand().await?;
+        self.cache_set_json("brand:public", &brand, 60).await;
+        Ok(brand)
+    }
+
     pub async fn update_shop(
         &self,
         actor: &AdminDecorationActor,
@@ -2574,7 +2584,7 @@ impl DecorationService {
             let _ = sync_shop_refs(&self.assets, &name, &new_refs, &old_refs).await;
             return Err(Self::db_error(err));
         }
-        self.cache_invalidate(&[KEY_SHOP]).await;
+        self.cache_invalidate(&[KEY_SHOP, "brand:public"]).await;
         self.record_admin_action(
             actor,
             "shop.update",

@@ -587,7 +587,7 @@ cargo test --workspace
 ### 11.2 全线鉴权改造（真实会话 + 服务凭证）
 
 - **后台用户会话**：所有 `/admin/*`（除 `/admin/auth/login`）必须携带 `Authorization: Bearer <token>`；服务端对 token 做 SHA-256 后查询 `admin_session`，联查 `admin_user` 与 `role`。伪造的 `x-operator-id` / `x-permissions` 请求头完全不再读取，无会话时返回 401。
-- **会话规则**：签发后 8 小时绝对到期（`expires_at = issued_at + 8h`）；闲置 30 分钟失效（`last_seen_at` 按 30 秒节流刷新：仅当 `now - last_seen_at >= 30s` 才执行条件 `UPDATE admin_session SET last_seen_at = $2 WHERE id = $1 AND last_seen_at <= $2 - interval '30 seconds'`，内存预检与 SQL 守护同为闭区间 30 秒，避免并发双写；撤销 `revoked_at`、8h `expires_at`、30 分钟 `last_seen_at + 30min` 闲置过期与 `status` 校验顺序不变且全部先于节流更新，无会话/已撤销/已过期/停用会话不执行 UPDATE、不新增查询、不新增 401）；退出登录写入 `revoked_at`；停用、重置密码撤销该账号全部会话；改密撤销该账号其他设备会话（当前会话保留）；停用 / 过期 / 闲置后沿用旧 token 返回 401 `SESSION_EXPIRED`。闲置节流安全方向量化说明：若最后一次请求距上次 touch 不足 30 秒即停止操作，库中 `last_seen_at` 停留在上一次 touch 时刻，后台 30 分钟闲置失效时刻最多比「按真实最后活动起算」提前约 30 秒（偏差范围 `[0, 30s)`，严格小于 30 秒），只会提前不会延长，8h 绝对 `expires_at` 与 `revoked_at` 语义不变，属安全方向。
+- **会话规则（UX8 改版，2027-01，详见 §43.2）**：签发后 8 小时绝对到期（`expires_at = issued_at + 8h`），不因活动延长；**已移除 30 分钟闲置失效与 30 秒节流 touch**，后台请求不再 `UPDATE admin_session.last_seen_at`（列保留兼容、登录初始化仍为 `issued_at`），`admin_session_expired` 仅判 `revoked_at` 与 `expires_at`（3 参，判定顺序 `revoked_at` → `expires_at` → `status` → `must_change_password`）；退出登录写入 `revoked_at`；停用、重置密码撤销该账号全部会话；改密撤销该账号其他设备会话（当前会话保留）；旧 token 按原因返回 401 `SESSION_EXPIRED`（`details.reason` ∈ `absolute_expired`/`revoked`/`account_disabled` 并带 `details.expires_at`，文案分别为「登录状态已到期，请重新登录」/「登录状态已失效，请重新登录」）；`/admin/auth/me` 返回 `expires_at`。C 端 `user_session` 7 天会话、`session_last_seen_stale` 30 秒节流与 touch 保持不变。
 - **登录两阶段（Argon2 移出事务，2026-12-30 性能第二批 2-2）**：`POST /admin/auth/login` 不再在单个事务内完成密码校验，改为「事务一 → 事务外 Argon2 → 事务二」，Argon2id 校验期间不占用数据库连接、不持有 `admin_user` 行锁：
   - **事务一**：按 `phone_hash` 执行 `SELECT ... FOR UPDATE OF u` 读用户。账号不存在（401 `BAD_CREDENTIALS`）、停用（403 `ACCOUNT_DISABLED`）、锁定未到期（423 `ACCOUNT_LOCKED`，`details.remaining_seconds/locked_until`）时回滚事务、按原口径 best-effort 写 `auth.login_fail` 并**直接返回原错误码，不执行 Argon2**；判定「锁定已到期」时在同一事务内清零 `failed_count`、`locked_until = NULL` 并写 `auth.unlock`，随后 `COMMIT` 释放连接与行锁。
   - **事务外校验**：`tokio::task::spawn_blocking` 执行 Argon2id 校验（不阻塞异步工作线程），此时不持有任何连接与行锁。
@@ -659,7 +659,7 @@ cargo test --workspace
 - **日志脱敏精确匹配密码字段（D-03 已修复，2026-12-27）**：`sanitize_log_value` 对密码类字段改为按精确字段名剔除（`password/old_password/new_password/confirm_password/confirm_new_password/current_password/password_hash/password_history`），保留 `must_change_password`；`secret/token/hash/cipher` 仍按既有子串规则剔除。改密日志 before/after 恢复 `must_change_password` 布尔值，密码类字段仍不落库；单测见 `crates/domain/src/settings.rs`，集成断言见 `settings_tests.rs::settings_log_password_change_keeps_must_change_password`。修复提交 `63663bc`。
 - **`account.update` 仅记录变更字段（D-04 已修复，2026-12-27）**：`update_account` 的 before/after 只包含实际变化的键（`name`；角色变化时 `role_id/role_name`；`remark`）；无任何变化时仍写成功日志，before/after 为空对象 `{}`，不伪造差异。集成断言见 `settings_tests.rs::settings_n_08_log_detail_is_readonly_with_diff`。修复提交 `63663bc`。
 - **测试辅助角色并发冲突（O-05-04 已修复，2026-12-27）**：`tests/common/mod.rs` 的 `auth_token` 角色名追加 schema 哈希后缀，插入改为 `ON CONFLICT DO NOTHING` 后按 `code` 执行 `SELECT ... FOR UPDATE`，消除并发请求撞 `uk_role_name`；并发回归重复运行通过。修复提交 `63663bc`。
-- **会话续期**：8 小时为签发后绝对到期，不因活动延长；30 分钟闲置判定口径不变（`now >= last_seen_at + 30min` 即失效），`last_seen_at` 按 30 秒节流刷新（距上次超过 30 秒才条件 UPDATE，未超过 30 秒仅做内存预检不写入；见 §11.2）。
+- **会话续期（UX8 改版后）**：8 小时为签发后绝对到期，不因活动延长；30 分钟闲置判定与 `last_seen_at` 30 秒节流刷新已移除（见 §11.2 与 §43.2），后台会话不再有闲置失效，亦不因请求续期。
 - **操作日志列表口径（2026-12-29 性能优化第一批②）**：`list_logs` 列表 SELECT 仅取响应所需 13 列（去掉随后丢弃的 `before_json/after_json/request_id/user_agent`，独立 `LogListRow` 映射，详情 `get_log` 仍取全部字段不变）；过滤改为 `QueryBuilder` 动态参数化（仅拼非 None 条件，`actor_id` 与 `actor_like` 任意组合均保持严格 `AND` 语义与括号边界，去掉冗余 `created_at >= cutoff` 因 `effective_from >= cutoff` 恒成立），每页仍 2 条 SQL（COUNT + 分页列表），排序 `ORDER BY created_at DESC, id DESC` 由 `idx_log_created_id` 覆盖无排序；**COUNT 保持实时查询，不加缓存**（D2 方案 A）。
 - **操作日志全局覆盖（2026-12-27 已修复元数据缺口）**：`shop-api` 默认将 01/05/08 既有 `OperationLogGateway` 落库实现替换为 `SqlOperationLogGateway`（写入同一 `operation_log`，含操作人/角色快照与脱敏）；现已由统一请求上下文中间件补齐 `ip/user_agent/request_id`，覆盖 01/03/04/05/06/07/08/10 全部经该网关的后台成功写日志，详见 §19。09 登录/设置日志与 02 用户后台日志仍直接写入并保持原口径；各模块失败/拒绝日志语义不变。
 - **归档清理**：S-LOG-07（P1）超期归档清理任务本期未实现；查询与详情已强制 1 年保留边界并返回提示。
@@ -1071,6 +1071,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | POST/PUT/PATCH | `/admin/theme` | `decoration:edit` | 保存主色（6 位 hex，非法 400 `COLOR_INVALID` 保留原值）；服务端派生浅/深色；立即失效缓存并全站生效；对比度 <3:1 返回 `contrast_warning` 不阻断 |
 | GET | `/admin/shop` | `decoration:read` | 店铺信息 |
 | GET | `/admin/brand` | 任意已登录后台会话（不依赖 `decoration:read`，不放宽写权限） | 店铺品牌只读：`{configured, name, logo_url}`，数据源为装修-店铺信息已保存内容；未配置（无 `shop_profile` 记录）返回 200 `{configured:false, name:null, logo_url:null}`，不报错；未设 Logo 时 `logo_url=null`；未登录 401 |
+| GET | `/api/brand` | 公开匿名可读（UX8 新增，见 §43.3） | 与 `/admin/brand` 同源 `BrandView`，仅 `{configured, name, logo_url}` 3 键；服务端缓存 `brand:public` 60s（`update_shop` 失效），进程内按 IP 120 次/60s 限流（超限 429 `BRAND_RATE_LIMITED`），响应 `Cache-Control: public, max-age=60` |
 | PATCH/PUT | `/admin/shop` | `shop:manage` | 修改名称/Logo（`logo_asset_id` 经 05 校验并同步引用，支持仅 `logo_url`）/简介/客服电话/营业时间；写操作日志与前后值 |
 | GET | `/admin/terms` | `decoration:read` | 条款版本列表与两份文档当前版本（`doc_type` 过滤） |
 | POST | `/admin/terms` | `shop:manage` | 按 `doc_type` 发布新版本（自动 `vN+1` 或显式递增 `version_no`；内容为空 400 `TERMS_EMPTY`；旧当前转 `history`；返回需重新同意用户数） |
@@ -1193,7 +1194,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | `coupon_instance` | 券实例：`template_id → coupon_template(id) ON DELETE RESTRICT`、`user_id`（不建跨模块外键）、`status`（unused/used/expired/voided）、`valid_from/valid_to`、`used_order_no/used_at`、时间；`uk_coupon_use` 部分唯一索引 `(used_order_no) WHERE used_order_no IS NOT NULL`（一单一券）；`ck_coupon_instance_used`（经 `20261225210000` 放宽）：used 必有订单号与核销时间；expired 允许保留使用字段（已核销后退款过期，审计可追溯）或两字段为空（未使用即过期）；unused/voided 必须清空；`idx_coupon_user (user_id, status, valid_to)`、`idx_coupon_instance_template` |
 | `coupon_claim_counter`（补充） | 每人限领计数：主键 `(template_id, user_id)`、`claimed_qty ≥ 0`、`updated_at`、`template_id` 级联删除；条件更新保证同人并发领取不超限 |
 | `coupon_grant` | 发放记录：`template_id`、`user_id`、`instance_id → coupon_instance(id) ON DELETE RESTRICT`、`channel`（claim/grant/exchange）、`operator`、`operator_id`（补充）、`created_at`；`idx_coupon_grant_template/user/created` |
-| `exchange_goods` | 兑换商品：`name`（≤60）、`type`（goods/coupon）、`points`（≥1）、`stock`（≥0；legacy 自管库存，绑定项仅为兼容保留列值，展示与扣减以 SKU 可售库存为准）、`coupon_template_id → coupon_template(id) ON DELETE RESTRICT`、`product_id?/sku_id?`（跨模块逻辑关联，`ck_exchange_goods_sku_binding` 要求两列同时 NULL 或同时非 NULL；NULL 即 `legacy=true`）、`status`、`created_by/updated_by`、时间；`uk_exchange_goods_active_sku` 部分唯一索引 `(sku_id) WHERE sku_id IS NOT NULL AND status='enabled'`；`idx_exchange_goods_product`、`idx_exchange_goods_status` |
+| `exchange_goods` | 兑换商品：`name`（≤60）、`type`（goods/coupon）、`points`（≥1）、`stock`（≥0；非自管项仅作兼容列值保留，展示与占用按库存源计算：绑 SKU 项取 SKU 可售库存，未绑 SKU 券类取券模板剩余可发量，仅未绑 SKU 实物 goods 沿用自管 `stock`，见 §28.7）、`coupon_template_id → coupon_template(id) ON DELETE RESTRICT`、`product_id?/sku_id?`（跨模块逻辑关联，`ck_exchange_goods_sku_binding` 要求两列同时 NULL 或同时非 NULL；NULL 即 `legacy=true`）、`status`、`created_by/updated_by`、时间；`uk_exchange_goods_active_sku` 部分唯一索引 `(sku_id) WHERE sku_id IS NOT NULL AND status='enabled'`；`idx_exchange_goods_product`、`idx_exchange_goods_status` |
 | `exchange_no_seq`（补充） | 兑换单号独立序列（不随业务回滚复用） |
 | `exchange_order` | 兑换单：`exchange_no`（`uk_exchange_no`）、`user_id`、`goods_id`、`goods_name/goods_type/points` 快照、`product_id?/sku_id?` 快照（`ck_exchange_order_sku_binding`；NULL 即该单来自 legacy 未绑定商品）、`status`（completed/failed）、`idempotency_key`（`uk_exchange_idem`）、`coupon_instance_id → coupon_instance(id) ON DELETE RESTRICT`、`created_at`；`idx_exchange_order_sku`、`idx_exchange_user`、`idx_exchange_created` |
 | `ad_config` | 弹窗广告：`title`（≤60）、`image_url`、`asset_id`（05 素材）、`jump_type`（product/category/page）、`jump_target`、`start_at/end_at`（可空，`ck_ad_window` 要求结束晚于开始）、`priority`（默认 0）、`status`、`created_by/updated_by`、时间；`idx_ad_status_priority (status, priority DESC, id DESC)` |
@@ -1222,8 +1223,8 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | GET | `/admin/marketing/points/rule` | `marketing:read` | 积分返还比例：`{id, ratio, ratio_tenths, status, updated_by, updated_at}` |
 | PUT/PATCH | `/admin/marketing/points/rule` | `marketing:config` | 保存比例 `{ratio}`：0–10 且最多 1 位小数（`0.5` → `ratio_tenths=5`，`1.0` → `10`），越界/多位小数 400 |
 | GET | `/admin/marketing/exchange-goods` | `marketing:read` | 兑换商品列表：`keyword/type/status/page/page_size`（`keyword` 匹配兑换名/绑定商品名/SKU 编码），返回 `product_id/sku_id/product_name/spec_text/sku_code/sku_available_stock/legacy/exchangeable` 与关联券模板名 |
-| POST | `/admin/marketing/exchange-goods` | `marketing:config` | 新增兑换商品：**必须**传 `sku_id`（>0；`product_id` 可省略由 SKU 推导，传入则须与 SKU 所属商品一致）；`name` 省略或空白时默认「商品名 规格名」（≤60 字截断），也可自定义覆盖；`type` 默认 `goods`；`points`（≥1）、`stock?`（非负；绑定项履约库存以 SKU 为准）、`coupon_template_id?`（券类必填且模板存在，商品类必须为空）、`status?`；校验见 §28 |
-| PATCH | `/admin/marketing/exchange-goods/{id}` | `marketing:config` | 编辑名称/积分价/状态，存量 legacy 行可继续改自管 `stock`，也可通过 `sku_id`（可同时核对 `product_id`）绑定到合法可售 SKU；已绑定行不可解绑成 NULL，`type` 与券模板不可变；启用或改绑重复 SKU 409 `EXCHANGE_SKU_DUPLICATE`；404 `EXCHANGE_GOODS_NOT_FOUND` |
+| POST | `/admin/marketing/exchange-goods` | `marketing:config` | 新增兑换商品：**实物（`type='goods'` 或省略）必须传 `sku_id`**（>0；`product_id` 可省略由 SKU 推导，传入则须一致）；**券类（`type='coupon'`）可不传 `sku_id`**（默认 `null`，券库存由券模板承载；显式传正整数 `sku_id` 则保持 SKU 绑定），但必传 `coupon_template_id`；`name` 省略或空白时券类默认取券模板名、实物默认「商品名 规格名」（≤60 字截断），也可自定义；`points`（≥1）、`stock?`（非负，非自管项仅写兼容列）、`status?`；校验见 §28 |
+| PATCH | `/admin/marketing/exchange-goods/{id}` | `marketing:config` | 编辑名称/积分价/状态；存量未绑实物 `legacy` 可继续改自管 `stock`，未绑 SKU 券类无需 `sku_id` 即可编辑/启停（`stock` 仅写兼容列，展示库存仍取券模板余量），两者均可通过 `sku_id`（可同时核对 `product_id`）绑定到合法可售 SKU；已绑定行不可解绑成 NULL，单独传 `product_id` 不带 `sku_id` 报 400 `field=sku_id`；`type` 与券模板不可变；启用或改绑重复 SKU 409 `EXCHANGE_SKU_DUPLICATE`；404 `EXCHANGE_GOODS_NOT_FOUND` |
 | GET | `/admin/marketing/exchange-goods/products` | `marketing:read` | 绑定商品检索（轻量、无需 `product:read`）：`keyword`（商品名/SPU/SKU 编码模糊，转义 `%_\\`）、`page/page_size`（默认 20，最大 100）；只返回 `status='on_sale'`、未软删且至少有一个可售 SKU 的商品，每项 `{product_id,name,spu_code,main_image_url}` + `total/page/page_size/has_more` |
 | GET | `/admin/marketing/exchange-goods/products/{product_id}/skus` | `marketing:read` | 列出该已上架、未软删商品下 `sku.deleted_at IS NULL` 且 `inventory_balance(on_hand - locked) > 0` 的可售 SKU（按 `sku_id` 升序，最多 500 条）：`{items:[{sku_id,product_id,spec_text,sku_code,available_stock}], total}` |
 | GET | `/admin/marketing/exchanges` | `marketing:read` | 兑换记录：`user_id/goods_id/status/from/to/page/page_size`，含用户号、昵称、`product_id/sku_id/legacy` 与券摘要 |
@@ -1256,8 +1257,8 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | --- | --- | --- |
 | GET | `/api/member/center` | 会员中心：当前等级（id/名称/阈值/折扣率/文案）、`growth_value`、`next_level`（含 `points_needed`）、`points_balance`（读 02 积分账户） |
 | GET | `/api/member/growth-ledger` | 成长值流水（`page/page_size`，倒序）：`change_value/balance_after/source/order_no/level_before/level_after`，返回 `growth_value/level_name` |
-| GET | `/api/points/goods` | 积分商城：仅 `status='enabled'` 兑换商品；`keyword/type/page/page_size`；返回 `product_id/sku_id/legacy` 等绑定字段；绑定项 `stock` 为 SKU 实时可售库存（`on_hand-locked`），`exchangeable` 还要求商品上架未删、SKU 未删且可售库存 >0；legacy 沿用自管 `stock` |
-| POST | `/api/points/exchanges` | 提交兑换 `{goods_id, idempotency_key}`：同事务扣 SKU 可售库存（legacy 则扣自管库存）+ 扣 02 积分 + 写库存/积分台账 + 落兑换单；返回 `{order, points_spent, points_balance}`（`order` 含 `product_id/sku_id/legacy`）；积分不足 409 `POINTS_INSUFFICIENT`、库存不足 409 `EXCHANGE_STOCK_INSUFFICIENT`、兑换商品停用或绑定商品/SKU 下架 409 `EXCHANGE_GOODS_UNAVAILABLE`、不存在 404 `EXCHANGE_GOODS_NOT_FOUND`、同键不同人/不同 `goods_id` 409 `IDEMPOTENCY_CONFLICT` |
+| GET | `/api/points/goods` | 积分商城：仅 `status='enabled'` 兑换商品；`keyword/type/page/page_size`；返回 `product_id/sku_id/legacy` 等绑定字段；绑 SKU 项 `stock` 为 SKU 实时可售库存（`on_hand-locked`），`exchangeable` 还要求商品上架未删、SKU 未删且可售库存 >0；未绑 SKU 券类 `stock` 为券模板剩余可发量 `max(total_qty-issued_qty,0)`，`exchangeable` 还要求模板 `enabled`、fixed 有效期未过期且余量 >0；未绑 SKU 存量实物沿用自管 `stock` |
+| POST | `/api/points/exchanges` | 提交兑换 `{goods_id, idempotency_key}`：同事务按库存源扣减（SKU 项扣 SKU 可售库存并写库存台账；未绑 SKU 券类原子占用券模板 `issued_qty` 并即时发券，不扣 SKU 库存也不写 `inventory_ledger`；未绑存量实物扣自管 `stock`）+ 扣 02 积分 + 写积分台账 + 落兑换单；返回 `{order, points_spent, points_balance}`（`order` 含 `product_id/sku_id/legacy`）；积分不足 409 `POINTS_INSUFFICIENT`、SKU 或存量实物库存不足 409 `EXCHANGE_STOCK_INSUFFICIENT`、券模板发放量占满 409 `COUPON_SOLD_OUT`、券达每人限领 409 `COUPON_LIMIT_EXCEEDED`、模板停用/过期 409 `COUPON_TEMPLATE_UNAVAILABLE`/`COUPON_EXPIRED`、兑换商品停用或绑定商品/SKU 下架 409 `EXCHANGE_GOODS_UNAVAILABLE`、不存在 404 `EXCHANGE_GOODS_NOT_FOUND`、同键不同人/不同 `goods_id` 409 `IDEMPOTENCY_CONFLICT` |
 | GET | `/api/points/exchanges` | 我的兑换记录：`status/page/page_size`，含 `product_id/sku_id/legacy`、券摘要与有效期 |
 | GET | `/api/points/exchanges/{exchange_no}` | 兑换单详情（含 `product_id/sku_id/legacy`；仅本人，他人/不存在 404 `EXCHANGE_NOT_FOUND`） |
 | POST | `/api/points/exchanges/{exchange_no}/cancel` | 撤销入口：存在且属于本人统一 409 `EXCHANGE_FINAL`，积分/库存/流水不变（E-23）；不存在 404 |
@@ -1293,7 +1294,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
   - 券总量超发（E-20 并发）：`UPDATE coupon_template SET issued_qty = issued_qty + 1 WHERE id=$1 AND status='enabled' AND issued_qty < total_qty RETURNING issued_qty, total_qty`（批量发放为 `issued_qty + n <= total_qty`），失败 409 `COUPON_SOLD_OUT` 并回滚已占限领计数。
   - 同人并发领取：`coupon_claim_counter` 主键 `(template_id, user_id)` + `INSERT ... ON CONFLICT DO UPDATE SET claimed_qty = claimed_qty + 1 WHERE claimed_qty < per_user_limit RETURNING claimed_qty`，无返回即达限领（409 `COUPON_LIMIT_EXCEEDED`）；批量发放/兑换券同样经该条件更新。
   - 同券并发核销（E-21）：`UPDATE coupon_instance SET status='used', used_order_no=$order_no, used_at=$now WHERE id=$1 AND user_id=$2 AND status='unused' AND valid_from <= $now AND valid_to >= $now RETURNING id`，无返回时诊断原因（`COUPON_USED`/`COUPON_EXPIRED`/`COUPON_NOT_STARTED`/`COUPON_UNAVAILABLE`）并回滚整笔 paid；`uk_coupon_use` 部分唯一索引兜底一单一券。
-  - 积分兑换库存：绑定 SKU 项在同一事务执行 `UPDATE inventory_balance SET on_hand = on_hand - 1, version = version + 1 WHERE sku_id=$1 AND on_hand - locked >= 1 RETURNING on_hand, locked` 并写 `inventory_ledger`（`biz_type='out'`、`doc_type='exchange'`、`doc_no=exchange_no`、幂等键 `exchange:{exchange_no}:{sku_id}`），与普通下单锁库存共用 `inventory_balance` 行锁与可售量条件，防跨场景超卖；legacy 未绑定项沿用 `UPDATE exchange_goods SET stock = stock - 1 ... WHERE stock >= 1`。
+  - 积分兑换库存：绑定 SKU 项在同一事务执行 `UPDATE inventory_balance SET on_hand = on_hand - 1, version = version + 1 WHERE sku_id=$1 AND on_hand - locked >= 1 RETURNING on_hand, locked` 并写 `inventory_ledger`（`biz_type='out'`、`doc_type='exchange'`、`doc_no=exchange_no`、幂等键 `exchange:{exchange_no}:{sku_id}`），与普通下单锁库存共用 `inventory_balance` 行锁与可售量条件，防跨场景超卖；未绑 SKU 券类不在此处扣库存，改由同一步券模板原子占用 `UPDATE coupon_template SET issued_qty = issued_qty + 1 ... WHERE issued_qty < total_qty` 承载（券模板 `issued_qty` 即占用口径，跨领券/发放/兑换共享）；仅存量未绑 `goods` legacy 实物沿用 `UPDATE exchange_goods SET stock = stock - 1 ... WHERE stock >= 1`。
   - 积分扣减（E-06/E-04）：02 `internal_point_change_on` 以账户行 `FOR UPDATE` + 条件更新保证余额不为负，同事务内失败整体回滚（库存、券发放量、限领计数一并回滚）；不足映射 409 `POINTS_INSUFFICIENT`。
   - paid 并发/重复：`INSERT INTO marketing_order ... ON CONFLICT DO NOTHING` 抢占 + 已存在分支 `FOR UPDATE` 校验一致性后幂等返回；`paid` 业务全在同一事务内，券核销/成长值/积分/回写 `marketing_order` 同时提交或回滚。
   - refund 并发/重放：对 `refund_no` 取 `pg_advisory_xact_lock(hashtext('marketing:refund:{refund_no}'))` 串行化 + `uk_marketing_refund_idem/no`；订单行 `FOR UPDATE` 后累计退款校验。
@@ -2115,6 +2116,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | 方法 | 路径 | 权限 | 响应与口径 |
 | --- | --- | --- | --- |
 | GET | `/admin/brand` | 任意已登录后台会话（`Principal`）；不依赖 `decoration:read`，未登录 401 `UNAUTHORIZED` | `{configured, name, logo_url}`：读取 `shop_profile` 已保存的 `name` / `logo_url`（与 `/admin/shop` 同一份数据，不自动初始化）。`shop_profile` 无记录时返回 **200** `{configured:false, name:null, logo_url:null}`，作为明确缺省标记、不报错；已保存但未设 Logo 时 `configured:true, logo_url:null`。`/admin/shop` 的 `GET` 仍要求 `decoration:read`，`PATCH/PUT` 仍要求 `shop:manage`，写权限未放宽 |
+| GET | `/api/brand` | 公开匿名可读（UX8 新增，无需 `Principal`；详见 §43.3） | 与 `/admin/brand` 同源 `BrandView`，仅返回 `{configured, name, logo_url}` 3 键；服务端 `brand:public` 缓存 60s（`update_shop` 同步失效），进程内每 IP 120 次/60s 滑动窗口限流（429 `BRAND_RATE_LIMITED` + `Retry-After: 60`），200 响应带 `Cache-Control: public, max-age=60`；`/admin/brand` 保持需登录不变 |
 
 ### 24.2 用户列表头像口径
 
@@ -2468,16 +2470,16 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 ### 28.1 请求/响应与前端接入契约
 
 - **后台列表与 C 端积分商城/兑换记录**：`ExchangeGoodsItem` 新增 `product_id: number|null`、`sku_id: number|null`、`product_name: string|null`、`spec_text: string|null`、`sku_code: string|null`、`sku_available_stock: number|null`、`legacy: boolean`；`ExchangeOrderItem` 新增 `product_id`、`sku_id`、`legacy`。`legacy = (sku_id IS NULL)`，由服务端计算，前端不可通过请求指定。
-- **库存展示口径**：绑定 SKU 项的 `stock` 返回当前 SKU 可售库存 `max(inventory_balance.on_hand - inventory_balance.locked, 0)`，`sku_available_stock` 同值；`legacy=true` 时 `stock` 为 `exchange_goods.stock` 自管库存、`sku_available_stock=null`。绑定项 `exchangeable` = 兑换商品 `enabled` 且商品 `status='on_sale'` 未软删、SKU 未软删、可售库存 >0；legacy 仍为 `enabled` 且自管 `stock >0`。
+- **库存展示口径**：按三类库存源判定（见 §28.7）：① `sku_id` 非空（含显式绑 SKU 券类）时 `stock` 返回当前 SKU 可售库存 `max(inventory_balance.on_hand - inventory_balance.locked, 0)`，`sku_available_stock` 同值，`exchangeable` = 商品 `enabled` 且商品 `status='on_sale'` 未软删、SKU 未软删、可售库存 >0；② `sku_id` 为 NULL 且 `type='coupon'` 时，`stock` 为券模板剩余可发量 `max(total_qty - issued_qty, 0)`，`sku_available_stock=null`，`exchangeable` = 商品 `enabled` 且券模板 `status='enabled'`、fixed 有效期 `valid_to` 未早于当前时钟且剩余可发量 >0；③ `sku_id` 为 NULL 且 `type='goods'`（存量 legacy 实物）时，`stock` 为 `exchange_goods.stock` 自管库存、`sku_available_stock=null`，`exchangeable` 仍为 `enabled` 且自管 `stock >0`。三种情况下 `legacy` 均按 `(sku_id IS NULL)` 计算。
 - **新建兑换商品** `POST /admin/marketing/exchange-goods`（`marketing:config`）：
-  - 必传 `sku_id`（正整数）；`product_id` 可选，省略时由 SKU 权威推导，传入时必须等于 SKU 所属商品。
-  - `name` 可省略或为空白：默认 `"{商品名} {规格名}"`（规格名空则只取商品名，按字符截断至 60 字）；传非空字符串时按自定义名保存（trim 后 1–60 字）。
-  - `type` 可省略默认 `goods`（显式传入仍只接受 `goods|coupon`）；`points` 必填 `>0`；`stock` 可选非负整数（仅为兼容旧表单保留，绑定项履约与展示均不采用该列值）；`status` 默认 `enabled`。
-  - `type='coupon'` 仍按原 DB CHECK 要求非空 `coupon_template_id`（模板须存在），普通实物兑换使用 `type='goods'`（不可传 `coupon_template_id`）。券类若绑定 SKU，兑换时 SKU 扣减与券发放条件都生效；存量未绑定券类 legacy 保持只发自管库存与券模板。
-  - 明确拒绝新建未绑定 SKU 行：缺 `sku_id`（包括仅传 `legacy:true`、或传 `sku_id:null`）一律 400 `VALIDATION_ERROR`（`field="sku_id"`）。
+  - 实物 `type='goods'`（或省略）仍必传正整数 `sku_id`（缺省、`null` 或 `<=0` 一律 400 `VALIDATION_ERROR`，`field="sku_id"`）；券类 `type='coupon'` 允许省略 `sku_id` 或传 `null`（落库 `sku_id` 与 `product_id` 均为 NULL），但此时不得单独传 `product_id`（否则 400 `field="sku_id"`）；券类显式传正整数 `sku_id` 时仍校验并写入 SKU 绑定。绑 SKU 时 `product_id` 可选，省略时由 SKU 权威推导，传入时必须等于 SKU 所属商品。
+  - `name` 可省略或为空白：券类默认取关联券模板名称，实物默认取 `"{商品名} {规格名}"`（规格名空则只取商品名，按字符截断至 60 字）；传非空字符串时按自定义名保存（trim 后 1–60 字）。
+  - `type` 可省略默认 `goods`（显式传入仍只接受 `goods|coupon`）；`points` 必填 `>0`；`stock` 可选非负整数（仅为兼容旧表单保留，SKU 绑定项与未绑 SKU 券类的履约与展示均不采用该列值）；`status` 默认 `enabled`。
+  - `type='coupon'` 仍按原 DB CHECK 要求非空 `coupon_template_id`（缺失报 400 `field="coupon_template_id"`，模板不存在报 404 `COUPON_TEMPLATE_NOT_FOUND`），普通实物兑换使用 `type='goods'`（不可传 `coupon_template_id`）。券类不绑 SKU 时库存占用完全走券模板发放量；券类若显式绑定 SKU，则保留原「SKU 库存扣减与券发放同时生效」语义（见 §28.7）。
+  - 未绑定 SKU 的新建限制只针对 `type='goods'` 实物商品（缺 `sku_id` 或伪造 `legacy:true` 均返回 400 `field="sku_id"`）；`type='coupon'` 不再强制 `sku_id`，与 UX8 已确认交互稿 §2.6 优惠券分支「仅提交 `type` 与 `coupon_template_id`」对齐。
 - **编辑** `PATCH /admin/marketing/exchange-goods/{id}`（`marketing:config`）：支持 `name/points/stock/status`；可选传不同的 `sku_id` 将存量 legacy 绑定或更换 SKU（须通过完整 SKU 存在/上架/可售库存校验且启用态不重复），不支持传 `null` 解绑已绑定行；仅传 `product_id` 或相同 `sku_id` 时须与当前绑定商品一致。为便于运营止损，**目标为 `disabled`（停用）或在未换 SKU 情况下保持 `enabled` 仅改非绑定字段时不重复以 SKU 实时下架/缺货阻断保存**（兑换下单仍实时拒绝）；**停用项从 `disabled` 重新启用到 `enabled` 时**若未走换绑分支则重校 SKU 已上架且可售库存 >0，所有启用绑定均做同 SKU 查重。
 - **关键词搜商品 → 列可售 SKU**（均只需 `marketing:read`，不依赖 `product:read`，避免积分运营角色额外授权）：
-  1. `GET /admin/marketing/exchange-goods/products?keyword=<关键词>&page=1&page_size=20`：`keyword` 匹配 `product.name`、`spu_code` 或未删 SKU `code`（`ILIKE` 且 `%/_/\\` 已转义）；只返回已上架未删且至少有一个可售 SKU 的商品。响应 `{items:[{product_id,name,spu_code,main_image_url}], total, page, page_size, has_more}`。
+  1. `GET /admin/marketing/exchange-goods/products?keyword=<关键词>&page=1&page_size=20`：`keyword` 匹配 `product.name`、`spu_code` 或未删 SKU `code`（`ILIKE` 且 `%/_/\\` 已转义）；只返回已上架未删且至少有一个可售 SKU 的商品。响应 `{items:[{product_id,name,spu_code,main_image_url}], total, page, page_size, has_more}`。（UX8 起本期保留兼容旧弹窗；新兑换商品选择器改走 `GET /admin/products?only_sellable=true`，可售口径与本接口 `EXCHANGE_PRODUCT_OPTION_WHERE` 完全一致，见 §43.4 与 §43.8 取舍 6。）
   2. `GET /admin/marketing/exchange-goods/products/{product_id}/skus`：返回 `{items:[{sku_id,product_id,spec_text,sku_code,available_stock}], total}`，仅包含商品已上架未删、SKU 未软删且 `on_hand - locked > 0` 的 SKU（按 `sku_id` 升序，上限 500）；商品不存在/未上架或无可售 SKU 返回 `200 {"items":[],"total":0}`。
   - 前端也可复用既有 `GET /admin/products?keyword=...&status=on_sale` 与 `GET /admin/products/{id}`；推荐上述轻量接口以便只授营销权限并以 `inventory_balance` 为可售库存口径。前端提交时只需把选中项映射为 `{product_id, sku_id, name?, type:'goods', points, coupon_template_id?}`，`stock` 不再必填。
 
@@ -2485,7 +2487,8 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 
 | HTTP | `code` | 场景 | 附加字段 |
 | --- | --- | --- | --- |
-| 400 | `VALIDATION_ERROR` | `sku_id` 缺失/`<=0`（新建未绑定）；`points <=0`；自定义 `name` 超 60；`stock <0`；`product_id` 只在未绑 SKU 编辑时单独出现 | `field`（`sku_id`/`points`/`name`/`stock`/`product_id`） |
+| 400 | `VALIDATION_ERROR` | 新建实物（`type='goods'`）缺 `sku_id` 或任意类型 `sku_id <=0`；券类缺 `coupon_template_id`；`points <=0`；自定义 `name` 超 60；`stock <0`；`product_id` 只在未绑 SKU 编辑/新建时单独出现（此时 `field=sku_id`） | `field`（`sku_id`/`coupon_template_id`/`points`/`name`/`stock`） |
+| 409 | `COUPON_SOLD_OUT` | 兑换发券时券模板发放量已满（`issued_qty >= total_qty`），同事务回滚不扣积分、不残留限领计数 | — |
 | 401 / 403 | 既有鉴权错误码 / `FORBIDDEN` | 未带后台令牌或令牌无效 / 缺 `marketing:read` 或 `marketing:config` | 无权限按既有规则落 `operation_log` |
 | 404 | `SKU_NOT_FOUND` | `sku_id` 不存在、SKU 已软删或其商品已软删 | — |
 | 404 | `COUPON_TEMPLATE_NOT_FOUND` | `type=coupon` 指定的券模板不存在 | — |
@@ -2504,18 +2507,19 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 1. **开启 PostgreSQL 事务** → `pg_advisory_xact_lock(hashtext('marketing:exchange:' || idempotency_key))` 串行化同一幂等键。
 2. **幂等先查**：按 `idempotency_key` 查 `exchange_order`。已存在且 `user_id`、`goods_id` 均一致：返回原 `order`（含原 `exchange_no`）与当前积分余额，**不扣积分、不扣库存、不写流水**，即使之后商品下架或库存售罄也返回原成功单；`user_id` 不同或 `goods_id` 不同 → 409 `IDEMPOTENCY_CONFLICT` 并回滚。唯一索引 `uk_exchange_idem` 兜底。
 3. **锁定兑换商品并判状态**：`SELECT ... FROM exchange_goods WHERE id=$1 FOR UPDATE`；不存在 → 404 `EXCHANGE_GOODS_NOT_FOUND`，`status != 'enabled'` → 409 `EXCHANGE_GOODS_UNAVAILABLE`（message「兑换商品已下架」）。先判 `exchange_goods` 停用再看 SKU 状态与库存。
-4. **库存扣减（二选一）**：
+4. **库存扣减（按库存源三选一）**：
    - **绑定 SKU（`sku_id` 非空）**：`SELECT ... FROM sku JOIN product LEFT JOIN inventory_balance ... FOR SHARE OF s, p` 校验绑定 `product_id` 一致、商品 `status='on_sale'` 且商品/SKU 未软删；任一不满足或 SKU 已被物理删除 → 409 `EXCHANGE_GOODS_UNAVAILABLE`（message「绑定商品已下架或不可兑换」）。随后原子执行 `UPDATE inventory_balance SET on_hand=on_hand-1, version=version+1, updated_at=$now WHERE sku_id=$1 AND on_hand - locked >= 1 RETURNING on_hand, locked`；0 行（可售不足，含被普通订单全部锁定的情况）→ 409 `EXCHANGE_STOCK_INSUFFICIENT`（message「SKU 可售库存不足」）。受影响 1 行则同事务插入 `inventory_ledger`：`biz_type='out'`、`change_qty=-1`、`on_hand_before/after`、`locked_before/after`（锁定量不变）、`doc_type='exchange'`、`doc_no=exchange_no`、`idempotency_key='exchange:' || exchange_no || ':' || sku_id`、`operator_name='points_exchange'`。
-   - **legacy 未绑定（`sku_id` 为 NULL）**：沿用 `UPDATE exchange_goods SET stock=stock-1 ... WHERE status='enabled' AND stock>=1`；不足 → 409 `EXCHANGE_STOCK_INSUFFICIENT`，不触碰任何 SKU 库存。
+   - **未绑 SKU 券类（`sku_id` 为 NULL 且 `type='coupon'`）**：跳过 `exchange_goods.stock` 自管扣减与一切 SKU 库存动作，不产生 `inventory_ledger`；可兑换量与占用完全由下一步骤的 `coupon_template.issued_qty < total_qty` 原子条件更新承载（满额报 409 `COUPON_SOLD_OUT`）。
+   - **未绑 SKU 存量实物（`sku_id` 为 NULL 且 `type='goods'`）**：沿用 `UPDATE exchange_goods SET stock=stock-1 ... WHERE status='enabled' AND stock>=1`；不足 → 409 `EXCHANGE_STOCK_INSUFFICIENT`，不触碰任何 SKU 库存。
 5. **券与积分同事务**：券类按 §16 原规则校验模板启用/未过期、条件增加 `issued_qty`、检查每人限领并生成券实例与 `coupon_grant(channel='exchange')`；调用 `internal_point_change_on` 扣减 `goods.points`，积分不足映射 409 `POINTS_INSUFFICIENT`。
 6. **落单与整体提交/回滚**：插入 `exchange_order(status='completed', product_id, sku_id, points, goods_name, goods_type, exchange_no, idempotency_key, coupon_instance_id)` 并读回明细，最后 `COMMIT`。外层对内部函数返回的所有 `Err` 统一显式 `ROLLBACK`，保证积分不足、券超发/限领/停用/过期、台账写入失败等任一错误都不会留下已扣 SKU 库存、部分积分扣减或流水。
 7. **防超卖与死锁规避**：可售库存扣减与普通下单 `lock_stock_on` 同样以 `on_hand - locked >= qty` 条件更新同一 `inventory_balance` 行，普通下单锁定量会压缩兑换可用量。兑换事务内固定锁顺序为 `exchange_goods → sku/product(SHARE) → inventory_balance → coupon_template → point_account`；后台 `PATCH` 只更新 `exchange_goods` 单行（SKU 预校验在更新语句前完成），不与库存锁交叉成环。
-8. **追溯与对账键**：`exchange_order.id / exchange_no` 为业务主索引；积分侧 `point_ledger(biz_type='exchange', biz_id=exchange_no, idempotency_key='exchange:'||exchange_no)`；库存侧 `inventory_ledger(doc_type='exchange', doc_no=exchange_no, biz_type='out', change_qty=-1, idempotency_key='exchange:'||exchange_no||':'||sku_id)`。成功绑定兑换一单严格对应「1 行 `exchange_order` + 1 行 `point_ledger`（02 内既有规则）+ 1 行 `inventory_ledger`（-1）」。`inventory_ledger.biz_type='out'` 会被 07 出库/库存周转统计按既有口径计入出库。
+8. **追溯与对账键**：`exchange_order.id / exchange_no` 为业务主索引；积分侧 `point_ledger(biz_type='exchange', biz_id=exchange_no, idempotency_key='exchange:'||exchange_no)`；库存侧 `inventory_ledger(doc_type='exchange', doc_no=exchange_no, biz_type='out', change_qty=-1, idempotency_key='exchange:'||exchange_no||':'||sku_id)`。成功绑定 SKU 的兑换一单严格对应「1 行 `exchange_order` + 1 行 `point_ledger`（02 内既有规则）+ 1 行 `inventory_ledger`（-1）」；未绑 SKU 券类一单对应「1 行 `exchange_order(product_id=NULL, sku_id=NULL)` + 1 行 `point_ledger` + 1 行 `coupon_instance` + 1 行 `coupon_grant(channel='exchange')` + 券模板 `issued_qty +1`」，且 `inventory_ledger` 为 **0** 行；未绑 SKU 存量实物为「1 行 `exchange_order` + 1 行 `point_ledger` + `exchange_goods.stock -1`」，同样不写 `inventory_ledger`。`inventory_ledger.biz_type='out'` 会被 07 出库/库存周转统计按既有口径计入出库。
 
 ### 28.4 存量 legacy 兼容规则
 
-- 迁移把既有 `exchange_goods` 行的 `product_id/sku_id` 留为 NULL（不根据 `name` 猜商品）。这些行在所有后台/C 端列表、详情与兑换响应中带 `legacy=true`，在 C 端展示和兑换继续使用 `exchange_goods.stock`、`status`、原 `type`/券模板规则。
-- legacy 行可继续通过 `PATCH` 改名、调积分、调自管 `stock`、启停；也可显式传一个合法 `sku_id` 完成绑定（绑定后转为 `legacy=false` 并受 SKU 库存规则约束）。接口不提供把已绑定行清空为 legacy 的能力，也不允许 `POST` 新建任何 `sku_id` 为空的同类项（即使请求体伪造 `legacy:true`）。
+- 迁移把既有 `exchange_goods` 行的 `product_id/sku_id` 留为 NULL（不根据 `name` 猜商品）。这些行在所有后台/C 端列表、详情与兑换响应中带 `legacy=true`（`legacy` 定义始终为 `sku_id IS NULL`，本次不变）。未绑 SKU 存量实物（`type='goods'`）继续使用 `exchange_goods.stock` 自管库存、`status`、原 `type` 规则；未绑 SKU 券类（`type='coupon'`）自本次 P0 修复起 `stock` 展示值与可兑换余量改按券模板剩余可发量 `max(total_qty - issued_qty, 0)` 返回，下单占用改走 `issued_qty`（数据库 `exchange_goods.stock` 列原值保留不改写，详见 §28.7）。
+- legacy 行可继续通过 `PATCH` 改名、调积分、启停；未绑存量实物行还可调自管 `stock`（未绑券类的 `stock` 入参仅更新兼容列，不影响展示与履约）。也可显式传一个合法 `sku_id` 完成绑定（绑定后转为 `legacy=false` 并受 SKU 库存规则约束）。接口不提供把已绑定行清空为未绑定（传 `null` 解绑）的能力，也不允许 `POST` 新建 `sku_id` 为空的 `goods` 实物项（即使请求体伪造 `legacy:true`）；`POST` 新建未绑 SKU 的 `coupon` 券类是本次明确放开的正式能力。
 - **不批量自动转绑定**：只有运营显式对某行发起合法 `sku_id` 编辑才把 legacy 转为绑定项；转换校验要求 SKU 存在、商品上架、可售库存 >0 且不与其他启用绑定冲突。
 
 ### 28.5 迁移、锁影响、权限与回退预案
@@ -2536,23 +2540,68 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 
 ### 28.6 本次验证与测试覆盖
 
-- 新增 HTTP + 真实 PostgreSQL 集成测试文件 `crates/api/tests/exchange_sku_tests.rs`，共 **9 项**：前 8 项在实现前首次执行 **8 failed / 0 passed**（RED 原因为接口 404/绑定字段与约束未实现/迁移文件不存在），第 9 项（下架/缺货后停用与换绑生命周期）亦先复现 RED（原实现对同 SKU 仅改名也返回 409 `PRODUCT_NOT_ON_SALE`）后修复通过：
-  1. `exchange_sku_search_and_binding_validation`：关键词按名称/SPU/中文/通配符转义搜已上架有货商品、权限隔离（无权限 403）、可售 SKU 过滤零可用/软删 SKU、`available_stock = on_hand-locked`、缺 `sku_id`（含伪造 `legacy:true` 与券类未绑定）拒绝、积分 0、SKU 不存在/软删、草稿/下架商品、商品与 SKU 不匹配、默认名称与自定义名称、后台列表绑定字段。
+- 新增 HTTP + 真实 PostgreSQL 集成测试文件 `crates/api/tests/exchange_sku_tests.rs`：最初 9 项（前 8 项在实现前首次执行 **8 failed / 0 passed**，第 9 项亦先复现 RED 后通过）；本次 UX8 P0 修复再新增第 10–14 项（见 §28.7），现共 **14 项**：
+  1. `exchange_sku_search_and_binding_validation`：关键词按名称/SPU/中文/通配符转义搜已上架有货商品、权限隔离（无权限 403）、可售 SKU 过滤零可用/软删 SKU、`available_stock = on_hand-locked`、实物缺 `sku_id`（含伪造 `legacy:true`）拒绝、券类未绑定可创建且按券模板余量展示、`sku_id<=0` 与只传 `product_id` 拒绝、积分 0、SKU 不存在/软删、草稿/下架商品、商品与 SKU 不匹配、默认名称与自定义名称、后台列表绑定字段。
   2. `exchange_sku_duplicate_binding_concurrent_and_lifecycle`：6 路并发创建同一 SKU 恰 1 个成功、其余 409 `EXCHANGE_SKU_DUPLICATE`；重复项停用不能启用、原项停用后启用另一项成功、改自定义名/积分与积分负数拒绝。
   3. `exchange_sku_atomic_deduction_traceability_and_idempotency`：创建传 `stock=999` 但真实履约按 `on_hand=3, locked=1`；兑换后 `on_hand` 减 1、`locked` 不变、积分扣减；串行重放不重复扣/不重复写台账；同键改投其他 `goods_id` 409 `IDEMPOTENCY_CONFLICT`；`point_ledger` 与 `inventory_ledger` 各 1 行可对账；后台/用户侧记录与 C 端列表返回绑定字段和实时可售库存。
   4. `exchange_sku_concurrent_no_oversell_and_concurrent_replay`：可售 3（`on_hand=5, locked=2`）由 12 个不同用户 12 路并发抢兑，恰好 3 成功 9 个 `EXCHANGE_STOCK_INSUFFICIENT`，终态 `on_hand=2, locked=2`、只落 3 单、总扣积分 `3×points`；同用户同幂等键 10 路并发全部 200 且返回同一单、只扣一次积分和库存、只落 1 单。
   5. `exchange_sku_failure_codes_and_transaction_rollback`：积分不足 409 `POINTS_INSUFFICIENT` 且 SKU 库存回滚不变；商品转 `off_sale`、SKU 软删、兑换商品 `disabled` 分别验证 409 `EXCHANGE_GOODS_UNAVAILABLE`；创建后库存被全部锁定 409 `EXCHANGE_STOCK_INSUFFICIENT`；全部失败 0 张 `exchange_order`、0 行积分兑换流水、积分/库存台账零漂移。
   6. `exchange_legacy_unbound_keeps_original_behavior_and_marked_legacy`：存量未绑定 `goods` 行标记 `legacy=true`、继续扣自管 `stock`、不动 SKU 库存、积分正常扣，售罄报 `EXCHANGE_STOCK_INSUFFICIENT`，改库存/停用后报 `EXCHANGE_GOODS_UNAVAILABLE` 且保留 `legacy`。
-  7. `exchange_legacy_coupon_still_issues_coupon_without_sku`：存量未绑定 `coupon` 行仍可正常即时发券（`channel='exchange'`、关联模板与有效期）、扣自管 `stock` 与积分并标 `legacy=true`。
+  7. `exchange_legacy_coupon_still_issues_coupon_without_sku`：存量未绑定 `coupon` 行正常即时发券（`channel='exchange'`、关联模板与有效期）、按券模板 `issued_qty` 占用、不扣自管 `stock` 与 SKU 库存、不扣积分失败回滚并标 `legacy=true`。
   8. `exchange_sku_migration_reversible_and_preserves_existing_unbound_rows`：在独立 schema 先只执行本迁移之前的全部 `up` 并插入存量未绑定行，再执行本迁移 `up`（存量行保持 NULL 且数值不变）→ 验证数据库部分唯一索引 SQLSTATE 23505 与 disabled 不占名额 → 执行 `down`（四个新列与约束/索引移除、原行与库存保留）→ 再执行 `up`（四个可空列恢复）。
   9. `exchange_sku_update_disable_unavailable_and_legacy_rebind`：商品转下架且 SKU 全被锁定后，后台带完整 `product_id/sku_id` 表单改名及停用仍 200；重新启用依次校验商品上架（`PRODUCT_NOT_ON_SALE`）与可售库存（`EXCHANGE_STOCK_INSUFFICIENT`），恢复后启用成功；legacy 行绑定同 SKU 在原启用项存在时 409 `EXCHANGE_SKU_DUPLICATE`、原项停用后绑定成功并转为 `legacy=false`。
-- 既有回归更新：`marketing_tests.rs` 原自管库存/发券/并发断言改由显式 `seed_legacy_exchange_goods` 直插存量行驱动（原断言全部保留并继续通过），券模板缺失/库存负数校验先附合法 `sku_id` 以继续覆盖原校验分支，并补显式断言未绑定 `POST` 返回 400 `field=sku_id`；`mkt_decoration_gateway_auth_and_migration_reversible` 回退/恢复序列更新为 `20261228180000.down → 20261225210000.down → 20261225200000.down → 20261225200000.up → 20261225210000.up → 20261228180000.up`。
+- 既有回归更新：`marketing_tests.rs` 原自管库存/发券/并发断言改由显式 `seed_legacy_exchange_goods` 直插存量行驱动，券模板缺失/库存负数校验先附合法 `sku_id` 以继续覆盖原校验分支，断言未绑定 `POST` 对 `type='goods'` 返回 400 `field=sku_id`；本次 `mkt_exchange_n03_n04_n14_e04_e23` 同步更新未绑券类断言为「发券后 `issued_qty` +1、券模板剩余量减 1、`exchange_goods.stock` 自管列保持原值不变」，未绑 `goods` 自管扣减断言保持不变；`mkt_decoration_gateway_auth_and_migration_reversible` 回退/恢复序列保持 `20261228180000.down → 20261225210000.down → 20261225200000.down → 20261225200000.up → 20261225210000.up → 20261228180000.up`（本次零迁移变更）。
 - **查询计划核对（只读 `EXPLAIN (COSTS OFF)`，未执行 `ANALYZE`）**：商品检索走 `idx_product_published` + `Nested Loop Semi Join`，SKU 存在性与可售库存用 `idx_sku_product` 和 `pk_inventory_balance`（条件 `on_hand - locked > 0`）；单商品可售 SKU 列表为 `idx_sku_product (product_id, deleted_at)` → `pk_inventory_balance` 主键连接；启用 SKU 查重为 `Index Only Scan using uk_exchange_goods_active_sku`。关键词为前后 `%...%` 包含匹配，名称列不做不可用的前缀 B-tree 假设；运营后台小分页（默认 20，最大 100）可接受。
 - **迁移 CLI 实测**：独立全新数据库执行 `MIGRATION_DATABASE_URL=... cargo run --locked --bin migrate` 成功写入 `_sqlx_migrations`（`version=20261228180000, success=true`）；随后手工执行本迁移 `down.sql`（4 个目标列均移除）与 `up.sql`（3 个索引均恢复）后再次执行 `cargo run --locked --bin migrate` 通过。
 - **自检命令与结果（提交前实测，退出码均为 0）**：
   - `cargo fmt --all -- --check`：通过。
   - `cargo clippy --workspace --all-targets --locked -- -D warnings`：通过（0 warning）。
   - `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55439/hope_exchange_test cargo test --workspace`（本任务沙箱内独立启动的 PostgreSQL 17.12 实例，非共享/他人库；`Cargo.lock` 未改动）：**33 个测试套件全部 `ok`，639 passed / 0 failed / 0 ignored / 0 filtered out**；日志中 `skip integration test` 出现 **0** 次，数据库集成测试全部实际执行。基线（含首轮 8 个新测试）为 638 项全绿，补齐第 9 项生命周期测试后 639 项全绿，较 §27 记录的 630 项净增 **9** 项集成测试，既有测试零回退。普通合并最新 `origin/main`（含 `4ad7a65` Rust 1.101.0 工具链钉版）后，已在 `rustc 1.101.0` 下再次执行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 与上述 `cargo test --workspace`，结果完全一致（639 passed / 0 failed / 0 skip）。该结果为本岗位自检证据，不替代质量岗独立复核放行；前端联调与真机不在本后端任务验证范围。
+
+### 28.7 UX8 P0 修复：券类放开 SKU 绑定并按券模板承载库存
+
+- **根因与口径取舍**：提交 `8e58361`（`feat(marketing): bind points exchange goods to SKU`）在 `admin_create_exchange_goods` 对 `goods` 与 `coupon` 一刀切强制 `sku_id` 必填，导致后台券类只提交 `type='coupon' + coupon_template_id` 时返回 400 `VALIDATION_ERROR field=sku_id`（「新建兑换商品必须选择具体 SKU」）。经核查，SKU 对券类的发券链路毫无作用（`grant_exchange_coupon` 只锁 `coupon_template` 并按 `issued_qty < total_qty` 发放与计限领），强行绑 SKU 反而会让发虚拟券去扣实物 SKU 库存、写实物出库 `inventory_ledger`，且绑定商品下架后券也无法兑换。UX8 已批准交互修订稿 §2.6 优惠券分支明确「不显示商品选择、可售规格、SKU 库存；保存仅提交 `type: 'coupon'` 与 `coupon_template_id`」。故按**路径 1（语义正确优先）**放开券类 `sku_id`，不走路径 2。
+- **券类与商品类区分（既有字段，无新增 type）**：`exchange_goods."type"` 区分 `'goods'` / `'coupon'`（领域常量 `EXCHANGE_TYPE_GOODS` / `EXCHANGE_TYPE_COUPON`），`type` 与 `coupon_template_id` 在 `PATCH` 中不可变；`ck_exchange_goods_coupon` 保证 `type='coupon'` 必有 `coupon_template_id`、`type='goods'` 必无 `coupon_template_id`。注意 `coupon_template."type"` 是券面优惠类型（`full_reduction`/`no_threshold`），与兑换商品 `type` 无关。
+- **新建契约（给 04 对齐）**：券类 `POST /admin/marketing/exchange-goods` 传 `{type:'coupon', coupon_template_id, points, name?, status?, stock?}` 即可成功（201/200 按既有路由返回 `ExchangeGoodsItem`）：
+  - `sku_id`/`product_id` 省略或 `null` 时落库均为 NULL；显式传 `sku_id` 为正整数时仍走完整 SKU 绑定校验与扣库存语义（向后兼容历史显式绑 SKU 券）；`sku_id<=0` 报 400 `field=sku_id`；只传 `product_id` 不传 `sku_id` 报 400 `field=sku_id`。
+  - `name` 省略或空白时默认取券模板名称（trim 后校验 1–60 字，超长报 400 `field=name`）；券模板不存在返回 **404 `COUPON_TEMPLATE_NOT_FOUND`**（`load_exchange_coupon_template`，注意与下单时模板被删/停用 409 `COUPON_TEMPLATE_UNAVAILABLE` 区分）。
+  - 落库 `stock` 兼容列：显式传 `stock` 时校验 `>=0` 后原样存列；省略时写入创建时刻券模板剩余量 `max(total_qty-issued_qty, 0)`。该列对未绑 SKU 券类**仅作回退兼容存储**，展示与兑换履约均不读它。
+  - 响应与列表 `ExchangeGoodsItem`：`legacy` 仍为 `sku_id == null`（**未绑券类的 `legacy` 为 `true`，04/05 不得把 `legacy` 当作实物自管库存的判断条件**，请用 `type === 'coupon'` / `goods_type === 'coupon'` 判断）；`stock` 返回券模板实时剩余可发量 `max(total_qty - issued_qty, 0)`，`sku_available_stock` 为 `null`；`exchangeable` = 本项 `status='enabled'` 且券模板 `status='enabled'` 且非（`valid_type='fixed'` 且 `valid_to < now`）且剩余可发量 `>0`。
+  - `PATCH /admin/marketing/exchange-goods/{id}`：券类未绑 SKU 时可改 `name/points/stock/status`（`stock` 仍只改兼容列）；显式传新 `sku_id` 可转为 SKU 绑定券（之后按 SKU 扣库存 + 发券双占用，`legacy=false`）；不支持传 `sku_id:null` 解绑已有 SKU；单独传 `product_id` 报 400 `field=sku_id`。未绑券类重新启用不校验 SKU，只受下单时券模板状态/有效期/余量约束。
+- **兑换下单、幂等与错误码**：未绑 SKU 券类在 `execute_exchange` 中跳过 `deduct_exchange_sku` 与自管 `stock` 扣减，直接进入 `grant_exchange_coupon`（锁顺序 `exchange_goods(FOR UPDATE) → coupon_template(FOR UPDATE) → coupon_claim_counter → point_account`，不再触碰 `sku/product/inventory_balance/inventory_ledger`）。任何失败由外层事务整体回滚，`issued_qty` 与限领计数自动还原。错误码保持既有口径：
+  - 409 `COUPON_SOLD_OUT`：券模板 `issued_qty >= total_qty`（并发下由条件 UPDATE 保证不超发）；
+  - 409 `COUPON_TEMPLATE_UNAVAILABLE`：券模板不存在或非 `enabled`；
+  - 409 `COUPON_EXPIRED`：`valid_type='fixed'` 且 `valid_to < now`；
+  - 409 `COUPON_LIMIT_EXCEEDED`：超过 `per_user_limit`；
+  - 409 `POINTS_INSUFFICIENT`：用户积分不足（券发放占用与限领计数全部回滚）；
+  - 幂等键 `idempotency_key` 重放仍命中原 `exchange_order` 直接返回，不重复发券、不重复扣积分、不重复加 `issued_qty`。
+- **迁移评估（结论：零 DDL，不改表、不占迁移序号）**：
+  - `exchange_goods.sku_id` 与 `product_id` 自 `20261228180000` 起即为 `BIGINT NULL`，无 `NOT NULL` 约束；
+  - `ck_exchange_goods_sku_binding` 为 `(sku_id IS NULL AND product_id IS NULL) OR (sku_id IS NOT NULL AND product_id IS NOT NULL)`，未绑券类两列同 NULL 合法通过；
+  - `uk_exchange_goods_active_sku` 为部分唯一索引 `WHERE sku_id IS NOT NULL AND status='enabled'`，NULL 不参与唯一性，多个未绑券类可同时 `enabled` 而不冲突；
+  - `stock` 为 `INT NOT NULL CHECK (stock >= 0)`，代码始终写入非负兼容值（默认券模板剩余量），无需放宽该列；
+  - 三张券表（`coupon_template` / `coupon_instance` / `coupon_grant`）以及 `coupon_claim_counter` 结构完全未改，满足「不改三张券表以外既有结构优先、能代码解决不动表」约束。**up/down SQL：无；迁移序号冲突风险：无。**
+- **对存量数据的影响**：
+  - `type='goods'` 已绑 SKU 项：代码路径与 SQL 完全未变，零影响。
+  - 显式绑定了 SKU 的 `type='coupon'` 项：`sku_id IS NOT NULL` 分支优先，仍扣 SKU 库存并发券，`legacy=false`，零影响。
+  - 存量 `type='coupon' AND sku_id IS NULL` 的 legacy 行：数据库列值（含 `stock` 列、`product_id`、`sku_id`、状态、创建时间）零改写；行为上由「展示并扣 `exchange_goods.stock` 自管库存」切换为「展示券模板剩余量并按 `issued_qty < total_qty` 占用发券」。若某存量券模板本身 `issued_qty` 已接近 `total_qty`，上线后可兑余量按模板真实剩余量展示（这本身就是语义修正）；`exchange_goods.stock` 原数值仍原封不动保存在表中。
+- **回滚方式（无需 DB down，秒级代码回退）**：
+  1. 直接回退后端二进制到基线 `7da19d2` 即可恢复旧逻辑；由于本次从不改写未绑券类的 `exchange_goods.stock` 列，回退后存量 legacy 行会立即按原自管 `stock` 继续履约，无数据丢失。
+  2. 唯一注意点：新版本上线期间若运营**新建了未绑 SKU 券类**（其 `stock` 列默认值是当时模板剩余量，可能与回退时点预期不符），建议在回退二进制前先执行可选止损 SQL（仅停用新上线后创建的未绑券类，不删数据）：
+     `UPDATE exchange_goods SET status='disabled', updated_at=now() WHERE type='coupon' AND sku_id IS NULL AND created_at >= '<本次上线时间ISO8601>';`
+     需要恢复上线时重新执行迁移检查（本次无新迁移）并部署新二进制即可。
+- **新增测试与实测证据（本任务独立库 `ux8_be_coupon_p0` 真实 PostgreSQL）**：
+  - 先写测试后改实现：基线实现（`7da19d2`）上 RED 实测——`exchange_sku_tests` 相关新增/调整项 **6 failed / 8 passed**，`marketing_tests::mkt_exchange_n03_n04_n14_e04_e23` **1 failed / 1 passed**（失败原因即未绑券类新建 400 `field=sku_id`）。
+  - 最小实现后新增 5 项测试（`exchange_sku_tests.rs` 共 14 项全绿）：
+    10. `exchange_coupon_without_sku_create_and_edit_by_template`：券类无 SKU（省略/`null`）新建成功、默认名称取券模板名、自定义名称与 trim 校验、`stock` 返回模板剩余量、`legacy=true`、`exchangeable` 随券模板状态/有效期联动；`PATCH` 改名/积分/启停正常，只传 `product_id` 或 `sku_id<=0` 拒绝，单独传 `sku_id` 走正常绑定转换；模板不存在报 404 `COUPON_TEMPLATE_NOT_FOUND`。
+    11. `exchange_coupon_without_sku_exchange_and_occupancy_traceability`：不绑 SKU 券类兑换成功即时发券，`issued_qty +1`、模板剩余量 `-1`、自管 `stock` 列不变、`inventory_balance` 与 `inventory_ledger` 零变化、`exchange_order` 的 `product_id/sku_id` 为 NULL 且 `coupon_instance_id` 非空、`point_ledger` 与 `coupon_grant(channel='exchange')` 各 1 行；同幂等键重放返回原单不重复占用。
+    12. `exchange_coupon_without_sku_stock_limits_and_rollback`：模板发完（`total_qty` 占满）报 409 `COUPON_SOLD_OUT`、模板停用报 409 `COUPON_TEMPLATE_UNAVAILABLE`、fixed 过期报 409 `COUPON_EXPIRED`、超每人限领报 409 `COUPON_LIMIT_EXCEEDED`、积分不足报 409 `POINTS_INSUFFICIENT`；全部失败场景 `issued_qty`、限领计数、积分余额、`exchange_order` 行数零漂移；本项 `disabled` 报 409 `EXCHANGE_GOODS_UNAVAILABLE`。
+    13. `exchange_coupon_without_sku_concurrent_quota_no_oversell`：券模板余量 N 下多用户并发抢兑恰好 N 单成功、其余 `COUPON_SOLD_OUT`（或超个人限领拒绝），无超发、无 `inventory_ledger`；同一幂等键高并发只发 1 张券、只扣 1 次积分。
+    14. `exchange_goods_and_sku_bound_coupon_keep_sku_inventory_rules`：实物无 SKU 新建仍 400 `field=sku_id`、正常绑 SKU 实物仍扣库存写流水；显式绑 SKU 的券类仍同时扣 SKU 库存（含 `inventory_ledger`）与券模板 `issued_qty`，缺货时拒绝发券且整体回滚。
+  - 定向回归：`exchange_sku_tests`（14/14）、`marketing_tests`（19/19）、`oss_plan_c_tests`（7/7）、`product_admin_tests`（29/29）共 **69 passed / 0 failed / 0 ignored**；`shop-domain` 72 + `shop-infra` 97 共 169 项 lib 单测通过；`cargo fmt --all -- --check` 与 `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` 退出码均为 0。提交后在新 HEAD 上复跑结果见当次交接简报（本岗位自检证据，不替代 05 独立验收）。
+- **给 04 / 05 的后续配合事项**：
+  - **04（前端）**：券类新建/编辑表单维持只提交 `{type:'coupon', coupon_template_id, points, name?, status?}`（不传 `sku_id`/`product_id`/`stock` 即可）。但列表/详情/记录展示需去掉对 `legacy` 的一刀切实物文案假设：当前 `MarketingExchangeGoodsView.vue` 若以 `item.legacy`（或 `goods-stock-mode-hint` 中 `legacy` 分支）判断「早期兑换商品 / 自管库存」，未绑 SKU 券类会误显「自管库存」；请改为优先按 `item.type === 'coupon' && item.sku_id == null` 显示「券模板库存 / 按券模板余量发放」、绑定列显示「—（券模板发放）」；C 端兑换记录里未绑券类 `order.legacy === true` 但 `goods_type === 'coupon'` 且带 `coupon` 简要信息，应按券展示而非实物。新建失败现在只剩券模板 404 `COUPON_TEMPLATE_NOT_FOUND`（提示重新选择券模板）等常规错误，不再出现 `sku_id` 必填 400。
+  - **05（质量验收）**：复验 P0 时建议覆盖：① 后台券类不选商品/SKU 直接保存成功（201/200），列表库存显示券模板 `total_qty - issued_qty` 而非「自管 stock」；② 小程序积分商城兑换该券：券包即时到账、`coupon_template.issued_qty` +1、对应实物 SKU `inventory_balance` 与 `inventory_ledger` 完全不变；③ 券模板停用/发满/积分不足时兑换拒绝且 `issued_qty` 与积分无残留；④ 实物类新建不选 SKU 仍返回 400 `field=sku_id`。注意 e2e 脚本（如 `marketing10-verify.mjs`）若断言未绑行 `legacy===true` 代表实物自管库存需按 `type` 区分；兑换未绑券单 `c.data` / `order` 断言用 `goods_type==='coupon' && sku_id===null` 更稳。
 
 ## 29. 时间体系统一（口径 A / TIME-A，2026-12-29）
 
@@ -3938,4 +3987,700 @@ DROP TABLE IF EXISTS coupon_tag_grant_batch;
   - **01 裁定新增 2 列后复测（最终代码实测）**：在新建空库 `coupon_tag_cli_mig_r2` 用同一 `cargo run -p shop-api --bin migrate --locked` 流程执行 up → `.down.sql` → 删台账行 → up → 幂等 up：首次 up 与重 up 后 `coupon_tag_grant_batch` 均含 `preview_history_item_count,snapshot_history_item_count` 两列（`>=0` CHECK 与 `DEFAULT 0`），12 个索引完整；验证后已删除该临时库。
 
 - **未做真实 5 万规模压测**：未在本地功能库执行 5 万用户整批发放压测/基准测试（未获 01 压测窗口、并发模型与 P95/P99/错误率停止条件，且按规范基准测试需独占安静窗口）。替代覆盖：① 真实构造 50001 名启用用户验证预览 `within_batch_limit=false`、创建 409 `COUPON_TAG_BATCH_LIMIT_EXCEEDED`（含 `details.eligible_count/limit`）及执行闸门二次超限 `blocked` 不部分发放；② 1200 名真实用户（>2 个默认 500 分块）完整走 HTTP 创建→execute→后台 worker→多块进度/计数/`succeeded` 终态与 CSV 1200 行导出核对；③ 并发 execute/retry/手动发券/mp 领券并发不超发、不重复、不超预算。多进程/真实进程崩溃恢复未做（以会话锁外部持有 + `updated_at` 超 5 分钟模拟人工回收路径）。
+
+## 43. PC 后台 8 项体验改版四项后端接口契约（2027-01-02，仅设计，分支 `feat/ux8-contract`）
+
+> 权威范围（负责人已确认）：为「后台 8 项体验改版」前端实现出四项后端改动契约——① 会话移除 30 分钟闲置、只保留 8 小时绝对到期；② 未登录可读的公开品牌接口；③ 商品查询扩展（一级/二级分类、规格摘要、仅可售 SKU、按 ID 批量补齐）；④ 广告列表补商品展示字段。**本节只写设计与契约，不写业务代码、不落迁移、不改 `admin-web/`、`crates/`、`e2e/`、`PROGRESS.md`**；基线为本机 `main` `fddd2961f3ddadf475a736dc1d2330bc2e2793ce`，工作树 `C:\My_Project_Leo\TraeStage3\wt\ux8-contract`。设计依据：`C:\My_Project_Leo\TraeStage3\wt\ux-review-8\_design\ux-8-items\交互修订稿.md`（需求 1/2/6/7/8）与 `接入点替换清单.md`。
+>
+> 已确认口径：登录页用品牌 logo，未配置时回退默认标记；会话去掉 30 分钟闲置失效、只留 8 小时绝对到期；兑换弹窗不做历史兼容；商品选择器全站统一并支持分类查询。
+>
+> 全局结论：**四项契约均不需要 DDL / 迁移 / 新表 / 新列**；**不新增任何权限码**（`PERMISSION_CATALOG` 与 `permission` 种子零改动）；**仅新增 1 个错误码** `BRAND_RATE_LIMITED`（429，公开品牌限流），其余错误码全部复用现有码与既有中文消息口径。错误响应统一沿用 `crates/api/src/error.rs` 的 `{code, message, field?, details?}`；时间字段沿用 `serde_beijing` 的 ISO8601 北京时区（如 `2027-01-02T20:00:00+08:00`）；金额一律以分存储、区间价用 `price_min_cents/price_max_cents`。
+
+### 43.1 四项契约总览
+
+| # | 契约 | 方法与路径 | 权限口径 | 接口变化 | 迁移 | 错误码变化 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | 会话：去闲置、留 8h 绝对到期 | `POST /admin/auth/login`（不变）、`GET /admin/auth/me`（加字段）、其余 `/admin/*` 401 行为 | 不变（登录态模型、token、表结构、撤销规则均不变） | 改行为 + `me` 加 `expires_at` + 401 `details` | 无 | 无新码（`SESSION_EXPIRED` 保留，补 `details.reason/expires_at`） |
+| 2 | 公开品牌接口 | `GET /api/brand`（新增） | 匿名公开（无权限码；仅登录页未登录读取） | 新接口，返回 3 字段 | 无 | 新增 `BRAND_RATE_LIMITED`（429） |
+| 3 | 商品查询扩展 | `GET /admin/products`（既有，扩参数与字段） | 复用现有「已认证」读口径（无 `product:read`，不新造） | 加 `parent_category_id`/`only_sellable`/`ids` 参数与 `spec_summary` 字段 | 无 | 无新码（`VALIDATION_ERROR` 等复用） |
+| 4 | 广告列表补商品展示字段 | `GET /admin/marketing/ads` 及 `POST/PATCH/enable/disable` 单条响应（扩字段） | 复用 `marketing:read`（读）/`marketing:config`（写） | 加 `jump_target_product` 可选对象；MP `/api/popup-ad` 不变 | 无 | 无新码 |
+
+公共约定：`GET /admin/products` 的 `page/page_size` 沿用 `normalize_pagination`（`page>=1`、`page_size` 1–100、默认 20，越界返回 400）；营销列表分页沿用 `normalize_page`（`page` 最小 1、`page_size` clamp 到 1–100、默认 20，不报 400；非整数字符串由 Axum Query 拒绝为 400）。所有新增响应字段均为**附加字段**，旧调用方忽略即兼容。
+
+### 43.2 契约一：会话（移除 30 分钟闲置，只保留 8 小时绝对到期）
+
+#### 43.2.1 口径与不变项
+
+- 只保留「签发后 8 小时绝对到期」（`SESSION_TTL_HOURS = 8`，不因操作续期）；**删除 30 分钟闲置失效**（`SESSION_IDLE_MINUTES` 与 `admin_session_expired` 的 `now >= last_seen_at + 30min` 分支）。
+- 不再按 30 秒节流刷新 `admin_session.last_seen_at`（去掉每次请求的条件 `UPDATE`，消除写放大）；`last_seen_at` 列保留（`NOT NULL`，登录插入时写 `= issued_at`），**不改表结构、不落迁移**。`admin_session` 其余列（`issued_at/expires_at/revoked_at`）不变。
+- 鉴权模型不变：Bearer token、SHA-256 存 `token_hash`、`Principal` 提取器、权限加载、`must_change_password` 限制、登录两阶段与并发闸门、失败锁定、退出登录写 `revoked_at`、停用/重置密码撤销全部会话、改密撤销其他设备会话（保留当前会话）全部不变。
+- **C 端 `user_session`（小程序 7 天绝对到期 + `last_seen_at` 30 秒节流）完全不变**：`crates/infra/src/user/service.rs:22,436-460,3051-3052` 仍使用 `session_last_seen_stale` 与 `USER_SESSION_TOUCH_SQL`；07 实施时不得删除 `session_last_seen_stale`（如需整理可见性，仅移动/重导出，行为与 30 秒闭区间口径不变）。
+
+#### 43.2.2 接口签名与字段
+
+1）`POST /admin/auth/login`：请求/响应结构不变（`{token, expires_at, must_change_password, user, permissions}`）；`expires_at = issued_at + 8h`。
+
+2）`GET /admin/auth/me`（需 Bearer）：响应新增 `expires_at`（必返，取自当前 `admin_session.expires_at`，ISO8601 `+08:00`）；其余字段不变。实现约束：`me()` 目前只拿 `Principal`，按 `principal.session_id` 单行 PK 查询 `admin_session.expires_at`（`admin_session` 主键），无新增表/索引。
+
+3）所有 `/admin/*` 会话失效统一返回 **401 `SESSION_EXPIRED`**（`code` 不变），错误体新增 `details`：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `details.reason` | `"absolute_expired" \| "revoked" \| "account_disabled"` | `absolute_expired`：`now >= expires_at`；`revoked`：`revoked_at IS NOT NULL`（退出登录、改密踢其他设备、停用/重置密码撤销）；`account_disabled`：`admin_user.status != 1` 且未写 `revoked_at` |
+| `details.expires_at` | ISO8601 `+08:00` | 该会话的 `admin_session.expires_at`（撤销/停用场景同样返回，供前端展示与清理本地会话） |
+
+判定顺序保持现有顺序：`revoked_at` → `expires_at` → `status` → `must_change_password` → （已删除）闲置判断与 touch；未命中会话返回 401 `UNAUTHORIZED`「未登录或会话无效，请重新登录」（不变）。
+
+#### 43.2.3 请求/响应样例
+
+`GET /admin/auth/me` 200（节选）：
+
+```json
+{
+  "user": {
+    "id": 12,
+    "name": "运营小李",
+    "phone_masked": "139****6661",
+    "role_id": 2,
+    "role_code": "product_ops",
+    "role_name": "商品运营",
+    "is_super": false,
+    "status": 1,
+    "must_change_password": false,
+    "last_login_at": "2027-01-02T10:00:00+08:00",
+    "last_login_ip": "203.0.113.88"
+  },
+  "permissions": ["product:write", "decoration:edit"],
+  "expires_at": "2027-01-02T18:00:00+08:00"
+}
+```
+
+到期（8 小时）401：
+
+```json
+{
+  "code": "SESSION_EXPIRED",
+  "message": "登录状态已到期，请重新登录",
+  "details": { "reason": "absolute_expired", "expires_at": "2027-01-02T18:00:00+08:00" }
+}
+```
+
+退出登录 / 改密踢其他设备 / 停用撤销后 401：
+
+```json
+{
+  "code": "SESSION_EXPIRED",
+  "message": "登录状态已失效，请重新登录",
+  "details": { "reason": "revoked", "expires_at": "2027-01-02T18:00:00+08:00" }
+}
+```
+
+停用但未写 `revoked_at` 的历史会话 401：`reason` 为 `"account_disabled"`，`message` 同为「登录状态已失效，请重新登录」。
+
+#### 43.2.4 错误码与中文消息
+
+| HTTP | code | 中文消息 | 场景 | 变化 |
+| --- | --- | --- | --- | --- |
+| 401 | `SESSION_EXPIRED` | `登录状态已到期，请重新登录` | `now >= expires_at`（`reason=absolute_expired`） | 消息由「会话已过期，请重新登录」调整；`code` 不变；新增 `details` |
+| 401 | `SESSION_EXPIRED` | `登录状态已失效，请重新登录` | 已撤销或账号停用（`reason=revoked/account_disabled`） | 同上；前端按 `reason` 选择文案 |
+| 401 | `UNAUTHORIZED` | `未登录或会话无效，请重新登录` | token 缺失/查无会话 | 不变 |
+| 403 | `PASSWORD_CHANGE_REQUIRED` | `首次登录需先修改密码` | `must_change_password=1` | 不变 |
+| 401/403/423 | `BAD_CREDENTIALS`/`ACCOUNT_DISABLED`/`ACCOUNT_LOCKED`/`LOGIN_BUSY` | 既有消息 | 登录接口 | 不变 |
+
+前端文案对齐（04，见交互稿 2.2）：`LoginView.vue:39` 到期提示改「登录状态已到期，请重新登录。登录成功后将返回原页面。」、`LoginView.vue:119` 副标题改「登录状态最长 8 小时，到期需重新登录」、`App.vue:118` 401 toast 按 `details.reason` 取「登录状态已到期，请重新登录」/「登录状态已失效，请重新登录」、`utils/pageRules.ts:71` 改「后台子账号真实登录；登录状态最长 8 小时，到期需重新登录。」。全站不再出现「30 分钟」「闲置」的会话表述。
+
+#### 43.2.5 权限码
+
+无新增、无修改。登录/会话不属于 `PERMISSION_CATALOG` 业务权限码，鉴权模型不变。
+
+#### 43.2.6 现有代码点核对（基线 `fddd296`）
+
+| 层 | 位置 | 现状 | 本次改动 |
+| --- | --- | --- | --- |
+| 领域 | `crates/domain/src/settings.rs:10-11` | `SESSION_TTL_HOURS=8`、`SESSION_IDLE_MINUTES=30` | 保留 8h；删除 `SESSION_IDLE_MINUTES` |
+| 基础设施 | `crates/infra/src/settings/service.rs:477-536` `authenticate_session` | 查 `last_seen_at`；`admin_session_expired(...)` 判闲置；超 30 秒节流 `UPDATE last_seen_at` | 去掉闲置判断与 touch `UPDATE`；查询可不再取 `last_seen_at`；错误体补 `details` |
+| 基础设施 | 同文件 `:2645-2663` | `ADMIN_SESSION_TOUCH_SQL`、`SESSION_LAST_SEEN_THROTTLE_SECS`、`session_last_seen_stale`、`admin_session_expired`（含闲置） | 删除 `ADMIN_SESSION_TOUCH_SQL` 与后台节流常量；`admin_session_expired` 去掉 `last_seen_at` 参数与闲置分支；**保留 `session_last_seen_stale` 供 C 端复用** |
+| 基础设施 | 同文件 `:367-373` `session_expired()` | 固定消息「会话已过期，请重新登录」 | 改为按 `reason` 生成消息与 `details` |
+| 基础设施 | 同文件 `:869-933` `login` | 插 `admin_session`（`last_seen_at=issued_at=now`，`expires_at=now+8h`），返回 `expires_at` | 不变 |
+| 基础设施 | 同文件 `:954-963` `me` | 仅返回 `user/permissions` | 新增 `expires_at`（按 `session_id` 查 `admin_session.expires_at`） |
+| API | `crates/api/src/auth.rs:52-81` `Principal` | 提取器调用 `authenticate_session` | 不改（已带 `session_id`，供 `me` 使用） |
+| C 端 | `crates/infra/src/user/service.rs:22,436-460,3051-3052` | 7 天 + 30 秒 touch | **不改** |
+| 前端 | `admin-web/src/stores/session.ts:76-80,171-181,231-237,274-290,312-328` | 本地 `expiresAt` 判断、`applyLogin` 存 `expires_at`、`restoreSession` 401 清本地会话 | `applyMe` 同步 `expires_at`；`restoreSession` 401 时保留 `code/details` 供跳转带 `reason=session_expired`；不新增轮询 |
+| 前端 | `admin-web/src/App.vue:109-119`、`views/LoginView.vue:37-45,109-119`、`utils/pageRules.ts:71` | 4 处含「30 分钟/闲置」文案；旧会话提示含姓名角色 | 文案按交互稿 2.2/2.1 替换；品牌区另见契约二 |
+| 前端轮询 | `admin-web/src` 无会话轮询（仅 `LoginView` 锁定倒计时 1 秒、`AnalyticsExportsView` 导出轮询） | — | 不新增轮询；到期前 10 分钟轻提示（若采纳 Q6 可选增强）由前端按 `expires_at` 本地计算，后端无需新接口 |
+| 测试 | `crates/api/tests/settings_tests.rs:1219-1273`（`settings_e_11_e_19_session_idle_absolute_expiry_and_logout`） | 断言 `last_seen_at` 回拨 31 分钟 → 401 | 改为：回拨 31 分钟仍 200（并断言 `last_seen_at` 不被刷新）；`expires_at` 回拨 → 401 `SESSION_EXPIRED` + `details.reason=absolute_expired`；logout/停用/改密 → 401 `reason=revoked`；`me` 返回 `expires_at` |
+| 测试 | `crates/infra/src/settings/service.rs:2732-2808` 单元测试 | 覆盖 30 秒节流与 30 分钟闲置边界 | 改为覆盖：仅 `revoked_at`/`expires_at` 判定；`last_seen_at` 久远不再失效 |
+| 测试 | `crates/api/tests/settings_tests.rs:384` | `me` 401 `SESSION_EXPIRED` | 补断言 `details.reason/expires_at` |
+| 文档 | `TECH.md` §11.2 L590、§11.4 L662；`docs/product/product-09-requirements.md` L22/59/95/160/242/466/509；`docs/product/product-09-design.html` L459/525；`QUALITY.md:566` | 仍写「8 小时 + 30 分钟闲置」 | 由 01 在实施批同步更新为「仅 8 小时绝对到期」（本设计稿不改旧段，避免与实现脱节时产生双口径） |
+
+#### 43.2.7 到期时未保存草稿的处理约定
+
+- **后端不保存草稿**：不新增草稿表/接口/字段，不在会话过期后保留任何写上下文。401 由 `Principal` 提取器在进入业务 handler 之前返回，**不会产生任何部分写入**；已过期请求不自动重试。
+- **前端本地草稿（交互稿 2.2.1，是否纳入本次实现待负责人拍板 Q6）**：`sessionStorage` 键 `hope.admin.draft:{userId}:{routeKey}`（弹窗加 `modalKey`），脏表单 5 秒/800ms 防抖写入；密码、原密码、新密码、支付密钥/私钥/证书、`reauth` 令牌、验证码一律不写；仅存素材 ID 与预览 URL，不存二进制。
+- **到期时序约定**：任意接口返回 401 `SESSION_EXPIRED` → 前端清本地 token/profile（`clearSessionLocal`），**不清除草稿**；跳转 `/admin/login?redirect=<原路由>&reason=session_expired`；`LoginView` 按 `reason` 展示「登录状态已到期，请重新登录。登录成功后将返回原页面。」；重新登录成功后回到 `redirect` 路由，若同用户同路由存在草稿，页面顶部提示条由用户选择「恢复草稿」或「丢弃」；恢复只回填表单、**绝不自动提交/重放到期前的保存、支付、退款等写请求**；保存成功、主动放弃、丢弃、超 24 小时、切换账号时清除草稿（键含 `userId`，跨账号不可见）。
+- **边界**：到期前已提交成功但响应丢失的写请求，重登后不自动重放，由用户核对后手动提交（依赖各写接口既有幂等键/版本号）；到期时多标签页各自按服务端 401 处理，草稿按标签页隔离（`sessionStorage`）。
+
+#### 43.2.8 空态与异常态
+
+| 场景 | 服务端行为 | 前端表现 |
+| --- | --- | --- |
+| 无操作 31 分钟（未到 8h） | 200，会话有效；不再写 `last_seen_at` | 正常操作 |
+| 恰好/超过 8h | 401 `SESSION_EXPIRED` + `reason=absolute_expired` + `expires_at` | 清会话、跳登录带 `redirect` 与到期提示；保留草稿 |
+| 退出登录/改密踢其他设备/停用 | 401 `SESSION_EXPIRED` + `reason=revoked` | 清会话、跳登录；提示「登录状态已失效，请重新登录」 |
+| 网络失败/超时（非 401） | — | 不误判到期，保留当前页与表单，提示网络异常 |
+| 多标签页 A 退出、B 继续操作 | B 下一次请求 401 `revoked` | 同到期处理 |
+| `restoreSession` 启动校验 401 | 返回 401 `SESSION_EXPIRED`/`UNAUTHORIZED` | 清本地会话并跳登录（带 `reason`），不保留半登录态 |
+| 本地 `expiresAt` 已过但服务端未到期（时钟偏差） | 以服务端为准 | 本地按 `expiresAt` 拦截时提示重新登录；登录后以新 `expires_at` 覆盖 |
+| `me` 的会话行缺失（并发撤销） | 401 `SESSION_EXPIRED`（`revoked`） | 同到期处理 |
+
+#### 43.2.9 对现有调用方的影响
+
+- 所有 `/admin/*` 调用方：`code` 不变（仍 `SESSION_EXPIRED`），仅 `message` 更精确、新增可选 `details`；按 `code` 判断的调用方零改动。
+- 既有测试：`settings_tests.rs` 闲置用例与 `infra` 单元测试需按 §43.2.6 改写；`user_tests.rs`/C 端会话测试不受影响。
+- 行为变化：30 分钟闲置不再失效（安全权衡见交互稿 2.2：共享电脑风险上升，由敏感操作二次校验 Q7 与离场退出补偿）；写放大下降（每次请求少一次节流 UPDATE）。
+- 兼容性：前端未升级时仍可正常工作（`me` 多字段被忽略；旧文案仍显示「30 分钟」直到 04 更新）。
+
+#### 43.2.10 回滚方式
+
+- 代码回滚：恢复 `SESSION_IDLE_MINUTES`、`admin_session_expired` 闲置分支与 `ADMIN_SESSION_TOUCH_SQL` 调用、`session_expired()` 原消息与 `me` 去字段（无 DDL、无数据变更，纯代码 revert）。
+- **回滚注意**：停用闲置期间 `last_seen_at` 停留在登录时刻；回滚后旧会话会被立即判为闲置失效。若需平滑回滚，回滚前执行一次 `UPDATE admin_session SET last_seen_at = now() WHERE revoked_at IS NULL AND expires_at > now();`（或接受一次全员重新登录）。
+- 前端文案与 `me.expires_at` 可独立回滚（后端字段附加，旧前端忽略）。
+
+### 43.3 契约二：公开品牌接口 `GET /api/brand`
+
+#### 43.3.1 签名与字段
+
+- 方法/路径：`GET /api/brand`（新增，挂在 `crates/api/src/routes.rs` 公开区，与 `/api/shop`、`/api/nav` 同段）。选 `/api` 而非 `/admin/*`：① 保持「所有 `/admin/*`（除登录）必须 Bearer」不变式；② `admin-web/vite.config.ts` 已代理 `/api`，开发/预览零配置改动；③ 与小程序公开店铺接口同命名空间。
+- 鉴权：**匿名公开**，不解析/不要求 `Authorization`；即使携带无效或过期 Bearer 也按匿名 200 处理（不返回 401，不触发会话校验）；不写 `operation_log`。
+- 响应 200（结构与既有 `BrandView` 完全一致，前端可复用 `normalizeBrandPayload`）：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `configured` | boolean | `shop_profile` 存在且 `name` trim 后非空为 `true`；无记录或店铺名为空为 `false`（与 `GET /admin/brand` 同口径，不自动初始化 `shop_profile`） |
+| `name` | string \| null | 店铺名称（已 trim）；未配置为 `null` |
+| `logo_url` | string \| null | 已保存的店铺 Logo 地址（经出口 URL 策略映射）；未设置/空白为 `null` |
+
+- 不返回：`intro`、`service_phone`、`business_hours`、`logo_asset_id`、`updated_by`、`updated_at`、任何管理员/操作人/账号/会话字段；响应不设 Cookie。
+
+#### 43.3.2 请求/响应样例
+
+```http
+GET /api/brand HTTP/1.1
+Accept: application/json
+```
+
+已配置店铺名与 Logo（200，`Cache-Control: public, max-age=60`）：
+
+```json
+{ "configured": true, "name": "HOPE 严选", "logo_url": "https://cdn.example.com/assets/brand/logo.png" }
+```
+
+已配置店铺名、未设置 Logo（200）：
+
+```json
+{ "configured": true, "name": "HOPE 严选", "logo_url": null }
+```
+
+未配置（无 `shop_profile` 记录或店铺名为空，200）：
+
+```json
+{ "configured": false, "name": null, "logo_url": null }
+```
+
+#### 43.3.3 回退约定（服务端只给事实，前端负责回退）
+
+- **服务端不返回回退图地址**：`logo_url=null` 即「未配置 Logo」，服务端不拼 `aiton.png` 或任何默认图 URL，避免把默认标记写进品牌配置口径。
+- **前端回退**（04，见交互稿 2.1）：① 品牌标记：`logo_url` 为空 → 用随包资源 `admin-web/public/brand/brand-mark-180.png`（`aiton.png` 加工的品牌标记）；`logo_url` 非空但 `img @error`（404/网络/格式错误）→ 同样切回该资源，不显示破图；② 品牌名称：`name` 为空 → 显示 `HOPE 商城`（待 Q2 最终确认）；③ 接口失败/超时（8 秒）/非 200/非 JSON/字段缺失 → 回退 `brand-mark-180.png` + `HOPE 商城`，不弹错误条、不阻塞登录提交；加载中先显示回退资源再原地替换，不闪骨架、不改布局尺寸。
+- 回退资源与登录页同源打包，不依赖 OSS 或接口可用性（接口整体不可用时仍可完整展示品牌区）。
+
+#### 43.3.4 权限码与不暴露边界
+
+- 无权限码（匿名公开接口，不进入 `PERMISSION_CATALOG`，不新增权限码，不改角色种子）。
+- 不暴露管理员信息：响应仅 3 个店铺展示字段；不返回 `logo_asset_id`、店铺联系信息、操作人 ID/姓名、任何会话/账号信息；不因携带任意 Bearer 而返回登录态信息；不写审计日志（仅匿名限流 `tracing::warn!`，不含 token/账号）。
+- 既有 `GET /admin/brand` 保持原样（需登录、任意已登录后台账号可读、不依赖 `decoration:read`）；`GET /api/shop` 保持原样（公开返回店铺全量字段，供小程序用），不改为品牌接口、不删字段。
+
+#### 43.3.5 缓存策略
+
+- 服务端：复用装修模块现有 `DecorationCache`（`crates/domain/src/decoration.rs:171`；Redis 配置时走 `RedisCache`，未配置时 `cache_from_env` 返回 `NoopCache` 退化直查 DB，与 `KEY_SHOP` 一致；测试可用 `MemoryCache`）。新增缓存键 `brand:public`（与 `deco:*` 同库），TTL **60 秒**；缓存的是**未做图片出口映射的原始 `BrandView`**，每次响应再按当前请求主体调用 `ImageUrlPolicy::map_brand`（`crates/infra/src/image_url.rs:978-980`），避免把按主体分桶的 URL 固化进缓存。读缓存失败/反序列化失败只告警并回源 DB（沿用 `cache_get_json` 口径）。
+- 失效：`update_shop` 成功后与 `KEY_SHOP` 一起 `cache_invalidate(&[KEY_SHOP, "brand:public"])`（`crates/infra/src/decoration/service.rs:2577`），Redis 模式下保存后立即生效；多实例共享 Redis 即时一致；`NoopCache` 下无缓存即无失效问题。
+- HTTP 缓存：200 响应加 `Cache-Control: public, max-age=60`（无 `ETag`/`Last-Modified` 需求）；429/500 响应加 `Cache-Control: no-store`。
+- 说明：品牌数据非敏感且变化低频；60 秒 TTL 保证保存店铺信息后（Redis 模式）立即可见、无 Redis 时直查 DB 也无需失效。
+
+#### 43.3.6 限流
+
+- 维度：按客户端 IP（复用 `RequestMeta.ip`，已按 `X-Forwarded-For` 首项 → `X-Real-IP` → socket 地址解析，见 `crates/api/src/auth.rs:264-331`），进程内滑动窗口 **120 次 / 60 秒**；实现沿用既有 `CART_RATE_LIMITED`/`PAYMENT_QUERY_RATE_LIMITED` 的进程内滑动窗口模式（不引入 Redis 限流组件；多实例各自计数，与既有口径一致）。
+- 超限返回 **429 `BRAND_RATE_LIMITED`**，`details: { "limit": 120, "window_secs": 60 }`，响应头 `Retry-After: 60`，中文消息「请求过于频繁，请稍后重试」。限流在缓存读取之前执行（命中缓存同样计数）；被限流不写库、不写操作日志，仅 `tracing::warn!(ip, "brand rate limited")`（不记录其他头信息）。
+- 前端对 429 与 500 一视同仁：直接使用回退品牌，不重试、不弹错（登录页刷新即恢复）。
+
+#### 43.3.7 错误码与中文消息
+
+| HTTP | code | 中文消息 | 场景 | 备注 |
+| --- | --- | --- | --- | --- |
+| 200 | — | — | 已配置 / 未配置均 200（未配置用 `configured=false` 标记） | 与 `/admin/brand` 一致 |
+| 429 | `BRAND_RATE_LIMITED` | `请求过于频繁，请稍后重试` | 单 IP 超 120 次/60 秒 | **新增错误码（本次唯一新增）**；`details.limit/window_secs`；`Retry-After: 60` |
+| 500 | `INTERNAL_ERROR` | `数据库操作失败` | DB 异常（`AppError::internal` 既有口径） | 前端回退，不暴露 SQL/表名 |
+| 503 | — | — | 无（Redis 不可用时缓存降级直查 DB，不返回 503） | — |
+| 401/403 | — | — | 不适用（匿名公开，不鉴权、不校验 Bearer） | — |
+
+#### 43.3.8 现有代码点核对
+
+| 位置 | 现状 | 本次改动 |
+| --- | --- | --- |
+| `crates/api/src/routes.rs:531` | `GET /admin/brand` → `deco_admin::get_brand`（`Principal` 需登录） | 新增 `GET /api/brand` → 新 handler（无 `Principal` 提取器）；原路由不动 |
+| `crates/api/src/decoration/admin.rs:313-326` | 已登录可读，`gray_subject(Some(operator_id))` + `map_brand` | 不改；公开 handler 复用 `state.decoration.get_brand()` 或新增带缓存的 `get_public_brand()` |
+| `crates/infra/src/decoration/service.rs:2441-2464` | `get_brand()` 直查 `shop_profile`，不自动初始化，`configured = !name.is_empty()` | 新增 `get_public_brand()`：先读 `DecorationCache("brand:public")`，未命中查 `get_brand()` 后写缓存 60 秒（原始视图）；`update_shop`（`:2577`）失效列表加 `brand:public` |
+| `crates/domain/src/decoration.rs:1859-1866` | `BrandView{configured,name,logo_url}` | 复用，不新增响应类型 |
+| `crates/api/src/decoration/mp.rs:45-56`、`crates/domain/src/decoration.rs:2003-2012` | `/api/shop` 公开返回 `MpShopResponse`（含 intro/phone/hours，走 `KEY_SHOP` 缓存 300 秒） | 不改（小程序继续用）；公开品牌接口独立 60 秒缓存，不读 `KEY_SHOP`（避免带出多余字段） |
+| `crates/api/src/image_urls.rs:18-35,60-73` | `gray_subject` 匿名退化为 `ip:{ip}` / `"anonymous"`；`map_json` | 公开 handler 用 `gray_subject(&headers, None, None)` + `ImageUrlPolicy::map_brand`，与 `/api/shop` 同策略 |
+| 限流参照 | `crates/infra/src/cart/service.rs:112-118`（`CART_RATE_LIMITED`）、`crates/infra/src/order/payment.rs:27-92`（滑动窗口） | 新增进程内 IP 滑动窗口（120/60s），不共用购物车/查单桶 |
+| 前端 | `admin-web/src/api/brand.ts:4,25-37`、`stores/brand.ts`、`App.vue:312-319,339-341`、`views/LoginView.vue:109-115` | 04 新增未登录读取 `/api/brand` 路径（复用 `normalizeBrandPayload`/`fetchShopBrand` 的无 auth 版本或加参数），登录页渲染 Logo/名称与回退；已登录侧栏继续走 `/admin/brand`（见 §43.8 取舍 1） |
+
+#### 43.3.9 空态与异常态
+
+| 场景 | 服务端 | 前端展示 |
+| --- | --- | --- |
+| 未配置（无 `shop_profile` 或店铺名为空） | 200 `{configured:false,name:null,logo_url:null}` | 回退标记 + `HOPE 商城` |
+| 仅配置店铺名 | 200 `{configured:true,name:"…",logo_url:null}` | 回退标记 + 店铺名 |
+| 已配置 Logo + 店铺名 | 200 | 配置 Logo + 店铺名；Logo `@error` 切回退 |
+| 限流 429 | 429 `BRAND_RATE_LIMITED` + `Retry-After` | 静默回退，不弹错、不重试 |
+| DB 异常 500 / 超时（8s）/ 非 JSON | 500 `INTERNAL_ERROR` | 静默回退，登录表单不受影响 |
+| Redis 不可用 | 缓存降级直查 DB，仍 200 | 无感 |
+| 携带过期/无效 Bearer | 忽略，按匿名 200 | 无感（不触发 401 跳转） |
+
+#### 43.3.10 对现有调用方的影响
+
+- 纯新增路由与缓存键，不改 `/admin/brand`、`/api/shop`、`/api/nav` 等既有接口的入参、出参、缓存与权限。
+- 新增每实例 IP 滑动窗口与一次 Redis `GET`（或 DB 查询）；对既有接口无限流/连接池影响（缓存命中不占 DB 连接）。
+- `admin-web` 登录页从静态 `HP` 改为读取品牌（04 实施）；已登录侧栏品牌逻辑不变。
+
+#### 43.3.11 回滚方式
+
+- 后端：删除 `GET /api/brand` 路由、handler、`get_public_brand()` 与 `brand:public` 失效项（无 DDL、无数据变更）；前端登录页回退到静态品牌区或内置回退资源即可，不依赖该接口。
+
+### 43.4 契约三：商品查询扩展 `GET /admin/products`
+
+#### 43.4.1 接口签名与参数
+
+既有接口 `GET /admin/products`（`crates/api/src/product/admin.rs:113-126` → `ProductService::list_products_admin`），**扩展查询参数与响应字段，不新增路径、不改写接口、不落 DDL**。
+
+| 参数 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `keyword` / `name` / `spu_code` | string | 否 | 既有；`keyword` 匹配 `p.name` 或 `p.spu_code`（`ILIKE`，`%/_/!` 已转义） |
+| `category_id` | i64 | 否 | 既有；二级分类精确匹配 `p.category_id = ?` |
+| **`parent_category_id`** | i64 | 否 | **新增**；一级分类筛选，等价于 `p.category_id IN (SELECT c.id FROM category c WHERE c.parent_id = ? AND c.level = 2 AND c.deleted_at IS NULL)`；参数须为存在、未软删、`level=1` 的分类，否则 400。与 `category_id` 同时传时按 AND 组合（非父子关系则空结果） |
+| `status` | string | 否 | 既有；`draft`/`on_sale`/`off_sale`，空串视为不筛选；其他值 400 |
+| **`only_sellable`** | `true`/`false` | 否 | **新增**；默认 `false`。`true` 时追加 `p.status = 'on_sale' AND p.deleted_at IS NULL AND EXISTS (SELECT 1 FROM sku s JOIN inventory_balance b ON b.sku_id = s.id WHERE s.product_id = p.id AND s.deleted_at IS NULL AND b.on_hand - b.locked > 0)`，与既有 `GET /admin/marketing/exchange-goods/products`（`crates/infra/src/marketing/exchange.rs:90-97`）同口径（不要求 `price_cents` 非空）；若同时传 `status` 且非 `on_sale` → 400；非 `true`/`false` → 400 |
+| **`ids`** | 逗号分隔正整数 | 否 | **新增**；按 ID 批量补齐（选择器初始已选回显、广告编辑回填），最多 **50** 个（去重保留首次出现顺序）；空白忽略；非正整数/超 50 个 → 400。**`ids` 存在时进入批量模式**：忽略 `keyword/name/spu_code/category_id/parent_category_id/status/only_sellable/updated_from/updated_to/deleted/page/page_size`，只返回未软删商品（含 `off_sale`/`draft`，便于回显已下架/草稿已选项），**按请求 `ids` 顺序**返回；响应 `page=1`、`page_size=items.length`、`total=items.length`、`has_more=false`；不存在或已软删的 ID 不返回（前端按差集显示「已选商品（暂不可用）」） |
+| `updated_from` / `updated_to` / `deleted` | 既有 | 否 | 普通模式保持既有语义（`deleted=true` 只看软删；`ids` 模式忽略） |
+| `page` / `page_size` | u32 | 否 | 既有；`page` 从 1 开始（`page=0` 400），`page_size` 1–100、默认 20（`normalize_pagination`）；选择器传 `page_size=8`（或 8/10/20）即可；越界返回 400 |
+
+排序：普通模式保持既有 `ORDER BY p.updated_at DESC, p.id DESC`（不改现有列表排序，不新增 `sort` 参数）；`ids` 模式按请求顺序。
+
+分页上限：`page_size` 上限 100（既有）；`ids` 批量上限 50（选择器多选上限 30 + 余量；见 §43.8 取舍 5）。
+
+#### 43.4.2 响应字段新增：`spec_summary`
+
+`ProductAdminListResponse.items[]`（`ProductAdminListItem`）新增 `spec_summary: string`（非空）；`ProductAdminDetail` 同步新增同名字段（保持前端 `ProductAdminDetail extends ProductAdminListItem` 类型继承）。其余字段不变。规则（服务端统一函数，广告契约四复用）：
+
+1. 取该商品 `sku.deleted_at IS NULL` 的 SKU，按 `sku.id ASC` 排序，取 `spec_text`（trim）。
+2. 0 个 SKU → `"未配置规格"`。
+3. 1 个 SKU：`spec_text` 为空或等于 `"默认"` → `"默认规格"`；否则 `"1 个规格：{spec_text}"`。
+4. n≥2：`"{n} 个规格：{前 3 个 spec_text 以 " / " 连接}"`；`n > 3` 末尾追加 `" 等"`；空 `spec_text` 以 `"默认"` 参与拼接。
+5. 结果按字符数（Unicode char，非字节）上限 **60**：超过时截断为 59 字符 + `"…"`。
+6. 示例：`"默认规格"`；`"未配置规格"`；`"1 个规格：红 / M"`；`"3 个规格：S / M / L"`；`"4 个规格：S / M / L / XL 等"`。
+
+取数约束：现有列表已在 `catalog.rs:1406-1420` 一次性查询本页全部商品的未删 SKU（只取 `id, product_id`），扩展为同时取 `spec_text` 即可在 Rust 侧按商品分组计算，**不新增 SQL、不产生 N+1**；`spec_summary` 以实际未删 SKU 行为准（不以冗余列 `product.sku_count` 为准）。`ProductAdminDetail` 侧直接用已加载的 `skus`（`spec_text`）计算，无额外查询。
+
+#### 43.4.3 请求/响应样例
+
+普通筛选（选择器点一级分类「服饰」+ 仅可售 + 第 1 页 8 条）：
+
+```http
+GET /admin/products?parent_category_id=2&status=on_sale&only_sellable=true&keyword=%E9%92%88%E7%BB%87&page=1&page_size=8
+Authorization: Bearer <token>
+```
+
+```json
+{
+  "items": [
+    {
+      "id": 123,
+      "spu_code": "SPU-20270102-001",
+      "name": "轻盈羊毛针织开衫",
+      "category_id": 21,
+      "category_name": "针织衫",
+      "status": "on_sale",
+      "main_image_url": "https://cdn.example.com/assets/products/123.jpg",
+      "main_image_asset_id": 501,
+      "exclude_member_discount": false,
+      "purchase_limit": 0,
+      "price_min_cents": 29900,
+      "price_max_cents": 39900,
+      "price_display": "¥299.00–¥399.00",
+      "sku_count": 3,
+      "spec_summary": "3 个规格：S / M / L",
+      "stock_total": 42,
+      "inventory_connected": true,
+      "sold_out": false,
+      "scheduled_action": null,
+      "scheduled_at": null,
+      "schedule_failed": false,
+      "schedule_fail_reason": null,
+      "published_at": "2027-01-01T10:00:00+08:00",
+      "off_shelf_at": null,
+      "version": 3,
+      "deleted_at": null,
+      "created_at": "2027-01-01T09:00:00+08:00",
+      "created_by": 12,
+      "updated_at": "2027-01-02T09:00:00+08:00",
+      "updated_by": 12
+    }
+  ],
+  "page": 1,
+  "page_size": 8,
+  "total": 1,
+  "has_more": false
+}
+```
+
+按 ID 批量补齐（选择器已选 `[25, 3, 12]`，其中 3 已软删）：
+
+```http
+GET /admin/products?ids=25,3,12
+```
+
+```json
+{
+  "items": [
+    { "id": 25, "name": "纯棉基础 T 恤", "status": "off_sale", "spec_summary": "默认规格", "price_min_cents": 9900, "price_max_cents": 9900, "main_image_url": null, "spu_code": "SPU-20261230-008", "category_id": 22, "category_name": "T 恤", "version": 2 },
+    { "id": 12, "name": "轻盈羊毛针织开衫", "status": "on_sale", "spec_summary": "3 个规格：S / M / L", "price_min_cents": 29900, "price_max_cents": 39900, "main_image_url": "https://cdn.example.com/assets/products/12.jpg", "spu_code": "SPU-20270101-001", "category_id": 21, "category_name": "针织衫", "version": 3 }
+  ],
+  "page": 1,
+  "page_size": 2,
+  "total": 2,
+  "has_more": false
+}
+```
+
+（样例中 `items` 仅节选关键字段，实际返回完整 `ProductAdminListItem` 全部字段；顺序与请求 `25,3,12` 一致，`3` 缺失由前端按差集判定为不可用。）
+
+#### 43.4.4 错误码与中文消息
+
+| HTTP | code | 中文消息 | `field` | 场景 |
+| --- | --- | --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | `parent_category_id 需为一级分类` | `parent_category_id` | 传入的是二级分类或非正数 |
+| 400 | `VALIDATION_ERROR` | `一级分类不存在或已删除` | `parent_category_id` | 分类不存在/已软删 |
+| 400 | `VALIDATION_ERROR` | `only_sellable 只能为 true 或 false` | `only_sellable` | 非布尔字符串 |
+| 400 | `VALIDATION_ERROR` | `only_sellable=true 时 status 只能为 on_sale 或省略` | `status` | 冲突组合 |
+| 400 | `VALIDATION_ERROR` | `ids 需为逗号分隔的正整数，最多 50 个` | `ids` | 非法片段/重复后超 50/非正数 |
+| 400 | `VALIDATION_ERROR` | `status 只能为 draft / on_sale / off_sale` | `status` | 既有消息（`catalog.rs:1347-1352`） |
+| 400 | `VALIDATION_ERROR` | `页码需从 1 开始` / `每页条数需为 1–100` | `page` / `page_size` | 既有（`service.rs:444-458`） |
+| 401 | `UNAUTHORIZED` / `SESSION_EXPIRED` | 既有消息 | — | 未登录/会话失效（契约一） |
+| 403 | `PASSWORD_CHANGE_REQUIRED` | `首次登录需先修改密码` | — | 全局限制；本接口不产生 `FORBIDDEN` |
+| 500 | `INTERNAL_ERROR` | `数据库操作失败` | — | DB 异常 |
+
+#### 43.4.5 权限复用
+
+- 复用现有 `GET /admin/products` 的**「已认证」读口径**（路由只要求 `Principal`，不调用 `principal.require`；`crates/api/src/product/admin.rs:113-126`），写操作仍 `product:write`/`product:schedule`。`PERMISSION_CATALOG` 中不存在 `product:read`（仅 `product:menu`/`product:write`/`product:schedule`），**不新增权限码、不改种子**。
+- 原兑换商品接口 `GET /admin/marketing/exchange-goods/products` 要求 `marketing:read`；统一到 `/admin/products` 后任何已登录后台账号均可读商品列表——这与商品管理/装修既有权限一致（`/admin/categories`、`/admin/products` 均登录即读），未扩大既有读边界。若负责人坚持营销角色最小权限，备选为新增 `product:read` 并授权既有角色（见 §43.8 取舍 8，不推荐）。
+- 前端 `api/client.ts:63-65` 对 `GET /admin/products` 的 `inferRequiredPermission` 返回 `undefined`，不触发 403 跳转，无需改。
+
+#### 43.4.6 现有代码点核对
+
+| 位置 | 现状 | 本次改动 |
+| --- | --- | --- |
+| `crates/domain/src/product/dto.rs:310-332` `AdminProductQuery` | 无 `parent_category_id/only_sellable/ids` | 新增 3 个可选字段（`ids` 建议按 `Option<String>` 接收后手动解析，保证错误体为 JSON `VALIDATION_ERROR`） |
+| 同文件 `:225-262` `ProductAdminListItem`、`:264-308` `ProductAdminDetail` | 无 `spec_summary` | 各加 `spec_summary: String` |
+| `crates/infra/src/product/catalog.rs:1293-1362` `push_admin_filters` | `category_id` 精确匹配（`:1338-1339`）；`status` 校验（`:1347`） | 新增 `parent_category_id`（子查询 + 一级校验）、`only_sellable`（EXISTS + 冲突校验）、`ids` 批量分支（独立路径，不走 `push_admin_filters`） |
+| 同文件 `:1364-1476` `list_products_admin` | `updated_at DESC, id DESC`；`:1406-1420` 查本页 SKU `id, product_id` | `ids` 分支按请求顺序回表；SKU 查询多取 `spec_text` 并计算 `spec_summary`；其余不变 |
+| `crates/infra/src/product/service.rs:444-458` `normalize_pagination` | `page>=1`、`page_size` 1–100 | 复用；`ids` 模式不调用 |
+| `crates/api/src/product/admin.rs:113-126` `list_products` | 登录即可读，`map_product_admin_list` 做图片出口映射 | 不改权限；响应映射只处理 `main_image_url`，`spec_summary` 透传 |
+| `crates/infra/src/product/category.rs:108-136` `list_categories_admin` | 返回扁平列表（一级后紧跟其二级，含 `level/parent_id/status/product_count`，含停用分类） | 不改；选择器分类树直接复用 `GET /admin/categories`（登录即读） |
+| `crates/infra/src/product/service.rs:520-547` | 商品只能挂未删、启用的二级分类 | 作为 `parent_category_id` 口径依据（未删二级必有所属一级；一级删除被 `category.rs:406-441` 的 `CATEGORY_HAS_CHILDREN` 阻断） |
+| `crates/infra/src/marketing/exchange.rs:90-97,408-465` | `EXCHANGE_PRODUCT_OPTION_WHERE` 仅上架 + 未删 + 有可售 SKU | `only_sellable=true` 与其口径一致（并额外要求 `p.status='on_sale'`）；旧接口保留不删 |
+| `crates/api/tests/*` 既有商品列表测试 | 断言既有字段与排序 | 附加字段不破坏；新增参数/字段需补测试（见 §43.6） |
+| 前端 | `admin-web/src/api/types.ts:114-144,162-168`、`api/endpoints.ts:52-54`、`api/client.ts:128-134` | TS `ProductAdminListItem` 加 `spec_summary?: string`（或必填）；`api.products` 查询对象支持 `ids` 字符串（`apiRequest` 用 `String(value)` 序列化，逗号数组可用 `ids: ids.join(',')`） |
+
+#### 43.4.7 空态与异常态
+
+| 场景 | 服务端 | 前端选择器表现 |
+| --- | --- | --- |
+| 分类筛选无商品 / 关键词无结果 | 200 `items:[]`、`total:0`、`has_more:false` | 空态「没有找到符合条件的商品」+ 清除筛选 |
+| `only_sellable=true` 但无 `inventory_balance` 行或可售为 0 | 200 空结果（SQL 口径，与兑换接口一致） | 同无结果 |
+| `parent_category_id` 不存在/已删/二级 | 400 `VALIDATION_ERROR` | 分类树来自 `/admin/categories`，正常不会触发；就地错误 + 重试 |
+| `ids` 全部不存在或已软删 | 200 `items:[]`、`total:0` | 已选条显示「已选商品（暂不可用）」并允许移除 |
+| `ids` 部分缺失 | 200 仅返回存在项（按请求顺序） | 缺失项显示不可用占位，不静默丢弃顺序 |
+| 页码超过总页数 | 200 `items:[]`、`total>0` | 自动回退最后一页重查一次（交互稿 2.8.5） |
+| 未登录/会话到期 | 401（契约一） | 全局跳登录 |
+| 无网络/500 | — | 列表区「商品加载失败」+ 重试，保留筛选与已选区 |
+
+#### 43.4.8 对现有调用方的影响
+
+- `admin-web` 商品列表页（`ProductListView.vue`）等既有 `GET /admin/products` 调用：不传新参数时行为、排序、分页、总数字段与现状完全一致；响应多 `spec_summary` 字段，旧前端忽略。
+- 既有测试：如断言响应键集精确相等需补 `spec_summary`；其余不变。
+- 既有兑换商品接口 `/admin/marketing/exchange-goods/products` 与 `/skus` 保留兼容（旧弹窗未替换前仍可用）；新兑换弹窗改走统一选择器（`/admin/products?only_sellable=true` + 既有 `/skus` 接口），旧接口下线另行确认（§43.8 取舍 6）。
+- 性能：普通模式仅 SKU 查询多取一列 `spec_text`；`only_sellable` 的 EXISTS 走 `idx_sku_product(product_id, deleted_at)` 与 `inventory_balance` 主键，无新增索引需求（08 可用 EXPLAIN 复核）；`ids` 模式主键点查 + `product_id = ANY`，上限 50。
+
+#### 43.4.9 回滚方式
+
+- 代码回滚：移除 3 个查询参数、`spec_summary` 字段与相关校验（无 DDL、无数据变更，纯代码 revert）。
+- 前端需同步回退或按缺失兜底（`spec_summary` 缺失显示 `—`）；旧兑换接口在回滚期间保持可用，不受影响。
+
+### 43.5 契约四：广告列表补商品展示字段
+
+#### 43.5.1 接口签名与新增字段
+
+扩展既有后台广告接口的响应（路径、请求体、权限、分页均不变）：
+
+- `GET /admin/marketing/ads`（列表，`marketing:read`）
+- `POST /admin/marketing/ads`、`PATCH /admin/marketing/ads/{id}`、`POST /admin/marketing/ads/{id}/enable`、`POST /admin/marketing/ads/{id}/disable`（单条响应，`marketing:config`）
+
+`AdItem`（`crates/domain/src/marketing.rs:1036-1053`）新增**可选字段** `jump_target_product`：
+
+| 字段 | 类型 | 说明 |
+| --- | --- | --- |
+| `jump_target_product` | object \| 缺省 | 仅后台接口且 `jump_type == "product"` 时返回；其他 `jump_type` 与 MP `/api/popup-ad` 响应中**不出现该键**（`skip_serializing_if = "Option::is_none"`） |
+| `jump_target_product.available` | boolean | 商品存在、未软删且 `status == 'on_sale'` 为 `true`（与 `ads.rs:452-504` `jump_target_alive` 展示有效性同口径，不看库存）；`off_sale`/`draft`/已软删/不存在为 `false` |
+| `jump_target_product.name` | string \| null | 商品名称；已软删或不存在为 `null` |
+| `jump_target_product.price_min_cents` | i32 \| null | `product.price_min_cents`；未定价/缺失为 `null` |
+| `jump_target_product.price_max_cents` | i32 \| null | `product.price_max_cents`；未定价/缺失为 `null` |
+| `jump_target_product.spec_summary` | string \| null | 复用契约三 §43.4.2 同口径计算（服务端共用函数，非 HTTP 调用）；已软删或不存在为 `null` |
+
+`jump_target`（字符串 ID）**原样保留**，保存请求字段不变（`jump_type: "product"`, `jump_target: String(id)`）；响应不新增 `product_id`/`spu_code` 等内部编号字段（超管「技术详情」由前端用 `jump_target` 调 `GET /admin/products/{id}` 或选择器项获取）。
+
+#### 43.5.2 缺失商品时的表现
+
+| 商品状态 | `available` | `name` / `price_*` / `spec_summary` | 前端展示（04） |
+| --- | --- | --- | --- |
+| 存在且 `on_sale` 未删 | `true` | 按库值返回 | 列表 `商品 · {name}`；编辑摘要卡正常展示名称/价格/规格 |
+| 存在但 `off_sale` 或 `draft` | `false` | 按库值返回（可得字段） | 列表 `商品 · {name}`（可加失效标识）；编辑摘要卡展示名称/价格/规格 + amber 提示「该商品当前不可售，保存后广告将无法展示，建议重新选择」，保留 `jump_target` 不静默清空 |
+| 已软删（`deleted_at IS NOT NULL`） | `false` | 全部 `null` | 列表 `商品 · 已失效`（非超管不显示编号）；编辑摘要卡显示「已失效」+「更换商品」 |
+| 不存在 / `jump_target` 非正整数脏数据 | `false` | 全部 `null` | 同已失效 |
+| `jump_type` 为 `category`/`page` | — | 不返回 `jump_target_product` 键 | 保持现状（手填编号） |
+
+#### 43.5.3 请求/响应样例
+
+```http
+GET /admin/marketing/ads?page=1&page_size=20
+Authorization: Bearer <token>
+```
+
+```json
+{
+  "items": [
+    {
+      "id": 7,
+      "title": "新年特惠",
+      "image_url": "https://cdn.example.com/assets/ads/7.jpg",
+      "asset_id": 21,
+      "jump_type": "product",
+      "jump_target": "123",
+      "start_at": "2027-01-01T00:00:00+08:00",
+      "end_at": "2027-01-31T23:59:59+08:00",
+      "priority": 10,
+      "status": "enabled",
+      "created_at": "2027-01-02T10:00:00+08:00",
+      "updated_at": "2027-01-02T10:00:00+08:00",
+      "jump_target_product": {
+        "available": true,
+        "name": "轻盈羊毛针织开衫",
+        "price_min_cents": 29900,
+        "price_max_cents": 39900,
+        "spec_summary": "3 个规格：S / M / L"
+      }
+    },
+    {
+      "id": 8,
+      "title": "旧活动",
+      "image_url": "https://cdn.example.com/assets/ads/8.jpg",
+      "asset_id": 22,
+      "jump_type": "product",
+      "jump_target": "999",
+      "start_at": null,
+      "end_at": null,
+      "priority": 0,
+      "status": "disabled",
+      "created_at": "2026-12-20T10:00:00+08:00",
+      "updated_at": "2026-12-20T10:00:00+08:00",
+      "jump_target_product": {
+        "available": false,
+        "name": null,
+        "price_min_cents": null,
+        "price_max_cents": null,
+        "spec_summary": null
+      }
+    },
+    {
+      "id": 9,
+      "title": "首页入口",
+      "image_url": "https://cdn.example.com/assets/ads/9.jpg",
+      "asset_id": 23,
+      "jump_type": "page",
+      "jump_target": "home",
+      "start_at": null,
+      "end_at": null,
+      "priority": 5,
+      "status": "enabled",
+      "created_at": "2026-12-28T10:00:00+08:00",
+      "updated_at": "2026-12-28T10:00:00+08:00"
+    }
+  ],
+  "total": 3,
+  "page": 1,
+  "page_size": 20,
+  "has_more": false
+}
+```
+
+#### 43.5.4 取数与实现约束
+
+- 列表（最多 `page_size ≤ 100` 行）：先按现有查询取本页 `ad_config`，收集 `jump_type='product'` 且 `jump_target` 可解析为正整数的商品 ID 去重集合，执行至多 2 条批量查询：① `SELECT id, name, status, deleted_at, price_min_cents, price_max_cents FROM product WHERE id = ANY($1)`；② `SELECT product_id, spec_text FROM sku WHERE product_id = ANY($1) AND deleted_at IS NULL ORDER BY product_id, id`（计算 `spec_summary`，规则同 §43.4.2）；无 N+1、与分页无耦合。商品集合为空时 0 条额外查询。
+- 单条响应（create/update/enable/disable）：对返回的 `AdItem` 按同一函数补齐（仅 `jump_type='product'` 时 1–2 条主键/`ANY` 查询）。
+- 商品查询异常：整个请求返回 500 `INTERNAL_ERROR`（不降级省略字段，避免前端把查询失败误判为「商品已失效」）。
+- MP `/api/popup-ad`（`PopupAdResponse.ad: Option<AdItem>`）：`jump_target_product` 恒为 `None` 且不序列化，**响应 JSON 与现状逐字节一致**；`ad_display`/展示逻辑不变。
+- `ImageUrlPolicy::map_ads/map_ad_item`（`crates/infra/src/image_url.rs:1042-1056`）只映射 `image_url`，新增字段无图片地址，不受影响。
+
+#### 43.5.5 错误码与中文消息
+
+无新增错误码；列表与单条接口沿用既有错误：
+
+| HTTP | code | 中文消息 | 场景 |
+| --- | --- | --- | --- |
+| 400 | `VALIDATION_ERROR` | `状态仅支持 enabled / disabled`（`field=status`） | 列表 `status` 过滤值非法（`exchange.rs:1192-1201`） |
+| 400 | `VALIDATION_ERROR` | `跳转目标必须为正整数 ID` 等既有校验 | 写接口 `jump_type/jump_target/title/asset_id/end_at/priority`（`marketing.rs:1115-1179`） |
+| 401 | `UNAUTHORIZED` / `SESSION_EXPIRED` | 既有消息 | 未登录/会话失效 |
+| 403 | `FORBIDDEN` | `无权限执行该操作` | 缺 `marketing:read`（列表）或 `marketing:config`（写）；按既有规则落失败操作日志 |
+| 404 | `AD_NOT_FOUND` | `弹窗广告不存在` | `PATCH/enable/disable` 目标不存在 |
+| 500 | `INTERNAL_ERROR` | `数据库操作失败` | DB/商品补齐查询异常 |
+
+#### 43.5.6 权限与分页影响
+
+- 权限：完全复用 `marketing:read`（列表）与 `marketing:config`（写），**不新增权限码**；新增字段仅商品展示信息（名称、区间价、规格摘要、是否可售），不含内部编号/SPU；`jump_target` 为既有字段，前端对非超管不渲染编号。
+- 分页：过滤（`keyword` 匹配 `ad_config.title`、`status`）、排序（`priority DESC, id DESC`）、总数与 `page/page_size`（clamp 1–100、默认 20）**均不变**；补齐字段与分页条件无关，单页额外查询固定 ≤2 条。
+
+#### 43.5.7 现有代码点核对
+
+| 位置 | 现状 | 本次改动 |
+| --- | --- | --- |
+| `crates/domain/src/marketing.rs:1036-1053` `AdItem` | 无商品展示字段 | 新增 `#[serde(skip_serializing_if = "Option::is_none")] jump_target_product: Option<AdJumpProductView>` 与视图结构 `AdJumpProductView{available,name,price_min_cents,price_max_cents,spec_summary}` |
+| `crates/infra/src/marketing/model.rs:506-523` `AdConfigRow::into_item` | 直接构造 `AdItem` | `into_item` 置 `jump_target_product: None`（MP 与未补齐路径）；后台路径由 `MarketingService` 用批量函数回填 |
+| `crates/infra/src/marketing/ads.rs:27-73` `admin_list_ads` | 2 条 SQL（COUNT + 分页），`ORDER BY priority DESC, id DESC`，`normalize_page(…,20,100)` | 分页后批量补齐 `jump_target_product`（≤2 条额外 SQL）；分页/排序/权限不动 |
+| 同文件 `:75-160,161-268,269-310` create/update/enable/disable | 返回 `AdConfigRow::into_item()` | 返回前按同一函数补齐（`jump_type='product'`） |
+| 同文件 `:452-504` `jump_target_alive` | 小程序弹窗展示校验：`on_sale AND deleted_at IS NULL` | 不改；`available` 与其同口径 |
+| `crates/api/src/marketing/admin.rs:386-479` | 各 handler `map_json(..., ImageUrlPolicy::map_ads/map_ad_item)` | 不改权限与映射；响应类型沿用 `AdListResponse`/`AdItem` |
+| `crates/api/src/marketing/mp.rs` `/api/popup-ad` | 使用 `AdItem` | 不补齐、不序列化新键，响应不变 |
+| 前端 | `admin-web/src/api/marketing.ts:306-319` `AdItem`、`:454-456` `ads/createAd/updateAd`；`views/MarketingAdsView.vue:188` 直接显示 `jump_target` | 04 加 TS 字段 `jump_target_product?: JumpTargetProduct`；列表跳转列与编辑摘要卡改读该对象；保存仍提交 `jump_target: String(id)` |
+
+#### 43.5.8 空态与异常态
+
+| 场景 | 服务端 | 前端展示 |
+| --- | --- | --- |
+| 无广告 | 200 `items:[]`、`total:0` | 既有列表空态 |
+| 商品已下架/草稿 | `available:false` + 可得 name/price/spec | 名称可见 + 失效提示；保存不阻断（由服务端兜底不展示） |
+| 商品已软删/不存在 | `available:false` + 其余 `null` | 列表 `商品 · 已失效`；编辑摘要卡「已失效」+ 重新选择 |
+| `jump_target` 历史脏值（非正整数） | 同不存在（不报错） | 同已失效 |
+| 商品补齐查询失败 | 500 `INTERNAL_ERROR` | 列表错误条 + 重试 |
+| 非 `product` 跳转 | 无 `jump_target_product` 键 | 保持手填编号现状 |
+| 非超管查看 | 响应含 `jump_target`（既有），不含编号新字段 | 不渲染技术详情与编号 |
+
+#### 43.5.9 对现有调用方的影响
+
+- 小程序 `/api/popup-ad`：响应逐字节不变（新字段不出现）。
+- 后台 `MarketingAdsView.vue` 及其他调用方：新字段为附加；`jump_type/jump_target` 语义不变；`create/update/enable/disable` 返回体多一个可选对象，旧前端忽略即可。
+- 既有营销测试：如断言广告响应键集精确相等需补可选字段；新增字段需补测试（见 §43.6）。
+- 性能：列表单页至多 2 条额外批量查询（`product` 主键/`ANY`、`sku` `idx_sku_product`），无 N+1。
+
+#### 43.5.10 回滚方式
+
+- 代码回滚：移除 `AdJumpProductView`、`AdItem.jump_target_product` 与补齐函数调用（无 DDL、无数据变更，纯代码 revert）；前端回退为逐条 `productDetail` 补齐或显示编号。
+
+### 43.6 实施约束、测试与验收要点（交 07/05）
+
+- **实施文件归属（07，后端）**：`crates/domain/src/settings.rs`、`crates/domain/src/decoration.rs`、`crates/domain/src/product/dto.rs`、`crates/domain/src/marketing.rs`、`crates/infra/src/settings/service.rs`、`crates/infra/src/decoration/service.rs`、`crates/infra/src/product/catalog.rs`、`crates/infra/src/marketing/{ads.rs,model.rs}`、`crates/api/src/{routes.rs,settings.rs,decoration/mp.rs 或新增公开 handler,product/admin.rs,marketing/admin.rs}`（及限流/规格摘要辅助模块）。**不新增迁移、不改 `PERMISSION_CATALOG` 与 `permission` 种子、不改 MP 契约**。04 只写 `admin-web/src`；05 独立复验；06 负责环境/CI。
+- **07 建议顺序**：契约一（独立、改动集中）→ 契约三（商品查询，`spec_summary` 函数沉淀）→ 契约四（复用 `spec_summary` 函数）→ 契约二（公开品牌 + 限流/缓存，独立）。
+- **测试要点（07 自测，05 复核）**：
+  1. 会话：无操作 31 分钟仍 200 且 `last_seen_at` 不更新；8 小时边界（`expires_at` 前 1ms 有效 / 恰好到期 401 `absolute_expired`）；logout/改密/停用 → 401 `revoked` 且 `details.expires_at` 存在；`me` 返回 `expires_at`；C 端 7 天会话回归不受影响；`ADMIN_SESSION_TOUCH_SQL` 不再被调用（可用日志/触发器断言无 `UPDATE admin_session SET last_seen_at`）。
+  2. 公开品牌：无 Authorization 200；带过期 Bearer 仍 200 且不含账号信息；未配置/仅名称/已配置 3 种响应；保存店铺信息后（Redis/Memory 缓存）立即读到新值；缓存命中不查 DB（可注入计数或改库后未过 TTL 仍返回缓存值）；429 `BRAND_RATE_LIMITED` 含 `Retry-After`；`/admin/brand` 未登录仍 401；响应键仅 3 个（`configured/name/logo_url`）。
+  3. 商品查询：`parent_category_id` 命中该一级下全部二级商品、与 `category_id` AND、非法/二级/已删 400 中文消息；`only_sellable=true` 排除下架/无库存/软删 SKU，与 `exchange-goods/products` 结果集一致；`status=off_sale` + `only_sellable=true` 400；`ids` 保序、去重、忽略其他筛选、排除软删、缺失不返回、超 50/非法 400；`spec_summary` 5 类规则与 60 字截断、空 SKU/默认规格；普通模式排序与分页回归；未登录 401。
+  4. 广告列表：product 广告返回 `jump_target_product`（on_sale / off_sale / draft / 软删 / 不存在 / 脏 target 各断言）；非 product 无该键；`/api/popup-ad` 响应不含该键；列表单页只发固定 ≤2 条补齐 SQL（无 N+1，可用 SQL 计数断言）；`create/update/enable/disable` 单条响应同样补齐；权限 403 与失败日志回归；分页/排序/总数回归。
+- **文档同步（实施批由 01/07 处理，本稿不改）**：§11.2 L590、§11.4 L662、§24.1（`/admin/brand` 段补一句公开品牌）、§28.1（兑换接口与新选择器关系）、`docs/product/product-09-requirements.md` 会话条目、`QUALITY.md:566`。
+
+### 43.7 给 07 与 04 的开工输入
+
+- **交 07（Rust 后端）**：① 契约一：删 `SESSION_IDLE_MINUTES` 与后台闲置/touch，`admin_session_expired` 改 3 参，`session_expired` 按 `reason` 出消息与 `details`，`me` 补 `expires_at`（按 `session_id` 查），**保留 C 端 `session_last_seen_stale`/`USER_SESSION_TOUCH_SQL`**；② 契约二：`GET /api/brand` 匿名 handler（`get_public_brand` + `DecorationCache("brand:public",60s)` + `update_shop` 失效 + `map_brand`/IP 分桶 + `Cache-Control: public, max-age=60` + 每 IP 120/60s 进程内限流 429 `BRAND_RATE_LIMITED`）；③ 契约三：`AdminProductQuery` 加 `parent_category_id/only_sellable/ids`，`push_admin_filters`/`list_products_admin` 实现校验与过滤、`ids` 保序批量分支，列表与详情加 `spec_summary`（共用纯函数，SKU 查询多取 `spec_text`）；④ 契约四：`AdItem` 加可选 `jump_target_product`，后台列表/单条批量补齐（≤2 条 SQL，MP 不补齐不序列化）；⑤ 全部复用现有权限码与错误码（仅新增 `BRAND_RATE_LIMITED`）；⑥ 不落迁移、不改种子、不改 MP 接口；⑦ 按 §43.6 补测试并执行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings`、定向集成测试（隔离 PostgreSQL），完成后在 TECH 追加实现落点与证据（不改 `PROGRESS.md`）。
+- **交 04（admin-web 前端）**：① 契约一：`LoginView.vue` 4 处文案、`App.vue` 401 按 `details.reason` 选文案、`stores/session.ts` `applyMe` 同步 `expires_at` 且 `restoreSession` 401 保留 `details` 并带 `reason=session_expired`；不新增轮询；草稿恢复按 §43.2.7（若 Q6 获批）；② 契约二：`api/brand.ts` 增加公开路径 `/api/brand`（不带 `authHeaders`），登录页无 token 时调用，`normalizeBrandPayload` 复用；未配置/失败/`@error` 回退 `public/brand/brand-mark-180.png` + `HOPE 商城`；已登录侧栏仍走 `/admin/brand`；③ 契约三：`ProductAdminListItem` 加 `spec_summary`，`api.products` 支持 `parent_category_id/only_sellable/ids`；`ProductSelectorDialog` 分类树用 `GET /admin/categories`（一级传 `parent_category_id`、二级传 `category_id`，AND `keyword/status`，`onlySellable` 传 `only_sellable=true`，初始已选缺失用 `ids` 一次补齐）；`status=on_sale` 默认；④ 契约四：`AdItem` 加 `jump_target_product?`，`MarketingAdsView` 列表跳转列读 `jump_target_product.name`（缺失显示「已失效」）、编辑摘要卡读 `name/price_min_cents/price_max_cents/spec_summary` 与 `available`（失效 amber 提示不阻断保存），超管技术详情用 `jump_target` 调 `productDetail`；⑤ 契约未落地前可用 mock 按本文字段开发，不得以「前端拉全量分类再筛」冒充服务端分类筛选；⑥ 文案遵循 §40（不向商户暴露错误码/表名/权限码）。
+- **验收对齐（05）**：按 §43.6 断言 + 交互稿 2.1/2.2/2.7/2.8.7 验收要点独立复验；重点复核会话边界（31 分钟/8 小时/停用/改密）、公开品牌未暴露管理员信息与匿名 200、一级分类服务端过滤与总数准确、`ids` 顺序与缺失处理、广告失效商品不静默清空 `jump_target`、MP 弹窗广告响应未变。
+
+### 43.8 待负责人拍板的取舍（含建议）
+
+| # | 取舍 | 选项 A（推荐） | 选项 B | 影响与建议理由 |
+| --- | --- | --- | --- | --- |
+| 1 | 公开品牌接口路径与回退归属 | `GET /api/brand`，服务端只返 `configured/name/logo_url`，回退资源与回退名由前端负责 | 放宽 `/admin/brand` 匿名；或登录引导接口附带品牌 | A 保持 `/admin/*` 全部鉴权不变式、复用 `/api` 代理与既有 `BrandView` 结构、不扩大登录响应；B 破坏鉴权约定或耦合登录接口。若 Q1 决定品牌改由「平台参数」维护，则需另加字段与保存权限，范围扩大（建议仍沿用 `shop_profile`） |
+| 2 | 广告展示字段形态 | 嵌套对象 `jump_target_product{available,name,price_min_cents,price_max_cents,spec_summary}`（仅 product 出现） | 平铺 5 字段 `jump_target_name/jump_target_price_min_cents/.../jump_target_available`（交互稿 2.7 原拟名） | A 语义集中、非 product 与 MP 响应完全不出现、避免 5 个可空平铺键歧义；B 与交互稿字段名一致但需 5 个 `Option` 且易与既有 `jump_target` 混淆。若选 B，04 仅改字段名，其余契约不变 |
+| 3 | 401 错误码与文案拆分 | 保留单一 `SESSION_EXPIRED`，用 `details.reason` 区分 `absolute_expired`/`revoked`/`account_disabled`，`message` 按 reason 给两种中文 | 新增 `SESSION_IDLE_...` 或拆分 `SESSION_EXPIRED`/`SESSION_REVOKED` 等码 | A 兼容既有按 `code` 判断的前端与测试、同时满足「到期」与「已失效」两种文案；B 需改前端与全部既有断言，收益低 |
+| 4 | 到期未保存草稿是否纳入本次实现（Q6） | 纳入：前端 `sessionStorage` 草稿 + 重登恢复条（仅前端，后端零改动） | 不纳入：本次仅改文案与提示，到期仍丢未保存内容 | 后端契约已约定不存草稿、401 无写入、不自动重放，两种选择后端均无需变更；仅影响 04 工作量与验收项 |
+| 5 | `ids` 批量上限与模式语义 | 上限 50（去重后），`ids` 模式忽略其他筛选/分页、只排除软删、按请求顺序返回、缺失不返回 | 上限 100；或 `ids` 仅作附加过滤与 `status` 等 AND | A 匹配选择器上限 30 且一次请求完成回显、语义简单；B 需前端处理分页/缺失混排，复杂且无收益 |
+| 6 | 兑换商品旧接口 `/admin/marketing/exchange-goods/products` | 本期保留兼容，新弹窗改走统一选择器；后续单独确认下线 | 本期直接删除/下线 | A 避免影响未替换的旧调用与其他测试；B 需同步改旧调用与测试，风险高。`exchangeGoodsSkus` 继续保留使用 |
+| 7 | `only_sellable` 是否要求 SKU 已定价 | 不要求（与兑换接口 `EXCHANGE_PRODUCT_OPTION_WHERE` 一致；未定价显示「未定价」） | 要求 `price_cents IS NOT NULL` | A 与兑换现有口径一致、避免同一商品在两个接口可见性不同；B 会造成兑换可选但选择器不可选的矛盾 |
+| 8 | 是否为 `GET /admin/products` 新增 `product:read` 权限码 | 不新增，复用「已认证」读口径（与现状一致） | 新增 `product:read` 并授予既有角色 | A 遵守「复用现有目录不新造」且不改种子/角色；B 需迁移权限种子并回归全部角色权限测试，且兑换弹窗切换后营销角色可能因未授权不可用 |
+| 9 | 分类跳转（广告 `jump_type=category`）与品牌名回退 | 按交互稿保持：分类跳转本次不改（Q9 另议）；店铺名空回退 `HOPE 商城`（Q2 确认） | 本次一并做分类选择器 / 改回退名 | 属前端/产品口径，后端契约不阻塞；若分类改选择器需另行扩展契约（本次未含） |
+
+（本稿未执行任何构建、测试或迁移；四项均为纯代码改动设计，回滚均为代码 revert。待 01 汇总拍板并派工后，由 07/04 按 §43.7 实施、05 独立复验。）
+
+### 43.9 实现落点与验证证据（07 后端实施批，2027-01-02）
+
+- **分支与执行环境**：工作树 `C:\My_Project_Leo\TraeStage3\wt\ux8-be`，分支 `feat/ux8-be`（自契约提交 `eb91c4e` 拉出，未改 `local/develop`、未推送/合并其他分支）。本机 `HOPERIGHT`（`leooo`），目标 `aarch64-pc-windows-msvc`（Rust `1.101.0`）；后端测试库为本任务独立 Docker 容器 `ux8-be-pg`（`postgres:17.12`，`127.0.0.1:55461`，库 `ux8_it`，启动参数含 `shared_preload_libraries=pg_stat_statements`、`max_locks_per_transaction=256`、`track_io_timing=on`，并已 `CREATE EXTENSION pg_stat_statements`）。未做任何 DDL/业务表迁移代码改动、未改权限种子、未改现有三张券表、未改 e2e 脚本，回滚为代码 revert。
+
+#### 实际落点（文件与函数）
+
+- **契约一（会话）**：
+  - `crates/domain/src/settings.rs`：删 `SESSION_IDLE_MINUTES`；`MeResponse` 增 `expires_at: DateTime<Utc>`（`serde_beijing`，`YYYY-MM-DDTHH:mm:ss+08:00`）。
+  - `crates/infra/src/settings/service.rs:366` `session_expired(reason, expires_at)`：输出 `SESSION_EXPIRED`、`details.reason` 与 `details.expires_at`（`format_iso8601_beijing`），消息按 `absolute_expired`（「登录状态已到期，请重新登录」）与其他两类（「登录状态已失效，请重新登录」）区分；`:489` `authenticate_session` 去掉 `last_seen_at` 预取与 `UPDATE` touch，判定顺序 `revoked_at`（`revoked`）→ `expires_at`（`absolute_expired`）→ `status != 1`（`account_disabled`）→ `must_change_password`（403 `PASSWORD_CHANGE_REQUIRED` 不变）；`:952` `me()` 按 `principal.session_id` 主键查 `admin_session.expires_at` 单行返回（行物理缺失返回 `revoked`）；`:2660` `admin_session_expired` 改 3 参 `(revoked_at, expires_at, now)`（`revoked_at.is_some() || now >= expires_at`）；删 `ADMIN_SESSION_TOUCH_SQL`；保留 C 端 `session_last_seen_stale` 与 `SESSION_LAST_SEEN_THROTTLE_SECS`（`user/service.rs` `USER_SESSION_TOUCH_SQL` 与 7 天会话未动）；`crates/api/src/auth.rs` 与 `crates/api/src/settings.rs` 未改。
+- **契约三（商品查询）**：
+  - `crates/domain/src/product/dto.rs`：`AdminProductQuery` 增 `parent_category_id: Option<i64>`、`only_sellable: Option<String>`、`ids: Option<String>`（均 `#[serde(default)]`）；`ProductAdminListItem` 与 `ProductAdminDetail` 在 `sku_count` 后增 `spec_summary: String`；`:343` 统一纯函数 `spec_summary_from_texts`（含 Unicode char 60 字截断：前 59 字 + `…`；单测在文件末尾 `spec_summary_tests`）。
+  - `crates/infra/src/product/catalog.rs`：`:1295` `push_admin_filters` 增 `parent_category_id` 二级未软删子查询、`only_sellable` 解析（非 `true/false` → 400 `field=only_sellable`）与 `only_sellable=true` + 非空非 `on_sale` `status` 冲突校验（400 `field=status`），`only_sellable=true` 拼与 `EXCHANGE_PRODUCT_OPTION_WHERE` 同口径 `p.status='on_sale' AND p.deleted_at IS NULL AND EXISTS (sku JOIN inventory_balance ... on_hand - locked > 0)`；`:1394` `parse_admin_product_ids`（trim/空白段忽略、正 `i64` 校验、去重保序、去重后 >50 即 400）；`:1416` `build_admin_list_items`（列表与 `ids` 共用；本页 SKU 单条批量 SQL 增取 `spec_text` 并 `ORDER BY product_id, id ASC`，无 N+1）；`:1506` `list_products_admin`（`ids` 存在时进批量模式，忽略其他筛选与分页参数、排除软删、缺失不返回，按请求顺序重排，`page=1, page_size=total=items.length, has_more=false`；普通模式先校验 `parent_category_id` 非正数/一级存在且未软删，再 `normalize_pagination` 与 `updated_at DESC, id DESC` 分页；详情 `get_product_admin_detail` 复用已加载 `skus` 计算 `spec_summary`）。
+- **契约四（广告列表）**：
+  - `crates/domain/src/marketing.rs`：新增 `AdJumpProductView { available, name, price_min_cents, price_max_cents, spec_summary }`（`Serialize`）；`AdItem` 末尾增 `#[serde(default, skip_serializing_if = "Option::is_none")] jump_target_product`。
+  - `crates/infra/src/marketing/model.rs`：`into_item` 默认 `None`；`crates/infra/src/image_url.rs` 测试字面量同步补字段。
+  - `crates/infra/src/marketing/ads.rs:346` `fill_ad_jump_products`：非 `product` 置 `None`（不序列化键）；`product` 先放 `available=false` 全 null 默认视图；解析正整数 `jump_target` 去重，商品集合非空时查 ① `SELECT id, name, status, deleted_at, price_min_cents, price_max_cents FROM product WHERE id = ANY($1)`（1 条 SQL），对其中未软删商品非空时再查 ② `SELECT product_id, spec_text FROM sku WHERE product_id = ANY($1) AND deleted_at IS NULL ORDER BY product_id, id ASC`（≤1 条 SQL）；软删/不存在/脏 target 保持全 null 且 `available=false`；`off_sale/draft` 给 `available=false` 并填 `name/price_*/spec_summary`（含 0 有效 SKU 的「未配置规格」）；查询错误经 `Self::db_error` 整体 500 不降级。接入 `admin_list_ads`、`admin_create_ad`、`admin_update_ad`、`admin_set_ad_status`（含状态相同提前返回分支）；`mp_get_popup_ad` 未改。
+- **契约二（公开品牌）**：
+  - `crates/domain/src/decoration.rs`：`BrandView` 增 `Deserialize`（供缓存反序列化）。
+  - `crates/infra/src/decoration/service.rs:2467` `get_public_brand()`：先读 `cache_get_json::<BrandView>("brand:public")`（存原始未映射视图），未命中查 `get_brand()` 后 `cache_set_json(..., 60)`；`update_shop` 末尾 `cache_invalidate(&[KEY_SHOP, "brand:public"])`；`BrandView` 现有 `/admin/brand` 与 `/api/shop` 逻辑未改。
+  - `crates/api/src/state.rs:35` `BrandRateLimiter`（`HashMap<String, VecDeque<Instant>>` + `Mutex`，锁不跨 `.await`；窗口边界 `<= now - window` 淘汰；超 4096 键清理过期桶；单测在文件末尾 `brand_rate_limit_tests`）；`AppState` 持 `Arc<BrandRateLimiter>`（默认 120 次/60s，`assemble` 初始化，进程内共享）。
+  - `crates/api/src/decoration/mp.rs:86` `get_public_brand` handler（无 `Principal`/鉴权参数）：入口先按 `request_meta(&headers).ip` 查限流（先于缓存与 DB），超限 429 `BRAND_RATE_LIMITED`「请求过于频繁，请稍后重试」、`details={"limit":120,"window_secs":60}`、`Retry-After: 60`、`Cache-Control: no-store`；200 时以 `gray_subject(&headers, None, None)` + `ImageUrlPolicy::map_brand` 出口映射，响应 `Cache-Control: public, max-age=60`；DB 错误 500 `INTERNAL_ERROR`「数据库操作失败」且 `Cache-Control: no-store`。
+  - `crates/api/src/routes.rs`：在公开 `/api/shop` 同一路由组新增 `.route("/api/brand", get(deco_mp::get_public_brand))`；`/admin/brand` 权限与路由不动。
+
+#### 验证命令、结果与证据索引
+
+- **环境变量**：`TEST_DATABASE_URL=DATABASE_URL=MIGRATION_DATABASE_URL=postgres://postgres:ux8_test_only_pw@127.0.0.1:55461/ux8_it`；工具链环境使用本机 VS 2022 BuildTools `14.44.35207`（`Hostarm64\arm64`）`INCLUDE/LIB` 与 `C:\My_Project_Leo\TraeStage3\llvm\SourceDir\LLVM\bin\clang.exe`（Windows ARM64 `cc-rs` 需 `clang` 在 PATH/`CC`）。构建加 `--offline`（Cargo.lock 未变）。单次 Rust 编译任务串行执行。
+- **先测试后实现（红→绿记录）**：
+  - 会话：改前运行 3 个集成用例全部失败（`settings_e_11_e_19...`、`settings_n_03...` 断言新 details 失败、`settings_ux8_session_reason...` 基线 200 而期望 401，日志 `ux8-session-red.log`）→ 实现后 `settings_tests` 43/43 通过、infra 会话单测 4/4 通过。
+  - 商品：改前新增 `ux8_admin_products_*` 3 项全部失败（断言 `spec_summary`/筛选/状态码失败）→ 实现后 `product_admin_tests` 29/29 通过，`spec_summary_from_texts` 单测通过。
+  - 广告：改前新增 `ux8_ads_*` 2 项全部失败（缺 `jump_target_product`）→ 实现后 `ux8_ads_*` 2/2 通过、`marketing_tests` 全套通过（此前一次 18/19 为本测试 page 兜底设置问题，修正测试后 2/2 与全量套件均绿）。
+  - 公开品牌：改前新增 `ux8_public_brand_*` 3 项全部失败（2 项 404 路由不存在，1 项测试数据空店名违反既有 CHECK 已改为 `DELETE FROM shop_profile` 走真实未配置分支）→ 实现后 `decoration_tests` 56/56 通过、`brand_rate_limit_tests` 单测通过。
+- **格式与静态检查（退出码均为 0）**：
+  - `cargo fmt --all -- --check` → EXIT=0。
+  - `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` → EXIT=0（等价于契约命令加 `--offline`，0 warning）。
+- **定向集成回归（8 个测试目标，共 216 项，`--test-threads=4`，全部 EXIT=0）**：`settings_tests` 43、`product_admin_tests` 29、`product_mp_tests` 11、`marketing_tests` 19、`exchange_sku_tests` 9、`decoration_tests` 56、`oss_plan_c_tests` 7、`user_tests` 42 全绿（覆盖 C 端 7 天会话、`user_session` 节流与 MP 弹窗广告不变）。
+- **Workspace 全量测试**：`cargo test --color never --workspace --locked --offline --no-fail-fast -- --test-threads=4` → 汇总 **792 passed / 2 failed / 0 ignored**，39 个 `test result` 块（37 个 `ok`，2 个 `FAILED`，cargo 汇总退出码 101）。仅有的 2 条失败与题目及 `QUALITY.md` 已知的 Windows `env_clear` 10106 完全一致，日志核实 stderr 均为 `os error 10106`（`无法加载或初始化请求的服务提供程序。`）：
+  1. `payment_recovery_tests::reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`（子进程 env_clear 后连接库报 10106）；
+  2. `platform_tests::plt_x_production_missing_env_and_db_fails_startup`（`env_clear` 后启动报 `Os { code: 10106 }`）。
+  除上述 2 条既有平台问题外 0 失败；所有新增 UX8 测试与既有会话/商品/营销/装修用例在全量中均 `ok`。
+- **证据日志本机归档（未入库）**：`C:\My_Project_Leo\TraeStage3\wt\ux8-test-logs\`（含 `ux8-session-red.log`、`ux8-clippy.log`、`ux8-targeted-*.log`、`ux8-workspace-test.log`）。
+
+#### 与 §43 文字表述的出入及口径说明（请 01/05 知悉）
+
+1. **`spec_summary` 4 规格示例 vs 规则 4 公式**：§43.4.2 规则 4 明确「`{n} 个规格：{前 3 个 spec_text 以 " / " 连接}`；`n > 3` 末尾追加 ` 等`」，而规则 6 示例第 5 项写 `"4 个规格：S / M / L / XL 等"`（列了 4 项）。实现按规范公式取**前 3 个**（`4 个规格` 且文本为 S/M/L/XL 时输出 `"4 个规格：S / M / L 等"`），未按示例 5 拼 4 项。单测与集成断言均锁定此口径，若 01 拍板以示例 5 为准只需改 `spec_summary_from_texts` 的 `.min(3)` 与对应断言。
+2. **`ids` 50 上限计数口径**：§43.4.1 与 §43.8 取舍 5（选项 A）写「去重后上限 50」，§43.4.4 错误表简写为「重复后超 50」。实现按「去重保留首次出现顺序后 >50 → 400」（重复 token 不额外占用名额，已测同一 ID 重复 80 次返回 200、50 个不同 ID 200、51 个不同 ID 400）。
+3. **边界细节处理**（未偏离规则语义，供测试预期对齐）：
+   - `ids` 参数只要存在（`Some`）即进入批量模式并忽略其余筛选/分页参数（含非法 `status/only_sellable/parent_category_id` 与越界分页值）；token 两侧空白 trim、纯空白片段忽略；因此 `ids=` 或仅空白片段时进入批量模式并返回 `items=[]`。
+   - `only_sellable` 精确匹配字符串 `"true"`/`"false"`（`"TRUE"`/`"1"`/空串 → 400 `field=only_sellable`）；`status` 空串沿用现状视为不筛选（不与 `only_sellable=true` 冲突）。
+   - `parent_category_id` 类型按契约 `i64` 接收：`<=0` 或分类 `level != 1` → `parent_category_id 需为一级分类`；查无行或 `deleted_at` 非空 → `一级分类不存在或已删除`；非整数文本与既有 `category_id` 一样由 Axum `Query` 拒绝返回 HTTP 400。
+   - `details.expires_at` 对 `authenticate_session` 各 401 分支均返回该会话真实 `expires_at`（`+08:00`）；仅在 `me()` 会话行被物理删除的极端并发场景（§43.2.8 要求返回 `revoked`）因行已不存在而返回 `expires_at: null`。`Principal` 未带 Authorization 头的缺失令牌提示保持原「未登录或缺少会话令牌」（§43.2.6 明确 `Principal` 不改）。
+4. **范围外既有观察（未改）**：`list_products_admin` 原 `category_name` 查询绑定的是 `product_ids` 而非分类 ID（基线即如此，部分行 `category_name` 可能为 null），不属于本次四项契约改动范围，保持原样；`ProductAdminQuery`/`ids` 逻辑不依赖该字段。
+
+#### 文档同步
+
+- 已随本批原位同步：TECH §11.2（会话规则）、§11.4（会话续期）、§11 接口总表与 §24.1（补公开 `GET /api/brand` 行）、§28.1（兑换旧接口保留兼容与新 `only_sellable` 选择器关系），以及 `docs/product/product-09-requirements.md` 5 处「闲置 30 分钟」旧口径。
+- 按约束未改 `PROGRESS.md`；`QUALITY.md:566` 历史核对行仍写「8h 绝对到期 + 30min 闲置」，因 `QUALITY.md` 属 05 独立验收记录，留由 05 在 UX8 独立复验时原位更新（07 未触碰）。
 
