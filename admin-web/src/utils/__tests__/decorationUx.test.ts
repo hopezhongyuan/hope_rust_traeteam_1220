@@ -30,7 +30,7 @@ import {
 import { NAV_MODULES } from '../navigation';
 
 const rawFiles = import.meta.glob(
-  ['../../views/Decoration*.vue', '../../components/decoration/*.vue', '../../components/assets/AssetPickerDialog.vue'],
+  ['../../views/Decoration*.vue', '../../components/decoration/*.vue', '../../components/product/*.vue', '../../components/assets/AssetPickerDialog.vue'],
   { query: '?raw', import: 'default', eager: true },
 ) as Record<string, string>;
 
@@ -401,7 +401,7 @@ describe('装修 P1 体验整改', () => {
       'components/decoration/VersionsDialog.vue',
       'components/decoration/CouponPickerDialog.vue',
       'components/decoration/CategoryPickerDialog.vue',
-      'components/decoration/ProductPickerDialog.vue',
+      'components/product/ProductSelectorDialog.vue',
       'components/decoration/LinkPicker.vue',
       'components/decoration/BlockPreviewCard.vue',
       'components/decoration/MpTabBarPreview.vue',

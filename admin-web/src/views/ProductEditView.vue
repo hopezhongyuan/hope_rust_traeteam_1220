@@ -2,6 +2,7 @@
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue';
 import Icon from '../components/Icon.vue';
 import AssetPickerDialog from '../components/assets/AssetPickerDialog.vue';
+import DraftRecoveryBar from '../components/DraftRecoveryBar.vue';
 import ScheduleDialog from '../components/ScheduleDialog.vue';
 import { api } from '../api/endpoints';
 import { ApiClientError } from '../api/client';
@@ -26,6 +27,7 @@ import {
   yuanToCents,
   parsePurchaseLimitInput,
 } from '../utils/format';
+import { clearSessionDraft, loadSessionDraft, saveSessionDraft, type SessionDraft } from '../utils/sessionDraft';
 import {
   MAX_SKU_COUNT,
   MAX_SPEC_GROUPS,
@@ -74,6 +76,81 @@ const showEmptySkuHints = ref(false);
 const versionConflict = ref(false);
 let hydrating = false;
 let loadedRouteId = '';
+
+interface ProductDraftPayload {
+  name: string;
+  spuCode: string;
+  level1Id: string;
+  categoryId: string;
+  excludeMemberDiscount: boolean;
+  purchaseLimitInput: string;
+  mainImage: ImageInput | null;
+  images: ImageInput[];
+  detailHtml: string;
+  specGroups: SpecGroupDraft[];
+  skuRows: SkuDraft[];
+}
+
+const draftAvailable = ref<SessionDraft<ProductDraftPayload> | null>(null);
+let draftTimer: ReturnType<typeof setTimeout> | null = null;
+let restoringDraft = false;
+
+function draftRouteKey(): string {
+  return `product:${productId.value ?? 'new'}`;
+}
+
+function productDraftPayload(): ProductDraftPayload {
+  return {
+    name: name.value,
+    spuCode: spuCode.value,
+    level1Id: level1Id.value,
+    categoryId: categoryId.value,
+    excludeMemberDiscount: excludeMemberDiscount.value,
+    purchaseLimitInput: purchaseLimitInput.value,
+    mainImage: mainImage.value,
+    images: images.value,
+    detailHtml: detailHtml.value,
+    specGroups: specGroups.value,
+    skuRows: skuRows.value,
+  };
+}
+
+function refreshDraftAvailability(): void {
+  draftAvailable.value = session.canWrite ? loadSessionDraft<ProductDraftPayload>(session.user?.id, draftRouteKey()) : null;
+}
+
+function clearCurrentDraft(): void {
+  clearSessionDraft(session.user?.id, draftRouteKey());
+  draftAvailable.value = null;
+}
+
+function restoreDraft(): void {
+  const draft = draftAvailable.value;
+  if (!draft) return;
+  const p = draft.payload;
+  restoringDraft = true;
+  name.value = p.name || '';
+  spuCode.value = p.spuCode || '';
+  level1Id.value = p.level1Id || '';
+  categoryId.value = p.categoryId || '';
+  excludeMemberDiscount.value = Boolean(p.excludeMemberDiscount);
+  purchaseLimitInput.value = p.purchaseLimitInput ?? '0';
+  mainImage.value = p.mainImage ?? null;
+  images.value = Array.isArray(p.images) ? p.images.map((i) => ({ ...i })) : [];
+  detailHtml.value = p.detailHtml || '';
+  specGroups.value = Array.isArray(p.specGroups) ? p.specGroups.map((g) => ({ ...g, values: [...(g.values || [])] })) : [];
+  skuRows.value = Array.isArray(p.skuRows) ? p.skuRows.map((r) => ({ ...r })) : reconcileSkuDrafts(specGroups.value, [], []);
+  draftAvailable.value = null;
+  dirty.value = true;
+  nextTick(() => {
+    syncRichDom();
+    restoringDraft = false;
+  });
+}
+
+function discardDraft(): void {
+  clearCurrentDraft();
+}
 
 // 05 真实素材选择器
 const assetDialogOpen = ref(false);
@@ -296,6 +373,7 @@ function hydrateFromDetail(d: ProductAdminDetail): void {
     syncRichDom();
     hydrating = false;
     dirty.value = false;
+    refreshDraftAvailability();
   });
 }
 
@@ -356,6 +434,7 @@ function resetEmptyForm(): void {
     syncRichDom();
     hydrating = false;
     dirty.value = false;
+    refreshDraftAvailability();
   });
 }
 
@@ -371,6 +450,19 @@ watch(
 );
 
 onMounted(initFromRoute);
+
+watch(
+  () => JSON.stringify(productDraftPayload()),
+  () => {
+    if (pageLoading.value || hydrating || restoringDraft || !dirty.value || !session.canWrite || !session.user?.id) return;
+    if (draftTimer) clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      draftTimer = null;
+      if (!dirty.value || hydrating) return;
+      saveSessionDraft(session.user?.id, draftRouteKey(), productDraftPayload());
+    }, 800);
+  },
+);
 
 function onLevel1Change(): void {
   const options = level2Options.value.filter((c) => c.status === 1);
@@ -648,7 +740,10 @@ async function saveDraftCore(silentToast = false): Promise<ProductAdminDetail | 
       };
       saved = await api.updateProduct(productId.value, body);
     }
+    clearSessionDraft(session.user?.id, draftRouteKey());
     hydrateFromDetail(saved);
+    clearSessionDraft(session.user?.id, draftRouteKey());
+    draftAvailable.value = null;
     if (!silentToast) showToast(`草稿已保存 · 版本 v${saved.version}`);
     return saved;
   } catch (err) {
@@ -802,6 +897,8 @@ const scheduleSummary = computed(() => {
         </div>
       </div>
 </div>
+
+    <DraftRecoveryBar v-if="draftAvailable" :saved-at="draftAvailable.savedAt" @restore="restoreDraft" @discard="discardDraft" />
 
     <div class="notice" style="margin-bottom:16px">
       <Icon name="info" :size="14" /><span>图片保存后会登记素材引用；初始库存仅草稿首次填写，提交后自动生成初始入库单，可用库存以实时数据为准。</span>

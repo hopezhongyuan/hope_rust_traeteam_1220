@@ -66,7 +66,8 @@ import RulePopover from './components/RulePopover.vue';
 import OverviewView from './views/OverviewView.vue';
 import ChangePasswordModal from './components/settings/ChangePasswordModal.vue';
 import { navigate, route } from './router';
-import { clearSessionLocal, openChangePassword, session } from './stores/session';
+import { clearRestoreFailure, clearSessionLocal, getRestoreFailure, openChangePassword, session } from './stores/session';
+import { classifyUnauthorized } from './utils/sessionExpiry';
 import { showToast, toastState } from './stores/toast';
 import { isInventoryPath, requiredInventoryPermission } from './utils/inventory';
 import { onForbidden, onPasswordChangeRequired, onUnauthorized, type ApiClientError } from './api/client';
@@ -109,13 +110,14 @@ onForbidden((err: ApiClientError, apiPath: string, requiredPermission?: string) 
 onUnauthorized((err: ApiClientError) => {
   if (route.path === '/admin/login' || !session.token) return;
   const redirect = route.fullKey;
+  const decision = classifyUnauthorized({ code: err.code, details: err.details as Record<string, unknown> | null });
   clearSessionLocal();
   navigate('/admin/login', {
     redirect,
-    reason: err.code === 'SESSION_EXPIRED' ? 'session_expired' : 'unauthorized',
+    reason: decision.routeReason,
     code: err.code,
   }, { replace: true });
-  showToast(err.code === 'SESSION_EXPIRED' ? '会话已过期（8 小时到期或闲置 30 分钟），请重新登录' : '登录状态已失效，请重新登录');
+  showToast(decision.toast);
 });
 
 onPasswordChangeRequired(() => {
@@ -127,7 +129,10 @@ watch(
   () => `${route.fullKey}|${session.token ? '1' : '0'}`,
   () => {
     if (!session.isAuthenticated && route.path !== '/admin/login') {
-      navigate('/admin/login', { redirect: route.fullKey, code: 'UNAUTHORIZED' }, { replace: true });
+      const failure = getRestoreFailure();
+      const decision = classifyUnauthorized(failure);
+      clearRestoreFailure();
+      navigate('/admin/login', { redirect: route.fullKey, reason: decision.routeReason, code: failure?.code || 'UNAUTHORIZED' }, { replace: true });
     }
   },
   { immediate: true },

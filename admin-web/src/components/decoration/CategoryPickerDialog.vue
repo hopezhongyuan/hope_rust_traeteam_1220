@@ -11,9 +11,16 @@ const props = withDefaults(
     open: boolean;
     selectedIds?: number[];
     max?: number;
+    minCount?: number;
+    title?: string;
+    subtitle?: string;
+    hideIds?: boolean;
   }>(),
-  { selectedIds: () => [], max: 10 },
+  { selectedIds: () => [], max: 10, minCount: 2, title: '', subtitle: '', hideIds: false },
 );
+
+const dialogTitle = computed(() => props.title || `选择分类（${props.minCount}–${props.max} 个）`);
+const dialogSubtitle = computed(() => props.subtitle || '仅可选择启用中的分类；图标请在属性面板中从素材库逐个配置。');
 
 const emit = defineEmits<{
   close: [];
@@ -72,8 +79,8 @@ function confirm(): void {
     <div v-focus-trap="() => emit('close')" class="dialog" style="width:560px" role="dialog" aria-label="选择分类" data-testid="category-picker-dialog">
       <div class="dialog-head">
         <div>
-          <div class="dialog-title">选择分类（2–{{ max }} 个）</div>
-          <div class="dialog-sub">仅可选择启用中的分类；图标请在属性面板中从素材库逐个配置。</div>
+          <div class="dialog-title">{{ dialogTitle }}</div>
+          <div class="dialog-sub">{{ dialogSubtitle }}</div>
         </div>
         <button type="button" class="dialog-close" aria-label="关闭" @click="emit('close')"><Icon name="close" :size="12" /></button>
       </div>
@@ -85,7 +92,7 @@ function confirm(): void {
           <div v-for="c in filtered" :key="c.id" class="dec-picker-row" :class="{ 'is-selected': selectedIdsLocal.includes(c.id) }" :data-category-id="c.id" @click="toggle(c.id)">
             <span class="dec-checkbox-box" :class="{ 'is-on': selectedIdsLocal.includes(c.id) }"><Icon v-if="selectedIdsLocal.includes(c.id)" name="check" :size="11" /></span>
             <span style="font-size:13px"><span :style="{ paddingLeft: `${(c.level - 1) * 12}px` }"></span>{{ c.name }}</span>
-            <span class="hint" style="margin-left:auto">#{{ c.id }} · 商品 {{ c.product_count }}</span>
+            <span class="hint" style="margin-left:auto">{{ hideIds ? '' : `#${c.id} · ` }}商品 {{ c.product_count }}</span>
           </div>
         </div>
         <div style="font-size:12px;color:var(--text-2)" data-testid="category-picker-count">已选 {{ selectedIdsLocal.length }} / {{ max }} 个</div>

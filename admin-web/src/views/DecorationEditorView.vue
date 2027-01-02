@@ -7,12 +7,13 @@ import MpTabBarPreview from '../components/decoration/MpTabBarPreview.vue';
 import CategoryPickerDialog from '../components/decoration/CategoryPickerDialog.vue';
 import CouponPickerDialog from '../components/decoration/CouponPickerDialog.vue';
 import LinkPicker from '../components/decoration/LinkPicker.vue';
-import ProductPickerDialog from '../components/decoration/ProductPickerDialog.vue';
+import ProductSelectorDialog from '../components/product/ProductSelectorDialog.vue';
+import type { ProductSelectorOption } from '../utils/productSelector';
 import PublishPageDialog from '../components/decoration/PublishPageDialog.vue';
 import VersionsDialog from '../components/decoration/VersionsDialog.vue';
 import { api } from '../api/endpoints';
 import { marketingApi, type CouponTemplateItem } from '../api/marketing';
-import type { CategoryAdminItem, PickerSelected, ProductAdminListItem } from '../api/types';
+import type { CategoryAdminItem, PickerSelected } from '../api/types';
 import {
   decorationApi,
   type BlockType,
@@ -638,7 +639,21 @@ const productPickerOpen = ref(false);
 const categoryPickerOpen = ref(false);
 const goodsCategorySelectId = ref<number | string>('');
 
-function onProductsPicked(items: ProductAdminListItem[]): void {
+const selectedGoodsCache = computed<ProductSelectorOption[]>(() =>
+  Object.values(goodsLookup).map((g) => ({
+    id: g.id,
+    name: g.name,
+    main_image_url: g.main_image_url ?? null,
+    price_min_cents: g.price_min_cents ?? null,
+    price_max_cents: g.price_max_cents ?? null,
+    spec_summary: (g as ProductSelectorOption).spec_summary,
+    status: g.status || 'on_sale',
+    category_id: (g as ProductSelectorOption).category_id ?? null,
+    spu_code: (g as ProductSelectorOption).spu_code ?? null,
+  })),
+);
+
+function onProductsPicked(items: ProductSelectorOption[]): void {
   if (!selectedBlock.value || selectedBlock.value.type !== 'goods') return;
   const props = { ...selectedBlock.value.props };
   props.mode = 'manual';
@@ -1376,7 +1391,7 @@ onBeforeUnmount(() => {
                     <button type="button" class="btn btn-secondary" data-testid="goods-open-picker" @click="productPickerOpen = true">选择商品（已选 {{ (selectedBlock.props.product_ids || []).length }} 个）</button>
                     <div class="dec-chip-list" data-testid="goods-selected-list">
                       <div v-for="pid in selectedBlock.props.product_ids || []" :key="pid" class="dec-chip-row" :data-goods-id="pid">
-                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ goodsLookup[pid]?.name || `商品 #${pid}` }} <span class="hint">#{{ pid }}</span></span>
+                        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">{{ goodsLookup[pid]?.name || '已选商品（暂不可用）' }}</span>
                         <button type="button" class="btn-link" style="color:var(--red)" @click="removeGoodsProduct(pid)">移除</button>
                       </div>
                     </div>
@@ -1598,7 +1613,18 @@ onBeforeUnmount(() => {
       @close="assetPicker.open = false"
       @confirm="onAssetsPicked"
     />
-    <ProductPickerDialog :open="productPickerOpen" :selected-ids="selectedBlock?.type === 'goods' ? (selectedBlock.props.product_ids || []) : []" :max="30" @close="productPickerOpen = false" @confirm="onProductsPicked" />
+    <ProductSelectorDialog
+      :open="productPickerOpen"
+      mode="multiple"
+      :max="30"
+      :selected-ids="selectedBlock?.type === 'goods' ? (selectedBlock.props.product_ids || []) : []"
+      :selected-items="selectedGoodsCache"
+      status="on_sale"
+      title="选择商品"
+      subtitle="最多选择 30 个；已下架商品在小程序展示时会自动跳过。"
+      @close="productPickerOpen = false"
+      @confirm="onProductsPicked"
+    />
     <CategoryPickerDialog :open="categoryPickerOpen" :selected-ids="selectedBlock?.type === 'category' ? (selectedBlock.props.items || []).map((it: Record<string, any>) => Number(it.category_id)) : []" :max="MAX_CATEGORY_ITEMS" @close="categoryPickerOpen = false" @confirm="onCategoriesPicked" />
     <CouponPickerDialog
       :open="couponPickerOpen"

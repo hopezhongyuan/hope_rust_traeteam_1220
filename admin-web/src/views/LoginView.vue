@@ -7,6 +7,15 @@ import { formatCountdown, isValidPhone } from '../utils/settings';
 import { defaultLandingPath } from '../utils/navigation';
 
 import { sanitizeMerchantMessage } from '../utils/merchantError';
+import { fetchPublicBrand, type ShopBrandProfile } from '../api/brand';
+import {
+  LOGIN_BRAND_SUBTITLE,
+  LOGIN_CARD_SUBTITLE,
+  LOGIN_OLD_SESSION_NOTICE,
+  resolveLoginBrand,
+} from '../utils/loginBrand';
+import { loginExpiredNotice } from '../utils/sessionExpiry';
+
 const phone = ref('');
 const password = ref('');
 const submitting = ref(false);
@@ -15,6 +24,8 @@ const passwordError = ref('');
 const loginError = ref('');
 const loginErrorCode = ref('');
 const lockRemaining = ref(0);
+const publicBrand = ref<ShopBrandProfile | null>(null);
+const brandLogoFailed = ref(false);
 
 let timer: ReturnType<typeof setInterval> | null = null;
 
@@ -28,21 +39,21 @@ onMounted(() => {
       }
     }
   }, 1000);
+  // 登录页匿名读取公开品牌；未配置/失败/超时均回退默认标记与「HOPE 商城」，不阻塞登录
+  void fetchPublicBrand().then((profile) => {
+    if (profile) publicBrand.value = profile;
+  });
 });
 
 onBeforeUnmount(() => {
   if (timer) clearInterval(timer);
 });
 
-const expiredNotice = computed(() => {
-  if (route.query.reason === 'session_expired' || route.query.reason === 'unauthorized' || route.query.code === 'SESSION_EXPIRED') {
-    return '登录状态已失效（8 小时到期或闲置 30 分钟超时），请重新登录。登录成功后将返回原页面。';
-  }
-  if (route.query.code === 'UNAUTHORIZED') {
-    return '请先使用后台子账号登录。';
-  }
-  return '';
-});
+const brandView = computed(() => resolveLoginBrand(publicBrand.value, { logoFailed: brandLogoFailed.value }));
+const brandSubtitle = LOGIN_BRAND_SUBTITLE;
+const cardSubtitle = LOGIN_CARD_SUBTITLE;
+
+const expiredNotice = computed(() => loginExpiredNotice(route.query as Record<string, unknown>));
 
 const redirectTarget = computed(() => {
   const raw = route.query.redirect || '';
@@ -106,25 +117,32 @@ async function submit(): Promise<void> {
 
 <template>
   <div class="auth-page" data-testid="login-page">
-    <div class="auth-brand-head">
-      <div class="auth-brand-mark">HP</div>
+    <div class="auth-brand-head" data-testid="login-brand">
+      <div class="auth-brand-mark" data-testid="login-brand-mark">
+        <img
+          :src="brandView.logoUrl"
+          alt=""
+          data-testid="login-brand-logo"
+          @error="brandLogoFailed = true"
+        />
+      </div>
       <div>
-        <div class="auth-brand-name">HOPE 商城管理后台</div>
-        <div class="auth-brand-sub">内部员工专属入口 · 与小程序用户体系完全隔离</div>
+        <div class="auth-brand-name" data-testid="login-brand-name">{{ brandView.name }}</div>
+        <div class="auth-brand-sub">{{ brandSubtitle }}</div>
       </div>
     </div>
 
     <div class="auth-card">
       <h1 class="auth-card-title">账号密码登录</h1>
-      <p class="auth-card-sub">会话 8 小时绝对到期，连续 30 分钟无操作将自动失效</p>
+      <p class="auth-card-sub" data-testid="login-card-sub">{{ cardSubtitle }}</p>
 
       <div v-if="expiredNotice" class="auth-expired" style="margin-bottom:16px" data-testid="login-expired-notice">
         {{ expiredNotice }}
       </div>
 
       <div v-if="session.user && session.token" class="notice" style="margin-bottom:16px" data-testid="login-current-session">
-        <Icon name="user" :size="14" />
-        <span>当前会话：{{ session.user.name }}（{{ session.user.role_name }}），登录新账号将替换当前会话。</span>
+        <Icon name="lock" :size="14" />
+        <span>{{ LOGIN_OLD_SESSION_NOTICE }}</span>
       </div>
 
       <form class="auth-form" @submit.prevent="submit">
