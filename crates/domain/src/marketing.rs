@@ -1841,3 +1841,575 @@ mod tests {
         );
     }
 }
+
+// ---------------- 按标签发券（TECH §42） ----------------
+
+pub const COUPON_TAG_BATCH_PENDING: &str = "pending";
+pub const COUPON_TAG_BATCH_RUNNING: &str = "running";
+pub const COUPON_TAG_BATCH_SUCCEEDED: &str = "succeeded";
+pub const COUPON_TAG_BATCH_PARTIAL_FAILED: &str = "partial_failed";
+pub const COUPON_TAG_BATCH_BLOCKED: &str = "blocked";
+
+pub const COUPON_TAG_ITEM_PENDING: &str = "pending";
+pub const COUPON_TAG_ITEM_GRANTED: &str = "granted";
+pub const COUPON_TAG_ITEM_FAILED: &str = "failed";
+pub const COUPON_TAG_ITEM_SKIPPED: &str = "skipped";
+
+pub const COUPON_TAG_SKIP_ALREADY_OWNED: &str = "already_owned";
+pub const COUPON_TAG_SKIP_LIMIT_REACHED: &str = "limit_reached";
+pub const COUPON_TAG_SKIP_USER_MISSING: &str = "user_missing";
+
+pub const COUPON_TAG_DELTA_MEMBERS: &str = "TAG_MEMBERS_CHANGED";
+pub const COUPON_TAG_DELTA_DISABLED: &str = "TAG_DISABLED_COUNT_CHANGED";
+pub const COUPON_TAG_DELTA_MISSING: &str = "TAG_MISSING_USER_CHANGED";
+pub const COUPON_TAG_DELTA_ALREADY_OWNED: &str = "TAG_ALREADY_OWNED_CHANGED";
+pub const COUPON_TAG_DELTA_BUDGET: &str = "TAG_BUDGET_CHANGED";
+
+pub const COUPON_TAG_LIMIT: i64 = 50_000;
+pub const DEFAULT_COUPON_TAG_BATCH_SIZE: i32 = 500;
+pub const COUPON_TAG_ITEM_FAILED_CODE: &str = "COUPON_TAG_GRANT_ITEM_FAILED";
+pub const COUPON_TAG_ITEM_FAILED_MESSAGE: &str = "发券明细写入失败，可重试";
+
+pub const COUPON_TAG_TARGET_TYPE: &str = "coupon_tag_grant_batch";
+pub const COUPON_TAG_ACTION_CREATE: &str = "coupon.tag_grant_create";
+pub const COUPON_TAG_ACTION_EXECUTE: &str = "coupon.tag_grant_execute";
+pub const COUPON_TAG_ACTION_RETRY: &str = "coupon.tag_grant_retry";
+pub const COUPON_TAG_ACTION_FINISH: &str = "coupon.tag_grant_finish";
+
+pub fn is_valid_coupon_tag_batch_status(status: &str) -> bool {
+    matches!(
+        status,
+        COUPON_TAG_BATCH_PENDING
+            | COUPON_TAG_BATCH_RUNNING
+            | COUPON_TAG_BATCH_SUCCEEDED
+            | COUPON_TAG_BATCH_PARTIAL_FAILED
+            | COUPON_TAG_BATCH_BLOCKED
+    )
+}
+
+pub fn is_valid_coupon_tag_item_status(status: &str) -> bool {
+    matches!(
+        status,
+        COUPON_TAG_ITEM_PENDING
+            | COUPON_TAG_ITEM_GRANTED
+            | COUPON_TAG_ITEM_FAILED
+            | COUPON_TAG_ITEM_SKIPPED
+    )
+}
+
+pub fn is_valid_coupon_tag_skip_reason(reason: &str) -> bool {
+    matches!(
+        reason,
+        COUPON_TAG_SKIP_ALREADY_OWNED
+            | COUPON_TAG_SKIP_LIMIT_REACHED
+            | COUPON_TAG_SKIP_USER_MISSING
+    )
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagSampleUser {
+    pub user_id: i64,
+    pub user_no: String,
+    pub nickname: String,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagPreviewResponse {
+    pub template_id: i64,
+    pub template_name: String,
+    pub template_status: String,
+    pub template_state: String,
+    pub remaining_qty: i64,
+    pub tag_id: i64,
+    pub tag_name: String,
+    pub tag_layer: String,
+    pub tag_status: String,
+    pub total_member_count: i64,
+    pub disabled_user_count: i64,
+    pub missing_user_count: i64,
+    pub already_owned_count: i64,
+    pub eligible_count: i64,
+    pub batch_limit: i64,
+    pub within_batch_limit: bool,
+    pub budget_sufficient: bool,
+    pub sample_users: Vec<CouponTagSampleUser>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
+    pub generated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+pub struct CouponTagBatchCreateRequest {
+    #[serde(default)]
+    pub tag_id: Option<i64>,
+    #[serde(default)]
+    pub idempotency_key: Option<String>,
+    #[serde(default)]
+    pub remark: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagBatchPreviewInfo {
+    pub member_count: i64,
+    pub disabled_count: i64,
+    pub missing_user_count: i64,
+    pub already_owned_count: i64,
+    pub eligible_count: i64,
+    pub remaining_qty: i64,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
+    pub captured_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagBatchSnapshotInfo {
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
+    pub captured_at: Option<DateTime<Utc>>,
+    pub member_count: i64,
+    pub disabled_count: i64,
+    pub missing_user_count: i64,
+    pub already_owned_count: i64,
+    pub eligible_count: i64,
+    pub remaining_qty: i64,
+    pub budget_required: i64,
+    pub budget_reserved: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagBatchDeltaView {
+    pub member_count: i64,
+    pub disabled_count: i64,
+    pub missing_user_count: i64,
+    pub already_owned_count: i64,
+    pub eligible_count: i64,
+    pub remaining_qty: i64,
+    pub explanation_codes: Vec<String>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagBatchCountersView {
+    pub total: i64,
+    pub processed: i64,
+    pub pending: i64,
+    pub granted: i64,
+    pub failed: i64,
+    pub skipped: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagBatchView {
+    pub id: i64,
+    pub template_id: i64,
+    pub template_name: String,
+    pub tag_id: i64,
+    pub tag_name: String,
+    pub status: String,
+    pub idempotency_key: String,
+    pub remark: Option<String>,
+    pub preview: CouponTagBatchPreviewInfo,
+    pub snapshot: CouponTagBatchSnapshotInfo,
+    pub delta: CouponTagBatchDeltaView,
+    pub counters: CouponTagBatchCountersView,
+    pub block_reason_code: Option<String>,
+    pub block_reason_message: Option<String>,
+    pub last_error_code: Option<String>,
+    pub last_error_message: Option<String>,
+    pub retry_count: i32,
+    pub created_by: i64,
+    pub created_by_name: String,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
+    pub created_at: DateTime<Utc>,
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
+    pub started_at: Option<DateTime<Utc>>,
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
+    pub finished_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
+    pub updated_at: DateTime<Utc>,
+    pub idempotent: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagBatchListResponse {
+    pub items: Vec<CouponTagBatchView>,
+    pub total: i64,
+    pub page: u32,
+    pub page_size: u32,
+    pub has_more: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagItemView {
+    pub id: i64,
+    pub batch_id: i64,
+    pub user_id: i64,
+    pub user_no: String,
+    pub nickname: String,
+    pub status: String,
+    pub skip_reason: Option<String>,
+    pub error_code: Option<String>,
+    pub error_message: Option<String>,
+    pub attempts: i32,
+    pub instance_id: Option<i64>,
+    pub grant_id: Option<i64>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
+    pub created_at: DateTime<Utc>,
+    #[serde(default, serialize_with = "crate::time::serde_beijing_opt::serialize")]
+    pub processed_at: Option<DateTime<Utc>>,
+    #[serde(serialize_with = "crate::time::serde_beijing::serialize")]
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagItemSummaryView {
+    pub total: i64,
+    pub pending: i64,
+    pub granted: i64,
+    pub failed: i64,
+    pub skipped: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagItemListResponse {
+    pub items: Vec<CouponTagItemView>,
+    pub total: i64,
+    pub page: u32,
+    pub page_size: u32,
+    pub has_more: bool,
+    pub summary: CouponTagItemSummaryView,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct CouponTagItemsExport {
+    pub filename: String,
+    pub content_type: &'static str,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CouponTagBatchListQuery {
+    pub status: Option<String>,
+    pub page: Option<String>,
+    pub page_size: Option<String>,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct CouponTagItemQuery {
+    pub status: Option<String>,
+    pub skip_reason: Option<String>,
+    pub user_id: Option<String>,
+    pub page: Option<String>,
+    pub page_size: Option<String>,
+}
+
+pub fn coupon_tag_parse_positive_id(raw: Option<&str>, field: &str) -> Result<i64, AppError> {
+    let value = raw
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .ok_or_else(|| AppError::validation(field, "必须为正整数"))?
+        .parse::<i64>()
+        .map_err(|_| AppError::validation(field, "必须为正整数"))?;
+    if value <= 0 {
+        return Err(AppError::validation(field, "必须为正整数"));
+    }
+    Ok(value)
+}
+
+/// 分页参数：非整数返回 400 `VALIDATION_ERROR`，整数越界按 §42.3 clamp（与现有营销接口一致）。
+pub fn coupon_tag_parse_page(
+    page: Option<&str>,
+    page_size: Option<&str>,
+) -> Result<(u32, u32), AppError> {
+    let parse_num = |raw: Option<&str>, field: &str| -> Result<Option<i64>, AppError> {
+        match raw {
+            Some(value) => value
+                .trim()
+                .parse::<i64>()
+                .map(Some)
+                .map_err(|_| AppError::validation(field, "页码与每页条数必须为整数")),
+            None => Ok(None),
+        }
+    };
+    let page_num = parse_num(page, "page")?;
+    let size_num = parse_num(page_size, "page_size")?;
+    let page = page_num
+        .map(|v| v.clamp(1, u32::MAX as i64) as u32)
+        .unwrap_or(1);
+    let size = size_num.map(|v| v.clamp(1, 100) as u32).unwrap_or(20);
+    Ok((page, size))
+}
+
+fn signed_diff(diff: i64) -> String {
+    if diff > 0 {
+        format!("+{diff}")
+    } else {
+        diff.to_string()
+    }
+}
+
+pub fn build_coupon_tag_delta(
+    preview: &CouponTagBatchPreviewInfo,
+    snapshot: &CouponTagBatchSnapshotInfo,
+) -> CouponTagBatchDeltaView {
+    if snapshot.captured_at.is_none() {
+        return CouponTagBatchDeltaView {
+            member_count: 0,
+            disabled_count: 0,
+            missing_user_count: 0,
+            already_owned_count: 0,
+            eligible_count: 0,
+            remaining_qty: 0,
+            explanation_codes: Vec::new(),
+            note: None,
+        };
+    }
+    let member_count = snapshot.member_count - preview.member_count;
+    let disabled_count = snapshot.disabled_count - preview.disabled_count;
+    let missing_user_count = snapshot.missing_user_count - preview.missing_user_count;
+    let already_owned_count = snapshot.already_owned_count - preview.already_owned_count;
+    let eligible_count = snapshot.eligible_count - preview.eligible_count;
+    let remaining_qty = snapshot.remaining_qty - preview.remaining_qty;
+
+    let mut codes = Vec::new();
+    if member_count != 0 {
+        codes.push(COUPON_TAG_DELTA_MEMBERS.to_string());
+    }
+    if disabled_count != 0 {
+        codes.push(COUPON_TAG_DELTA_DISABLED.to_string());
+    }
+    if missing_user_count != 0 {
+        codes.push(COUPON_TAG_DELTA_MISSING.to_string());
+    }
+    if already_owned_count != 0 {
+        codes.push(COUPON_TAG_DELTA_ALREADY_OWNED.to_string());
+    }
+    if remaining_qty != 0 {
+        codes.push(COUPON_TAG_DELTA_BUDGET.to_string());
+    }
+
+    let mut parts = Vec::new();
+    if disabled_count != 0 {
+        parts.push(format!("禁用 {}", signed_diff(disabled_count)));
+    }
+    if missing_user_count != 0 {
+        parts.push(format!("缺失 {}", signed_diff(missing_user_count)));
+    }
+    if already_owned_count != 0 {
+        parts.push(format!("已持有 {}", signed_diff(already_owned_count)));
+    }
+    let member_part = if parts.is_empty() {
+        format!("成员 {}", signed_diff(member_count))
+    } else {
+        format!("成员 {}（{}）", signed_diff(member_count), parts.join("、"))
+    };
+    let note = format!(
+        "执行快照较创建预览：{}，可发人数 {} → {}，剩余发放量 {} → {}",
+        member_part,
+        preview.eligible_count,
+        snapshot.eligible_count,
+        preview.remaining_qty,
+        snapshot.remaining_qty
+    );
+
+    CouponTagBatchDeltaView {
+        member_count,
+        disabled_count,
+        missing_user_count,
+        already_owned_count,
+        eligible_count,
+        remaining_qty,
+        explanation_codes: codes,
+        note: Some(note),
+    }
+}
+
+pub fn coupon_tag_csv_escape(value: &str) -> String {
+    if value.contains(',') || value.contains('"') || value.contains('\n') || value.contains('\r') {
+        format!("\"{}\"", value.replace('"', "\"\""))
+    } else {
+        value.to_string()
+    }
+}
+
+#[cfg(test)]
+mod coupon_tag_unit_tests {
+    use super::*;
+    use chrono::TimeZone;
+
+    fn preview() -> CouponTagBatchPreviewInfo {
+        CouponTagBatchPreviewInfo {
+            member_count: 200,
+            disabled_count: 5,
+            missing_user_count: 0,
+            already_owned_count: 0,
+            eligible_count: 195,
+            remaining_qty: 500,
+            captured_at: Utc.with_ymd_and_hms(2027, 1, 2, 4, 0, 0).unwrap(),
+        }
+    }
+
+    #[test]
+    fn delta_without_snapshot_is_zero_and_null_note() {
+        let s = CouponTagBatchSnapshotInfo {
+            captured_at: None,
+            member_count: 0,
+            disabled_count: 0,
+            missing_user_count: 0,
+            already_owned_count: 0,
+            eligible_count: 0,
+            remaining_qty: 0,
+            budget_required: 0,
+            budget_reserved: 0,
+        };
+        let d = build_coupon_tag_delta(&preview(), &s);
+        assert_eq!(d.member_count, 0);
+        assert!(d.explanation_codes.is_empty());
+        assert!(d.note.is_none());
+        let json = serde_json::to_value(&s).unwrap();
+        assert!(json["captured_at"].is_null());
+    }
+
+    #[test]
+    fn delta_codes_follow_fixed_order_and_note_matches_contract_style() {
+        let s = CouponTagBatchSnapshotInfo {
+            captured_at: Some(Utc.with_ymd_and_hms(2027, 1, 2, 4, 0, 5).unwrap()),
+            member_count: 203,
+            disabled_count: 6,
+            missing_user_count: 1,
+            already_owned_count: 2,
+            eligible_count: 194,
+            remaining_qty: 490,
+            budget_required: 194,
+            budget_reserved: 194,
+        };
+        let d = build_coupon_tag_delta(&preview(), &s);
+        assert_eq!(d.member_count, 3);
+        assert_eq!(d.disabled_count, 1);
+        assert_eq!(d.missing_user_count, 1);
+        assert_eq!(d.already_owned_count, 2);
+        assert_eq!(d.eligible_count, -1);
+        assert_eq!(d.remaining_qty, -10);
+        assert_eq!(
+            d.explanation_codes,
+            vec![
+                COUPON_TAG_DELTA_MEMBERS,
+                COUPON_TAG_DELTA_DISABLED,
+                COUPON_TAG_DELTA_MISSING,
+                COUPON_TAG_DELTA_ALREADY_OWNED,
+                COUPON_TAG_DELTA_BUDGET,
+            ]
+        );
+        assert_eq!(
+            d.note.as_deref(),
+            Some("执行快照较创建预览：成员 +3（禁用 +1、缺失 +1、已持有 +2），可发人数 195 → 194，剩余发放量 500 → 490")
+        );
+    }
+
+    #[test]
+    fn delta_sample_matches_section_example() {
+        let s = CouponTagBatchSnapshotInfo {
+            captured_at: Some(Utc.with_ymd_and_hms(2027, 1, 2, 4, 0, 5).unwrap()),
+            member_count: 203,
+            disabled_count: 6,
+            missing_user_count: 0,
+            already_owned_count: 2,
+            eligible_count: 195,
+            remaining_qty: 500,
+            budget_required: 195,
+            budget_reserved: 195,
+        };
+        let d = build_coupon_tag_delta(&preview(), &s);
+        assert_eq!(
+            d.explanation_codes,
+            vec![
+                COUPON_TAG_DELTA_MEMBERS,
+                COUPON_TAG_DELTA_DISABLED,
+                COUPON_TAG_DELTA_ALREADY_OWNED,
+            ]
+        );
+        assert_eq!(
+            d.note.as_deref(),
+            Some("执行快照较创建预览：成员 +3（禁用 +1、已持有 +2），可发人数 195 → 195，剩余发放量 500 → 500")
+        );
+    }
+
+    #[test]
+    fn query_param_validation_and_csv_escape() {
+        assert_eq!(
+            coupon_tag_parse_positive_id(Some("8"), "tag_id").unwrap(),
+            8
+        );
+        assert_eq!(
+            coupon_tag_parse_positive_id(Some("0"), "tag_id")
+                .unwrap_err()
+                .code,
+            "VALIDATION_ERROR"
+        );
+        assert_eq!(
+            coupon_tag_parse_positive_id(Some("abc"), "tag_id")
+                .unwrap_err()
+                .field
+                .as_deref(),
+            Some("tag_id")
+        );
+        assert_eq!(
+            coupon_tag_parse_positive_id(None, "tag_id")
+                .unwrap_err()
+                .field
+                .as_deref(),
+            Some("tag_id")
+        );
+        assert_eq!(
+            coupon_tag_parse_page(Some("0"), Some("500")).unwrap(),
+            (1, 100)
+        );
+        assert_eq!(coupon_tag_parse_page(None, None).unwrap(), (1, 20));
+        assert_eq!(
+            coupon_tag_parse_page(Some("abc"), None)
+                .unwrap_err()
+                .field
+                .as_deref(),
+            Some("page")
+        );
+        assert_eq!(
+            coupon_tag_parse_page(None, Some("1.5"))
+                .unwrap_err()
+                .field
+                .as_deref(),
+            Some("page_size")
+        );
+
+        assert_eq!(coupon_tag_csv_escape("普通昵称"), "普通昵称");
+        assert_eq!(coupon_tag_csv_escape("a,b"), "\"a,b\"");
+        assert_eq!(coupon_tag_csv_escape("说\"你好\""), "\"说\"\"你好\"\"\"");
+        assert_eq!(
+            coupon_tag_csv_escape("第一行\n第二行"),
+            "\"第一行\n第二行\""
+        );
+        assert_eq!(coupon_tag_csv_escape(""), "");
+    }
+
+    #[test]
+    fn beijing_time_serialization_for_sample_user_and_item() {
+        let ts = Utc.with_ymd_and_hms(2027, 1, 2, 4, 0, 0).unwrap();
+        let item = CouponTagItemView {
+            id: 1,
+            batch_id: 31,
+            user_id: 1001,
+            user_no: "U001001".to_string(),
+            nickname: "周予涵".to_string(),
+            status: COUPON_TAG_ITEM_GRANTED.to_string(),
+            skip_reason: None,
+            error_code: None,
+            error_message: None,
+            attempts: 1,
+            instance_id: Some(88001),
+            grant_id: Some(77001),
+            created_at: ts,
+            processed_at: Some(ts),
+            updated_at: ts,
+        };
+        let v = serde_json::to_value(&item).unwrap();
+        assert_eq!(v["created_at"], "2027-01-02T12:00:00+08:00");
+        assert_eq!(v["processed_at"], "2027-01-02T12:00:00+08:00");
+        assert!(v["skip_reason"].is_null());
+    }
+}

@@ -10,6 +10,7 @@ pub mod gateway;
 pub mod levels;
 pub mod model;
 pub mod recalc;
+pub mod tag_grant;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -28,6 +29,7 @@ use crate::asset::AssetService;
 use crate::user::UserService;
 
 pub use gateway::{MarketingContractGateway, MarketingCouponGateway};
+pub use tag_grant::SqlCouponTagReferenceGateway;
 
 pub struct MarketingServiceDeps {
     pub pool: PgPool,
@@ -45,6 +47,7 @@ pub struct MarketingService {
     pub(crate) operation_log: Arc<dyn OperationLogGateway>,
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) recalc_batch_size: i32,
+    pub(crate) coupon_tag_batch_size: i32,
 }
 
 impl MarketingService {
@@ -61,6 +64,11 @@ impl MarketingService {
                 .and_then(|v| v.parse::<i32>().ok())
                 .unwrap_or(DEFAULT_GROWTH_RECALC_BATCH_SIZE)
                 .clamp(1, 10_000),
+            coupon_tag_batch_size: std::env::var("COUPON_TAG_GRANT_BATCH_SIZE")
+                .ok()
+                .and_then(|v| v.parse::<i32>().ok())
+                .unwrap_or(DEFAULT_COUPON_TAG_BATCH_SIZE)
+                .clamp(1, 5_000),
         }
     }
 
