@@ -93,6 +93,9 @@ export interface ExchangeOrderItem {
   goods_id: number;
   goods_name: string;
   goods_type: string;
+  product_id: number | null;
+  sku_id: number | null;
+  legacy: boolean;
   points: number;
   status: string;
   idempotency_key: string;

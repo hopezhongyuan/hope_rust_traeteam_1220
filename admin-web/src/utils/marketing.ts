@@ -222,6 +222,7 @@ const ERROR_TEXT: Record<string, string> = {
   LEVEL_NAME_DUPLICATE: '等级名称已存在，请修改名称。',
   TOTAL_QTY_BELOW_ISSUED: '发放总量不能小于已发放数量。',
   COUPON_OFF_SHELF: '优惠券已停用，不可领取或发放。',
+  COUPON_TEMPLATE_NOT_FOUND: '所选优惠券模板不存在或已删除，请重新选择券模板。',
   COUPON_EXPIRED: '优惠券已过期。',
   COUPON_LIMIT_EXCEEDED: '已达到每人限领上限。',
   COUPON_SOLD_OUT: '优惠券发放量已领完。',

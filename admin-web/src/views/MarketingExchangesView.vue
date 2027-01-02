@@ -6,6 +6,7 @@ import { marketingApi, type ExchangeOrderItem } from '../api/marketing';
 import { navigate, route } from '../router';
 import { formatFullTime, formatBeijingDateTime } from '../utils/format';
 import { formatMoney, formatPoints, marketingErrorMessage, marketingStatusChipClass, marketingStatusLabel, parseNonNegativeInt } from '../utils/marketing';
+import { exchangeRecordCouponName, exchangeRecordStockSource, isCouponExchangeRecord } from '../utils/exchangeGoods';
 
 const filters = reactive({
   status: String(route.query.status || ''),
@@ -78,9 +79,15 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
             <tr v-for="item in items" :key="item.id" :data-exchange-no="item.exchange_no">
               <td class="num sticky-col sticky-edge"><b>{{ item.exchange_no }}</b></td>
               <td><div class="cell-ellipsis" :title="item.nickname || '—'">{{ item.nickname || '—' }}</div><div class="hint num">{{ item.user_no || `#${item.user_id}` }}</div></td>
-              <td><div class="cell-ellipsis" :title="item.goods_name">{{ item.goods_name }}</div><div class="hint">{{ item.goods_type === 'coupon' ? '优惠券' : '实物' }} · #{{ item.goods_id }}</div></td>
+              <td><div class="cell-ellipsis" :title="item.goods_name">{{ item.goods_name }}</div><div class="hint">{{ isCouponExchangeRecord(item) ? '优惠券 · 券模板发放' : `实物 · #${item.goods_id}` }}</div></td>
               <td class="num">{{ formatPoints(item.points) }}</td>
-              <td><div class="cell-ellipsis" :title="item.coupon ? `${item.coupon.name}（#${item.coupon.instance_id}）` : '—'">{{ item.coupon ? `${item.coupon.name}（#${item.coupon.instance_id}）` : '—' }}</div></td>
+              <td>
+                <template v-if="isCouponExchangeRecord(item)">
+                  <div class="cell-ellipsis" :title="exchangeRecordCouponName(item)">{{ exchangeRecordCouponName(item) }}</div>
+                  <div class="hint cell-ellipsis">{{ exchangeRecordStockSource(item) }}</div>
+                </template>
+                <div v-else class="cell-ellipsis" :title="item.coupon ? `${item.coupon.name}（#${item.coupon.instance_id}）` : '—'">{{ item.coupon ? `${item.coupon.name}（#${item.coupon.instance_id}）` : '—' }}</div>
+              </td>
               <td><span class="chip" :class="marketingStatusChipClass(item.status)">{{ marketingStatusLabel(item.status) }}</span></td>
               <td class="num muted">{{ formatBeijingDateTime(item.created_at) }}</td>
               <td class="td-right sticky-right sticky-right-edge"><button type="button" class="btn-link" :data-testid="`exchange-detail-${item.id}`" @click="detailItem = item">查看详情</button></td>
@@ -97,6 +104,7 @@ function changePage(p: number, size: number) { page.value = p; pageSize.value = 
         <div class="dialog-body">
           <div class="mkt-kv"><span>用户</span><span>{{ detailItem.nickname }}（{{ detailItem.user_no || detailItem.user_id }}）</span></div>
           <div class="mkt-kv"><span>兑换内容</span><span>{{ detailItem.goods_name }}</span></div>
+          <div class="mkt-kv"><span>库存口径</span><span data-testid="exchange-detail-stock-source">{{ exchangeRecordStockSource(detailItem) }}</span></div>
           <div class="mkt-kv"><span>消耗积分</span><b class="num">{{ formatPoints(detailItem.points) }} 积分</b></div>
           <div class="mkt-kv"><span>状态</span><span class="chip" :class="marketingStatusChipClass(detailItem.status)">{{ marketingStatusLabel(detailItem.status) }}</span></div>
           <div class="mkt-kv"><span>提交时间</span><span class="num">{{ formatFullTime(detailItem.created_at) }}</span></div>
