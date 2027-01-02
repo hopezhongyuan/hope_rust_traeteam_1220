@@ -1194,7 +1194,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | `coupon_instance` | 券实例：`template_id → coupon_template(id) ON DELETE RESTRICT`、`user_id`（不建跨模块外键）、`status`（unused/used/expired/voided）、`valid_from/valid_to`、`used_order_no/used_at`、时间；`uk_coupon_use` 部分唯一索引 `(used_order_no) WHERE used_order_no IS NOT NULL`（一单一券）；`ck_coupon_instance_used`（经 `20261225210000` 放宽）：used 必有订单号与核销时间；expired 允许保留使用字段（已核销后退款过期，审计可追溯）或两字段为空（未使用即过期）；unused/voided 必须清空；`idx_coupon_user (user_id, status, valid_to)`、`idx_coupon_instance_template` |
 | `coupon_claim_counter`（补充） | 每人限领计数：主键 `(template_id, user_id)`、`claimed_qty ≥ 0`、`updated_at`、`template_id` 级联删除；条件更新保证同人并发领取不超限 |
 | `coupon_grant` | 发放记录：`template_id`、`user_id`、`instance_id → coupon_instance(id) ON DELETE RESTRICT`、`channel`（claim/grant/exchange）、`operator`、`operator_id`（补充）、`created_at`；`idx_coupon_grant_template/user/created` |
-| `exchange_goods` | 兑换商品：`name`（≤60）、`type`（goods/coupon）、`points`（≥1）、`stock`（≥0；legacy 自管库存，绑定项仅为兼容保留列值，展示与扣减以 SKU 可售库存为准）、`coupon_template_id → coupon_template(id) ON DELETE RESTRICT`、`product_id?/sku_id?`（跨模块逻辑关联，`ck_exchange_goods_sku_binding` 要求两列同时 NULL 或同时非 NULL；NULL 即 `legacy=true`）、`status`、`created_by/updated_by`、时间；`uk_exchange_goods_active_sku` 部分唯一索引 `(sku_id) WHERE sku_id IS NOT NULL AND status='enabled'`；`idx_exchange_goods_product`、`idx_exchange_goods_status` |
+| `exchange_goods` | 兑换商品：`name`（≤60）、`type`（goods/coupon）、`points`（≥1）、`stock`（≥0；非自管项仅作兼容列值保留，展示与占用按库存源计算：绑 SKU 项取 SKU 可售库存，未绑 SKU 券类取券模板剩余可发量，仅未绑 SKU 实物 goods 沿用自管 `stock`，见 §28.7）、`coupon_template_id → coupon_template(id) ON DELETE RESTRICT`、`product_id?/sku_id?`（跨模块逻辑关联，`ck_exchange_goods_sku_binding` 要求两列同时 NULL 或同时非 NULL；NULL 即 `legacy=true`）、`status`、`created_by/updated_by`、时间；`uk_exchange_goods_active_sku` 部分唯一索引 `(sku_id) WHERE sku_id IS NOT NULL AND status='enabled'`；`idx_exchange_goods_product`、`idx_exchange_goods_status` |
 | `exchange_no_seq`（补充） | 兑换单号独立序列（不随业务回滚复用） |
 | `exchange_order` | 兑换单：`exchange_no`（`uk_exchange_no`）、`user_id`、`goods_id`、`goods_name/goods_type/points` 快照、`product_id?/sku_id?` 快照（`ck_exchange_order_sku_binding`；NULL 即该单来自 legacy 未绑定商品）、`status`（completed/failed）、`idempotency_key`（`uk_exchange_idem`）、`coupon_instance_id → coupon_instance(id) ON DELETE RESTRICT`、`created_at`；`idx_exchange_order_sku`、`idx_exchange_user`、`idx_exchange_created` |
 | `ad_config` | 弹窗广告：`title`（≤60）、`image_url`、`asset_id`（05 素材）、`jump_type`（product/category/page）、`jump_target`、`start_at/end_at`（可空，`ck_ad_window` 要求结束晚于开始）、`priority`（默认 0）、`status`、`created_by/updated_by`、时间；`idx_ad_status_priority (status, priority DESC, id DESC)` |
@@ -1223,8 +1223,8 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | GET | `/admin/marketing/points/rule` | `marketing:read` | 积分返还比例：`{id, ratio, ratio_tenths, status, updated_by, updated_at}` |
 | PUT/PATCH | `/admin/marketing/points/rule` | `marketing:config` | 保存比例 `{ratio}`：0–10 且最多 1 位小数（`0.5` → `ratio_tenths=5`，`1.0` → `10`），越界/多位小数 400 |
 | GET | `/admin/marketing/exchange-goods` | `marketing:read` | 兑换商品列表：`keyword/type/status/page/page_size`（`keyword` 匹配兑换名/绑定商品名/SKU 编码），返回 `product_id/sku_id/product_name/spec_text/sku_code/sku_available_stock/legacy/exchangeable` 与关联券模板名 |
-| POST | `/admin/marketing/exchange-goods` | `marketing:config` | 新增兑换商品：**必须**传 `sku_id`（>0；`product_id` 可省略由 SKU 推导，传入则须与 SKU 所属商品一致）；`name` 省略或空白时默认「商品名 规格名」（≤60 字截断），也可自定义覆盖；`type` 默认 `goods`；`points`（≥1）、`stock?`（非负；绑定项履约库存以 SKU 为准）、`coupon_template_id?`（券类必填且模板存在，商品类必须为空）、`status?`；校验见 §28 |
-| PATCH | `/admin/marketing/exchange-goods/{id}` | `marketing:config` | 编辑名称/积分价/状态，存量 legacy 行可继续改自管 `stock`，也可通过 `sku_id`（可同时核对 `product_id`）绑定到合法可售 SKU；已绑定行不可解绑成 NULL，`type` 与券模板不可变；启用或改绑重复 SKU 409 `EXCHANGE_SKU_DUPLICATE`；404 `EXCHANGE_GOODS_NOT_FOUND` |
+| POST | `/admin/marketing/exchange-goods` | `marketing:config` | 新增兑换商品：**实物（`type='goods'` 或省略）必须传 `sku_id`**（>0；`product_id` 可省略由 SKU 推导，传入则须一致）；**券类（`type='coupon'`）可不传 `sku_id`**（默认 `null`，券库存由券模板承载；显式传正整数 `sku_id` 则保持 SKU 绑定），但必传 `coupon_template_id`；`name` 省略或空白时券类默认取券模板名、实物默认「商品名 规格名」（≤60 字截断），也可自定义；`points`（≥1）、`stock?`（非负，非自管项仅写兼容列）、`status?`；校验见 §28 |
+| PATCH | `/admin/marketing/exchange-goods/{id}` | `marketing:config` | 编辑名称/积分价/状态；存量未绑实物 `legacy` 可继续改自管 `stock`，未绑 SKU 券类无需 `sku_id` 即可编辑/启停（`stock` 仅写兼容列，展示库存仍取券模板余量），两者均可通过 `sku_id`（可同时核对 `product_id`）绑定到合法可售 SKU；已绑定行不可解绑成 NULL，单独传 `product_id` 不带 `sku_id` 报 400 `field=sku_id`；`type` 与券模板不可变；启用或改绑重复 SKU 409 `EXCHANGE_SKU_DUPLICATE`；404 `EXCHANGE_GOODS_NOT_FOUND` |
 | GET | `/admin/marketing/exchange-goods/products` | `marketing:read` | 绑定商品检索（轻量、无需 `product:read`）：`keyword`（商品名/SPU/SKU 编码模糊，转义 `%_\\`）、`page/page_size`（默认 20，最大 100）；只返回 `status='on_sale'`、未软删且至少有一个可售 SKU 的商品，每项 `{product_id,name,spu_code,main_image_url}` + `total/page/page_size/has_more` |
 | GET | `/admin/marketing/exchange-goods/products/{product_id}/skus` | `marketing:read` | 列出该已上架、未软删商品下 `sku.deleted_at IS NULL` 且 `inventory_balance(on_hand - locked) > 0` 的可售 SKU（按 `sku_id` 升序，最多 500 条）：`{items:[{sku_id,product_id,spec_text,sku_code,available_stock}], total}` |
 | GET | `/admin/marketing/exchanges` | `marketing:read` | 兑换记录：`user_id/goods_id/status/from/to/page/page_size`，含用户号、昵称、`product_id/sku_id/legacy` 与券摘要 |
@@ -1257,8 +1257,8 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
 | --- | --- | --- |
 | GET | `/api/member/center` | 会员中心：当前等级（id/名称/阈值/折扣率/文案）、`growth_value`、`next_level`（含 `points_needed`）、`points_balance`（读 02 积分账户） |
 | GET | `/api/member/growth-ledger` | 成长值流水（`page/page_size`，倒序）：`change_value/balance_after/source/order_no/level_before/level_after`，返回 `growth_value/level_name` |
-| GET | `/api/points/goods` | 积分商城：仅 `status='enabled'` 兑换商品；`keyword/type/page/page_size`；返回 `product_id/sku_id/legacy` 等绑定字段；绑定项 `stock` 为 SKU 实时可售库存（`on_hand-locked`），`exchangeable` 还要求商品上架未删、SKU 未删且可售库存 >0；legacy 沿用自管 `stock` |
-| POST | `/api/points/exchanges` | 提交兑换 `{goods_id, idempotency_key}`：同事务扣 SKU 可售库存（legacy 则扣自管库存）+ 扣 02 积分 + 写库存/积分台账 + 落兑换单；返回 `{order, points_spent, points_balance}`（`order` 含 `product_id/sku_id/legacy`）；积分不足 409 `POINTS_INSUFFICIENT`、库存不足 409 `EXCHANGE_STOCK_INSUFFICIENT`、兑换商品停用或绑定商品/SKU 下架 409 `EXCHANGE_GOODS_UNAVAILABLE`、不存在 404 `EXCHANGE_GOODS_NOT_FOUND`、同键不同人/不同 `goods_id` 409 `IDEMPOTENCY_CONFLICT` |
+| GET | `/api/points/goods` | 积分商城：仅 `status='enabled'` 兑换商品；`keyword/type/page/page_size`；返回 `product_id/sku_id/legacy` 等绑定字段；绑 SKU 项 `stock` 为 SKU 实时可售库存（`on_hand-locked`），`exchangeable` 还要求商品上架未删、SKU 未删且可售库存 >0；未绑 SKU 券类 `stock` 为券模板剩余可发量 `max(total_qty-issued_qty,0)`，`exchangeable` 还要求模板 `enabled`、fixed 有效期未过期且余量 >0；未绑 SKU 存量实物沿用自管 `stock` |
+| POST | `/api/points/exchanges` | 提交兑换 `{goods_id, idempotency_key}`：同事务按库存源扣减（SKU 项扣 SKU 可售库存并写库存台账；未绑 SKU 券类原子占用券模板 `issued_qty` 并即时发券，不扣 SKU 库存也不写 `inventory_ledger`；未绑存量实物扣自管 `stock`）+ 扣 02 积分 + 写积分台账 + 落兑换单；返回 `{order, points_spent, points_balance}`（`order` 含 `product_id/sku_id/legacy`）；积分不足 409 `POINTS_INSUFFICIENT`、SKU 或存量实物库存不足 409 `EXCHANGE_STOCK_INSUFFICIENT`、券模板发放量占满 409 `COUPON_SOLD_OUT`、券达每人限领 409 `COUPON_LIMIT_EXCEEDED`、模板停用/过期 409 `COUPON_TEMPLATE_UNAVAILABLE`/`COUPON_EXPIRED`、兑换商品停用或绑定商品/SKU 下架 409 `EXCHANGE_GOODS_UNAVAILABLE`、不存在 404 `EXCHANGE_GOODS_NOT_FOUND`、同键不同人/不同 `goods_id` 409 `IDEMPOTENCY_CONFLICT` |
 | GET | `/api/points/exchanges` | 我的兑换记录：`status/page/page_size`，含 `product_id/sku_id/legacy`、券摘要与有效期 |
 | GET | `/api/points/exchanges/{exchange_no}` | 兑换单详情（含 `product_id/sku_id/legacy`；仅本人，他人/不存在 404 `EXCHANGE_NOT_FOUND`） |
 | POST | `/api/points/exchanges/{exchange_no}/cancel` | 撤销入口：存在且属于本人统一 409 `EXCHANGE_FINAL`，积分/库存/流水不变（E-23）；不存在 404 |
@@ -1294,7 +1294,7 @@ C 端接口（`MpUser`，02 真实用户会话令牌；后台令牌与内部令�
   - 券总量超发（E-20 并发）：`UPDATE coupon_template SET issued_qty = issued_qty + 1 WHERE id=$1 AND status='enabled' AND issued_qty < total_qty RETURNING issued_qty, total_qty`（批量发放为 `issued_qty + n <= total_qty`），失败 409 `COUPON_SOLD_OUT` 并回滚已占限领计数。
   - 同人并发领取：`coupon_claim_counter` 主键 `(template_id, user_id)` + `INSERT ... ON CONFLICT DO UPDATE SET claimed_qty = claimed_qty + 1 WHERE claimed_qty < per_user_limit RETURNING claimed_qty`，无返回即达限领（409 `COUPON_LIMIT_EXCEEDED`）；批量发放/兑换券同样经该条件更新。
   - 同券并发核销（E-21）：`UPDATE coupon_instance SET status='used', used_order_no=$order_no, used_at=$now WHERE id=$1 AND user_id=$2 AND status='unused' AND valid_from <= $now AND valid_to >= $now RETURNING id`，无返回时诊断原因（`COUPON_USED`/`COUPON_EXPIRED`/`COUPON_NOT_STARTED`/`COUPON_UNAVAILABLE`）并回滚整笔 paid；`uk_coupon_use` 部分唯一索引兜底一单一券。
-  - 积分兑换库存：绑定 SKU 项在同一事务执行 `UPDATE inventory_balance SET on_hand = on_hand - 1, version = version + 1 WHERE sku_id=$1 AND on_hand - locked >= 1 RETURNING on_hand, locked` 并写 `inventory_ledger`（`biz_type='out'`、`doc_type='exchange'`、`doc_no=exchange_no`、幂等键 `exchange:{exchange_no}:{sku_id}`），与普通下单锁库存共用 `inventory_balance` 行锁与可售量条件，防跨场景超卖；legacy 未绑定项沿用 `UPDATE exchange_goods SET stock = stock - 1 ... WHERE stock >= 1`。
+  - 积分兑换库存：绑定 SKU 项在同一事务执行 `UPDATE inventory_balance SET on_hand = on_hand - 1, version = version + 1 WHERE sku_id=$1 AND on_hand - locked >= 1 RETURNING on_hand, locked` 并写 `inventory_ledger`（`biz_type='out'`、`doc_type='exchange'`、`doc_no=exchange_no`、幂等键 `exchange:{exchange_no}:{sku_id}`），与普通下单锁库存共用 `inventory_balance` 行锁与可售量条件，防跨场景超卖；未绑 SKU 券类不在此处扣库存，改由同一步券模板原子占用 `UPDATE coupon_template SET issued_qty = issued_qty + 1 ... WHERE issued_qty < total_qty` 承载（券模板 `issued_qty` 即占用口径，跨领券/发放/兑换共享）；仅存量未绑 `goods` legacy 实物沿用 `UPDATE exchange_goods SET stock = stock - 1 ... WHERE stock >= 1`。
   - 积分扣减（E-06/E-04）：02 `internal_point_change_on` 以账户行 `FOR UPDATE` + 条件更新保证余额不为负，同事务内失败整体回滚（库存、券发放量、限领计数一并回滚）；不足映射 409 `POINTS_INSUFFICIENT`。
   - paid 并发/重复：`INSERT INTO marketing_order ... ON CONFLICT DO NOTHING` 抢占 + 已存在分支 `FOR UPDATE` 校验一致性后幂等返回；`paid` 业务全在同一事务内，券核销/成长值/积分/回写 `marketing_order` 同时提交或回滚。
   - refund 并发/重放：对 `refund_no` 取 `pg_advisory_xact_lock(hashtext('marketing:refund:{refund_no}'))` 串行化 + `uk_marketing_refund_idem/no`；订单行 `FOR UPDATE` 后累计退款校验。
@@ -2470,13 +2470,13 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 ### 28.1 请求/响应与前端接入契约
 
 - **后台列表与 C 端积分商城/兑换记录**：`ExchangeGoodsItem` 新增 `product_id: number|null`、`sku_id: number|null`、`product_name: string|null`、`spec_text: string|null`、`sku_code: string|null`、`sku_available_stock: number|null`、`legacy: boolean`；`ExchangeOrderItem` 新增 `product_id`、`sku_id`、`legacy`。`legacy = (sku_id IS NULL)`，由服务端计算，前端不可通过请求指定。
-- **库存展示口径**：绑定 SKU 项的 `stock` 返回当前 SKU 可售库存 `max(inventory_balance.on_hand - inventory_balance.locked, 0)`，`sku_available_stock` 同值；`legacy=true` 时 `stock` 为 `exchange_goods.stock` 自管库存、`sku_available_stock=null`。绑定项 `exchangeable` = 兑换商品 `enabled` 且商品 `status='on_sale'` 未软删、SKU 未软删、可售库存 >0；legacy 仍为 `enabled` 且自管 `stock >0`。
+- **库存展示口径**：按三类库存源判定（见 §28.7）：① `sku_id` 非空（含显式绑 SKU 券类）时 `stock` 返回当前 SKU 可售库存 `max(inventory_balance.on_hand - inventory_balance.locked, 0)`，`sku_available_stock` 同值，`exchangeable` = 商品 `enabled` 且商品 `status='on_sale'` 未软删、SKU 未软删、可售库存 >0；② `sku_id` 为 NULL 且 `type='coupon'` 时，`stock` 为券模板剩余可发量 `max(total_qty - issued_qty, 0)`，`sku_available_stock=null`，`exchangeable` = 商品 `enabled` 且券模板 `status='enabled'`、fixed 有效期 `valid_to` 未早于当前时钟且剩余可发量 >0；③ `sku_id` 为 NULL 且 `type='goods'`（存量 legacy 实物）时，`stock` 为 `exchange_goods.stock` 自管库存、`sku_available_stock=null`，`exchangeable` 仍为 `enabled` 且自管 `stock >0`。三种情况下 `legacy` 均按 `(sku_id IS NULL)` 计算。
 - **新建兑换商品** `POST /admin/marketing/exchange-goods`（`marketing:config`）：
-  - 必传 `sku_id`（正整数）；`product_id` 可选，省略时由 SKU 权威推导，传入时必须等于 SKU 所属商品。
-  - `name` 可省略或为空白：默认 `"{商品名} {规格名}"`（规格名空则只取商品名，按字符截断至 60 字）；传非空字符串时按自定义名保存（trim 后 1–60 字）。
-  - `type` 可省略默认 `goods`（显式传入仍只接受 `goods|coupon`）；`points` 必填 `>0`；`stock` 可选非负整数（仅为兼容旧表单保留，绑定项履约与展示均不采用该列值）；`status` 默认 `enabled`。
-  - `type='coupon'` 仍按原 DB CHECK 要求非空 `coupon_template_id`（模板须存在），普通实物兑换使用 `type='goods'`（不可传 `coupon_template_id`）。券类若绑定 SKU，兑换时 SKU 扣减与券发放条件都生效；存量未绑定券类 legacy 保持只发自管库存与券模板。
-  - 明确拒绝新建未绑定 SKU 行：缺 `sku_id`（包括仅传 `legacy:true`、或传 `sku_id:null`）一律 400 `VALIDATION_ERROR`（`field="sku_id"`）。
+  - 实物 `type='goods'`（或省略）仍必传正整数 `sku_id`（缺省、`null` 或 `<=0` 一律 400 `VALIDATION_ERROR`，`field="sku_id"`）；券类 `type='coupon'` 允许省略 `sku_id` 或传 `null`（落库 `sku_id` 与 `product_id` 均为 NULL），但此时不得单独传 `product_id`（否则 400 `field="sku_id"`）；券类显式传正整数 `sku_id` 时仍校验并写入 SKU 绑定。绑 SKU 时 `product_id` 可选，省略时由 SKU 权威推导，传入时必须等于 SKU 所属商品。
+  - `name` 可省略或为空白：券类默认取关联券模板名称，实物默认取 `"{商品名} {规格名}"`（规格名空则只取商品名，按字符截断至 60 字）；传非空字符串时按自定义名保存（trim 后 1–60 字）。
+  - `type` 可省略默认 `goods`（显式传入仍只接受 `goods|coupon`）；`points` 必填 `>0`；`stock` 可选非负整数（仅为兼容旧表单保留，SKU 绑定项与未绑 SKU 券类的履约与展示均不采用该列值）；`status` 默认 `enabled`。
+  - `type='coupon'` 仍按原 DB CHECK 要求非空 `coupon_template_id`（缺失报 400 `field="coupon_template_id"`，模板不存在报 404 `COUPON_TEMPLATE_NOT_FOUND`），普通实物兑换使用 `type='goods'`（不可传 `coupon_template_id`）。券类不绑 SKU 时库存占用完全走券模板发放量；券类若显式绑定 SKU，则保留原「SKU 库存扣减与券发放同时生效」语义（见 §28.7）。
+  - 未绑定 SKU 的新建限制只针对 `type='goods'` 实物商品（缺 `sku_id` 或伪造 `legacy:true` 均返回 400 `field="sku_id"`）；`type='coupon'` 不再强制 `sku_id`，与 UX8 已确认交互稿 §2.6 优惠券分支「仅提交 `type` 与 `coupon_template_id`」对齐。
 - **编辑** `PATCH /admin/marketing/exchange-goods/{id}`（`marketing:config`）：支持 `name/points/stock/status`；可选传不同的 `sku_id` 将存量 legacy 绑定或更换 SKU（须通过完整 SKU 存在/上架/可售库存校验且启用态不重复），不支持传 `null` 解绑已绑定行；仅传 `product_id` 或相同 `sku_id` 时须与当前绑定商品一致。为便于运营止损，**目标为 `disabled`（停用）或在未换 SKU 情况下保持 `enabled` 仅改非绑定字段时不重复以 SKU 实时下架/缺货阻断保存**（兑换下单仍实时拒绝）；**停用项从 `disabled` 重新启用到 `enabled` 时**若未走换绑分支则重校 SKU 已上架且可售库存 >0，所有启用绑定均做同 SKU 查重。
 - **关键词搜商品 → 列可售 SKU**（均只需 `marketing:read`，不依赖 `product:read`，避免积分运营角色额外授权）：
   1. `GET /admin/marketing/exchange-goods/products?keyword=<关键词>&page=1&page_size=20`：`keyword` 匹配 `product.name`、`spu_code` 或未删 SKU `code`（`ILIKE` 且 `%/_/\\` 已转义）；只返回已上架未删且至少有一个可售 SKU 的商品。响应 `{items:[{product_id,name,spu_code,main_image_url}], total, page, page_size, has_more}`。（UX8 起本期保留兼容旧弹窗；新兑换商品选择器改走 `GET /admin/products?only_sellable=true`，可售口径与本接口 `EXCHANGE_PRODUCT_OPTION_WHERE` 完全一致，见 §43.4 与 §43.8 取舍 6。）
@@ -2487,7 +2487,8 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 
 | HTTP | `code` | 场景 | 附加字段 |
 | --- | --- | --- | --- |
-| 400 | `VALIDATION_ERROR` | `sku_id` 缺失/`<=0`（新建未绑定）；`points <=0`；自定义 `name` 超 60；`stock <0`；`product_id` 只在未绑 SKU 编辑时单独出现 | `field`（`sku_id`/`points`/`name`/`stock`/`product_id`） |
+| 400 | `VALIDATION_ERROR` | 新建实物（`type='goods'`）缺 `sku_id` 或任意类型 `sku_id <=0`；券类缺 `coupon_template_id`；`points <=0`；自定义 `name` 超 60；`stock <0`；`product_id` 只在未绑 SKU 编辑/新建时单独出现（此时 `field=sku_id`） | `field`（`sku_id`/`coupon_template_id`/`points`/`name`/`stock`） |
+| 409 | `COUPON_SOLD_OUT` | 兑换发券时券模板发放量已满（`issued_qty >= total_qty`），同事务回滚不扣积分、不残留限领计数 | — |
 | 401 / 403 | 既有鉴权错误码 / `FORBIDDEN` | 未带后台令牌或令牌无效 / 缺 `marketing:read` 或 `marketing:config` | 无权限按既有规则落 `operation_log` |
 | 404 | `SKU_NOT_FOUND` | `sku_id` 不存在、SKU 已软删或其商品已软删 | — |
 | 404 | `COUPON_TEMPLATE_NOT_FOUND` | `type=coupon` 指定的券模板不存在 | — |
@@ -2506,18 +2507,19 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 1. **开启 PostgreSQL 事务** → `pg_advisory_xact_lock(hashtext('marketing:exchange:' || idempotency_key))` 串行化同一幂等键。
 2. **幂等先查**：按 `idempotency_key` 查 `exchange_order`。已存在且 `user_id`、`goods_id` 均一致：返回原 `order`（含原 `exchange_no`）与当前积分余额，**不扣积分、不扣库存、不写流水**，即使之后商品下架或库存售罄也返回原成功单；`user_id` 不同或 `goods_id` 不同 → 409 `IDEMPOTENCY_CONFLICT` 并回滚。唯一索引 `uk_exchange_idem` 兜底。
 3. **锁定兑换商品并判状态**：`SELECT ... FROM exchange_goods WHERE id=$1 FOR UPDATE`；不存在 → 404 `EXCHANGE_GOODS_NOT_FOUND`，`status != 'enabled'` → 409 `EXCHANGE_GOODS_UNAVAILABLE`（message「兑换商品已下架」）。先判 `exchange_goods` 停用再看 SKU 状态与库存。
-4. **库存扣减（二选一）**：
+4. **库存扣减（按库存源三选一）**：
    - **绑定 SKU（`sku_id` 非空）**：`SELECT ... FROM sku JOIN product LEFT JOIN inventory_balance ... FOR SHARE OF s, p` 校验绑定 `product_id` 一致、商品 `status='on_sale'` 且商品/SKU 未软删；任一不满足或 SKU 已被物理删除 → 409 `EXCHANGE_GOODS_UNAVAILABLE`（message「绑定商品已下架或不可兑换」）。随后原子执行 `UPDATE inventory_balance SET on_hand=on_hand-1, version=version+1, updated_at=$now WHERE sku_id=$1 AND on_hand - locked >= 1 RETURNING on_hand, locked`；0 行（可售不足，含被普通订单全部锁定的情况）→ 409 `EXCHANGE_STOCK_INSUFFICIENT`（message「SKU 可售库存不足」）。受影响 1 行则同事务插入 `inventory_ledger`：`biz_type='out'`、`change_qty=-1`、`on_hand_before/after`、`locked_before/after`（锁定量不变）、`doc_type='exchange'`、`doc_no=exchange_no`、`idempotency_key='exchange:' || exchange_no || ':' || sku_id`、`operator_name='points_exchange'`。
-   - **legacy 未绑定（`sku_id` 为 NULL）**：沿用 `UPDATE exchange_goods SET stock=stock-1 ... WHERE status='enabled' AND stock>=1`；不足 → 409 `EXCHANGE_STOCK_INSUFFICIENT`，不触碰任何 SKU 库存。
+   - **未绑 SKU 券类（`sku_id` 为 NULL 且 `type='coupon'`）**：跳过 `exchange_goods.stock` 自管扣减与一切 SKU 库存动作，不产生 `inventory_ledger`；可兑换量与占用完全由下一步骤的 `coupon_template.issued_qty < total_qty` 原子条件更新承载（满额报 409 `COUPON_SOLD_OUT`）。
+   - **未绑 SKU 存量实物（`sku_id` 为 NULL 且 `type='goods'`）**：沿用 `UPDATE exchange_goods SET stock=stock-1 ... WHERE status='enabled' AND stock>=1`；不足 → 409 `EXCHANGE_STOCK_INSUFFICIENT`，不触碰任何 SKU 库存。
 5. **券与积分同事务**：券类按 §16 原规则校验模板启用/未过期、条件增加 `issued_qty`、检查每人限领并生成券实例与 `coupon_grant(channel='exchange')`；调用 `internal_point_change_on` 扣减 `goods.points`，积分不足映射 409 `POINTS_INSUFFICIENT`。
 6. **落单与整体提交/回滚**：插入 `exchange_order(status='completed', product_id, sku_id, points, goods_name, goods_type, exchange_no, idempotency_key, coupon_instance_id)` 并读回明细，最后 `COMMIT`。外层对内部函数返回的所有 `Err` 统一显式 `ROLLBACK`，保证积分不足、券超发/限领/停用/过期、台账写入失败等任一错误都不会留下已扣 SKU 库存、部分积分扣减或流水。
 7. **防超卖与死锁规避**：可售库存扣减与普通下单 `lock_stock_on` 同样以 `on_hand - locked >= qty` 条件更新同一 `inventory_balance` 行，普通下单锁定量会压缩兑换可用量。兑换事务内固定锁顺序为 `exchange_goods → sku/product(SHARE) → inventory_balance → coupon_template → point_account`；后台 `PATCH` 只更新 `exchange_goods` 单行（SKU 预校验在更新语句前完成），不与库存锁交叉成环。
-8. **追溯与对账键**：`exchange_order.id / exchange_no` 为业务主索引；积分侧 `point_ledger(biz_type='exchange', biz_id=exchange_no, idempotency_key='exchange:'||exchange_no)`；库存侧 `inventory_ledger(doc_type='exchange', doc_no=exchange_no, biz_type='out', change_qty=-1, idempotency_key='exchange:'||exchange_no||':'||sku_id)`。成功绑定兑换一单严格对应「1 行 `exchange_order` + 1 行 `point_ledger`（02 内既有规则）+ 1 行 `inventory_ledger`（-1）」。`inventory_ledger.biz_type='out'` 会被 07 出库/库存周转统计按既有口径计入出库。
+8. **追溯与对账键**：`exchange_order.id / exchange_no` 为业务主索引；积分侧 `point_ledger(biz_type='exchange', biz_id=exchange_no, idempotency_key='exchange:'||exchange_no)`；库存侧 `inventory_ledger(doc_type='exchange', doc_no=exchange_no, biz_type='out', change_qty=-1, idempotency_key='exchange:'||exchange_no||':'||sku_id)`。成功绑定 SKU 的兑换一单严格对应「1 行 `exchange_order` + 1 行 `point_ledger`（02 内既有规则）+ 1 行 `inventory_ledger`（-1）」；未绑 SKU 券类一单对应「1 行 `exchange_order(product_id=NULL, sku_id=NULL)` + 1 行 `point_ledger` + 1 行 `coupon_instance` + 1 行 `coupon_grant(channel='exchange')` + 券模板 `issued_qty +1`」，且 `inventory_ledger` 为 **0** 行；未绑 SKU 存量实物为「1 行 `exchange_order` + 1 行 `point_ledger` + `exchange_goods.stock -1`」，同样不写 `inventory_ledger`。`inventory_ledger.biz_type='out'` 会被 07 出库/库存周转统计按既有口径计入出库。
 
 ### 28.4 存量 legacy 兼容规则
 
-- 迁移把既有 `exchange_goods` 行的 `product_id/sku_id` 留为 NULL（不根据 `name` 猜商品）。这些行在所有后台/C 端列表、详情与兑换响应中带 `legacy=true`，在 C 端展示和兑换继续使用 `exchange_goods.stock`、`status`、原 `type`/券模板规则。
-- legacy 行可继续通过 `PATCH` 改名、调积分、调自管 `stock`、启停；也可显式传一个合法 `sku_id` 完成绑定（绑定后转为 `legacy=false` 并受 SKU 库存规则约束）。接口不提供把已绑定行清空为 legacy 的能力，也不允许 `POST` 新建任何 `sku_id` 为空的同类项（即使请求体伪造 `legacy:true`）。
+- 迁移把既有 `exchange_goods` 行的 `product_id/sku_id` 留为 NULL（不根据 `name` 猜商品）。这些行在所有后台/C 端列表、详情与兑换响应中带 `legacy=true`（`legacy` 定义始终为 `sku_id IS NULL`，本次不变）。未绑 SKU 存量实物（`type='goods'`）继续使用 `exchange_goods.stock` 自管库存、`status`、原 `type` 规则；未绑 SKU 券类（`type='coupon'`）自本次 P0 修复起 `stock` 展示值与可兑换余量改按券模板剩余可发量 `max(total_qty - issued_qty, 0)` 返回，下单占用改走 `issued_qty`（数据库 `exchange_goods.stock` 列原值保留不改写，详见 §28.7）。
+- legacy 行可继续通过 `PATCH` 改名、调积分、启停；未绑存量实物行还可调自管 `stock`（未绑券类的 `stock` 入参仅更新兼容列，不影响展示与履约）。也可显式传一个合法 `sku_id` 完成绑定（绑定后转为 `legacy=false` 并受 SKU 库存规则约束）。接口不提供把已绑定行清空为未绑定（传 `null` 解绑）的能力，也不允许 `POST` 新建 `sku_id` 为空的 `goods` 实物项（即使请求体伪造 `legacy:true`）；`POST` 新建未绑 SKU 的 `coupon` 券类是本次明确放开的正式能力。
 - **不批量自动转绑定**：只有运营显式对某行发起合法 `sku_id` 编辑才把 legacy 转为绑定项；转换校验要求 SKU 存在、商品上架、可售库存 >0 且不与其他启用绑定冲突。
 
 ### 28.5 迁移、锁影响、权限与回退预案
@@ -2538,23 +2540,68 @@ SQL 拼接使用 `sqlx::QueryBuilder<Postgres>`，字段与运算符只由固定
 
 ### 28.6 本次验证与测试覆盖
 
-- 新增 HTTP + 真实 PostgreSQL 集成测试文件 `crates/api/tests/exchange_sku_tests.rs`，共 **9 项**：前 8 项在实现前首次执行 **8 failed / 0 passed**（RED 原因为接口 404/绑定字段与约束未实现/迁移文件不存在），第 9 项（下架/缺货后停用与换绑生命周期）亦先复现 RED（原实现对同 SKU 仅改名也返回 409 `PRODUCT_NOT_ON_SALE`）后修复通过：
-  1. `exchange_sku_search_and_binding_validation`：关键词按名称/SPU/中文/通配符转义搜已上架有货商品、权限隔离（无权限 403）、可售 SKU 过滤零可用/软删 SKU、`available_stock = on_hand-locked`、缺 `sku_id`（含伪造 `legacy:true` 与券类未绑定）拒绝、积分 0、SKU 不存在/软删、草稿/下架商品、商品与 SKU 不匹配、默认名称与自定义名称、后台列表绑定字段。
+- 新增 HTTP + 真实 PostgreSQL 集成测试文件 `crates/api/tests/exchange_sku_tests.rs`：最初 9 项（前 8 项在实现前首次执行 **8 failed / 0 passed**，第 9 项亦先复现 RED 后通过）；本次 UX8 P0 修复再新增第 10–14 项（见 §28.7），现共 **14 项**：
+  1. `exchange_sku_search_and_binding_validation`：关键词按名称/SPU/中文/通配符转义搜已上架有货商品、权限隔离（无权限 403）、可售 SKU 过滤零可用/软删 SKU、`available_stock = on_hand-locked`、实物缺 `sku_id`（含伪造 `legacy:true`）拒绝、券类未绑定可创建且按券模板余量展示、`sku_id<=0` 与只传 `product_id` 拒绝、积分 0、SKU 不存在/软删、草稿/下架商品、商品与 SKU 不匹配、默认名称与自定义名称、后台列表绑定字段。
   2. `exchange_sku_duplicate_binding_concurrent_and_lifecycle`：6 路并发创建同一 SKU 恰 1 个成功、其余 409 `EXCHANGE_SKU_DUPLICATE`；重复项停用不能启用、原项停用后启用另一项成功、改自定义名/积分与积分负数拒绝。
   3. `exchange_sku_atomic_deduction_traceability_and_idempotency`：创建传 `stock=999` 但真实履约按 `on_hand=3, locked=1`；兑换后 `on_hand` 减 1、`locked` 不变、积分扣减；串行重放不重复扣/不重复写台账；同键改投其他 `goods_id` 409 `IDEMPOTENCY_CONFLICT`；`point_ledger` 与 `inventory_ledger` 各 1 行可对账；后台/用户侧记录与 C 端列表返回绑定字段和实时可售库存。
   4. `exchange_sku_concurrent_no_oversell_and_concurrent_replay`：可售 3（`on_hand=5, locked=2`）由 12 个不同用户 12 路并发抢兑，恰好 3 成功 9 个 `EXCHANGE_STOCK_INSUFFICIENT`，终态 `on_hand=2, locked=2`、只落 3 单、总扣积分 `3×points`；同用户同幂等键 10 路并发全部 200 且返回同一单、只扣一次积分和库存、只落 1 单。
   5. `exchange_sku_failure_codes_and_transaction_rollback`：积分不足 409 `POINTS_INSUFFICIENT` 且 SKU 库存回滚不变；商品转 `off_sale`、SKU 软删、兑换商品 `disabled` 分别验证 409 `EXCHANGE_GOODS_UNAVAILABLE`；创建后库存被全部锁定 409 `EXCHANGE_STOCK_INSUFFICIENT`；全部失败 0 张 `exchange_order`、0 行积分兑换流水、积分/库存台账零漂移。
   6. `exchange_legacy_unbound_keeps_original_behavior_and_marked_legacy`：存量未绑定 `goods` 行标记 `legacy=true`、继续扣自管 `stock`、不动 SKU 库存、积分正常扣，售罄报 `EXCHANGE_STOCK_INSUFFICIENT`，改库存/停用后报 `EXCHANGE_GOODS_UNAVAILABLE` 且保留 `legacy`。
-  7. `exchange_legacy_coupon_still_issues_coupon_without_sku`：存量未绑定 `coupon` 行仍可正常即时发券（`channel='exchange'`、关联模板与有效期）、扣自管 `stock` 与积分并标 `legacy=true`。
+  7. `exchange_legacy_coupon_still_issues_coupon_without_sku`：存量未绑定 `coupon` 行正常即时发券（`channel='exchange'`、关联模板与有效期）、按券模板 `issued_qty` 占用、不扣自管 `stock` 与 SKU 库存、不扣积分失败回滚并标 `legacy=true`。
   8. `exchange_sku_migration_reversible_and_preserves_existing_unbound_rows`：在独立 schema 先只执行本迁移之前的全部 `up` 并插入存量未绑定行，再执行本迁移 `up`（存量行保持 NULL 且数值不变）→ 验证数据库部分唯一索引 SQLSTATE 23505 与 disabled 不占名额 → 执行 `down`（四个新列与约束/索引移除、原行与库存保留）→ 再执行 `up`（四个可空列恢复）。
   9. `exchange_sku_update_disable_unavailable_and_legacy_rebind`：商品转下架且 SKU 全被锁定后，后台带完整 `product_id/sku_id` 表单改名及停用仍 200；重新启用依次校验商品上架（`PRODUCT_NOT_ON_SALE`）与可售库存（`EXCHANGE_STOCK_INSUFFICIENT`），恢复后启用成功；legacy 行绑定同 SKU 在原启用项存在时 409 `EXCHANGE_SKU_DUPLICATE`、原项停用后绑定成功并转为 `legacy=false`。
-- 既有回归更新：`marketing_tests.rs` 原自管库存/发券/并发断言改由显式 `seed_legacy_exchange_goods` 直插存量行驱动（原断言全部保留并继续通过），券模板缺失/库存负数校验先附合法 `sku_id` 以继续覆盖原校验分支，并补显式断言未绑定 `POST` 返回 400 `field=sku_id`；`mkt_decoration_gateway_auth_and_migration_reversible` 回退/恢复序列更新为 `20261228180000.down → 20261225210000.down → 20261225200000.down → 20261225200000.up → 20261225210000.up → 20261228180000.up`。
+- 既有回归更新：`marketing_tests.rs` 原自管库存/发券/并发断言改由显式 `seed_legacy_exchange_goods` 直插存量行驱动，券模板缺失/库存负数校验先附合法 `sku_id` 以继续覆盖原校验分支，断言未绑定 `POST` 对 `type='goods'` 返回 400 `field=sku_id`；本次 `mkt_exchange_n03_n04_n14_e04_e23` 同步更新未绑券类断言为「发券后 `issued_qty` +1、券模板剩余量减 1、`exchange_goods.stock` 自管列保持原值不变」，未绑 `goods` 自管扣减断言保持不变；`mkt_decoration_gateway_auth_and_migration_reversible` 回退/恢复序列保持 `20261228180000.down → 20261225210000.down → 20261225200000.down → 20261225200000.up → 20261225210000.up → 20261228180000.up`（本次零迁移变更）。
 - **查询计划核对（只读 `EXPLAIN (COSTS OFF)`，未执行 `ANALYZE`）**：商品检索走 `idx_product_published` + `Nested Loop Semi Join`，SKU 存在性与可售库存用 `idx_sku_product` 和 `pk_inventory_balance`（条件 `on_hand - locked > 0`）；单商品可售 SKU 列表为 `idx_sku_product (product_id, deleted_at)` → `pk_inventory_balance` 主键连接；启用 SKU 查重为 `Index Only Scan using uk_exchange_goods_active_sku`。关键词为前后 `%...%` 包含匹配，名称列不做不可用的前缀 B-tree 假设；运营后台小分页（默认 20，最大 100）可接受。
 - **迁移 CLI 实测**：独立全新数据库执行 `MIGRATION_DATABASE_URL=... cargo run --locked --bin migrate` 成功写入 `_sqlx_migrations`（`version=20261228180000, success=true`）；随后手工执行本迁移 `down.sql`（4 个目标列均移除）与 `up.sql`（3 个索引均恢复）后再次执行 `cargo run --locked --bin migrate` 通过。
 - **自检命令与结果（提交前实测，退出码均为 0）**：
   - `cargo fmt --all -- --check`：通过。
   - `cargo clippy --workspace --all-targets --locked -- -D warnings`：通过（0 warning）。
   - `TEST_DATABASE_URL=postgresql://postgres@127.0.0.1:55439/hope_exchange_test cargo test --workspace`（本任务沙箱内独立启动的 PostgreSQL 17.12 实例，非共享/他人库；`Cargo.lock` 未改动）：**33 个测试套件全部 `ok`，639 passed / 0 failed / 0 ignored / 0 filtered out**；日志中 `skip integration test` 出现 **0** 次，数据库集成测试全部实际执行。基线（含首轮 8 个新测试）为 638 项全绿，补齐第 9 项生命周期测试后 639 项全绿，较 §27 记录的 630 项净增 **9** 项集成测试，既有测试零回退。普通合并最新 `origin/main`（含 `4ad7a65` Rust 1.101.0 工具链钉版）后，已在 `rustc 1.101.0` 下再次执行 `cargo fmt --all -- --check`、`cargo clippy --workspace --all-targets --locked -- -D warnings` 与上述 `cargo test --workspace`，结果完全一致（639 passed / 0 failed / 0 skip）。该结果为本岗位自检证据，不替代质量岗独立复核放行；前端联调与真机不在本后端任务验证范围。
+
+### 28.7 UX8 P0 修复：券类放开 SKU 绑定并按券模板承载库存
+
+- **根因与口径取舍**：提交 `8e58361`（`feat(marketing): bind points exchange goods to SKU`）在 `admin_create_exchange_goods` 对 `goods` 与 `coupon` 一刀切强制 `sku_id` 必填，导致后台券类只提交 `type='coupon' + coupon_template_id` 时返回 400 `VALIDATION_ERROR field=sku_id`（「新建兑换商品必须选择具体 SKU」）。经核查，SKU 对券类的发券链路毫无作用（`grant_exchange_coupon` 只锁 `coupon_template` 并按 `issued_qty < total_qty` 发放与计限领），强行绑 SKU 反而会让发虚拟券去扣实物 SKU 库存、写实物出库 `inventory_ledger`，且绑定商品下架后券也无法兑换。UX8 已批准交互修订稿 §2.6 优惠券分支明确「不显示商品选择、可售规格、SKU 库存；保存仅提交 `type: 'coupon'` 与 `coupon_template_id`」。故按**路径 1（语义正确优先）**放开券类 `sku_id`，不走路径 2。
+- **券类与商品类区分（既有字段，无新增 type）**：`exchange_goods."type"` 区分 `'goods'` / `'coupon'`（领域常量 `EXCHANGE_TYPE_GOODS` / `EXCHANGE_TYPE_COUPON`），`type` 与 `coupon_template_id` 在 `PATCH` 中不可变；`ck_exchange_goods_coupon` 保证 `type='coupon'` 必有 `coupon_template_id`、`type='goods'` 必无 `coupon_template_id`。注意 `coupon_template."type"` 是券面优惠类型（`full_reduction`/`no_threshold`），与兑换商品 `type` 无关。
+- **新建契约（给 04 对齐）**：券类 `POST /admin/marketing/exchange-goods` 传 `{type:'coupon', coupon_template_id, points, name?, status?, stock?}` 即可成功（201/200 按既有路由返回 `ExchangeGoodsItem`）：
+  - `sku_id`/`product_id` 省略或 `null` 时落库均为 NULL；显式传 `sku_id` 为正整数时仍走完整 SKU 绑定校验与扣库存语义（向后兼容历史显式绑 SKU 券）；`sku_id<=0` 报 400 `field=sku_id`；只传 `product_id` 不传 `sku_id` 报 400 `field=sku_id`。
+  - `name` 省略或空白时默认取券模板名称（trim 后校验 1–60 字，超长报 400 `field=name`）；券模板不存在返回 **404 `COUPON_TEMPLATE_NOT_FOUND`**（`load_exchange_coupon_template`，注意与下单时模板被删/停用 409 `COUPON_TEMPLATE_UNAVAILABLE` 区分）。
+  - 落库 `stock` 兼容列：显式传 `stock` 时校验 `>=0` 后原样存列；省略时写入创建时刻券模板剩余量 `max(total_qty-issued_qty, 0)`。该列对未绑 SKU 券类**仅作回退兼容存储**，展示与兑换履约均不读它。
+  - 响应与列表 `ExchangeGoodsItem`：`legacy` 仍为 `sku_id == null`（**未绑券类的 `legacy` 为 `true`，04/05 不得把 `legacy` 当作实物自管库存的判断条件**，请用 `type === 'coupon'` / `goods_type === 'coupon'` 判断）；`stock` 返回券模板实时剩余可发量 `max(total_qty - issued_qty, 0)`，`sku_available_stock` 为 `null`；`exchangeable` = 本项 `status='enabled'` 且券模板 `status='enabled'` 且非（`valid_type='fixed'` 且 `valid_to < now`）且剩余可发量 `>0`。
+  - `PATCH /admin/marketing/exchange-goods/{id}`：券类未绑 SKU 时可改 `name/points/stock/status`（`stock` 仍只改兼容列）；显式传新 `sku_id` 可转为 SKU 绑定券（之后按 SKU 扣库存 + 发券双占用，`legacy=false`）；不支持传 `sku_id:null` 解绑已有 SKU；单独传 `product_id` 报 400 `field=sku_id`。未绑券类重新启用不校验 SKU，只受下单时券模板状态/有效期/余量约束。
+- **兑换下单、幂等与错误码**：未绑 SKU 券类在 `execute_exchange` 中跳过 `deduct_exchange_sku` 与自管 `stock` 扣减，直接进入 `grant_exchange_coupon`（锁顺序 `exchange_goods(FOR UPDATE) → coupon_template(FOR UPDATE) → coupon_claim_counter → point_account`，不再触碰 `sku/product/inventory_balance/inventory_ledger`）。任何失败由外层事务整体回滚，`issued_qty` 与限领计数自动还原。错误码保持既有口径：
+  - 409 `COUPON_SOLD_OUT`：券模板 `issued_qty >= total_qty`（并发下由条件 UPDATE 保证不超发）；
+  - 409 `COUPON_TEMPLATE_UNAVAILABLE`：券模板不存在或非 `enabled`；
+  - 409 `COUPON_EXPIRED`：`valid_type='fixed'` 且 `valid_to < now`；
+  - 409 `COUPON_LIMIT_EXCEEDED`：超过 `per_user_limit`；
+  - 409 `POINTS_INSUFFICIENT`：用户积分不足（券发放占用与限领计数全部回滚）；
+  - 幂等键 `idempotency_key` 重放仍命中原 `exchange_order` 直接返回，不重复发券、不重复扣积分、不重复加 `issued_qty`。
+- **迁移评估（结论：零 DDL，不改表、不占迁移序号）**：
+  - `exchange_goods.sku_id` 与 `product_id` 自 `20261228180000` 起即为 `BIGINT NULL`，无 `NOT NULL` 约束；
+  - `ck_exchange_goods_sku_binding` 为 `(sku_id IS NULL AND product_id IS NULL) OR (sku_id IS NOT NULL AND product_id IS NOT NULL)`，未绑券类两列同 NULL 合法通过；
+  - `uk_exchange_goods_active_sku` 为部分唯一索引 `WHERE sku_id IS NOT NULL AND status='enabled'`，NULL 不参与唯一性，多个未绑券类可同时 `enabled` 而不冲突；
+  - `stock` 为 `INT NOT NULL CHECK (stock >= 0)`，代码始终写入非负兼容值（默认券模板剩余量），无需放宽该列；
+  - 三张券表（`coupon_template` / `coupon_instance` / `coupon_grant`）以及 `coupon_claim_counter` 结构完全未改，满足「不改三张券表以外既有结构优先、能代码解决不动表」约束。**up/down SQL：无；迁移序号冲突风险：无。**
+- **对存量数据的影响**：
+  - `type='goods'` 已绑 SKU 项：代码路径与 SQL 完全未变，零影响。
+  - 显式绑定了 SKU 的 `type='coupon'` 项：`sku_id IS NOT NULL` 分支优先，仍扣 SKU 库存并发券，`legacy=false`，零影响。
+  - 存量 `type='coupon' AND sku_id IS NULL` 的 legacy 行：数据库列值（含 `stock` 列、`product_id`、`sku_id`、状态、创建时间）零改写；行为上由「展示并扣 `exchange_goods.stock` 自管库存」切换为「展示券模板剩余量并按 `issued_qty < total_qty` 占用发券」。若某存量券模板本身 `issued_qty` 已接近 `total_qty`，上线后可兑余量按模板真实剩余量展示（这本身就是语义修正）；`exchange_goods.stock` 原数值仍原封不动保存在表中。
+- **回滚方式（无需 DB down，秒级代码回退）**：
+  1. 直接回退后端二进制到基线 `7da19d2` 即可恢复旧逻辑；由于本次从不改写未绑券类的 `exchange_goods.stock` 列，回退后存量 legacy 行会立即按原自管 `stock` 继续履约，无数据丢失。
+  2. 唯一注意点：新版本上线期间若运营**新建了未绑 SKU 券类**（其 `stock` 列默认值是当时模板剩余量，可能与回退时点预期不符），建议在回退二进制前先执行可选止损 SQL（仅停用新上线后创建的未绑券类，不删数据）：
+     `UPDATE exchange_goods SET status='disabled', updated_at=now() WHERE type='coupon' AND sku_id IS NULL AND created_at >= '<本次上线时间ISO8601>';`
+     需要恢复上线时重新执行迁移检查（本次无新迁移）并部署新二进制即可。
+- **新增测试与实测证据（本任务独立库 `ux8_be_coupon_p0` 真实 PostgreSQL）**：
+  - 先写测试后改实现：基线实现（`7da19d2`）上 RED 实测——`exchange_sku_tests` 相关新增/调整项 **6 failed / 8 passed**，`marketing_tests::mkt_exchange_n03_n04_n14_e04_e23` **1 failed / 1 passed**（失败原因即未绑券类新建 400 `field=sku_id`）。
+  - 最小实现后新增 5 项测试（`exchange_sku_tests.rs` 共 14 项全绿）：
+    10. `exchange_coupon_without_sku_create_and_edit_by_template`：券类无 SKU（省略/`null`）新建成功、默认名称取券模板名、自定义名称与 trim 校验、`stock` 返回模板剩余量、`legacy=true`、`exchangeable` 随券模板状态/有效期联动；`PATCH` 改名/积分/启停正常，只传 `product_id` 或 `sku_id<=0` 拒绝，单独传 `sku_id` 走正常绑定转换；模板不存在报 404 `COUPON_TEMPLATE_NOT_FOUND`。
+    11. `exchange_coupon_without_sku_exchange_and_occupancy_traceability`：不绑 SKU 券类兑换成功即时发券，`issued_qty +1`、模板剩余量 `-1`、自管 `stock` 列不变、`inventory_balance` 与 `inventory_ledger` 零变化、`exchange_order` 的 `product_id/sku_id` 为 NULL 且 `coupon_instance_id` 非空、`point_ledger` 与 `coupon_grant(channel='exchange')` 各 1 行；同幂等键重放返回原单不重复占用。
+    12. `exchange_coupon_without_sku_stock_limits_and_rollback`：模板发完（`total_qty` 占满）报 409 `COUPON_SOLD_OUT`、模板停用报 409 `COUPON_TEMPLATE_UNAVAILABLE`、fixed 过期报 409 `COUPON_EXPIRED`、超每人限领报 409 `COUPON_LIMIT_EXCEEDED`、积分不足报 409 `POINTS_INSUFFICIENT`；全部失败场景 `issued_qty`、限领计数、积分余额、`exchange_order` 行数零漂移；本项 `disabled` 报 409 `EXCHANGE_GOODS_UNAVAILABLE`。
+    13. `exchange_coupon_without_sku_concurrent_quota_no_oversell`：券模板余量 N 下多用户并发抢兑恰好 N 单成功、其余 `COUPON_SOLD_OUT`（或超个人限领拒绝），无超发、无 `inventory_ledger`；同一幂等键高并发只发 1 张券、只扣 1 次积分。
+    14. `exchange_goods_and_sku_bound_coupon_keep_sku_inventory_rules`：实物无 SKU 新建仍 400 `field=sku_id`、正常绑 SKU 实物仍扣库存写流水；显式绑 SKU 的券类仍同时扣 SKU 库存（含 `inventory_ledger`）与券模板 `issued_qty`，缺货时拒绝发券且整体回滚。
+  - 定向回归：`exchange_sku_tests`（14/14）、`marketing_tests`（19/19）、`oss_plan_c_tests`（7/7）、`product_admin_tests`（29/29）共 **69 passed / 0 failed / 0 ignored**；`shop-domain` 72 + `shop-infra` 97 共 169 项 lib 单测通过；`cargo fmt --all -- --check` 与 `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` 退出码均为 0。提交后在新 HEAD 上复跑结果见当次交接简报（本岗位自检证据，不替代 05 独立验收）。
+- **给 04 / 05 的后续配合事项**：
+  - **04（前端）**：券类新建/编辑表单维持只提交 `{type:'coupon', coupon_template_id, points, name?, status?}`（不传 `sku_id`/`product_id`/`stock` 即可）。但列表/详情/记录展示需去掉对 `legacy` 的一刀切实物文案假设：当前 `MarketingExchangeGoodsView.vue` 若以 `item.legacy`（或 `goods-stock-mode-hint` 中 `legacy` 分支）判断「早期兑换商品 / 自管库存」，未绑 SKU 券类会误显「自管库存」；请改为优先按 `item.type === 'coupon' && item.sku_id == null` 显示「券模板库存 / 按券模板余量发放」、绑定列显示「—（券模板发放）」；C 端兑换记录里未绑券类 `order.legacy === true` 但 `goods_type === 'coupon'` 且带 `coupon` 简要信息，应按券展示而非实物。新建失败现在只剩券模板 404 `COUPON_TEMPLATE_NOT_FOUND`（提示重新选择券模板）等常规错误，不再出现 `sku_id` 必填 400。
+  - **05（质量验收）**：复验 P0 时建议覆盖：① 后台券类不选商品/SKU 直接保存成功（201/200），列表库存显示券模板 `total_qty - issued_qty` 而非「自管 stock」；② 小程序积分商城兑换该券：券包即时到账、`coupon_template.issued_qty` +1、对应实物 SKU `inventory_balance` 与 `inventory_ledger` 完全不变；③ 券模板停用/发满/积分不足时兑换拒绝且 `issued_qty` 与积分无残留；④ 实物类新建不选 SKU 仍返回 400 `field=sku_id`。注意 e2e 脚本（如 `marketing10-verify.mjs`）若断言未绑行 `legacy===true` 代表实物自管库存需按 `type` 区分；兑换未绑券单 `c.data` / `order` 断言用 `goods_type==='coupon' && sku_id===null` 更稳。
 
 ## 29. 时间体系统一（口径 A / TIME-A，2026-12-29）
 
