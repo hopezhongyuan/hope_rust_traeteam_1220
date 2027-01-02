@@ -114,7 +114,7 @@ docs/product/               冻结产品文档 23 份（原样，未修改）
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/mp/categories` | 启用的一级导轨 + 启用二级宫格；缺失分类图返回 `image_url: null` + `image_placeholder: true` |
-| GET | `/mp/products` | `category_id`、`keyword`（仅名称，`%`/`_` 字面转义）、`sort`（`comprehensive`/`price_asc`/`price_desc`/`sales`）、`page`（默认 1）、`page_size`（默认 20，最大 100）；仅已上架未删除 |
+| GET | `/mp/products` | `category_id`、`keyword`（仅名称，`%`/`_` 字面转义）、`sort`（`comprehensive`/`price_asc`/`price_desc`/`sales_desc`/`sales_asc`/`sales`；销量新值与 legacy `sales` 口径见 §44）、`page`（默认 1）、`page_size`（默认 20，最大 100）；仅已上架未删除 |
 | GET | `/mp/products/{id}` | 详情含规格值售罄标记、SKU 可用库存/可售/售罄；已下架返回 409 `PRODUCT_OFF_SALE`（`商品已下架`）；草稿/已删除 404 |
 
 其他：`GET /healthz` 返回 `{"status":"ok"}`。
@@ -3185,13 +3185,13 @@ SELECT * FROM classified ORDER BY page_id, block_no, coupon_template_id;
 
 ### 33.1 契约（不变项与分支选择）
 
-- 请求：`GET /mp/products`，参数 `category_id`、`keyword`（仅名称，`%`/`_` 字面转义）、`sort`（`comprehensive`/`price_asc`/`price_desc`/`sales`，非法值 400）、`page`（默认 1，0 报 400）、`page_size`（默认 20，1–100）；仅 `status='on_sale' AND deleted_at IS NULL`。
+- 请求：`GET /mp/products`，参数 `category_id`、`keyword`（仅名称，`%`/`_` 字面转义）、`sort`（`comprehensive`/`price_asc`/`price_desc`/`sales_desc`/`sales_asc`/`sales`，非法值 400；其中 `sales_desc`/`sales_asc` 为 §44 UX9 新增，见 §44）、`page`（默认 1，0 报 400）、`page_size`（默认 20，1–100）；仅 `status='on_sale' AND deleted_at IS NULL`。
 - 响应：`items/page/page_size/total/has_more/sales_pending/inventory_connected` 字段与 `MpProductCard` 结构、`total` 的 COUNT 查询、`has_more = offset + items.len() < total` 公式、空页与 offset 超出行为一律不变；`items[].price_min_cents/price_max_cents/price_display` 仍取 `product` 冗余列，不因排序键改为可售最低价而变化。
 - 分支选择（`list_products_mp`）：
   1. `sort ∈ {price_asc, price_desc}` 且 `inventory.is_connected()` 且 `realtime_inventory.is_some()`（生产 `shop-api` 与真实库存联调测试环境）→ **新单条 SQL**：`candidates`（窄列）→ `sellable`（可售最低价）→ `page_ids`（排序 + LIMIT/OFFSET）→ 回表 `product`；
   2. `sort ∈ {price_asc, price_desc}` 且 `inventory.is_connected()` 且 `realtime_inventory.is_none()`（仅测试注入 `FakeInventory` 等 mock/桩）→ **保留原 Rust 分支**（全量商品宽行 + 全量 SKU + 全量库存 + Rust 稳定排序），相关 mock 与既有断言不改；
   3. `inventory` 未连通 → 保留原通用 SQL 分支（`ORDER BY p.price_min_cents ASC/DESC NULLS LAST, p.published_at DESC NULLS LAST, p.id DESC`）；
-  4. `comprehensive` / `sales` 分支未改动。
+  4. `comprehensive` / `sales` 分支未改动（本节为价格批次历史口径；UX9 起非 legacy `sales` 的列表请求会回填真实 `sales_30d` 并将 `sales_pending` 置 `false`，`sales_desc`/`sales_asc` 独立 SQL 分支详见 §44）。
 - 本页商品卡片的 `stock_total` / `sold_out` / `inventory_connected` 仍由页面级 SKU 查询 + `fetch_stock_on` 汇总，口径不变。
 
 ### 33.2 SQL 结构与等价性
@@ -4683,4 +4683,137 @@ Authorization: Bearer <token>
 
 - 已随本批原位同步：TECH §11.2（会话规则）、§11.4（会话续期）、§11 接口总表与 §24.1（补公开 `GET /api/brand` 行）、§28.1（兑换旧接口保留兼容与新 `only_sellable` 选择器关系），以及 `docs/product/product-09-requirements.md` 5 处「闲置 30 分钟」旧口径。
 - 按约束未改 `PROGRESS.md`；`QUALITY.md:566` 历史核对行仍写「8h 绝对到期 + 30min 闲置」，因 `QUALITY.md` 属 05 独立验收记录，留由 05 在 UX8 独立复验时原位更新（07 未触碰）。
+
+## 44. 小程序商品列表销量排序接入（UX9 后端，2027-01-02，分支 `feat/ux9-be`，基线 `main` `299a4c4`）
+
+范围：仅改后端 crate 与小范围文档（`crates/infra/src/product/mp.rs`、`crates/api/tests/product_mp_tests.rs`、`TECH.md`、`docs/product/product-01-requirements.md`）。不改 `admin-web`、`miniprogram`、`e2e`；不改 `domain` DTO（复用已有字段）；不推送、不合并。商品列表页与分类页商品列表在前端均调用同一个接口 `GET /mp/products`（分类页传 `category_id`）；`GET /mp/categories` 为分类树、不含商品排序，本期不改。商品详情 `GET /mp/products/{id}` 不在本需求范围，仍保持原占位字段未动。
+
+### 44.1 接口参数与返回字段最终契约（供 01 同步 04）
+
+- 接口：`GET /mp/products`（公开只读）。商品列表与分类列表均支持 `sort=sales_desc` 与 `sort=sales_asc`，参数风格与现有 `price_asc` / `price_desc` 完全一致（下划线小写、大小写敏感、不做模糊匹配）。
+- `sort` 合法值全集：`comprehensive` / `price_asc` / `price_desc` / `sales_desc` / `sales_asc` / `sales`。
+  - 不传 `sort` 或传空串 / 纯空白（trim 后为空）→ 回退 `comprehensive`（默认排序完全不变：`p.published_at DESC NULLS LAST, p.id DESC`）。
+  - 其它非法值（如 `sales_asc_extra`、`SALES_DESC`、`sales-desc`、`price`）→ HTTP **400**，`AppError::validation("sort", ...)`，响应体形如：
+    `{"code":"VALIDATION_ERROR","message":"sort 只能为 comprehensive / price_asc / price_desc / sales_desc / sales_asc / sales","field":"sort"}`。
+- 返回字段（复用既有 DTO 字段名，无新增字段）：
+  - `items[].sales_30d`（`i64`）：该商品**近 30 天已支付订单的商品件数合计**；无支付记录或窗口内件数为 0 时返回 `0`。
+  - `items[].sales_pending`（`bool`）与顶层 `sales_pending`（`bool`）：新排序值 `sales_desc` / `sales_asc` 以及 `comprehensive` / `price_asc` / `price_desc` 下，**恒为 `false`**（顶层与每个卡片均为 `false`），并返回真实 `sales_30d`。
+- legacy 参数 `sort=sales` 兼容策略（重要，需 04 配合）：
+  - 后端**保留**旧参数 `sort=sales` 不返回 400：顺序与 `comprehensive` 完全一致，卡片与顶层 `sales_pending=true`、`items[].sales_30d=0`（沿用旧占位语义，旧断言原样通过）。
+  - **因此 04 前端必须改发 `sort=sales_desc`（降序默认）/ `sort=sales_asc`（升序）**，并依据 `sales_pending === false` 移除「销量待接入 / 待接入」文案、展示「近 30 天售出 {sales_30d} 件」。若继续发 `sort=sales`，后端会如实返回 `sales_pending=true` 的兼容占位。
+
+### 44.2 销量统计口径（与 analytics `paid_qty` 对齐）
+
+- 统计键：`order_item.spu_id`（下单时绑定 `line.sku.product_id`，即 `product.id`），聚合 `COALESCE(SUM(oi.qty), 0)::bigint`（同一订单内同一商品多个不同 SKU 明细会合并累加，多订单再累加）。
+- 时间口径：按订单 **`orders.paid_at`（支付时间）** 归窗，不按 `created_at`；窗口为**闭区间 `[window_start, window_end]`**，即 `paid_at >= window_start AND paid_at <= window_end`（左端点 `now - 30d` 恰好相等计入，`now - 30d - 1s` 不计入，`paid_at` 晚于 `now` 的未来时间不计入）。
+- 时间来源：`window_end = self.now()`（`ProductService` 的 `Clock`，测试 `FixedClock` / 生产 `SystemClock`），`window_start = window_end - Duration::days(30)`，作为参数 `$2/$3`（或 CTE 内绑定）传给 SQL，**不使用 SQL `now()`**，保证单请求内排序与回填窗口一致且测试可复现。
+- 状态与退款：显式条件 `o.paid_at IS NOT NULL` 且落在窗口内。`paid` / `shipped` / `completed` / `refunded` 只要 `paid_at` 在窗口内均计入；`pending_pay` / `cancelled` 若 `paid_at IS NULL` 不计入；**暂不扣减售后退款（不扣 `refunded_qty` 与 `refunded_amount`）**。
+
+### 44.3 排序规则、0 销量置后与分页稳定性
+
+- 排序键（升序 `sales_asc` 与降序 `sales_desc` 通用）：
+  `ORDER BY (sort_sales = 0) ASC, sort_sales ASC|DESC, sort_published_at DESC NULLS LAST, id DESC`
+  其中 `sort_sales = COALESCE(窗口内销量合计, 0)`。
+- **0 销量 / 无支付记录商品在 `sales_desc` 与 `sales_asc` 两个方向都排最后**：PostgreSQL 布尔 `false(0) < true(1)`，故 `(sort_sales = 0) ASC` 把所有非 0 销量行放前面、把 0 销量行统一放在最后；非 0 内部再按 `sales_asc`（升）或 `sales_desc`（降）排。
+- 确定 tie-breaker（升降序方向完全一致，不随主键反转）：`published_at DESC NULLS LAST, id DESC`（与现有价格排序的 tie-breaker 完全相同；`published_at` 为 NULL 时排在该并列组末尾再按 `id DESC`）。0 销量组的内部相对顺序在 `sales_asc` 与 `sales_desc` 中**完全同序**。
+- 分页稳定：`page` / `page_size` 归一化、`total` COUNT 查询、`has_more = offset + items.len() < total` 公式与现有完全一致；同序键跨页不重复不丢项，超尾页 `items=[]`、`has_more=false`、`total` 不变。
+- 与价格排序 / 库存注入互不干扰：
+  - 销量分支在 `list_products_mp` 中作为最前面的独立分支（`matches!(sort, "sales_desc" | "sales_asc")`）直接走 SQL 分页，**不依赖 `inventory.is_connected()` 或 `realtime_inventory.is_some()`**，也不会退回 Rust 内存排序；`stock_total` / `sold_out` / `inventory_connected` 仍由页面级 SKU 查询 + `fetch_stock_on` 按原逻辑汇总（0 库存商品在销量排序中照常返回）。
+  - `category_id` 与 `keyword` 过滤通过同一个 `push_mp_filters` 下推到候选 CTE，仅过滤 `status='on_sale' AND deleted_at IS NULL`（下架 / 软删商品即使有高销量也不参与排序与计数）。
+
+### 44.4 SQL 下推结构与本页批量回填
+
+- 销量排序单条 SQL（`ProductService::mp_sales_sort_builder`，[mp.rs](crates/infra/src/product/mp.rs)）：三段 CTE + 外层按排序键回表，结构与价格 SQL 下沉同构，但 `candidates` 使用 **`NOT MATERIALIZED`**：
+
+```sql
+WITH candidates AS NOT MATERIALIZED (
+    SELECT p.id AS product_id, p.published_at FROM product p
+    WHERE p.deleted_at IS NULL AND p.status = 'on_sale'
+      -- 可选参数化条件：AND p.category_id = $1 / AND p.name ILIKE $2 ESCAPE '!'
+), sales AS (
+    SELECT oi.spu_id AS product_id, SUM(oi.qty)::bigint AS sales_30d
+    FROM candidates c
+    JOIN order_item oi ON oi.spu_id = c.product_id
+    JOIN orders o ON o.id = oi.order_id
+    WHERE o.paid_at IS NOT NULL AND o.paid_at >= $start AND o.paid_at <= $end
+    GROUP BY oi.spu_id
+), page_ids AS (
+    SELECT c.product_id AS page_id, COALESCE(sales.sales_30d, 0) AS sort_sales,
+           c.published_at AS sort_published_at
+    FROM candidates c LEFT JOIN sales ON sales.product_id = c.product_id
+    ORDER BY (COALESCE(sales.sales_30d, 0) = 0) ASC, COALESCE(sales.sales_30d, 0) ASC|DESC NULLS LAST,
+             c.published_at DESC NULLS LAST, c.product_id DESC
+    LIMIT $page_size OFFSET $offset
+)
+SELECT {PRODUCT_COLUMNS} FROM page_ids JOIN product p ON p.id = page_ids.page_id
+ORDER BY (page_ids.sort_sales = 0) ASC, page_ids.sort_sales ASC|DESC,
+         page_ids.sort_published_at DESC NULLS LAST, page_ids.page_id DESC
+```
+
+- `NOT MATERIALIZED` 取舍（对比实测）：若用 `MATERIALIZED`，CTE 物化屏障使全量窗口聚合退化为非并行 Hash Join（本机大表热缓存约 164–201ms），而纯窗口聚合（`sales` 不带候选）对小分类会全表窗口聚合（约 160ms）。改为 `NOT MATERIALIZED` 后由优化器按候选规模自适应选择：窄候选走 `idx_order_item_spu` 索引 Nested Loop（小分类 ~10ms），宽候选走并行 Hash 聚合 + Hash Left Join（全量热缓存 ~120ms）。
+- 分页下推与排序位置：`ORDER BY` + `LIMIT/OFFSET` 在 SQL 内 `page_ids` 执行，排序对象是聚合后的窄行（每候选 1 行、`product_id + sales + published_at` 共 25 字节负载），PostgreSQL 用 `top-N heapsort`（26KB ~ 1MB 内存）或组内 `quicksort` 完成；外层只回表本页 `page_size`（默认 20）行宽列并按相同键还原顺序。Rust 侧**不做任何商品内存排序、不拉全量商品**。
+- 参数化：`direction` 仅来自代码内 `if ascending { "ASC" } else { "DESC" }` 常量，用户输入不拼 SQL；分类、关键词、时间窗起止、`LIMIT`、`OFFSET` 全部 `.push_bind(...)`，占位符 `$1..$N` 连续（单测断言锁定）。
+- 非 legacy `sales` 的本页 `sales_30d` 批量回填（仅 1 条 SQL 查本页 ≤ `page_size` 个商品 id，无 N+1）：
+  为稳定走索引而不被优化器在部分参数下改走全表 Hash Join 历史订单，采用 `unnest` + `CROSS JOIN LATERAL` 固定「本页商品 → `idx_order_item_spu` → `orders_pkey`」路径：
+
+```sql
+SELECT u.spu_id, COALESCE(SUM(oi.qty), 0)::bigint
+FROM unnest($1::bigint[]) AS u(spu_id)
+CROSS JOIN LATERAL (
+    SELECT oi.qty FROM order_item oi
+    JOIN orders o ON o.id = oi.order_id
+    WHERE oi.spu_id = u.spu_id AND o.paid_at IS NOT NULL
+      AND o.paid_at >= $2 AND o.paid_at <= $3
+) oi
+GROUP BY u.spu_id
+```
+
+  结果收进 `HashMap<i64, i64>`，组装卡片时 `.get(&product.id).copied().unwrap_or(0)`。legacy `sort=sales` 跳过该查询（直接 `0` + `sales_pending=true`）。
+
+### 44.5 索引结论：不新增迁移、不新增索引
+
+- 结论：**本期不需要数据库迁移，也不新增任何索引**；因此无新增迁移序号、无 up/down 脚本，存量数据与表结构零影响。回滚方式 = 直接回退代码提交即可，无数据库回滚步骤。迁移目录 `migrations/` 未做任何增改。
+- 复用的既有索引（`migrations` 原有）：
+  - `idx_orders_paid_at ON orders (paid_at) WHERE paid_at IS NOT NULL`、`idx_orders_paid_user`（部分索引，30 天支付时间窗扫描可用）；
+  - `idx_order_item_spu ON order_item (spu_id)`（按候选商品取明细）；
+  - `idx_order_item_order ON order_item (order_id)`、`orders_pkey (id)`（订单与明细互查）；
+  - `idx_product_category_status (category_id, status, deleted_at)`（分类过滤）、`product_pkey (id)`（外层窄行回表只取本页 20 行）。
+- 隔离库大表实测（本机 Docker `ux8-be-pg`，`postgres:17.12`，`127.0.0.1:55461`；独立测试库 `ux9_be_it` 内独立 schema `ux9_explain` 跑全部真实 `.up.sql` 迁移后造合成数据，`ANALYZE` 后测 `EXPLAIN (ANALYZE, BUFFERS)`）：
+  - 数据规模与刻意加难的分布：`product` 20,000（on_sale 18,000，其余 off_sale/软删，含 `published_at` NULL）、`orders` 200,000（近 30 天窗口内 70,000 单占 **35%**、其余在 30–400 天前或未支付）、`order_item` 600,000（每单 3 条；`spu_id` 按 `power(random(),2.2)` 幂律偏斜，最热单品有 ~1.2 万条明细，部分尾部商品无明细）；**特意令 `paid_at` 与物理写入顺序不相关**（真实订单按时间追加本有更好的页局部性，此处为最不利布局）。
+  - 实测计划与耗时汇总（`EXPLAIN ANALYZE` 含执行器逐行插桩开销；热缓存无插桩重复墙钟另列）：
+
+| 场景（`page_size=20`） | 关键计划节点与既有索引使用 | 排序内存（SQL 内） | EXPLAIN ANALYZE 耗时 | 热缓存重复耗时（无插桩） |
+| --- | --- | --- | --- | --- |
+| 全量 `sales_desc` 第 1 页 | `candidates`（on_sale 窄列）→ 并行 Hash 聚合窗口内 `SUM(oi.qty)`（`Parallel HashAggregate`）→ Hash Left Join → `Limit 20` → 外层 `Index Scan using product_pkey`（`loops=20`，仅 20 行回表） | `top-N heapsort` **26KB** | 243–351ms | 97–145ms（3 次） |
+| 全量 `sales_asc` 第 1 页 | 同上，0 置后 `ASC` + `sort_sales ASC` | `top-N heapsort` **27KB** | 290ms | — |
+| 全量 `sales_asc` 深分页 `offset=5000` | 同上，`Limit` 带 `OFFSET 5000`，外层仍只回表 20 行 | `top-N heapsort` **1079KB**（约 1MB） | 257ms | — |
+| 分类 `category_id=42`（100 候选）`sales_desc` 第 3 页 | `idx_product_category_status` Bitmap Index Scan（100 行）→ Nested Loop：`Index Scan using idx_order_item_spu` + `Index Scan using orders_pkey` → `Limit 20 OFFSET 40` → `product_pkey` 回表 20 行 | 分组/排序 `quicksort` **32KB / 82KB** | **14.0ms** | 9.2–29.5ms |
+| 关键词 `ILIKE '%关键词%'`（200 候选，含热销偏斜）`sales_desc` 第 1 页 | 候选商品 `Seq Scan product`（仅 2 万窄表 5ms）→ 并行 GroupAggregate + `orders_pkey` Index Scan → `top-N heapsort` → `product_pkey` 回表 20 行 | `top-N heapsort` **26KB**（分组 sort 44KB/worker） | 159ms | 39–61ms |
+| 高选择性 `paid_at` 窗口对照（1 天窗口，约 1% 订单选择率） | `Bitmap Index Scan on idx_orders_paid_at`（`paid_at` 范围命中）→ `Index Scan using idx_order_item_order` → `product_pkey` → `product_pkey` 回表 20 行 | `top-N heapsort` **26KB** | **51.8ms** | — |
+| 本页 20 个商品 `sales_30d` 批量回填（LATERAL） | `unnest`（20 个 id）→ Nested Loop：`Bitmap Index Scan on idx_order_item_spu` + `Index Scan using orders_pkey`（只探查这 20 个商品的明细对应订单，不扫历史订单） | `quicksort` 29KB（普通页） | 普通页 20 id **6.3ms**；含极端爆款页（单品 1.2 万条明细）EXPLAIN 45.6ms / 热缓存 20.4ms | 普通页 ~6ms |
+
+  - 为什么全量 35% 窗口占比时计划器选并行 Seq Scan 而非强制索引：近 30 天订单占全部历史订单 35% 时，优化器基于代价选择并行扫描 + Parallel HashAggregate 比随机回表 20 万行更便宜（对照 1% 选择率窗口立即走 `idx_orders_paid_at` Bitmap Index Scan）。即使如此，窗口聚合与排序均在数据库内完成，排序内存为 KB 级、回表仅 20 行主键查询，无任何 Rust 内存排序或全量数据传输。
+  - 证据日志（工作树外本机路径，未入库）：`C:\My_Project_Leo\TraeStage3\wt\ux9-be-logs\`（`explain.log`、`bench_variants.log`、`warm.log`、`warm4.log`、`final_explain.log`、`q6_q7.log`、`batch_lateral.log`）。属本机隔离合成数据验证，非生产压测，不承诺线上并发吞吐指标。
+
+### 44.6 测试与门禁证据
+
+- 先补测试看红 → 再最小实现看绿：
+  - 红灯日志 `wt/ux9-be-logs/red.log`：实现前运行 `cargo test -p shop-api --test product_mp_tests --locked --offline ux9_ -- --test-threads=4`（隔离库 `ux9_be_it`），新增 **6 个用例 0 passed / 6 failed**（`sales_desc`/`sales_asc` 400 拒绝、`sales_pending` 仍为 `true` 等预期失败）。
+  - 绿灯：`product_mp_tests` 17 passed / 0 failed（含既有 11 个用例原样通过，含 `ac_e_23_sales_sort_pending_does_not_break_pagination` 对 legacy `sort=sales` 的断言未放宽）。
+- 新增单元测试（`crates/infra/src/product/mp.rs::tests`，共 2 项新增，本文件单测 5 项全过，`shop-infra --lib` 全量 99 项全过）：
+  - `mp_sales_sort_builder_desc_with_filters_structure_and_placeholders`：三段 CTE 顺序、`NOT MATERIALIZED`、过滤参数位置、`paid_at` 闭区间绑定 `$3/$4`、无 SQL `now()`、0 置后 + `DESC` + `published_at DESC NULLS LAST, product_id DESC` + `LIMIT $5 OFFSET $6`、外层同键回表、占位符 `$1..$6` 连续且外层无 `$`。
+  - `mp_sales_sort_builder_asc_without_filters_uses_asc_and_four_binds`：无分类/关键词时 `$1/$2` 窗口、`$3/$4` LIMIT/OFFSET，内外层均 `ASC` 且 0 置后。
+- 新增集成测试（`crates/api/tests/product_mp_tests.rs`，共 6 项新增）：
+  1. `ux9_sales_window_qty_aggregation_status_and_refund_rules`：同单多 SKU 合并与多单累加 `SUM(qty)`、`paid_at` 而非 `created_at` 归窗、`now-30d` 边界计入与 `now-30d-1s` 排除、未来 `paid_at` 排除、`paid`/`shipped`/`completed`/`refunded` 计入、`refunded` 不扣 `refunded_qty`（计 5 而非 2）、`pending_pay`/`cancelled` 无 `paid_at` 排除、`sales_30d` 数值与 `sales_pending=false` 断言。
+  2. `ux9_sales_zero_last_both_directions_and_deterministic_tie_breaker`：`sales_desc` 与 `sales_asc` 两个方向 0 销量（含无订单、仅未支付单）均排最后；同销量按 `published_at DESC NULLS LAST` 再 `id DESC`；0 销量组内同样 tie-breaker 有序；升降序间 0 组相对顺序一致；重复请求顺序完全一致。
+  3. `ux9_sales_pagination_stable_no_duplicate_or_missing`：13 个含并列销量与 0 销量及 NULL 发布时间商品，`page_size=3` 翻 5 页拼接与 `page_size=50` 一次性结果完全一致、去重后 13 个不重复不丢项、`page`/`page_size`/`total`/`has_more` 边界正确、`page=6` 超尾页空且 `total` 不变。
+  4. `ux9_sales_coexists_with_price_default_filters_and_legacy_sales`：在 `TestEnv::new()`（FakeInventory）与 `new_with_real_inventory()` 两种模式下交叉验证：默认/`comprehensive` 顺序不变且带真实 `sales_30d`；`price_asc`/`price_desc` 顺序不受销量影响且卡片带真实 `sales_30d`；分类 + 关键词筛选叠加销量排序正确且 `total` 精确；已下架/软删/其他分类高销量商品不混入；legacy `sort=sales` 仍返回 200 + `sales_pending=true` + `sales_30d=0` + 综合顺序。
+  5. `ux9_sales_invalid_sort_returns_400_and_blank_falls_back`：`invalid` / `sales_asc_extra` / `SALES_DESC` / `SALES_ASC` / `price` / `desc` / `sales-desc` / `sales_asc extra` 共 8 个非法值均 400 `code=VALIDATION_ERROR`、`field=sort`；纯空白 `%20%20` 返回 200 且回退默认综合顺序。
+  6. `ux9_sales_sort_works_with_real_inventory_and_zero_stock_items`：注入真实库存网关时，销量最高但库存为 0（售罄）的商品照常参与 `sales_desc`/`sales_asc` 排序，`stock_total`/`sold_out`/`inventory_connected` 准确，`sales_30d` 正确。
+- 门禁命令与结果（本机 ARM64 VS BuildTools + LLVM clang 环境，`--locked --offline`，`TEST_DATABASE_URL`/`DATABASE_URL`/`MIGRATION_DATABASE_URL` 指向 `127.0.0.1:55461/ux9_be_it`，全部实际连库执行未 skip）：
+  - `cargo fmt --all -- --check` → EXIT 0；
+  - `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` → EXIT 0（0 warning）；
+  - `cargo test -p shop-api --test product_mp_tests --test product_admin_tests --test category_tests --locked --offline -- --test-threads=4` → **57 passed / 0 failed**（`category_tests` 11、`product_admin_tests` 29、`product_mp_tests` 17）；
+  - `cargo test -p shop-infra --lib --locked --offline` → **99 passed / 0 failed**。
+  - 日志归档（未入库）：`C:\My_Project_Leo\TraeStage3\wt\ux9-be-logs\`（`gate-fmt.log`、`gate-clippy.log`、`gate-it.log`、`gate-infra-lib.log`）。独立验收由 05 执行，本报告不自验放行。
 
