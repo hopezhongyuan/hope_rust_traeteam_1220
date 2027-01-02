@@ -4924,3 +4924,45 @@ P1：角色与权限页「变更摘要」与实际提交差异不一致，且标
 - `qa05-coupon-tag-evidence\logs\e2e-01…09-*.log`：联调落库、审计与脱敏核对
 - `qa05-coupon-tag-evidence\logs\fe-01-checks.log`：前端 typecheck / vitest / lint
 - `qa05-coupon-tag-evidence\screens\01…12-*.png`：真实浏览器截图
+
+### 43.12 定向复验（2027-01-02，04 修复 `49895da` + `e7917a5` 后，结论：**可合并**）
+
+- 被验提交：前端 `feat/coupon-tag-fe` 在 `28a3843` 之上新增 2 个提交 `49895da`（终态后重置幂等状态并刷新预览）与 `e7917a5`（TECH §40 措辞澄清），HEAD `e7917a52bd3035769ffeac7fbb6d1ba067a5a798`；改动 4 个文件（`TECH.md` 1 行、`components/marketing/CouponGrantDialog.vue`、`utils/couponTagGrant.ts`、`utils/__tests__/couponTagGrant.test.ts`），工作区干净（含 `admin-web build` 后仍干净）。后端分支未变（`8d07f17`）。
+
+**P2-1 复验（真实 Chrome + 真实 `shop-api` + 隔离库 `qa05_tag_e2e`）**
+
+环境同 §43.6（后端 `127.0.0.1:8080`、前端 dev 5174、运营账号）；新建模板「复验券-幂等」（`total_qty=2`）与标签「复验人群」（6 名成员），页面内安装 `fetch` 记录器留证。
+
+| 场景 | 实测结果 |
+| --- | --- |
+| 在途重复提交（同步双击「确认发放」） | 仅 1 次 `POST .../tag-grant-batches`（键 `coupon-tag:3:9003:2eac5359…`）+ 1 次 `execute`，批次 #5 `blocked`（所需 6 / 剩余 2）；未产生第二个批次 |
+| 终态后再次提交（同模板 + 标签 + 备注，未重开弹层） | 先 `PATCH` 模板 `total_qty=50`；再次提交生成**新键** `coupon-tag:3:9003:4bd2dd9c…` 并新建批次 #6 → `succeeded` 6/6；终态后自动重发预览请求 |
+| 终态后预览刷新 | 批次 #6 成功后预览刷新为「可发 0 / 已持有 6 / 剩余 44」并提示无可发用户，提交按钮自动禁用（修复前预览停留旧值且可重复提交） |
+| 关闭重开弹层后提交 | 追加 2 名标签成员后重开弹层 → 预览「成员 8 / 已持有 6 / 可发 2」→ 提交生成**新键** `coupon-tag:3:9003:175b8f13…` → 批次 #7 `succeeded` 2/2 |
+| 落库一致性 | 模板 3 共 3 个批次、3 个**互不相同**的幂等键；明细 8 条 `granted`、实例 8 张 / 8 去重用户、无重复明细、`issued_qty=8`（`total_qty=50`）；审计 `create` 3 / `execute` 3 / `finish` 2（`blocked` 批次不写 finish） |
+
+- 代码核对：`beginTagGrantAttempt` 在途仍复用同键（签名一致即复用），`completeTagGrantAttempt` 仅在终态（`succeeded` / `partial_failed` / `blocked`）把 `idempotency` 置空；弹层在提交与重试两条路径的终态后均重置幂等状态并 `loadPreview()`。
+- 证据：`logs\reverify-01-seed.log`、`logs\reverify-02-add-members.log`、`logs\reverify-03-db.log`、`screens\20-reverify-blocked.png`、`screens\21-reverify-resubmit.png`、`screens\22-reverify-reopen.png`。
+
+**P2-2 复验（TECH.md §40）**
+
+- 现文：「范围说明：券发放本期已支持按标签圈选；按标签/等级圈选用户人群（人群包）列为二期，不在本批实现；本批用户选择器复用现有用户列表接口（分页 + 关键词搜索），并保留直接填写用户编号的入口。」
+- 结论：原「本期已做按标签圈选 / 按标签圈选用户列为二期」的同句矛盾已消除，二期对象已限定为「圈选用户人群（人群包）」。
+- 残留（观察项，不阻断）：① 句中「按标签」在两个分句各出现一次，仍需结合「人群（人群包）」限定理解；② §35.13 记录的 `TECH.md` §27.1「券侧 `target=tag` 发放未做」与 `product-12-tags-requirements.md` 的口径冲突本次未处理，仍待 01 统一。
+
+**前端门禁复跑（FE 工作树 HEAD `e7917a5`，未改代码）**
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 类型 | `npm run typecheck --workspace=admin-web` | exit 0 |
+| 规范 | `npm run lint` | exit 0 |
+| 单测 | `npm test`（根 vitest） | 42 文件 / **333 passed**，exit 0 |
+| 构建 | `npm run build --workspace=admin-web` | exit 0（`built in 5.72s`，仅 chunk 体积提示） |
+
+- 证据：`logs\fe-02-reverify-gates.log`。
+
+**结论与合并**
+
+- P2-1、P2-2 均已修复并复验通过，**无新增 P0/P1**；43.8 其余观察项（O-1～O-4）状态不变。
+- 合并顺序不变：**先合后端 `feat/coupon-tag-be`，再合前端 `feat/coupon-tag-fe`**；`git merge-tree --write-tree feat/coupon-tag-be feat/coupon-tag-fe`（含本次前端 HEAD）无冲突（exit 0），无需 rebase。
+- 06 提交清单：后端 `feat/coupon-tag-be` = `68fcb70` + `e7db540` + 本节所在 QUALITY.md 提交；前端 `feat/coupon-tag-fe` = `dc55d52` + `abde46f` + `28a3843` + `49895da` + `e7917a5`（match-head-commit `e7917a52bd3035769ffeac7fbb6d1ba067a5a798`）。目标 `main`；本轮**未推送、未合并、未改动 `local/develop`**，未动他人库、容器与 5173 端口服务。
