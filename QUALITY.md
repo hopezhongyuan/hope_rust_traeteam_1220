@@ -4807,3 +4807,120 @@ P1：角色与权限页「变更摘要」与实际提交差异不一致，且标
 **转负责人决策**：`product-12-tags-requirements.md`「按标签发券本期做」与 `TECH.md` §27.1「券侧 `target=tag` 发放未做」的口径冲突本次未处理，建议 01 统一文档或明确二期范围。
 
 **06 提交范围建议**：分支 `fix/ux-p2-copy`，HEAD `ac64d5548a2cd11bac13c693f701eaa6bac49b88`（04 的 9 个提交 + `3052680` + 05 的 `c6cb700` / `ac64d55` / 本节提交），目标 `main`（本机基线 `89710b1` 之上）；**未推送、未合并、未改动 `local/develop`、未触碰 `wt\ux-p1`**。
+
+---
+
+## 43. 按标签发券独立验收（2027-01-02，05 独立复核，结论：**可合并**）
+
+### 43.1 被验对象与环境
+
+- 后端：工作树 `C:\My_Project_Leo\TraeStage3\wt\coupon-tag-be`，分支 `feat/coupon-tag-be`，HEAD `e7db540f098889e9a07b4ebe0836b1c534797519`（2 个提交 `68fcb70` + `e7db540`），基线 `73527e9`（= `main` = `origin/main`）；`git status` 干净。
+- 前端：工作树 `C:\My_Project_Leo\TraeStage3\wt\coupon-tag-fe`，分支 `feat/coupon-tag-fe`，HEAD `28a3843091221630af2549744300cedb0a7de1e9`（3 个提交 `dc55d52` / `abde46f` / `28a3843`），基线 `73527e9`；`git status` 干净。
+- `73527e9` 不是 `local/develop`（`7e16588`）的祖先（merge-base `7bff988`），本轮未触碰 `local/develop`、未推送、未合并。
+- 主机 HopeRight · leooo；工具链 `cargo 1.101.0`，编译需 `PATH` 前置 `C:\My_Project_Leo\TraeStage3\llvm\SourceDir\LLVM\bin`；隔离容器 `coupon-tag-be-pg`（PostgreSQL 17.12，`127.0.0.1:45025`）。
+- 05 自建库：`qa05_tag_mig`（迁移验证，已删除）、`qa05_tag_e2e`（联调，保留备查）；未动 `coupon_tag_be` / `coupon_tag_mig_29092_36` / `plt_startup_*` 与他人容器。
+
+### 43.2 范围核对（独立 diff，不采信自述）
+
+- 后端 12 个文件：`TECH.md`（§42）、`crates/api/src/marketing/admin.rs`、`crates/api/src/routes.rs`、`crates/api/src/state.rs`、`crates/api/tests/coupon_tag_grant_tests.rs`（新）、`crates/domain/src/marketing.rs`、`crates/infra/src/marketing/coupon.rs`（仅 `increment_claim_counter` 由 private 改 `pub(crate)`，逻辑未改）、`crates/infra/src/marketing/mod.rs`、`crates/infra/src/marketing/tag_grant.rs`（新）、`migrations/20270102120000_create_coupon_tag_grant_batch.{up,down}.sql`（新）、`migrations/README.md`。
+- 8 个接口与 §42.3.1 清单逐条一致（preview / create / execute / detail / list / retry / items / export），无契约外接口；`state.rs` 仅 1 处生产装配点把 `NoopCouponTagReferenceGateway` 换成 `SqlCouponTagReferenceGateway`。
+- 未改 `coupon_template` / `coupon_instance` / `coupon_grant` 结构：新迁移只含 `CREATE TABLE` / `CREATE INDEX`，无 `ALTER` / `DROP`；up → down → up → 重复 up 全程三表列/约束/索引签名 md5 完全一致（见 43.4）。
+- 无新增权限码：`permission` 表 45 条，仅复用 `marketing:read` / `marketing:coupon`；登录返回的权限集合按既有实现不含 `menu` 型。
+- 前端 9 个文件，全部位于 `admin-web/` 与 `TECH.md`（§40 仅 1 行）：`api/marketing.ts`、`api/__tests__/couponTagGrant.test.ts`（新）、`components/marketing/CouponGrantDialog.vue`、`components/marketing/CouponTagGrantBatchDetailDialog.vue`（新）、`utils/couponTagGrant.ts`（新）、`utils/__tests__/couponTagGrant.test.ts`（新）、`views/MarketingCouponGrantsView.vue`、`views/MarketingCouponsView.vue`（1 行）；无 `miniprogram` / `shared` / `e2e` / 后端改动，`inferRequiredPermission` 未改（GET→`marketing:read`，非 GET→`marketing:coupon`）。
+- 自述「42 文件 332 单测」中的 42 指 **42 个测试文件**（05 独立复跑一致），不是改动文件数；改动文件数为 9。
+
+### 43.3 关键代码独立通读结论（与 §42.4 / §42.7.2 一致）
+
+- 闸门锁顺序固定 `coupon_template(FOR UPDATE)` → `coupon_tag_grant_batch(FOR UPDATE)` → `coupon_tag_grant_item` / `coupon_claim_counter`；整批预算单条条件更新 `issued_qty + n <= total_qty`，不足即 `blocked`（不写明细、不动 `issued_qty`，另有 `ck_coupon_tag_batch_blocked` 兜底）。
+- 明细插入行数 != `eligible` 或触发 `uk_coupon_tag_item_template_user` 23505 → 返回 `Err` 使整批事务回滚，绝不部分发放。
+- 三层防重：明细条件更新 `WHERE status IN ('pending','failed')` + `uk_coupon_tag_item_template_user(template_id, user_id)` + 发放前 `coupon_instance` 存在性与 `coupon_claim_counter` 条件递增；单条明细在项级 `SAVEPOINT` 内处理，失败回滚后标记 `failed` 等待重试，跳过时同事务释放 1 个预留额度。
+- 跨批次历史明细排除：预览计数、`sample_users`、创建 `preview_*`、闸门快照与 `INSERT ... SELECT` 使用同一谓词（排除已存在任意状态 `coupon_tag_grant_item` 行的用户），`history_item_count` 与 `already_owned_count` 互斥；`TAG_HISTORY_ITEM_CHANGED` 差异码顺序固定（域单测断言）。
+- worker：会话级 `pg_try_advisory_lock(hashtext('marketing:coupon_tag_grant:' || batch_id))`、专用连接 `close_on_drop` 兜底并显式 unlock + close、抢锁失败 50ms 重试至多 30s、按 `user_id` 游标 + `FOR UPDATE` 分块（默认 500）、finalize 按实际 `COUNT FILTER` 回写计数。
+- 导出审计 `after_json` 仅含 `template_id` / `template_name` / `batch_id` / `tag_id` / `tag_name` / `export_count` / `status` / `skip_reason`；`require_permission` 拒绝时写 `result=0`、`error_code='FORBIDDEN'` 失败日志。
+
+### 43.4 后端门禁与测试（05 在最终提交 `e7db540` 上独立复跑）
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 格式 | `cargo fmt --all -- --check` | exit 0 |
+| 静态检查 | `cargo clippy --workspace --all-targets --locked -- -D warnings` | exit 0 |
+| 域单测 | `cargo test -p shop-domain --lib --locked` | 71 passed / 0 failed |
+| 定向集成 | `TEST_DATABASE_URL=... cargo test -p shop-api --test coupon_tag_grant_tests --locked -- --test-threads=4` | 18 passed / 0 failed（10.03s，真实 PG schema，非 skip） |
+| 全量 | `TEST_DATABASE_URL=... cargo test --workspace --locked --no-fail-fast` | exit 101；仅 2 个目标失败（见下），其余全绿，本功能 18 项在全量内 18 passed（47.25s） |
+
+- **既有失败（与本次改动无关，单独记录）**：`payment_recovery_tests::reconcile_payment_cli_end_to_end_idempotent_mismatch_unpaid`（10 passed / 1 failed）与 `platform_tests::plt_x_production_missing_env_and_db_fails_startup`（44 passed / 1 failed），根因均为 Windows 下 `Command.env_clear()` 未保留 `SystemRoot`，Winsock 报 `WSAEPROVIDERFAILEDINIT`（`os error 10106`）；两测试文件相对基线 `73527e9` 零改动。
+- 证据：`C:\Users\leooo\.trae-cn\team\projects\temp_20270102_13\qa05_workspace_full.log`。
+
+### 43.5 迁移独立验证（05 自建空库 `qa05_tag_mig`，验证后已删除）
+
+- 空库 `MIGRATION_DATABASE_URL=... cargo run -p shop-api --bin migrate --locked` → `migrations applied`；`_sqlx_migrations` 24 条，含 `20270102120000 create coupon tag grant batch success=t`；建成 `coupon_tag_grant_batch` / `coupon_tag_grant_item` 与 **12 个索引**，CHECK / UK / FK 与 §42.2.2 一致（含 `preview_history_item_count` / `snapshot_history_item_count`）。
+- autocommit `psql -v ON_ERROR_STOP=1` 执行 `.down.sql` → 两表及其索引全部删除；按仓库既有做法 `DELETE FROM _sqlx_migrations WHERE version = 20270102120000` 后再次 `migrate` → 两表与 12 索引完整重建；再重复执行 `migrate` 幂等（台账仍 24 条、签名不变）。
+- 三张旧券表（`coupon_template` / `coupon_instance` / `coupon_grant`）列 / 约束 / 索引签名 md5 在 up → down → up → 重复 up 全程一致。
+- 证据：`qa05-coupon-tag-evidence\logs\mig-01-up-state.log` … `mig-09-after-repeat.log`。
+
+### 43.6 真实前后端联调（真实 `shop-api` + `admin-web` dev + Chrome）
+
+环境：后端 `APP_ENV=development`、`WECHAT_ADAPTER=mock`、`127.0.0.1:8080`、库 `qa05_tag_e2e`；前端 vite 端口 5174（5173 被他人 `wt\ux-p0` 占用，未动）；账号由 `gen_seed.cjs` 生成（Argon2id 与手机号密文算法复刻 `crates/infra/src/settings/crypto.rs`）：运营 `13900000001`、营销只读 `13900000002`、订单客服 `13900000003`。
+
+| # | 链路 | 实测结果 |
+| --- | --- | --- |
+| 1 | 预览标签圈人 | 标签「高意向客户」成员 12 / 禁用 1 / 缺失 1 / 已持有 0 / 历史 0 / 可发 10 / 剩余 100 / 足够；示例 10 人仅 `user_no`+昵称，无手机号 |
+| 2 | 创建（幂等键 `coupon-tag:1:9001:cd83…`）→ 执行 → 进度轮询 | 批次 #1 `succeeded` 10/10；DB：10 条 `granted` 明细、10 张实例、`issued_qty=10`、`budget_reserved=10`；审计 `create` / `execute` / `finish` 各 1 条 |
+| 3 | 明细列表 + CSV 导出 | 明细 10 行（无手机号）；CSV 13 列表头 + 10 行、`text/csv; charset=utf-8`、`filename=coupon-tag-grant-1.csv`、`processed_at` 为 `YYYY-MM-DD HH:mm:ss`；UI 提示「已导出 …，本次导出已记录审计日志」；`operation_log` 2 条 `coupon.tag_grant_export`（`result=1`，`after_json` 仅模板/批次/标签/导出条数/筛选状态）；全部 `coupon.tag_grant*` 日志中昵称、用户编号、手机号匹配数 **0** |
+| 4 | 幂等与错误码 | 同键同负载 → 200 `idempotent=true`；同键异备注 → 409 `IDEMPOTENCY_CONFLICT`；跨模板 detail / items / export → 404 `COUPON_TAG_BATCH_NOT_FOUND`；终态 `execute` → 200 `idempotent=true`；非法 `tag_id` → 400 `VALIDATION_ERROR`；不存在标签 → 404 `TAG_NOT_FOUND`；无 token → 401 `UNAUTHORIZED` |
+| 5 | 预算不足整批拦截 | 模板上限 3、可发 10：预览「不足」提示 → 提交 → 批次 #2 `blocked`（`COUPON_TAG_BUDGET_INSUFFICIENT`，消息含所需 10 / 剩余 3）；0 明细、`budget_reserved=0`、`issued_qty` 保持 0、0 实例 |
+| 6 | 部分失败重试 | 故障注入触发器使 2 名用户 `coupon_instance` 插入失败 → 批次 #3 `partial_failed`（3 granted / 2 failed），失败明细显示「发券明细写入失败，可重试」；移除触发器后弹层内「重试未完成部分」→ `succeeded` 5/5；DB：3 条 `attempts=1` + 2 条 `attempts=2`、`retry_count=1`、`budget_reserved=5`、15 实例 / 15 去重用户、无重复、`issued_qty=15` |
+| 7 | 跨批次历史明细排除 | 批次 #4 留 1 条 `failed` → 同标签预览 `already_owned=6` / `history_item_count=1` / `eligible=0` / `sample_users=[]`；再次创建 → 409 `COUPON_TAG_NO_ELIGIBLE_USER`（非 500）；回原批次 #4 `retry` → `succeeded` 2/2，预览回到 `already_owned=7` / `history=0` |
+| 8 | 权限（营销只读） | 优惠券页仅显示「发放批次」与「只读」，新建 / 发放 / 编辑 / 停用隐藏；批次页 3 条批次可见、重试按钮 0 个、定向发放隐藏；读接口 preview / list / detail / items / export 200，写接口 create / execute / retry 403 `FORBIDDEN` 并写 `result=0` 失败日志 |
+| 9 | 权限（无营销权限） | 侧栏无「营销」；直连 `#coupons` → 403 页「当前角色缺少 marketing:read 权限」；8 个接口与 `/admin/marketing/coupons` 全部 403 `FORBIDDEN` |
+| 10 | 小程序「我的券」 | mock 登录已绑定 openid 的成员 → `/api/coupons/mine` 返回 1 张 `unused` 券（`channel=grant`、`operator=运营-验收`） |
+
+- 服务端日志仅在 `tracing` 记录原始数据库错误，明细 `error_message` 为固定中文，不外泄约束名/SQL。
+- 证据：`qa05-coupon-tag-evidence\logs\e2e-01…09-*.log`、`qa05-coupon-tag-evidence\screens\01…12-*.png`。
+
+### 43.7 前端独立复跑（FE 工作树，未改代码）
+
+| 检查 | 命令 | 结果 |
+| --- | --- | --- |
+| 类型 | `npm run typecheck --workspace=admin-web` | exit 0 |
+| 单测 | `npm test`（根 vitest） | 42 文件 / **332 passed**，exit 0 |
+| 规范 | `npm run lint` | exit 0 |
+
+- 未跑 `admin-web build`（避免覆盖既有 `dist` 产物）与 `e2e/verify.mjs`（本轮结论基于真实浏览器手工链路 + 上述门禁）。
+- 证据：`qa05-coupon-tag-evidence\logs\fe-01-checks.log`。
+
+### 43.8 缺陷分级
+
+- **P0 / P1：无。**
+- **P2-1（前端，口径与可用性，非阻断）**：同一弹层内 `template + tag + remark` 签名不变即复用幂等键（`admin-web/src/utils/couponTagGrant.ts` `resolveTagGrantIdempotency`），第二次「确认发放」静默返回旧批次（实测批次 #2 重复提交仍为 #2，未新建），且终态后未刷新预览；与 §42.4.5「每次确认提交生成，改变标签或重新打开弹层重新生成」口径偏差。影响：补充预算后无法在同一弹层新建批次（需改备注或重开弹层）；无越权、无重复发放。建议：提交成功后重置 `selection.idempotency` 并重载预览。
+- **P2-2（前端文档，非阻断）**：`TECH.md` §40 改为「券发放本期已做按标签圈选；按标签 / 等级圈选用户列为二期，不在本批实现」，同一句自相矛盾；与 §35.13 遗留的「按标签发券口径文档冲突」同源，建议 01 统一。
+- **O-1（观察）**：优惠券列表「发放批次」按钮未加 `marketing:coupon` 门禁（`MarketingCouponsView.vue:220`），只读账号可见；目标页仅只读内容且写操作（定向发放 / 重试）已门禁，读接口本就允许 `marketing:read`，不构成越权。
+- **O-2（观察）**：导出接口额外支持 `user_id` 过滤（超出 §42.3.1 #8 基线参数），BE 已在 §42.7.3 第 4 项记录；审计日志不记该筛选值。
+- **O-3（观察）**：读接口 403 失败日志使用契约未列的 action 名（`coupon.tag_grant_preview` / `_detail` / `_list` / `_items`），仅影响审计检索口径。
+- **O-4（观察）**：worker 每个分块事务都持有 `coupon_template FOR UPDATE`（跳过时释放预算所需），与 §42.5「模板行锁持有时间（仅闸门事务）」表述有张力；小规模无影响，5 万级并发争用未实测。
+
+### 43.9 未测项与理由
+
+1. **5 万级真实压测未做**：未获压测窗口、并发模型与 P95/P99/错误率停止线，基准测试需独占安静窗口。替代覆盖：集成用例真实造 50001 名用户验证上限拒绝与闸门二次拦截、1200 名用户多块（>2×500）进度与 1200 行 CSV；本轮联调最大 12 人。**分块事务时长、模板行锁持有时间、吞吐与 P95/P99 无实测数据。**
+2. `TAG_HISTORY_ITEM_CHANGED` 差异码未在联调中触发（需「创建后、执行前另一批次留下历史明细」的时序），由集成用例与域单测覆盖；联调已验证 `history_item_count` 排除、409 与回原批次重试。
+3. 多进程 / 进程崩溃恢复未做（以会话锁外部持有 + `updated_at` 超 5 分钟模拟人工回收，集成用例覆盖）。
+4. 未跑 `admin-web build`、`e2e/verify.mjs`，未在 Linux CI 复跑（本机 Windows ARM64）。
+5. 导出 5 万行上限与单批 50000 边界未在联调中触达。
+
+### 43.10 合并顺序与 06 提交范围
+
+- 两分支均基于 `main` `73527e9`，`TECH.md` 改动区域不重叠（前端 §40 第 3438–3441 行；后端 §42 自第 3466 行起）；`git merge-tree --write-tree feat/coupon-tag-be feat/coupon-tag-fe` 无冲突（exit 0），**无需 rebase**。
+- 建议顺序：**先合后端 `feat/coupon-tag-be`（含迁移与 8 个接口），再合前端 `feat/coupon-tag-fe`**；若前端先合，合并窗口内后台「按标签发券」入口会 404 / 403。
+- 06 提交范围：`feat/coupon-tag-be`（`68fcb70`、`e7db540` + 本节所在 QUALITY.md 提交）与 `feat/coupon-tag-fe`（`dc55d52`、`abde46f`、`28a3843`），目标 `main`；本轮**未推送、未合并、未改动 `local/develop`**。
+- 合并前建议 01 处理 P2-2 文档口径、04 修复 P2-1；两者均不阻断合并。
+
+### 43.11 证据路径（本机）
+
+`C:\Users\leooo\.trae-cn\team\projects\temp_20270102_13\`
+
+- `qa05_workspace_full.log`：workspace 全量测试原始输出（含 2 项既有失败）
+- `qa05-coupon-tag-evidence\gen_seed.cjs`、`logs\seed.sql`、`logs\seed-run.log`：联调种子与执行记录
+- `qa05-coupon-tag-evidence\logs\mig-01…09-*.log`：迁移 up / down / up / 幂等与三表签名
+- `qa05-coupon-tag-evidence\logs\e2e-01…09-*.log`：联调落库、审计与脱敏核对
+- `qa05-coupon-tag-evidence\logs\fe-01-checks.log`：前端 typecheck / vitest / lint
+- `qa05-coupon-tag-evidence\screens\01…12-*.png`：真实浏览器截图
